@@ -22,7 +22,7 @@ import pytest
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.tariffs import (
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
     FeedIn,
@@ -30,10 +30,12 @@ from hisim.economics.tariffs import (
     SupplyKind,
     TariffContract,
     TariffSupply,
-    apply_tariff,
     synthetic_reference_spot_series,
-    tariff_counterfactual,
     validate_billing_interval,
+)
+from hisim.economics.tariffs import (
+    apply_tariff,
+    tariff_counterfactual,
 )
 from hisim.economics.timeline import CostCategory
 from hisim.contracts.uncertainty import UncertainValue

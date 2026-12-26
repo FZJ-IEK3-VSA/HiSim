@@ -6,16 +6,6 @@
 # imports: import statements (module level or in a function); type_checking_imports: under TYPE_CHECKING only;
 # string_imports: importlib.import_module, __import__ or a module name passed to a call, outside a registry.
 imports:
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.database", name: "CostDataError", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "CapacityChargeKind", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "SupplyKind", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "TariffContract", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "TariffSupply", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "load_spot_series", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "load_tariff_contract", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "marginal_purchase_price_in_euro_per_kwh", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "synthetic_reference_spot_series", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
-- {importer: "hisim.components.tariff_provider", imported: "hisim.economics.tariffs", name: "validate_billing_interval", count: 1, bead: "hisim-seam-tariff-provider-c3d2"}
 - {importer: "hisim.config.context", imported: "hisim.components.building.information", name: "BuildingInformation", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 - {importer: "hisim.economics.adapter", imported: "hisim.config", name: "concrete", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.postprocessing.chart_selection", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}

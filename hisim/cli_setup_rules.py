@@ -164,6 +164,7 @@ class SetupRuleCommands:
         Raises:
             EnergySystemError: If the file cannot be read, expanded or built.
         """
+        from hisim.economics.tariffs import DatabaseTariffResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
@@ -189,6 +190,7 @@ class SetupRuleCommands:
                 source_energy_system=str(path),
                 document=document,
                 source_lines=source_lines,
+                tariff_resolver=DatabaseTariffResolver(),
             )
             declared = self.registry.findings(RuleStage.LOAD, executor.declared_document(), model.setup_kind)
             if declared.faults:

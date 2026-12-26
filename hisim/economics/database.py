@@ -19,6 +19,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
+from hisim.contracts.tariffs import FeedInKind
 from hisim.economics.catalog_entries import (
     Co2PricePath,
     Co2PriceSegment,
@@ -27,7 +28,6 @@ from hisim.economics.catalog_entries import (
     EnergyContent,
     EnergyPriceEntry,
     EscalationDefaults,
-    FeedInKind,
     ResolvedDeviceEntry,
     ResolvedPriceEntry,
     _uncertainty_band,

@@ -20,7 +20,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import RateOrigin, ResolvedRate
-from hisim.economics.tariffs import FeedInKind, TariffContract
+from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 

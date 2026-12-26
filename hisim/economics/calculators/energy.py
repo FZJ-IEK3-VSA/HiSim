@@ -33,7 +33,8 @@ from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply, apply_tariff
+from hisim.contracts.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply
+from hisim.economics.tariffs import apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
 from hisim.contracts.uncertainty import UncertainValue
 

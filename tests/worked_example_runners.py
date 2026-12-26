@@ -23,7 +23,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.economics.subsidies import (
     Condition, EligibleCostSpec, MeasureForSubsidy, PayoutKind, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext, SubsidyScheme, parse_benefit, solve_cumulation,
 )
-from hisim.economics.tariffs import (
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
     ControllabilityDiscount,
@@ -34,8 +34,8 @@ from hisim.economics.tariffs import (
     TariffContract,
     TariffSupply,
     TimeOfUseBand,
-    apply_tariff,
 )
+from hisim.economics.tariffs import apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units

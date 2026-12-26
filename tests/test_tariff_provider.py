@@ -23,6 +23,10 @@ tariff straggler commit (cost-spec-v2 §2.2); these tests are what keeps it remo
 """
 
 import datetime
+import hashlib
+import json
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, List, Optional
@@ -35,21 +39,25 @@ from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepVal
 from hisim.component_trace import trace
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import BillingDeterminants
-from hisim.economics.tariffs import (
+from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.setup_kind import SetupKind
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
+    ResolvedTariff,
     SupplyKind,
     TariffContract,
     TariffSupply,
     TimeOfUseBand,
-    apply_tariff,
     synthetic_reference_spot_series,
 )
-from hisim.economics.timeline import CostCategory
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.contracts.setup_kind import SetupKind
+from hisim.economics.facts import BillingDeterminants
+from hisim.economics.tariffs import DatabaseTariffResolver, apply_tariff
+from hisim.economics.timeline import CostCategory
+from hisim.energy_system.errors import EnergySystemWiringError
+from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator
 
@@ -488,3 +496,173 @@ class TestACapacityChargeProviderReplaysItsTrace:
         assert in_order.passed, in_order.mismatches
         assert shuffled.passed, shuffled.mismatches
         assert lifecycle.passed, lifecycle.mismatches
+
+
+class TestTariffProviderSeamIsolationAndResolution:
+    """Seam isolation, resolver injection, and Python/energy-system price-series parity (c3d2)."""
+
+    #: Pinned SHA-256 digests of 2024 one-day 15-minute (96-step) purchase + injection price series.
+    PINNED_HASHES: ClassVar[dict] = {
+        "SYNTHETIC_TEST": "51529a3626e7fee9cba4a398fd885d357a1b3c206df5d4f352c8427ffa663598",
+        "DE_DYNAMIC_SYNTHETIC_2024": "df40c1c0c265acd22abe2cb9b8ae47d668c7268bbe6a34d23d1a0e3c89831614",
+    }
+
+    @staticmethod
+    def _series_digest(provider: TariffProvider) -> str:
+        """Compute the SHA-256 digest of a prepared provider's purchase and injection price series."""
+        steps = provider.my_simulation_parameters.timesteps
+        purchase = [provider._purchase_price(step) for step in range(steps)]
+        injection = [provider._injection_price() for _ in range(steps)]
+        payload = json.dumps({"purchase": purchase, "injection": injection}).encode()
+        return hashlib.sha256(payload).hexdigest()
+
+    def test_importing_tariff_provider_loads_no_economics_module(self) -> None:
+        """Importing ``hisim.components.tariff_provider`` in a fresh process loads no ``hisim.economics`` module."""
+        repo_root = Path(__file__).resolve().parents[1]
+        script = (
+            "import json, sys\n"
+            "import hisim.components.tariff_provider\n"
+            "print(json.dumps(sorted(sys.modules)))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        loaded = json.loads(result.stdout)
+        offending = [
+            name for name in loaded if name == "hisim.economics" or name.startswith("hisim.economics.")
+        ]
+        assert not offending, f"Importing tariff_provider loaded hisim.economics module(s): {offending}"
+
+    @pytest.mark.parametrize("contract_id", ("SYNTHETIC_TEST", "DE_DYNAMIC_SYNTHETIC_2024"))
+    def test_python_and_energy_system_builds_publish_identical_pinned_prices(
+        self, tmp_path: Path, contract_id: str
+    ) -> None:
+        """Python setup and energy-system YAML produce bit-identical price series matching pinned digests."""
+        resolver = DatabaseTariffResolver()
+        params_py = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        py_provider = TariffProvider(
+            my_simulation_parameters=params_py,
+            config=TariffProviderConfig(
+                component_id=ComponentID(name="TariffProvider"),
+                tariff_contract_id=contract_id,
+            ),
+            resolved_tariff=resolver.resolve(contract_id),
+        )
+        py_provider.i_prepare_simulation()
+        py_digest = self._series_digest(py_provider)
+
+        yaml_path = tmp_path / f"tariff_{contract_id}.energy_system.yaml"
+        yaml_path.write_text(
+            "schema_version: 6\n"
+            f"name: tariff_parity_{contract_id}\n"
+            "setup_kind: demo\n"
+            "components:\n"
+            "  TariffProvider:\n"
+            "    class: hisim.components.tariff_provider.TariffProvider\n"
+            "    config:\n"
+            f"      tariff_contract_id: {contract_id}\n",
+            encoding="utf-8",
+        )
+        params_yaml = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        params_yaml.result_directory = str(tmp_path / f"results_{contract_id}")
+        built = build_energy_system(yaml_path, params_yaml, tariff_resolver=resolver)
+        yaml_provider = built.wired.component_of("TariffProvider")
+        assert isinstance(yaml_provider, TariffProvider)
+        yaml_provider.i_prepare_simulation()
+        yaml_digest = self._series_digest(yaml_provider)
+
+        assert py_digest == self.PINNED_HASHES[contract_id]
+        assert yaml_digest == py_digest
+
+        # Realized record contains only plain serializable config data and re-runs cleanly.
+        record_path, _audit, _wire, _params = write_records(built, str(tmp_path / f"rec_{contract_id}"))
+        rerun_params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        rerun_params.result_directory = str(tmp_path / f"rerun_{contract_id}")
+        rebuilt = build_energy_system(record_path, rerun_params, rerun=True, tariff_resolver=resolver)
+        rebuilt_provider = rebuilt.wired.component_of("TariffProvider")
+        assert isinstance(rebuilt_provider, TariffProvider)
+        rebuilt_provider.i_prepare_simulation()
+        assert self._series_digest(rebuilt_provider) == py_digest
+
+    def test_config_is_plain_serializable_data_without_callables(self) -> None:
+        """``TariffProviderConfig`` carries no callable and round-trips through dict serialization."""
+        config = TariffProviderConfig(
+            component_id=ComponentID(name="TariffProvider"),
+            tariff_contract_id="DE_DYNAMIC_SYNTHETIC_2024",
+        )
+        raw = config.to_dict()
+        assert not any(callable(value) for value in raw.values())
+        assert TariffProviderConfig.from_dict(raw) == config
+
+    def test_catalog_contract_without_resolved_tariff_raises_cost_data_error(self, tmp_path: Path) -> None:
+        """Requesting a catalog contract without ``resolved_tariff`` or a ``TariffResolver`` fails cleanly."""
+        params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        config = TariffProviderConfig(
+            component_id=ComponentID(name="TariffProvider"),
+            tariff_contract_id="DE_DYNAMIC_SYNTHETIC_2024",
+        )
+        with pytest.raises(CostDataError, match="without a resolved_tariff"):
+            TariffProvider(my_simulation_parameters=params, config=config)
+
+        yaml_path = tmp_path / "missing_resolver.energy_system.yaml"
+        yaml_path.write_text(
+            "schema_version: 6\n"
+            "name: missing_resolver\n"
+            "setup_kind: demo\n"
+            "components:\n"
+            "  TariffProvider:\n"
+            "    class: hisim.components.tariff_provider.TariffProvider\n"
+            "    config:\n"
+            "      tariff_contract_id: DE_DYNAMIC_SYNTHETIC_2024\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(EnergySystemWiringError) as exc_info:
+            build_energy_system(yaml_path, params)
+        assert isinstance(exc_info.value.__cause__, CostDataError)
+
+    def test_database_tariff_resolver_resolves_synthetic_and_catalog_contracts(self) -> None:
+        """``DatabaseTariffResolver`` resolves in-memory ``SYNTHETIC_TEST`` and shipped catalog contracts."""
+        resolver = DatabaseTariffResolver()
+        synthetic = resolver.resolve("SYNTHETIC_TEST")
+        assert synthetic.contract.id == "SYNTHETIC_TEST"
+        assert synthetic.hourly_spot_series == tuple(synthetic_reference_spot_series())
+
+        catalog = resolver.resolve("DE_DYNAMIC_SYNTHETIC_2024")
+        assert catalog.contract.id == "DE_DYNAMIC_SYNTHETIC_2024"
+        assert catalog.hourly_spot_series is not None
+        assert len(catalog.hourly_spot_series) == 8760
+
+        with pytest.raises(CostDataError, match="No tariff contract"):
+            resolver.resolve("NONEXISTENT_CONTRACT_ID")
+
+    def test_mismatched_resolved_tariff_id_and_empty_spot_series_are_refused(self) -> None:
+        """Mismatched contract ids and empty or unresolved dynamic spot series fail with ``CostDataError``."""
+        params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+        contract = make_contract(TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="custom_epex"))
+
+        with pytest.raises(CostDataError, match="carries contract"):
+            TariffProvider(
+                my_simulation_parameters=params,
+                config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id="OTHER_ID"),
+                resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=(0.10,)),
+            )
+
+        empty_series_provider = TariffProvider(
+            my_simulation_parameters=params,
+            config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id=contract.id),
+            resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=()),
+        )
+        with pytest.raises(CostDataError, match="hourly_spot_series is empty"):
+            empty_series_provider.i_prepare_simulation()
+
+        missing_series_provider = TariffProvider(
+            my_simulation_parameters=params,
+            config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id=contract.id),
+            resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=None),
+        )
+        with pytest.raises(CostDataError, match="requires hourly_spot_series"):
+            missing_series_provider.i_prepare_simulation()

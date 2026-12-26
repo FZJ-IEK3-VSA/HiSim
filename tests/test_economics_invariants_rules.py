@@ -37,7 +37,8 @@ from hisim.economics.subsidies import (
     _eligible_cost_basis,
     solve_cumulation,
 )
-from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply, TimeOfUseBand, apply_tariff
+from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply, TimeOfUseBand
+from hisim.economics.tariffs import apply_tariff
 from hisim.economics.timeline import CostCategory
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units

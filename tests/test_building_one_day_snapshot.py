@@ -1,6 +1,6 @@
 """Layer 2 of the building cleanup harness: a one-day Building simulation snapshot.
 
-Layer 1 (``tests/test_building_characterization.py``) pins what ``BuildingInformation``
+Layer 1 (``tests/test_building_characterization.py``) pins what ``BuildingModelParameters``
 derives from the TABULA catalogue; it says nothing about the ~2000-line ``Building``
 component that turns those parameters into temperatures and heat flows. This module
 closes that gap for the behavior-identical cleanup of that component (the package split
@@ -40,10 +40,10 @@ How the run is driven:
   re-simulate step is performed a second time and the outputs are required to be bit-for-bit
   identical, which is the property the simulator's convergence loop relies on and which any
   state-handling refactor must preserve.
-* Two variants are snapshotted: the default German single-family home, and a scaled variant
-  (a larger absolute conditioned floor area, plus window opening enabled and lowered set
-  temperatures) that reaches the scaling branches and the window-opening branch the default
-  configuration never takes. Between them the day covers heating, free float, overheating
+* Three variants are snapshotted: the default German single-family home, the same house without the
+  radiation terms of its walls and roof, and a scaled variant (a larger absolute conditioned floor
+  area, plus window opening enabled and lowered set temperatures) that reaches the scaling branches
+  and the window-opening branch the default configuration never takes. Between them the day covers heating, free float, overheating
   with a cooling demand, and airing through open windows.
 
 The solar-gain cache is redirected into a temporary directory for this module
@@ -141,12 +141,12 @@ class SyntheticDayProfiles:
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
     #: The heating season the building reads (the heating curve's daily ``HeatingSeason``, 1 in the season, else 0):
     #: 1 up to and including this step, 0 after it. A real season changes only between days; the harness switches it
-    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, and
-    #: its windows stay shut; outside it the building is cooled and never heated, and the scaled variant airs. The
+    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, outside
+    #: it cooled and never heated, and the scaled variant airs in both. The
     #: switch lies inside the overheating block (from step 72), so each band is tested where it matters: in steps 81
     #: to 84 the default building's free air is above its 25 °C cooling set temperature and it asks for no cooling,
-    #: in steps 72 to 84 the scaled room is above its 20 °C cooling set temperature with the windows shut, and in
-    #: steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
+    #: in steps 73 to 84 the scaled room is aired to 21 °C, 1 K above its heating set temperature, from step 85 on to its
+    #: 19 °C closing temperature, and in steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
     HEATING_SEASON_LAST_TIMESTEP: int = 84
 
     @classmethod
@@ -354,6 +354,10 @@ class OneDaySnapshot:
     #: Variant names, used both as golden key suffixes and as test parameters.
     DEFAULT_VARIANT_NAME: str = "default_config"
     SCALED_VARIANT_NAME: str = "scaled_config"
+    #: The default building with the opaque elements' absorptance and the sky temperature difference set to 0: the
+    #: building without the opaque solar gains and the sky term of ISO 13790 11.3, whose outputs other than those two
+    #: are the default variant's from before that change, bit for bit.
+    SWITCHED_OFF_VARIANT_NAME: str = "switched_off_config"
     #: The timestep at which the restore-and-re-simulate round is performed.
     SAVE_RESTORE_TIMESTEP: int = 48
     #: Conditioned floor area of the scaled variant, roughly twice the default.
@@ -371,7 +375,7 @@ class OneDaySnapshot:
     @classmethod
     def variant_names(cls) -> List[str]:
         """Return the snapshotted configuration variants, in golden order."""
-        return [cls.DEFAULT_VARIANT_NAME, cls.SCALED_VARIANT_NAME]
+        return [cls.DEFAULT_VARIANT_NAME, cls.SCALED_VARIANT_NAME, cls.SWITCHED_OFF_VARIANT_NAME]
 
     @classmethod
     def set_point_input_section_name(cls, variant_name: str) -> str:
@@ -447,8 +451,8 @@ class OneDaySnapshot:
         unreachable at the default setpoints on any synthetic winter day: the default building
         simply never gets to 25 degrees. Lowering the setpoints buys both branches without
         adding a third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
-        temperature, which the building allows: one day heats and the next cools, never both. Both branches lie outside
-        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`.
+        temperature, which the building allows: one day heats and the next cools, never both. The cooling side lies outside
+        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`; the airing on both sides of its end.
         """
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the
@@ -464,6 +468,8 @@ class OneDaySnapshot:
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
                 window_closing_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
             )
+        if variant_name == cls.SWITCHED_OFF_VARIANT_NAME:
+            config = dataclasses.replace(config, opaque_solar_absorptance=0.0, sky_temperature_difference_in_kelvin=0.0)
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())
 
@@ -572,7 +578,7 @@ class OneDaySnapshot:
             save_restore_reproduced=not save_restore_report,
             save_restore_report=save_restore_report,
             scaled_conditioned_floor_area_in_m2=float(
-                building.my_building_information.scaled_conditioned_floor_area_in_m2
+                building.model_parameters.scaled_conditioned_floor_area_in_m2
             ),
         )
 

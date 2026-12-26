@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -207,3 +208,28 @@ components:
     nested_model, _ = AssemblyReader.read_text(nested_text, "test/nested.assembly.yaml")
     with pytest.raises(EnergySystemAssemblyError, match="nested config value"):
         select(nested_model, "test/nested.assembly.yaml", {"gain": "AUTO"}, "import 'h'")
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    "points", [[], [35.0], [{"outdoor_temperature_in_celsius": 35.0}, 35.0], {"outdoor_temperature_in_celsius": 35.0}, "none stated", 35.0]
+)
+def test_a_records_parameter_refuses_what_is_no_list_of_mappings(points: Any) -> None:
+    """The air conditioner's cooling points are a list with at least one mapping; every other value is refused by name."""
+    assembly = AssemblyResolver([LIBRARY]).resolve("cooling/air_conditioner", "test")
+    values = {**ParameterSpace(assembly.model).defaults(), "cooling_points": points}
+    with pytest.raises(EnergySystemAssemblyError, match="is not a list of at least one mapping") as refusal:
+        select(assembly.model, assembly.label, values, "import 'cooling'")
+    assert "cooling_points" in str(refusal.value)
+
+
+@pytest.mark.assemblies
+def test_a_records_parameter_takes_its_mappings_unchanged() -> None:
+    """Two rating points reach the member as they are written."""
+    assembly = AssemblyResolver([LIBRARY]).resolve("cooling/air_conditioner", "test")
+    points = [
+        {"outdoor_temperature_in_celsius": 23.0, "capacity_in_watt": 4200.0, "efficiency": 5.45},
+        {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 4.0},
+    ]
+    values = {**ParameterSpace(assembly.model).defaults(), "cooling_points": points}
+    assert select(assembly.model, assembly.label, values, "import 'cooling'").resolved["cooling_points"] == points

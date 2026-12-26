@@ -18,7 +18,7 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "schema_version": 1,
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
-      "base_file": "household_heatpump_building_sizer.composed.energy_system.yaml",
+      "base_file": "hydronic_buffer.site.yaml",
       "weather_basis": {"location": "IE", "dataset": "OPEN_METEO", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
@@ -59,8 +59,9 @@ from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.provenance import MissingField, Period
 from hisim.renovisor.request import House, Request
 from hisim.renovisor.result_inputs import ResultInputs
-from hisim.renovisor.roles import ComposedNames, SystemNames
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.translate_editor import config_with_constructor_args_of
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -287,13 +288,15 @@ class ResultBuilder:
         reading = RealizedRecord.load(self._output)
         realized = reading.model
         house = House.from_dict(self._applied.house)
-        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house)
+        # The record states the Building as its description; the translated system still names the TABULA code.
+        translated_config = config_with_constructor_args_of(self._translated.model.components.get(self._translated.names.building))
+        areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house, translated_config)
         measure_paths = {layer.measure_id: InventoryPaths.package_measure_of(self._request.document, layer.measure_id) for layer in self._applied.layers}
         layers = EnvelopeLayers.of(self._applied.layers, areas, measure_paths)
         period = Period.from_parameters(self._parameters)
         country = self._country()
 
-        names = SystemNames.for_composed(self._translated.base_file_name)
+        names = self._translated.names
         kpis = KpiBuilder(
             document=KpiDocument.load(results),
             period=period,
@@ -301,7 +304,7 @@ class ResultBuilder:
             lifecycle_co2=LifecycleCo2.load(results),
             country=country,
             design_day_supply=(
-                DesignDaySupply.of_realized(realized, names.generator, names=names)
+                DesignDaySupply.of_realized(realized, names.generator)
                 if realized is not None
                 else None
             ),
@@ -351,9 +354,7 @@ class ResultBuilder:
         """Return the country code the dwelling is in, as the request stated it.
 
         It is ``location.country``, which is what selects the cost engine's data files and the
-        subsidy catalogue. The simulation parameters' ``country`` is a different thing -- the
-        country whose legacy emission and price factors the KPI path uses -- and the two are
-        read separately on purpose.
+        subsidy catalogue.
 
         Returns:
             The country code.

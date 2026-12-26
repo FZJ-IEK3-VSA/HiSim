@@ -4,8 +4,7 @@
 #
 # A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
 # bound port's items land. `order:` is the evaluation order within a time step.
-# The heat pump's controllers read no energy manager here, so the heating import declines both ems_modifier ports with
-# `none:`. The solar collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
+# The energy manager shifts the heat pump into the photovoltaic surplus, for the rooms and for the cylinder. The solar collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
 
 schema_version: 6
 name: household_heatpump_solar_thermal_building_sizer
@@ -83,7 +82,7 @@ imports:
   heating:
     order: 8
     assembly: heating/air_source_heat_pump
-    none: [ems_modifier, ems_modifier_dhw]
+    optional-bind: {ems_modifier: control, ems_modifier_dhw: control}
   solar:
     order: 13
     assembly: heating/solar_thermal

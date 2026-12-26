@@ -42,7 +42,7 @@ from hisim.economics.subsidies import (
     required_questions,
     solve_cumulation,
 )
-from hisim.economics.subsidies.solver import _support_value
+from hisim.economics.subsidies.solver import _support_value  # targeted unit test
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -320,7 +320,7 @@ class TestSubsidyEngine:
 
     def test_tax_credit_schedule_shares(self, catalog):
         """§35c pays 35/35/30 over three years when BEG is not taken."""
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = next(scheme for scheme in catalog.schemes if scheme.id == "DE_TAX_35C_2024")
         awards = _combination_awards([scheme], make_measure(cost=10000.0), full_context(), None)
@@ -419,7 +419,7 @@ class TestAwardsRecordTheArithmeticBehindTheirAmount:
         instalments no longer sum to the product the caption shows — a split rebased on something
         other than the recorded basis, or a rate recorded that the schedule was not built from.
         """
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = next(scheme for scheme in catalog.schemes if scheme.id == "DE_TAX_35C_2024")
         award = _combination_awards([scheme], make_measure(cost=10000.0), full_context(), None)[0]
@@ -502,7 +502,7 @@ class TestTheOverallCapKeepsTheAwardArithmeticTrue:
             ],
             overall_cap_share=0.25,
         )
-        from hisim.economics.subsidies import _combination_awards
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         awards = {
             award.scheme_id: award

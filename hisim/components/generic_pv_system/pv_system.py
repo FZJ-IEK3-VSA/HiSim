@@ -13,14 +13,12 @@ What is left here is the component around that series: its inputs and outputs, t
 ratios with, and the cost and KPI declarations.
 """
 
-# Generic/Built-in
 import datetime
 import math
 from typing import Any, List, Tuple
 
 import pandas as pd
 
-# Owned
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PvWattsInverter
@@ -90,9 +88,6 @@ class PVSystem(cp.PhysicsComponent):
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
         Panel tilt from horizontal. The default is 90°.
-    source_weight : int, optional
-        Weight of component, relevant if there is more than one PV System,
-        defines hierachy in control. The default is 1.
     name : str, optional
         Name of pv panel within simulation. The default is 'PVSystem'
 
@@ -341,9 +336,7 @@ class PVSystem(cp.PhysicsComponent):
         10 kW array would be costed as if it were 10 MW. Note this is the module power, not an
         area — PV is never sized in m² here, even though the sizing helper starts from roof area.
 
-        Investment, lifetime and embodied CO2 are looked up from the versioned database unless the
-        config carries explicit values (building sizer / RenoVisor request), which are then passed
-        through as per-field overrides with a mandatory `override_source`.
+        Investment, lifetime and embodied CO2 come from the cost database.
 
         Returns:
             The facts for this PV system; never None, since the class declares `PRICED`.

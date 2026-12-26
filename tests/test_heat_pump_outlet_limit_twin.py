@@ -121,7 +121,7 @@ class HeatPumpOutletLimitTwin:
             (heat_pump,) = [
                 component for component in components_built if isinstance(component, MoreAdvancedHeatPumpHPLib)
             ]
-            assert building.my_building_information.max_thermal_building_demand_in_watt == pytest.approx(
+            assert building.model_parameters.max_thermal_building_demand_in_watt == pytest.approx(
                 cls.HEATING_LOAD_IN_WATT
             )
             (thermostat,) = [component for component in components_built if isinstance(component, RoomThermostat)]

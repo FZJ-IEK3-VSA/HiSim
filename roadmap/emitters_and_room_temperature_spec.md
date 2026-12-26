@@ -335,13 +335,12 @@ and priced at 12 kW.
 - **Underheating**: the air temperature below 19.5 °C (the 20 °C set point − 0.5 K, without the energy manager's
   raise) in the heating season.
 - **Heating rod**: the heat pump's electric backup (`BackupHeatingRod`). The compressor heats up to its maximal
-  outlet, hplib's COP-1 line (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`; 56.72 °C at −7 °C,
-  Appendix A.4), and the rod adds the lift above that line at COP 1, up to min(9 kW, rated power); it heats alone
-  only when the circuit's return is already at or above the line. There is no rod-only switch (amended 2026-11-30,
-  measured on main; §4.5 (a)).
-- **Compressor maximal outlet, T_max** (°C): the outlet at which hplib's fitted COP plane reaches 1, from the
-  machine's own law at the design temperature, `maximal_outlet_temperature_in_celsius(T_ref, T_ref)`; for the
-  generic air/water machine 69.04 + 1.759 · T_ref, independent of the size and the rating point.
+  outlet, and the rod adds the lift above it at COP 1, up to min(9 kW, rated power); it heats alone only when the
+  circuit's return is already at or above that outlet. There is no rod-only switch (§4.5 (a)).
+- **Compressor maximal outlet, T_max** (°C): the heat pump's setting
+  `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature. The
+  measurements of Appendix A.4 were made before the setting existed, with hplib's COP-1 line as the limit
+  (69.04 + 1.759 · T_ref, 56.72 °C at −7 °C).
 - **SCOP**: the heat pump's space-heating heat over its space-heating electricity for the year.
 - **Air node**: the node of the building's 5R1C model (ISO 13790) that holds the room air; it has no heat capacity.
 - **TABULA house**: a German residential archetype `DE.N.SFH.<class>.Gen.ReEx.001.<variant>`; `.001` existing,
@@ -538,7 +537,7 @@ whole-run KPI "more than 1.0 K below its heating set temperature" measures the s
 
 | ID | What | Where | Unit |
 |---|---|---|---|
-| (a) | static: T_dd of §4.3 against the generator's maximal supply: the boiler's `maximal_flow_temperature_in_celsius` (80 °C default, `generic_boiler.py`); for the heat pump the compressor's maximal outlet from the machine's own law at the design temperature, `CarnotCopHeatPump.maximal_outlet_temperature_in_celsius(T_ref, T_ref)` (hplib's COP-1 line; 69.04 + 1.759 · T_ref for the generic air/water machine: 56.72 °C at −7 °C, 63.76 °C at −3 °C, independent of the size and the rating point), until hisim-heat-pump-outlet-limit-2vq7 gives a configured limit (owner decision 2026-11-30; before: "hplib's rod-only switch, 56.8 °C at −7 °C"). Above the line the compressor still heats up to it and the backup rod adds the lift above it at COP 1, up to min(9 kW, rated power); there is no rod-only switch any more (measured 2026-11-30 on main 569e2f018, Appendix A.4) | result.json of RenoVisor: required supply, reachable supply, flag | °C, bool |
+| (a) | static: T_dd of §4.3 against the generator's maximal supply: the boiler's `maximal_flow_temperature_in_celsius` (80 °C default, `generic_boiler.py`); for the heat pump its setting `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature (before 2026-12-24 hplib's COP-1 line, 56.72 °C at −7 °C). Above the limit the compressor still heats up to it and the backup rod adds the lift above it at COP 1, up to min(9 kW, rated power); there is no rod-only switch any more (measured 2026-11-30 on main 569e2f018, Appendix A.4) | result.json of RenoVisor: required supply, reachable supply, flag | °C, bool |
 | (b) | heating-season hours with the circuit's supply below the curve − 2 K | heat-distribution KPI | h |
 | (c) | hours and energy where the law at full flow, the actual supply and the room's start-of-step temperature give less than the ideal demand | heat-distribution KPI | h, kWh |
 | (d) | heat pumps: the heating rod's share of the space-heating electricity, its hours, the maximal outlet temperature. *As built (2026-12-01):* the rod's electricity in kWh and its share of the heat pump's heat in %, over space heating and hot water together (the heat pump's two existing rod KPIs); the space-heating-only share, hours and maximal space-heating outlet go to bead hisim-component-physics-4g9.130 | heat-pump KPI | kWh, % (as built); %, h, °C (4g9.130) |
@@ -1202,7 +1201,7 @@ re-measurement of 2026-11-30). On the code of 2026-11-03, above the line the rod
 
 *Re-measured 2026-11-30 on main 569e2f018 (tag `measurements/emitters-and-room-temperature`,
 `2026-11-30-heat-pump-reachable-supply/reachable_supply.py`; from the component's own functions, no simulation):* the line is the same and
-is the compressor's maximal outlet (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), independent of the
+was the compressor's maximal outlet at the time of the measurement (today a setting, §4.5 (a)), independent of the
 machine's size (6.03, 9 and 16.27 kW), of its rating temperature (−7, −5, 0 °C) and of a stated SCOP. The compressor's
 Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit artefact kept as the interim limit. Above
 it the compressor heats up to the line and the rod adds the lift above it at COP 1, up to min(9 kW, rated power)

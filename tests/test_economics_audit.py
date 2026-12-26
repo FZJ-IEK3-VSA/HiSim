@@ -11,7 +11,7 @@ means a diagnostic went blind, so read a failure as "the safety net has a hole",
 costs are wrong".
 """
 
-from typing import ClassVar, Optional
+from typing import ClassVar
 
 import pytest
 
@@ -20,7 +20,6 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -55,26 +54,17 @@ def _inputs(*facts: SubjectCostFacts, simulation_year: int = 2024) -> Evaluation
 def _heat_pump(
     size: float = 10.0,
     size_unit: Units = Units.KILOWATT,
-    count: int = 1,
-    override_in_euro: Optional[float] = None,
-    lifetime_in_years: Optional[float] = None,
 ) -> ComponentCostFacts:
     """One declared heat pump, with only the fields a test varies.
 
     The asset class is held fixed across these tests because none of them is about heat pumps: the
-    audit picks its size bound from the declared `size_unit` and its price from the declared
-    override or the database entry, neither of which asks what the component is.
+    audit picks its size bound from the declared `size_unit` and its price from the
+    database entry, neither of which asks what the component is.
     """
     return ComponentCostFacts(
         asset_class=ComponentType.HEAT_PUMP,
         size=size,
         size_unit=size_unit,
-        count=count,
-        investment_cost_override_in_euro=(
-            None if override_in_euro is None else UncertainValue.exact(override_in_euro)
-        ),
-        lifetime_override_in_years=lifetime_in_years,
-        override_source="audit unit test" if override_in_euro is not None else None,
     )
 
 

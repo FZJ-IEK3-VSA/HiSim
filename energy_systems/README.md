@@ -125,10 +125,10 @@ directory binds to with its first line. The schema is generated from the same de
 preset, a constructor or a field.
 
 A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
-the shortest path whose package `__init__` exports the class; the record of a run writes that spelling, so
-reorganising the folder's submodules does not change its files. The reader also accepts the
-defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
-resolving it to the same class.
+the shortest path whose package `__init__` exports the class, so reorganising the folder's submodules
+does not change the files. The reader also accepts the defining-module spelling
+`hisim.components.<folder>.<module>.<Class>` that older files may carry, resolving it to the same class.
+The record of a run keeps the spelling of the file it ran.
 
 ### Stating a size instead of letting the system size it
 
@@ -213,8 +213,8 @@ each array generates exactly what it generates alone and that everything downstr
 
 ## What a flat house file states and what it leaves out
 
-A flat file such as `basic_household.energy_system.yaml` names every component of the house itself. It is edited by hand.
-It leaves out what a preset already says:
+A flat file such as `automatic_default_connections.energy_system.yaml` names every component of the house itself. It is
+edited by hand. It leaves out what a preset already says:
 
 ```yaml
   PVSystem:
@@ -235,11 +235,11 @@ power is refused, because a string inverter is the generic one. For microinverte
 `installation_location: OUTDOORS`, or their loss is booked in the technical room.
 
 A preset may have a rule of its own. The minimal power of the pellet boiler is a twelfth of its maximum, while the class
-default is zero. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
+rule is a fifth. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
 
 Every run writes the numbers it used beside its results, in `realized.energy_system.yaml`: every field with its value, the
-rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints the same
-without a run.
+rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints
+without a run which component provides each fact and which ones read it, but no field values and no rules.
 
 ## Groups and variants
 
@@ -347,7 +347,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   carrier in), and each consuming output's energy
   port must carry the carrier (`EF-7M`). Electricity has no link and no meter on the provision: the need only requires the one grid
   connection. Two providers of one carrier, a need without one and a fuel provider nobody consumes from
-  are refused;
+  are refused. In a file with several burners the expansion also writes into each fuel meter's `sizing_sources`
+  which of them it reads its fuel, heating value and density from, for example `GasBoiler` for the gas meter
+  beside an oil boiler; consumers of one meter that burn different fuels are refused (`EF-7L`);
 - a **fact need**, `{fact: pv_peak_power_in_watt, into: [Battery]}`, is written only where the author
   must choose among providers or sum them (`many`); a scalar read with one provider in the file
   crosses the boundary by the engine's bare-fact rule and needs no port, as in the twins (D29). It
@@ -387,7 +389,7 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
 | `EF-76`, `EF-77` | an import's parameter, a violated `exactly_one_of` or `all_or_none_of` |
 | `EF-7A` … `EF-7F` | no partner, several and no verb, `none:` on a required port, an absent `bind:` partner, an undecided optional port, a verb on an inactive port |
 | `EF-7G`, `EF-7H`, `EF-7J` | a verb on a port no verb binds, a bound output not read, a port that does not fit its members |
-| `EF-7K`, `EF-7L` | a circuit end of another circuit; a carrier without exactly one provider, or an idle fuel provider |
+| `EF-7K`, `EF-7L` | a circuit end of another circuit; a carrier without exactly one provider, an idle fuel provider, or one meter for different fuels |
 | `EF-7M`, `EF-7N` | (wiring) a consuming output of another carrier; a named consuming output its meter declares no feed or more than one feed for |
 | `EF-7S`, `EF-7T`, `EF-7U`, `EF-7V` | (wiring) an observer that cannot select or a selector matching nothing; a flow counted twice; a controllable output not actuated by exactly its one controller; a derived weight reaching another kind's base weight |
 | `EF-4E`, `EF-4G` | (sizing) a sources line of the wrong cardinality; an empty or repeating many list, one fact read once and many-fold |
@@ -475,10 +477,10 @@ real one cannot show (§9.3).
 cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
-`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
+`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). 
-**The composed houses.** Twelve houses of this directory are composed of these assemblies and have golden references.
+wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
+**The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
 hydrogen houses (`household_<fuel>_building_sizer.composed.energy_system.yaml`) have the fuel's boiler and its supply in
@@ -494,17 +496,21 @@ home battery. Two imported cars beside the imported `control/ems_self_consumptio
 battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
-`simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
-plus the air conditioner and the grid. The air conditioner and a heating assembly cannot stand in one file, because
-both would feed the building's one input of heat delivered.
+`air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
+plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
+heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
+the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house
+that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 
-The golden references of these twelve houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
+The golden references of these houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
 table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs
 every composed house for one day and asserts that its balance closes and that every KPI has a name in the table;
 `tests/assemblies/test_metered_directly_gates.py` builds each house without battery and energy manager and asserts that
 the meter counts every device itself. Such a house is a copy of the composed file without the imports `battery` and
-`control` and without the `optional-bind:` lines that name `control`. The golden check runs each house for its weeks and the full year
-(`golden_references/README.md`).
+`control` and without the `optional-bind:` lines that name `control`.
+`household_heatpump_without_energy_manager.composed.energy_system.yaml` is that copy of the heat-pump house, wired as
+RenoVisor builds a house without a battery. The golden check runs it for the January week, and the other houses for their
+weeks and the full year (`golden_references/README.md`).
 
 
 `gas_boiler_household.energy_system.yaml` has a second life as a design document:

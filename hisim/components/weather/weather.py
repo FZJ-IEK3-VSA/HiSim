@@ -54,7 +54,7 @@ class Weather(DataSourceComponent):
     )
 
     # The weather is not a device: there is nothing to buy, nothing to run and no indicator of its own
-    # to report. See Component.MODELS_NO_DEVICE, which answers the cost and KPI hooks for it.
+    # to report. See Component.MODELS_NO_DEVICE, which answers the KPI hook for it.
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
     # Inputs
@@ -331,6 +331,7 @@ class Weather(DataSourceComponent):
     def calc_sun_position2(self, hoy: Any) -> Any:
         """Calculates the sun position."""
         return self.year_series.altitude_in_degrees[hoy], self.year_series.azimuth_in_degrees[hoy]
+
 
 # The public name of this class is the package, not the submodule. ``get_full_classname`` derives a
 # component's class path from ``__module__``, and the energy-system files and the generated JSON schema

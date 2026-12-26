@@ -29,11 +29,11 @@ from dataclasses import dataclass, field
 from types import FrameType
 from typing import Any, Callable, ClassVar, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics import catalog_entries, database as database_module
 from hisim.economics.catalog_entries import Co2PricePath, DeviceEntry, EnergyPriceEntry, EscalationDefaults, ProvenancedEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedEvaluator

@@ -30,19 +30,7 @@ from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind, Sanke
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from tests.test_energy_balance import (
-    CONSUMPTION,
-    ELECTRICITY,
-    LOSS,
-    PRODUCTION,
-    SH,
-    SOLAR,
-    STORED,
-    Column,
-    Meter,
-    report,
-    wired_input,
-)
+from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, Meter, report, wired_input
 from tests.test_energy_balance_generators import balance_entry, run_household
 
 
@@ -60,8 +48,8 @@ def node_residuals(diagram: Dict[str, Any]) -> Dict[str, float]:
     """Return ``inflow - outflow`` in kWh for every component and loss node of ``diagram``."""
     names = [node["name"] for node in diagram["nodes"]]
     kinds = {node["name"]: node["kind"] for node in diagram["nodes"]}
-    inflow: Dict[str, float] = {name: 0.0 for name in names}
-    outflow: Dict[str, float] = {name: 0.0 for name in names}
+    inflow: Dict[str, float] = dict.fromkeys(names, 0.0)
+    outflow: Dict[str, float] = dict.fromkeys(names, 0.0)
     for link in diagram["links"]:
         outflow[names[link["source"]]] += link["value_kwh"]
         inflow[names[link["target"]]] += link["value_kwh"]

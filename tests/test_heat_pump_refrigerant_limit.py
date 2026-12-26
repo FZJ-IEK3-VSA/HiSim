@@ -21,19 +21,11 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.refrigerant import (
-    DEFAULT_MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_IN_CELSIUS,
-    MAXIMAL_SPACE_HEATING_SUPPLY_BY_REFRIGERANT,
-    HeatPumpRefrigerant,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant, SpaceHeatingSupplyLimit
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.renovisor.emitters import DesignDaySupply
-from hisim.renovisor.translate import BaseFiles
 from tests.renovisor.test_emitters import HEAT_PUMP_MEASURE, insulation, mockup, realized_record, translate
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
@@ -84,8 +76,8 @@ class TestHeatPumpRefrigerantLimit:
 
     def test_unset_default_matches_r290_upper_bound(self) -> None:
         """Leaving refrigerant unset defaults to 75 °C (R290 upper bound) so shipped twins stay unchanged."""
-        assert DEFAULT_MAXIMAL_SPACE_HEATING_SUPPLY_TEMPERATURE_IN_CELSIUS == pytest.approx(75.0)
-        assert MAXIMAL_SPACE_HEATING_SUPPLY_BY_REFRIGERANT[HeatPumpRefrigerant.R290] == pytest.approx(75.0)
+        assert SpaceHeatingSupplyLimit.OF_AN_UNSTATED_REFRIGERANT_IN_CELSIUS == pytest.approx(75.0)
+        assert SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS[HeatPumpRefrigerant.R290] == pytest.approx(75.0)
 
     @pytest.mark.parametrize(
         ("refrigerant", "written_limit_in_celsius"),
@@ -169,13 +161,13 @@ class TestRenovisorGeneratorReachByRefrigerant:
         r32_system = translate(make_unrenovated_hp(2020))
 
         r290_reach = DesignDaySupply.of_realized(
-            realized_record(r290_system), BaseFiles.generator_component(r290_system.base_file_name)
+            realized_record(r290_system), r290_system.names.generator
         )
         r32_reach = DesignDaySupply.of_realized(
-            realized_record(r32_system), BaseFiles.generator_component(r32_system.base_file_name)
+            realized_record(r32_system), r32_system.names.generator
         )
         r410a_reach = DesignDaySupply.of_realized(
-            realized_record(r410a_system), BaseFiles.generator_component(r410a_system.base_file_name)
+            realized_record(r410a_system), r410a_system.names.generator
         )
 
         assert r290_reach is not None and r32_reach is not None and r410a_reach is not None
@@ -191,7 +183,7 @@ class TestRenovisorGeneratorReachByRefrigerant:
     def test_planned_new_heat_pump_defaults_to_r290_75_celsius(self) -> None:
         """A planned heat pump measure without a vintage defaults to 75 °C (R290) and keeps insulated house reachable."""
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation()]))
-        reach = DesignDaySupply.of_realized(realized_record(system), BaseFiles.generator_component(system.base_file_name))
+        reach = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
         assert reach is not None
         assert reach.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
         assert reach.cannot_reach() is False

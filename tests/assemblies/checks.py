@@ -57,10 +57,10 @@ from hisim.component import Component, ComponentInput
 from hisim.components.building.building import Building
 from hisim.energy_system.assemblies.describe import band
 from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration, MonotoneDirection, TestContract
-from tests.assemblies.isolation import SUBJECT, IsolationRun, IsolationRunError
-from tests.assemblies.samples import ParameterSpace, Sample, SamplerError, sweep
 from hisim.postprocessing.kpi_computation.tolerances import REL_TOL
 from hisim.setup_rules.results import EnergyBalanceError
+from tests.assemblies.isolation import SUBJECT, IsolationRun, IsolationRunError
+from tests.assemblies.samples import ParameterSpace, Sample, SamplerError, sweep
 
 #: The absolute floor of a monotone comparison: far below any KPI an assembly declares, far above
 #: the float noise of a sum over a day of steps.

@@ -26,12 +26,7 @@ from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage import (
-    StratifiedDHWStorage,
-    StratifiedDHWStorageConfig,
-    StratifiedLayers,
-    StratifiedTankState,
-)
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig, StratifiedLayers, StratifiedTankState
 from hisim.config import ComponentID
 from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader
 from hisim.energy_system.loader import load_energy_system

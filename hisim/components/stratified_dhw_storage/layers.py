@@ -537,7 +537,7 @@ class StratifiedLayers:
                 coil_flows_kg_per_s=coil_flows_kg_per_s,
                 tap_draw_kg_per_s=demand_kg_per_s,
             )
-            max_outflow = max(max(outflows_no_tap), max(outflows_full_tap))
+            max_outflow = max(*outflows_no_tap, *outflows_full_tap)
         return max_outflow * self.dt_s / self.layer_mass_kg
 
     def number_of_substeps(

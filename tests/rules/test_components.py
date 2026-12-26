@@ -18,6 +18,7 @@ from hisim.component import ComponentConnection, ComponentKinds, MeterComponent,
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import (
@@ -41,7 +42,6 @@ from hisim.setup_rules.components import (
     UnitAgrees,
     UnpriceableComponentError,
 )
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem

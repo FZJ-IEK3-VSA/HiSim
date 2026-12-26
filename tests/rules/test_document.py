@@ -10,6 +10,7 @@ from typing import ClassVar, List, Optional, Type
 
 import pytest
 
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError, EnergySystemStructureError
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import load_energy_system, parse_energy_system
@@ -30,7 +31,6 @@ from hisim.setup_rules.document import (
     SizingSourceNamesItsFact,
     ValidName,
 )
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import LoadedDocument
 from hisim.simulationparameters import SimulationParameters

@@ -17,10 +17,10 @@ import enum
 from types import MappingProxyType
 from typing import ClassVar, Collection, Dict, List, Mapping, Optional, Tuple, Union
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.parameters import EconomicParameters
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 
 

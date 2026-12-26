@@ -52,7 +52,7 @@ def _model_parameters(building_code: str, **overrides: Any) -> BuildingModelPara
     return BuildingModelParameters(dataclasses.replace(config, heating_reference_temperature_in_celsius=-7.0, **overrides))
 
 
-def _quarters(area_in_m2: float, u_value: float, tilt: float, shading: float) -> tuple:
+def _quarters(area_in_m2: float, u_value: float, tilt: float, shading: float, sky_view: float = 1.0) -> tuple:
     """Return the four expected quarters of an area at south, east, north and west with the building's absorptance."""
     return tuple(
         SkyFacingSurfaceDescription(
@@ -61,9 +61,27 @@ def _quarters(area_in_m2: float, u_value: float, tilt: float, shading: float) ->
             tilt_angle_in_degrees=tilt,
             azimuth_angle_in_degrees=azimuth,
             external_shading_reduction_factor=shading,
+            sky_view_reduction_factor=sky_view,
             solar_absorptance=None,
         )
         for azimuth in (180.0, 90.0, 0.0, 270.0)
+    )
+
+
+#: The second wall of the default German home, 8.7 m² against an unheated space: neither sun nor sky.
+WALL_AGAINST_AN_UNHEATED_SPACE = _quarters(8.7, 0.213, 90.0, 0.0, sky_view=0.0)
+
+
+def _hidden_plane(area_in_m2: float, u_value: float) -> SkyFacingSurfaceDescription:
+    """Return the expected horizontal plane of a part of the roof element without sun and sky."""
+    return SkyFacingSurfaceDescription(
+        area_in_m2=area_in_m2,
+        u_value_in_watt_per_m2_per_kelvin=u_value,
+        tilt_angle_in_degrees=0.0,
+        azimuth_angle_in_degrees=None,
+        external_shading_reduction_factor=0.0,
+        sky_view_reduction_factor=0.0,
+        solar_absorptance=None,
     )
 
 
@@ -78,9 +96,9 @@ def _sky_conductance_in_watt_per_kelvin(derivation: TabulaBuildingDerivation, ti
 
 @pytest.mark.base
 def test_the_default_home_has_four_wall_and_four_roof_quarters() -> None:
-    """Fails if wall 2 (b 0) counts, a quarter is missing or misplaced, or a surface states an absorptance of its own."""
+    """Fails if wall 2 (b 0) gets sun or sky or is left out, a quarter is missing or misplaced, or a surface states an absorptance of its own."""
     assert _derivation(GERMAN_SINGLE_FAMILY_HOME).description.sky_facing_surfaces == (
-        _quarters(141.2, 0.234, 90.0, 0.6) + _quarters(168.9, 0.41, 35.0, 0.8)
+        _quarters(141.2, 0.234, 90.0, 0.6) + _quarters(168.9, 0.41, 35.0, 0.8) + WALL_AGAINST_AN_UNHEATED_SPACE
     )
 
 
@@ -193,11 +211,12 @@ def test_the_model_parameters_and_the_preparation_refuse_such_an_element() -> No
 
 
 @pytest.mark.base
-def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
-    """Fails if the ceiling under an unheated attic faces the sky (share 0)."""
-    surfaces = _derivation(UPPER_CEILING_ROW).description.sky_facing_surfaces
-    assert len(surfaces) == 4
-    assert all(surface.tilt_angle_in_degrees == 90.0 for surface in surfaces)
+def test_the_ceiling_under_an_attic_is_a_plane_without_sun_and_sky() -> None:
+    """Fails if the ceiling under an unheated attic (share 0) faces the sky or is left out."""
+    description = _derivation(UPPER_CEILING_ROW).description
+    *walls, ceiling = description.sky_facing_surfaces
+    assert ceiling == _hidden_plane(description.roof.area_in_m2, description.roof.u_value_in_watt_per_m2_per_kelvin)
+    assert [(wall.tilt_angle_in_degrees, wall.sky_view_reduction_factor) for wall in walls] == [(90.0, 1.0)] * 4
 
 
 @pytest.mark.base
@@ -256,7 +275,7 @@ def test_the_rows_own_areas_configured_again_change_nothing() -> None:
 @pytest.mark.base
 def test_a_configured_roof_u_value_keeps_the_rows_area_and_share() -> None:
     """Fails if a configured roof U-value changes the roof's area, share or tilt instead of only its U-value."""
-    roof = _derivation(GERMAN_SINGLE_FAMILY_HOME, roof_u_value_in_watt_per_m2_per_kelvin=0.2).description.sky_facing_surfaces[4:]
+    roof = _derivation(GERMAN_SINGLE_FAMILY_HOME, roof_u_value_in_watt_per_m2_per_kelvin=0.2).description.sky_facing_surfaces[4:8]
     assert roof == _quarters(168.9, 0.2, 35.0, 0.8)
 
 
@@ -264,12 +283,12 @@ def test_a_configured_roof_u_value_keeps_the_rows_area_and_share() -> None:
 def test_a_configured_roof_area_on_an_upper_ceiling_row_faces_no_sky() -> None:
     """Fails if a configured roof area gives a roof surface to a row whose roof element is an upper ceiling (share 0)."""
     surfaces = _derivation(UPPER_CEILING_ROW, roof_area_in_m2=100.0).description.sky_facing_surfaces
-    assert all(surface.tilt_angle_in_degrees == 90.0 for surface in surfaces)
+    assert [(surface.area_in_m2, surface.sky_view_reduction_factor) for surface in surfaces if surface.tilt_angle_in_degrees != 90.0] == [(100.0, 0.0)]
 
 
 @pytest.mark.base
 def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> None:
-    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 counts."""
+    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 gets sun or sky."""
     roof = [surface for surface in _derivation(IRISH_FLAT_ROOF_ROW).description.sky_facing_surfaces if surface.tilt_angle_in_degrees != 90.0]
     assert roof == [
         SkyFacingSurfaceDescription(
@@ -278,8 +297,10 @@ def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> No
             tilt_angle_in_degrees=0.0,
             azimuth_angle_in_degrees=None,
             external_shading_reduction_factor=0.8,
+            sky_view_reduction_factor=1.0,
             solar_absorptance=None,
-        )
+        ),
+        _hidden_plane(259.0, 0.16),
     ]
 
 
@@ -313,11 +334,12 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
     """Fails if the building's report omits the surfaces of the description or the sky term."""
     model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
     lines = model_parameters.sky_radiation_report_lines
-    assert len(lines) == 10
+    assert len(lines) == 14
     assert lines[0] == (
-        "Sky-Facing Surfaces: 8 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
+        "Sky-Facing Surfaces: 12 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
     )
-    assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, solar absorptance the building's"
+    assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, sky view 1.00, solar absorptance the building's"
+    assert lines[9] == "  2.17 m2, U 0.213 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.00, sky view 0.00, solar absorptance the building's"
     assert lines[-1].endswith("[W]: 192.30")
 
 

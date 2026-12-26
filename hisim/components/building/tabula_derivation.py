@@ -618,13 +618,18 @@ class TabulaBuildingDerivation:
         self.door_u_value_in_watt_per_m2_per_kelvin = u_value
 
     def get_sky_facing_surfaces(self) -> Tuple[SkyFacingSurfaceDescription, ...]:
-        """Return the wall and roof planes of the building that absorb solar radiation and radiate heat to the sky.
+        """Return the wall and roof planes of the building, which absorb solar radiation and radiate heat to the sky.
 
         Each exposed part of the walls becomes four equal quarters, vertical, facing south, east, north and west, the
         planes of the row's windows, shaded by ``F_sh_vert``. Each exposed part of the roof, times the share of the roof
         that faces the sky, becomes four equal quarters at 35° for a pitched roof or one horizontal plane for a flat
-        roof, shaded by ``F_sh_hor``. No surface states a solar absorptance, so each takes the building's. The windows
-        and the door radiate to the sky without being surfaces, and the floor never faces the sky.
+        roof, shaded by ``F_sh_hor``. The rest of the two elements follows with the reduction factors 0, because neither sun
+        nor sky reaches it: the parts of the walls against an unheated space or the ground as four quarters, the ceiling
+        under an unheated attic and such parts of the roof as one horizontal plane. So the areas add up to those of the wall
+        and the roof. For example, the default German house has 141.2 m² of outer wall and 8.7 m² without sun.
+
+        No surface states a solar absorptance, so each takes the building's. The windows and the door radiate to the sky
+        without being surfaces, and the floor never faces the sky.
 
         Raises:
             UnclearRoofError: If the roof faces the sky but the row states neither area estimate, or a ``Code_RoofType`` other
@@ -636,46 +641,66 @@ class TabulaBuildingDerivation:
             if direction != self.HORIZONTAL_WINDOW_DIRECTION
         )
         surfaces: List[SkyFacingSurfaceDescription] = []
-        for area_in_m2, u_value in self._exposed_parts(self.WALL_ELEMENT, self.facade_area_in_m2, self.facade_u_value_in_watt_per_m2_per_kelvin):
+        hidden: List[SkyFacingSurfaceDescription] = []
+        wall = (self.WALL_ELEMENT, self.facade_area_in_m2, self.facade_u_value_in_watt_per_m2_per_kelvin)
+        for area_in_m2, u_value in self._parts(*wall, faces_outdoor_air=True):
             surfaces.extend(
                 self._equal_planes(area_in_m2, u_value, self.FACADE_TILT_IN_DEGREES, vertical_azimuths, self.reduction_factor_for_external_vertical_shading)
             )
-        roof_parts = self._exposed_parts(self.ROOF_ELEMENT, self.roof_area_in_m2, self.roof_u_value_in_watt_per_m2_per_kelvin)
-        if not roof_parts:
-            return tuple(surfaces)
-        share = self._roof_share_facing_the_sky()
-        if share == 0:
-            return tuple(surfaces)
+        for area_in_m2, u_value in self._parts(*wall, faces_outdoor_air=False):
+            hidden.extend(self._equal_planes(area_in_m2, u_value, self.FACADE_TILT_IN_DEGREES, vertical_azimuths, 0.0, sky_view_reduction_factor=0.0))
+        roof = (self.ROOF_ELEMENT, self.roof_area_in_m2, self.roof_u_value_in_watt_per_m2_per_kelvin)
+        roof_parts = self._parts(*roof, faces_outdoor_air=True)
+        share = self._roof_share_facing_the_sky() if roof_parts else 0.0
+        if share > 0:
+            roof_tilt, roof_azimuths = self._roof_tilt_and_azimuths(share, vertical_azimuths)
+            for area_in_m2, u_value in roof_parts:
+                surfaces.extend(
+                    self._equal_planes(area_in_m2 * share, u_value, roof_tilt, roof_azimuths, self.reduction_factor_for_external_horizontal_shading)
+                )
+        hidden_roof_parts = [(area_in_m2 * (1 - share), u_value) for area_in_m2, u_value in roof_parts if share < 1]
+        for area_in_m2, u_value in hidden_roof_parts + self._parts(*roof, faces_outdoor_air=False):
+            hidden.extend(self._equal_planes(area_in_m2, u_value, self.HORIZONTAL_TILT_IN_DEGREES, (None,), 0.0, sky_view_reduction_factor=0.0))
+        return tuple(surfaces + hidden)
+
+    def _roof_tilt_and_azimuths(
+        self, share_facing_the_sky: float, vertical_azimuths: Tuple[Optional[float], ...]
+    ) -> Tuple[float, Tuple[Optional[float], ...]]:
+        """Return the tilt of the roof and the azimuths of its planes: four planes of a pitched roof, one of a flat one.
+
+        Args:
+            share_facing_the_sky: The share of the roof element that faces the sky, for the message.
+            vertical_azimuths: The four directions of a pitched roof.
+
+        Raises:
+            UnclearRoofError: If the row's ``Code_RoofType`` is neither TR nor FR; the message names the code.
+        """
         roof_type = str(self.buildingdata_ref["Code_RoofType"].values[0])
         if roof_type == self.PITCHED_ROOF_TYPE:
-            roof_tilt, roof_azimuths = self.PITCHED_ROOF_TILT_IN_DEGREES, vertical_azimuths
-        elif roof_type == self.FLAT_ROOF_TYPE:
-            roof_tilt, roof_azimuths = self.HORIZONTAL_TILT_IN_DEGREES, (None,)
-        else:
-            raise UnclearRoofError(
-                f"TABULA building {self.buildingcode}: the tilt of its roof is unknown. The row says that {100 * share:.0f} % of the "
-                f"roof faces the sky, but its Code_RoofType is {roof_type!r}, neither {self.PITCHED_ROOF_TYPE} (pitched) nor "
-                f"{self.FLAT_ROOF_TYPE} (flat)"
-            )
-        for area_in_m2, u_value in roof_parts:
-            surfaces.extend(
-                self._equal_planes(area_in_m2 * share, u_value, roof_tilt, roof_azimuths, self.reduction_factor_for_external_horizontal_shading)
-            )
-        return tuple(surfaces)
+            return self.PITCHED_ROOF_TILT_IN_DEGREES, vertical_azimuths
+        if roof_type == self.FLAT_ROOF_TYPE:
+            return self.HORIZONTAL_TILT_IN_DEGREES, (None,)
+        raise UnclearRoofError(
+            f"TABULA building {self.buildingcode}: the tilt of its roof is unknown. The row says that {100 * share_facing_the_sky:.0f} % of the "
+            f"roof faces the sky, but its Code_RoofType is {roof_type!r}, neither {self.PITCHED_ROOF_TYPE} (pitched) nor "
+            f"{self.FLAT_ROOF_TYPE} (flat)"
+        )
 
-    def _exposed_parts(self, element: EnvelopeElement, area_in_m2: float, u_value_in_watt_per_m2_per_kelvin: float) -> List[Tuple[float, float]]:
-        """Return the area [m2] and U-value [W/(m2 K)] of each part of a wall or roof element that faces the outdoor air.
+    def _parts(
+        self, element: EnvelopeElement, area_in_m2: float, u_value_in_watt_per_m2_per_kelvin: float, *, faces_outdoor_air: bool
+    ) -> List[Tuple[float, float]]:
+        """Return the area [m2] and U-value [W/(m2 K)] of each part of a wall or roof element that faces the outdoor air, or does not.
 
         The parts describe the same wall or roof as the transmission does. A TABULA row splits an element into
         sub-areas, each with a U-value and an adjustment factor b; a sub-area faces the outdoor air when its b is 1,
         and lies against an unheated space or the ground when it is less.
 
-        * Nothing configured: each sub-area with b = 1 is a part, scaled with the floor area.
+        * Nothing configured: each sub-area is a part, scaled with the floor area.
         * A configured area replaces the row's total and keeps its split, as the transmission keeps the row's mean
           U-value and factor. For example, a row with 141.2 m² of outer wall and 8.7 m² against an unheated space has
           94.2 % outer wall, so a configured wall of 200 m² has 188.4 m² of it.
         * A configured U-value describes one uniform element with b = 1, as the transmission takes it. So the whole
-          area is one part.
+          area is one part that faces the outdoor air.
 
         A part without area is left out.
 
@@ -683,12 +708,13 @@ class TabulaBuildingDerivation:
             element: The wall or roof descriptor.
             area_in_m2: The element's area as the transmission uses it.
             u_value_in_watt_per_m2_per_kelvin: The element's U-value as the transmission uses it.
+            faces_outdoor_air: Whether to return the parts that face the outdoor air, or the others.
 
         Returns:
-            The exposed parts in the order of the descriptor's sub-areas; empty if none.
+            The parts in the order of the descriptor's sub-areas; empty if none.
         """
         if getattr(self.buildingconfig, element.configured_u_value_field) is not None:
-            parts = [(area_in_m2, u_value_in_watt_per_m2_per_kelvin)]
+            parts = [(area_in_m2, u_value_in_watt_per_m2_per_kelvin)] if faces_outdoor_air else []
         else:
             # A row without any area of the element never gets here: its mean U-value is 0 / 0, which the transmission refuses.
             area_is_configured = getattr(self.buildingconfig, element.configured_area_field) is not None
@@ -702,7 +728,7 @@ class TabulaBuildingDerivation:
                 for area_column, u_value_column, adjustment_column in zip(
                     element.area_columns, element.u_value_columns, element.transmission_adjustment_columns, strict=True
                 )
-                if float(self.buildingdata_ref[adjustment_column].values[0]) >= 1
+                if (float(self.buildingdata_ref[adjustment_column].values[0]) >= 1) is faces_outdoor_air
             ]
         return [(part_area_in_m2, part_u_value) for part_area_in_m2, part_u_value in parts if part_area_in_m2 > 0]
 
@@ -731,8 +757,9 @@ class TabulaBuildingDerivation:
         tilt_angle_in_degrees: float,
         azimuths_in_degrees: Tuple[Optional[float], ...],
         external_shading_reduction_factor: float,
+        sky_view_reduction_factor: float = 1.0,
     ) -> List[SkyFacingSurfaceDescription]:
-        """Return one sky-facing surface per azimuth, each with an equal share of the area and the given U-value, tilt and shading.
+        """Return one sky-facing surface per azimuth, each with an equal share of the area and the other given values.
 
         For example, 141.2 m² at the four azimuths 180, 90, 0 and 270 gives four surfaces of 35.3 m²; an area at the one
         azimuth ``None`` gives one horizontal surface of the whole area.
@@ -744,6 +771,7 @@ class TabulaBuildingDerivation:
                 tilt_angle_in_degrees=tilt_angle_in_degrees,
                 azimuth_angle_in_degrees=azimuth_in_degrees,
                 external_shading_reduction_factor=external_shading_reduction_factor,
+                sky_view_reduction_factor=sky_view_reduction_factor,
                 solar_absorptance=None,
             )
             for azimuth_in_degrees in azimuths_in_degrees

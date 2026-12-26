@@ -109,8 +109,12 @@ quantities and the configuration only, so that spec's TABULA building derivation
 with the first pull request, which builds on that spec's first (decided by the author of the spec, 2026-12-15; Q4, §9).
 
 *Amendment (Noah Pflugradt, 2026-12-26):* a description whose surfaces clearly contradict its wall and roof is refused at
-once (R9 of that spec): more area or conductance than wall and roof have, or an empty list beside a wall that faces the
-outdoor air as a whole. Surfaces of 0 m² state that neither sun nor sky counts.
+once (R9 of that spec). The surfaces are all parts of the wall and the roof, so their areas add up to those of the two
+elements, within a twentieth for rounded values; a list that is too short is refused like one that is too long. A part that
+gets no sun, for example against a neighbouring house, is listed with the shading factor 0. That alone would leave it its sky
+term, because F_sh acts on the sun only (D7), so each surface also states a `sky_view_reduction_factor`, 1 where nothing hides
+the sky and 0 where the surface sees none of it, which multiplies F_r. The derivation states both as 0 for the parts of D8 and
+for the ceiling of D12, and 1 for the sky view of every other surface, so no result of a TABULA building changes.
 
 **D5 — A TABULA pitched roof stands at 45° in four equal quarters, a flat roof is horizontal** (decided by the author of the spec, 2026-11-27).
 TABULA states the pitch through `Code_RoofType` (German rows: TR pitched 415, FR flat 108, UC upper ceiling 39, unknown
@@ -295,7 +299,8 @@ For a TABULA row, after the floor-area scaling the transmission uses
 | Surface | Counts when | Area, U-value | Tilt β, azimuth | F_r | F_sh | α_k |
 |---|---|---|---|---|---|---|
 | Wall sub-area `A_Wall_i` | `b_Transmission_Wall_i` = 1 and area > 0 (D8) | scaled sub-area, `U_Actual_Wall_i` | 90°; a quarter each at 180, 90, 0, 270 (D3) | 0.5 | `F_sh_vert` | α |
-| Roof sub-areas `A_Roof_1`, `A_Roof_2` | `b_Transmission_Roof_i` = 1 (D8) and share of D12 > 0 with `Code_RoofType` TR or FR; any other code beside a share > 0, and a roof area without an estimate, is refused by row name (D12) | scaled sub-areas times the share, `U_Actual_Roof_i` | TR: 45°, four quarters (D5); FR: 0°, no azimuth | 0.854 / 1 | `F_sh_hor` | α |
+| Roof sub-areas `A_Roof_1`, `A_Roof_2` | `b_Transmission_Roof_i` = 1 (D8) and share of D12 > 0 with `Code_RoofType` TR or FR; any other code beside a share > 0, and a roof area without an estimate, is refused by row name (D12) | scaled sub-areas times the share, `U_Actual_Roof_i` | TR: 35°, four quarters (D5); FR: 0°, no azimuth | 0.910 / 1 | `F_sh_hor` | α |
+| The rest of wall and roof: sub-areas with b < 1 (D8), the ceiling's share of D12 | area > 0; listed so that the areas add up (D4) | scaled sub-area, its U-value | wall 90° in four quarters, roof 0° | 0 by the sky view | 0 | α |
 | Window per direction | always | `scaled_window_areas_in_m2`, window U-value | 90° at the direction's azimuth; horizontal 0° | 0.5 / 1 | – (its solar part is Eq. 45 as today) | 0 |
 | Door | always | door area, door U-value | 90°, no irradiance needed | 0.5 | – | 0 |
 | Floor | never | | | | | |
@@ -307,7 +312,7 @@ quarters of its own with its own U-value (decided by the author of the spec, 202
 surfaces.
 
 For an explicit building (D4) the list is used as written; each entry is one surface of the table with its own tilt,
-azimuth, shading factor and α_k. The solar windows and the door of the description give the sky term of the last two
+azimuth, shading factor, sky view and α_k. The solar windows and the door of the description give the sky term of the last two
 rows.
 
 ### 4.3 The per-surface terms
@@ -321,7 +326,7 @@ roof surface and 0 for a window or the door; a surface of an explicit building s
 A_sol,k  = α_k · R_se · U_k · A_k                        [m²]   Eq. 46; α_k by D13, 0 for a window or door
 Φ_abs,k  = F_sh,k · A_sol,k · I_k(t)                     [W]    Eq. 44, first term
 Φ_r,k    = R_se · U_k · A_k · h_r · Δθ_er                [W]    Eq. 47, every surface, windows and door included
-Φ_sky,k  = F_r(β_k) · Φ_r,k                              [W]    Eq. 44, second term
+Φ_sky,k  = F_r(β_k) · v_k · Φ_r,k                        [W]    Eq. 44, second term; v_k the sky view of D4, 1 for a window or door
 F_r(β)   = (1 + cos β) / 2                                [–]
 ```
 
@@ -383,7 +388,7 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   the default of every surface that states none (D13).
 - `BuildingDescription.sky_facing_surfaces` (D4): a tuple of surfaces, mandatory, may be empty; each with
   `area_in_m2`, `u_value_in_watt_per_m2_per_kelvin`, `tilt_angle_in_degrees` (0 to 90), `azimuth_angle_in_degrees`
-  (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
+  (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1), `sky_view_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
   for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
   `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of

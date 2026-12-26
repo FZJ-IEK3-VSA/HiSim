@@ -59,6 +59,7 @@ SOUTH_WALL = SkyFacingSurfaceDescription(
     tilt_angle_in_degrees=90.0,
     azimuth_angle_in_degrees=180.0,
     external_shading_reduction_factor=0.6,
+    sky_view_reduction_factor=1.0,
     solar_absorptance=None,
 )
 
@@ -215,8 +216,8 @@ def test_sky_facing_surfaces_that_are_not_a_tuple_of_surfaces_are_refused(surfac
 
 
 @pytest.mark.base
-def test_a_description_without_sky_facing_surfaces_is_accepted() -> None:
-    """Fails if a building with no opaque surface facing the sky is refused."""
+def test_a_description_checks_the_type_of_the_surfaces_but_not_their_sum() -> None:
+    """Fails if a description alone refuses an empty tuple; only the configuration of a building compares the areas."""
     assert not dataclasses.replace(VALID_DESCRIPTION, sky_facing_surfaces=()).sky_facing_surfaces
 
 
@@ -312,6 +313,8 @@ def test_an_azimuth_on_a_horizontal_plane_or_none_on_a_tilted_one_is_refused(
         ("azimuth_angle_in_degrees", -1.0),
         ("external_shading_reduction_factor", 1.1),
         ("external_shading_reduction_factor", -0.1),
+        ("sky_view_reduction_factor", 1.1),
+        ("sky_view_reduction_factor", -0.1),
         ("solar_absorptance", 1.1),
         ("solar_absorptance", -0.1),
         ("solar_absorptance", math.nan),

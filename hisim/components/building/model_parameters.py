@@ -311,7 +311,7 @@ class BuildingModelParameters:
             lines.append(
                 f"  {surface.area_in_m2:.2f} m2, U {surface.u_value_in_watt_per_m2_per_kelvin:.3f} W/m2K, "
                 f"tilt {surface.tilt_angle_in_degrees:g} deg, azimuth {azimuth} deg, "
-                f"F_sh {surface.external_shading_reduction_factor:.2f}, solar absorptance {absorptance}"
+                f"F_sh {surface.external_shading_reduction_factor:.2f}, sky view {surface.sky_view_reduction_factor:.2f}, solar absorptance {absorptance}"
             )
         lines.append(
             f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f}"

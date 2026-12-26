@@ -41,6 +41,7 @@ from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, R
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
@@ -287,7 +288,7 @@ class Translator:
         report.set_costless_subjects(built.costless_subjects)
         report.set_subject_notes(built.subject_notes)
         report.set_replaces_subjects(built.replaces_subjects)
-        for path, value, note in built.defaults:
+        for path, value, note in [*built.defaults, *HouseNeeds.assumptions(request.document)]:
             if not report.has(path):
                 report.defaulted(path, value, note)
         for path, value, note in built.approximations:
@@ -835,9 +836,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         )
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
-        state.report.defaulted(
-            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
-        )
+        state.report.defaulted(area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used")
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
             path = InventoryPaths.element_field(element, name)

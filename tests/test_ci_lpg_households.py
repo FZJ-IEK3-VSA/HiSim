@@ -161,7 +161,7 @@ def test_every_job_that_simulates_checks_the_key_first_and_uploads_its_count_bef
 
 
 def test_every_workflow_that_simulates_or_calls_one_that_does_ends_with_the_cap() -> None:
-    """Catches a workflow without the closing job, a job it does not wait for, or another cap than 5, and 10 at night."""
+    """Catches a workflow without the closing job, a job it does not wait for, one that runs after a cancellation, or another cap than 5, and 10 at night."""
     simulating: Dict[str, List[str]] = {}
     for name, job_name in Workflows.simulating_jobs():
         simulating.setdefault(name, []).append(job_name)
@@ -172,7 +172,8 @@ def test_every_workflow_that_simulates_or_calls_one_that_does_ends_with_the_cap(
             continue
         cap = workflow["jobs"]["lpg-profile-cap"]
         assert set(simulating.get(name, []) + callers) <= set(cap["needs"]), name
-        assert cap["if"].startswith("always()"), name
+        # After a failed job too, but not after a cancellation: nothing is counted then, and the job would fail for that.
+        assert cap["if"].startswith("${{ !cancelled()"), name
         assert cap["steps"][-1]["with"] == {"mode": "cap", "cap": "10" if "nightly" in name else "5"}, name
         # A called workflow leaves the counting to its caller, whose name github.workflow is then.
         assert ("workflow_call" in workflow[True]) == (f"github.workflow == '{workflow['name']}'" in cap["if"]), name

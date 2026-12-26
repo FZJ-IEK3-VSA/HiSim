@@ -27,10 +27,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.config.presets import is_decodable_annotation
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.errors import EnergySystemBindingError
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 
 
 class Fuel(str, enum.Enum):

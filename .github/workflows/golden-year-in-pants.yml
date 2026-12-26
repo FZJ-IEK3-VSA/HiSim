@@ -113,7 +113,7 @@ jobs:
   lpg-profile-cap:
     name: lpg-profile-cap
     needs: [golden-year]
-    if: always() && needs.golden-year.result != 'skipped'
+    if: ${{ !cancelled() && needs.golden-year.result != 'skipped' }}
     runs-on: [self-hosted, hisim-local]
     steps:
       - uses: actions/checkout@v7

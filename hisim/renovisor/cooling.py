@@ -42,12 +42,12 @@ class AirConditioning:
     #: The note of an occurrence with points at part load.
     PART_LOAD_NOTE: ClassVar[str] = (
         "at {temperatures} °C the unit is rated at part load, since it cools less there than at its size of {power:g} W; it is simulated with "
-        "this size there, and with the stated efficiency unless that is lowered too"
+        "this size there, and the efficiency counts for the stated power; at more power it is lower"
     )
     #: The note of an occurrence with an efficiency the simulated unit cannot have.
     LOWERED_EFFICIENCY_NOTE: ClassVar[str] = (
-        "the efficiency at {temperatures} °C is above what a unit with a refrigerant reaches at full power, so it is lowered to that "
-        "limit; data sheets state such values for part load"
+        "the efficiency at {temperatures} °C is above what a unit with a refrigerant and the heat exchangers HiSim assumes can reach, so it is "
+        "lowered to that limit; data sheets state such values for part load"
     )
     #: The note of an occurrence without a cooling point, and what it adds when no usual size is large enough.
     SIZED_NOTE: ClassVar[str] = (
@@ -186,7 +186,7 @@ class AirConditioning:
             role = WriteRole.COOLING_TYPE if name == CoolingUnit.TYPE else WriteRole.COOLING_POINTS
             target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(role)
             if unit is not None and name == CoolingUnit.COOLING_POINTS and note_of_the_size is not None:
-                state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, note_of_the_size, target=target)
+                state.report.defaulted(leaf, [dict(point) for point in unit.cooling_points], note_of_the_size, target=target)
             elif state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
             elif unit is not None:

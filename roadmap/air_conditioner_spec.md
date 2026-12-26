@@ -369,12 +369,12 @@ power (71N: 5.12 against 2.64), so leaving it out overstates the electricity of 
 cooling of the smallest units only.
 
 **Q3. How are the part-load points of an EU data sheet used?** Such a sheet states 1100 W with an efficiency of 12.7 at 25 °C for a
-unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power, and HiSim has one efficiency for every power.
+unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power. Before §4.5 HiSim had one efficiency for every power.
 
-- (a) Raise the capacity to the size and keep the efficiency at every power (built, §4.6). The efficiency is right near the stated
+- (a) Raise the capacity to the size and keep the efficiency at every power. The efficiency is right near the stated
   power and too high above it.
 - (b) Use only the point at 35 °C and continue it by the Carnot law. The efficiency is right at full power and too low below it.
-- (c) Read each point as an efficiency at its own power share. This needs Q1 (a).
+- (c) Read each point as an efficiency at its own power share (built, §4.6). This needs Q1 (a).
 
 | Dutch house, May to September, 60 s | Electricity (a) | Electricity (b) |
 |---|---|---|

@@ -97,6 +97,23 @@ def test_a_point_measured_at_part_load_holds_at_its_own_power() -> None:
 
 
 @pytest.mark.base
+def test_the_ratios_of_two_sizes_are_those_of_the_data_sheet() -> None:
+    """The flyer states 2000 W at 530 W and 1300 W at 310 W for cooling, and 7000 W at 1928 W and 1700 W at 456 W for heating."""
+    assert SplitUnitSizes.nearest_to(2000.0).cooling_efficiency_ratio_at_minimum_power == pytest.approx(1.1113, abs=1e-4)
+    assert SplitUnitSizes.nearest_to(6000.0).heating_efficiency_ratio_at_minimum_power == pytest.approx(1.0268, abs=1e-4)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("direction", ["cooling_points", "heating_points"])
+def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(direction: str) -> None:
+    """Its efficiency at part load says nothing about full power; the same point is taken when the unit can run at less."""
+    points = {"cooling_points": [AirConditionerRatingPoint(35.0, 2500.0, 3.0)], direction: [AirConditionerRatingPoint(25.0, 2500.0, 5.0, 0.44)]}
+    AirConditionerConfig(ComponentID("unit"), minimum_power_share=0.5, **points)
+    with pytest.raises(ValueError, match="runs only at full power"):
+        AirConditionerConfig(ComponentID("unit"), minimum_power_share=1.0, **points)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
 def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
     """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""

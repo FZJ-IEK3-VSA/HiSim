@@ -12,14 +12,16 @@ class AirConditionerRatingPoint:
 
     For example, a unit rated at 3.5 kW of cooling with an efficiency of 3.27 at 35 °C is
     ``AirConditionerRatingPoint(35.0, 3500.0, 3.27)``. A data sheet for the EU states part load at the other temperatures: a unit
-    of 2.5 kW that cools with 1.1 kW at 25 °C at an efficiency of 12.7 is ``AirConditionerRatingPoint(25.0, 2500.0, 12.7, 0.44)``.
+    that cools with up to 2.5 kW, and with 1.1 kW, a share of 0.44, at an efficiency of 12.7 at 25 °C, is
+    ``AirConditionerRatingPoint(25.0, 2500.0, 12.7, 0.44)``.
     """
 
     #: Outdoor dry-bulb temperature of the measurement, in °C.
     outdoor_temperature_in_celsius: float
     #: The heat the unit takes from the room while cooling, or delivers to it while heating, at full power, in W.
     capacity_in_watt: float
-    #: That heat divided by the electrical power, dimensionless: the EER of a cooling, the COP of a heating point.
+    #: The heat at :attr:`power_share` divided by the electrical power there, dimensionless: the EER of a cooling, the COP of a
+    #: heating point.
     efficiency: float
     #: The share of the capacity at which the efficiency was measured, above 0 and at most 1.
     power_share: float = 1.0

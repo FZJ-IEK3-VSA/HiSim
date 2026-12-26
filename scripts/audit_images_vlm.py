@@ -55,14 +55,17 @@ VALID_CATEGORIES: Tuple[str, ...] = (
 )
 
 ADVERSARIAL_SYSTEM_PROMPT: str = """You are an adversarial building-energy physicist and scientific-chart QA reviewer.
-Do NOT rubber-stamp charts as "looks good". Compare every visible number, unit, label, legend, and physical pattern in the image against the provided ground-truth JSON sidecar and physical laws (1st/2nd law of thermodynamics, building comfort, hydronic limits).
+Do NOT rubber-stamp charts as "looks good". Compare every visible number, unit, label, legend, and physical pattern in the image
+against the provided ground-truth JSON sidecar and physical laws (1st/2nd law of thermodynamics, building comfort, hydronic limits).
 
 Check all 7 defect categories strictly:
 1. unit_or_value_mismatch (P0): Displayed numbers/units contradict ground-truth sidecar (e.g. 1,000x W<->kW error, wrong sign, wrong perspective).
-2. physical_or_thermodynamic_violation (P0/P1): COP < 1 when running, active cooling curves when cooling_enabled is false, indoor air < 17 C, UFH > design limit, Year-0 operating reserve, negative standby loss mismatch.
+2. physical_or_thermodynamic_violation (P0/P1): COP < 1 when running, active cooling curves when cooling_enabled is false,
+   indoor air < 17 C, UFH > design limit, Year-0 operating reserve, negative standby loss mismatch.
 3. text_collision_or_clipping (P1): Labels overlapping ribbons, curves, bars, other text, or clipped at panel borders.
 4. contrast_or_legibility (P1): Dark text on dark cells/bars, unreadable tiny fonts, missing labels on large treemap tiles.
-5. legend_axis_or_colormap_error (P1): Unexplained visual marks/ticks, sequential colormap on signed +/- data, wrong axis unit (e.g. Timesteps on binary 0/1), misleading axis scale.
+5. legend_axis_or_colormap_error (P1): Unexplained visual marks/ticks, sequential colormap on signed +/- data,
+   wrong axis unit (e.g. Timesteps on binary 0/1), misleading axis scale.
 6. raw_identifiers_or_typos (P1/P2): Raw Python field names (HeatLossInWatt, battery-battery-Battery) or spelling typos (self-suffiency).
 7. blank_degenerate_or_duplicate (P1/P2): >80% empty plot, degenerate [X | X] bands, identical left/right panels, or flat-zero series plotted without reason.
 
@@ -168,7 +171,7 @@ def classify_chart_family(rel_posix: str) -> str:
     parts = Path(rel_posix).parts
     if name == "overall.png" or (len(parts) >= 2 and parts[0].lower() == "energy_sankeys"):
         return "sankey_overall"
-    if name.startswith("lifecycle_") or name.startswith("cost_audit_"):
+    if name.startswith(("lifecycle_", "cost_audit_")):
         return "lifecycle"
     if name.startswith("overview_"):
         return "system_overview"
@@ -319,7 +322,16 @@ def build_sidecar(ctx: GroundTruthContext, image_path: Path) -> Dict[str, Any]:
 
     if family == "system_overview":
         key_cols: Dict[str, Any] = {}
-        keywords = ("TemperatureIndoorAir", "TemperatureOutside", "COP", "EffectiveSupplyTemperature", "WaterTemperatureDifference", "StateOfCharge", "TotalElectricityToOrFromGrid", "DHWStorage")
+        keywords = (
+            "TemperatureIndoorAir",
+            "TemperatureOutside",
+            "COP",
+            "EffectiveSupplyTemperature",
+            "WaterTemperatureDifference",
+            "StateOfCharge",
+            "TotalElectricityToOrFromGrid",
+            "DHWStorage",
+        )
         for col, st in ctx.csv_stats.items():
             if any(kw in col for kw in keywords) and len(key_cols) < 12:
                 key_cols[col] = st

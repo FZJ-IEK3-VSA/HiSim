@@ -60,7 +60,7 @@ from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import realize, verify_rerun
 from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
@@ -214,19 +214,18 @@ class SimulationParametersReader:
             The options in the written order.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if a name belongs to no option.
+            EnergySystemFormatError: ``EF-07`` if a name belongs to no option, or to one that was removed.
         """
         decoded: List[PostProcessingOptions] = []
         for name in written:
-            option_name = str(name)
-            retired_reason = PostProcessingOptions.retired_reason(option_name)
-            if retired_reason is not None:
+            option = getattr(PostProcessingOptions, str(name), None)
+            if str(name) in RemovedPostProcessingOptions.ADVICE:
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.MALFORMED_BLOCK,
                     location,
-                    f"'{option_name}' is a retired post-processing option ({retired_reason}); remove it from post_processing_options.",
+                    f"the post-processing option '{name}' was removed: {RemovedPostProcessingOptions.ADVICE[str(name)]}.",
+                    offending_value=str(name),
                 )
-            option = getattr(PostProcessingOptions, option_name, None)
             if not isinstance(option, PostProcessingOptions):
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.MALFORMED_BLOCK,
@@ -234,7 +233,7 @@ class SimulationParametersReader:
                     f"'{name}' is not a post-processing option.",
                     alternatives=[entry.name for entry in PostProcessingOptions],
                     alternatives_label="options",
-                    offending_value=option_name,
+                    offending_value=str(name),
                 )
             decoded.append(option)
         return decoded
@@ -810,7 +809,7 @@ def run_energy_system(
     The whole lifecycle in one call, and the entry point every caller that just wants a run
     reaches for: the two files in, a finished simulation and its result directory out. What the
     run computes and how much it plots afterwards is governed entirely by the post-processing
-    options of the parameters file, exactly as it is for a Python setup.
+    options of the parameters file.
 
     Args:
         energy_system_path: Path of the ``*.energy_system.yaml`` file.

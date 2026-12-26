@@ -445,14 +445,14 @@ def test_run_one_captures_error_for_missing_setup(tmp_path: Path) -> None:
 
 @pytest.mark.base
 def test_select_pairs_honours_a_week_only_setup() -> None:
-    """Catches the runner ignoring a setup's horizons and running the full cartesian product.
+    """Catches the runner ignoring a setup's restriction and running the full cartesian product.
 
     A week-only setup joining the expensive full-year run is exactly the cost the restriction
     exists to spare, and until now nothing on the runner side proved the filter is applied.
     """
     config = GoldenConfig(
         check_subdir="golden-ref-check",
-        setups=[SetupConfig("everywhere", "a.py"), SetupConfig("week_only", "b.py", horizons=["week"])],
+        setups=[SetupConfig("everywhere", "a.py"), SetupConfig("week_only", "b.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[
             ParameterSetConfig("one_week_60s", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
             ParameterSetConfig("full_year_60s", "full_year", 2021, 60, ["COMPUTE_KPIS"]),
@@ -469,7 +469,7 @@ def test_select_pairs_honours_a_week_only_setup() -> None:
 
 
 @pytest.mark.base
-def test_load_config_refuses_malformed_horizons(tmp_path: Path) -> None:
+def test_load_config_refuses_a_malformed_parameter_sets_entry(tmp_path: Path) -> None:
     """Catches a config mistake silently dropping a setup from every gate.
 
     An unknown name is a typo, an empty list means the setup runs nothing, and a bare string
@@ -478,24 +478,24 @@ def test_load_config_refuses_malformed_horizons(tmp_path: Path) -> None:
     """
     for wrong in (["fortnight"], [], "week", 3):
         raw = _minimal_config_dict()
-        raw["setups"][0]["horizons"] = wrong
+        raw["setups"][0]["parameter_sets"] = wrong
         path = tmp_path / "config.json"
         path.write_text(json.dumps(raw))
-        with pytest.raises(ValueError, match="horizons"):
+        with pytest.raises(ValueError, match="parameter.sets"):
             load_config(path)
 
 
 @pytest.mark.base
 def test_filter_config_refuses_an_explicitly_requested_excluded_pair() -> None:
-    """Catches the CLI silently running nothing for a pair the setup's horizons exclude.
+    """Catches the CLI silently running nothing for a pair the setup's restriction excludes.
 
     Asking for a week-only setup under the full-year parameter set names a pair the gate never
     contains; a run that quietly did nothing would read as a pass, so the request is refused
-    with the horizons quoted.
+    with the setup's parameter sets quoted.
     """
     config = GoldenConfig(
         check_subdir="golden-ref-check",
-        setups=[SetupConfig("week_only", "b.py", horizons=["week"])],
+        setups=[SetupConfig("week_only", "b.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[
             ParameterSetConfig("one_week_60s", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
             ParameterSetConfig("full_year_60s", "full_year", 2021, 60, ["COMPUTE_KPIS"]),
@@ -547,11 +547,11 @@ def test_a_pair_list_cannot_be_combined_with_setup_or_param() -> None:
         filter_config(_sample_config(), setup_id="s1", pairs=[("s1", "p1")])
 
 
-def test_a_pair_the_horizons_exclude_is_refused_in_a_list_too() -> None:
+def test_a_pair_the_setup_excludes_is_refused_in_a_list_too() -> None:
     """A shard naming a pair the gate never runs is a mistake, as with --setup/--param."""
     config = GoldenConfig(
         check_subdir="c",
-        setups=[SetupConfig("w", "w.py", horizons=["week"])],
+        setups=[SetupConfig("w", "w.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[ParameterSetConfig("p2", "full_year", 2021, 60, ["COMPUTE_KPIS"])],
     )
     with pytest.raises(ValueError, match="does not run"):

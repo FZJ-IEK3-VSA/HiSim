@@ -174,4 +174,6 @@ the translator's own build rather than a user's request.
 #: ``minimum_power_share`` instead of ``nominal_cooling_power_in_watt`` and ``rated_energy_efficiency_ratio``. The size of a
 #: unit, its price and the cost subjects are unchanged. Because every cooling point is simulated, one whose efficiency converted
 #: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
-TRANSLATOR_VERSION: str = "7.10.0"
+#: ``7.11.0`` an air conditioner is more efficient at part load than at full power, by the ratio of a common split unit of its
+#: size, and a cooling point rated at part load holds at its own power. Such a point of ``cooling_points`` has a ``power_share``.
+TRANSLATOR_VERSION: str = "7.11.0"

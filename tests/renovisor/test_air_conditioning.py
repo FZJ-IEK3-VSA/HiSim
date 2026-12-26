@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 import pytest
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.config import ComponentID
 from hisim.economics.bridge import _merge_context
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
@@ -29,6 +29,7 @@ from hisim.renovisor.simulation import Period
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests.renovisor.test_translate import baseline, config_of, translate
 
 
@@ -167,6 +168,7 @@ class TestCoolingUnit:
         simulated = CoolingUnit.stated(options).cooling_points
         assert [point["capacity_in_watt"] for point in simulated] == [2500.0] * 4
         assert [point["efficiency"] for point in simulated] == pytest.approx([288.15 / 15.0, 12.7, 8.0, 5.15])
+        assert [point.get("power_share", 1.0) for point in simulated] == pytest.approx([0.44, 0.44, 0.72, 1.0])
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.CAPACITY) == [20.0, 25.0, 30.0]
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.EFFICIENCY) == [20.0]
 
@@ -197,7 +199,7 @@ class TestTheRequest:
 
     IMPOSSIBLE: ClassVar[Dict[str, Any]] = {"cooling_rating_points": [Units.point(25, 5.0, 3000), Units.point(40, 14.0, 3000)]}
 
-    @pytest.mark.parametrize("capacity_in_watt, is_accepted", [(499, False), (500, True), (50000, True), (50001, False)])
+    @pytest.mark.parametrize("capacity_in_watt, is_accepted", [(0, False), (499, False), (500, True), (50000, True), (50001, False)])
     def test_a_stated_size_lies_between_500_watt_and_50_kilowatt(self, capacity_in_watt: float, is_accepted: bool) -> None:
         """Both limits are accepted."""
         document = Units.house({"cooling_rating_points": [Units.point(35, 3.0, capacity_in_watt)]})
@@ -333,7 +335,9 @@ class TestTheRequest:
         """The four values of a unit on sale are all simulated; 20.3 at 20 °C would be 10.2 at 35 °C, but only the one at 35 °C is judged as too high."""
         points = [Units.point(20, 20.3, 1100), Units.point(25, 12.7, 1100), Units.point(30, 8.0, 1800), Units.point(35, 5.15, 2500)]
         system = translate(Units.house({"type_of_system": "split", "cooling_rating_points": points}))
-        assert [point["efficiency"] for point in config_of(system, Units.UNIT)["cooling_points"]] == pytest.approx([19.21, 12.7, 8.0, 5.15])
+        simulated = config_of(system, Units.UNIT)["cooling_points"]
+        assert [point["efficiency"] for point in simulated] == pytest.approx([19.21, 12.7, 8.0, 5.15])
+        assert [point.get("power_share", 1.0) for point in simulated] == pytest.approx([0.44, 0.44, 0.72, 1.0])
 
     def test_a_unit_with_an_incomplete_point_is_refused_for_that_point_only(self) -> None:
         """Which point gives the size is not known while one lacks a number."""

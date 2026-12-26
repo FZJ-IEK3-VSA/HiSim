@@ -42,12 +42,12 @@ class AirConditioning:
     #: The note of an occurrence with points at part load.
     PART_LOAD_NOTE: ClassVar[str] = (
         "at {temperatures} °C the unit is rated at part load, since it cools less there than at its size of {power:g} W; it is simulated with "
-        "this size there, and with the stated efficiency unless that is lowered too"
+        "this size there, and the efficiency counts for the stated power; it is lower at more power, as soon as the unit runs without stopping"
     )
     #: The note of an occurrence with an efficiency the simulated unit cannot have.
     LOWERED_EFFICIENCY_NOTE: ClassVar[str] = (
-        "the efficiency at {temperatures} °C is above what a unit with a refrigerant reaches at full power, so it is lowered to that "
-        "limit; data sheets state such values for part load"
+        "the efficiency at {temperatures} °C is above what a unit with a refrigerant and the heat exchangers HiSim assumes can reach, so it is "
+        "lowered to that limit; data sheets state such values for part load"
     )
     #: The note of an occurrence without a cooling point, and what it adds when no usual size is large enough.
     SIZED_NOTE: ClassVar[str] = (
@@ -62,10 +62,13 @@ class AirConditioning:
     HOUSE_BEFORE_THE_PACKAGE: ClassVar[str] = "the house before the package"
     HOUSE_WITHOUT_A_PACKAGE: ClassVar[str] = "the house"
     #: The note of a building's unit that is not simulated.
-    NOT_SIMULATED_NOTE: ClassVar[str] = "priced and not simulated: HiSim has no model of an evaporative cooler"
+    NOT_SIMULATED_NOTE: ClassVar[str] = (
+        "priced by the capacity of its cooling point, without one it has no price; not simulated: HiSim has no model of an evaporative cooler"
+    )
     #: The note of an evaporative cooler in a plan, which names the type because the other types are simulated.
     PRICED_ONLY_NOTE: ClassVar[str] = (
-        "an evaporative cooler is priced and not simulated: HiSim has no model of one, so the energy figures, the net present "
+        "an evaporative cooler is priced by the capacity of its cooling point, and without one it has no price. It is not simulated: "
+        "HiSim has no model of one, so the energy figures, the net present "
         "value and the payback leave its effect out"
     )
     #: The note of a simulated unit.

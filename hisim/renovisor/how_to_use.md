@@ -611,7 +611,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
   3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
-  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`. So are they when
+  unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
   a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
@@ -623,8 +623,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A
-  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
-  simulated. The occupants of a house with a
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is not simulated; it is priced by the capacity
+  of its cooling point, and without one it has no price. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for

@@ -15,7 +15,6 @@ components happen to live in the same building:
 |---|---|
 | Collection (`KpiPreparation.kpi_collection_dict_unsorted`) | `building -> key -> entry dict` |
 | Tag-sorted collection, `all_kpis.json`, webtool JSON | `building -> tag -> key -> entry dict` |
-| Report table (`return_table_for_report`) | one row per `building`, `key` |
 | Golden references (`scripts/golden_kpis.py::flatten`) | `building.tag.key` -> value, no unit, no source |
 
 Since #653 the `key` is the bare entry name while exactly one component of the building emits it,

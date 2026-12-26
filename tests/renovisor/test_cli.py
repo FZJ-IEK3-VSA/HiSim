@@ -28,8 +28,6 @@ from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
 from hisim.renovisor.simulation import SimulationParameters
 from hisim.simulator import ProgressEvent, SimulationProgress
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
 
 class SilentRunner:
     """A simulation that does nothing, so the output collection can be tested in milliseconds."""
@@ -102,7 +100,6 @@ def calculation(request: Path, out: Path, runner: Any = None) -> Calculation:
     return Calculation(
         request_path=request,
         output_directory=out,
-        base_files_directory=BASE_FILES,
         simulation_runner=runner or SilentRunner(),
     )
 
@@ -210,7 +207,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=out,
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )
@@ -247,7 +243,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=tmp_path / "out",
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )
@@ -278,6 +273,18 @@ class TestExitTwo:
         problems = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
         assert problems[0]["path"] == "home_inventory.already_performed_measures.heating_system.type_of_system"
         assert problems[0]["code"] == "enum.unknown"
+
+    def test_a_tabula_row_with_an_unclear_roof_is_exit_two_naming_the_row(self, tmp_path: Path, row_with_unclear_roof: str) -> None:
+        """HiSim cannot build a house whose row does not say how its roof lies; the request says so instead of crashing."""
+        out = tmp_path / "out"
+
+        assert calculation(write_request(tmp_path / "request.json"), out).run() == ExitCode.REQUEST_INVALID
+
+        assert {path.name for path in out.iterdir()} == {Outputs.PROBLEMS}
+        [problem] = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
+        assert (problem["path"], problem["code"]) == ("home_inventory.building_config.general.tabula_building_type", "tabula.unresolvable")
+        assert problem["message"].startswith(f"TABULA building {row_with_unclear_roof}: the tilt of its roof is unknown.")
+        assert "Code_RoofType is 'UC'" in problem["message"]
 
     @pytest.mark.parametrize(
         "applicant, path", [(None, "applicant"), ({"household_size": 2}, "applicant.main_residence")]

@@ -180,8 +180,8 @@ While its controller runs it in space heating, from the return `T_ret` it reads,
    nothing, and the machine, which its controller holds on, runs at its minimum output (step 2).
 2. **Compressor power**: `P = min(max(P_req, P_min), P_cmax)` with `P_cmax = min(P_cap(T_source, T_out), m_nom · c ·
    (T_max,out − T_ret))`, the smaller of the capacity at the outlet and what the flow carries up to the compressor's
-   maximal outlet (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`, today hplib's COP-1 line; the configured
-   limit once hisim-heat-pump-outlet-limit-2vq7 exists). `BackupHeatingRod.heating` already does this clamp for a
+   maximal outlet (the heat pump's setting `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by
+   default). `BackupHeatingRod.heating` already does this clamp for a
    required outlet at a flow; the only change is the required outlet, now `T_set` itself (at least the outlet the
    minimum output gives) instead of the capped 5 K lift. Its case (1), the rod filling the gap between the request
    and the capacity, is a demand rule and does not fit a control target: a cold return after a hot-water charge

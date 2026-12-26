@@ -47,6 +47,15 @@ def test_which_commits_keep_the_checks_before_them(message: str, counts: bool) -
     assert bool(_filled_in({"new": (message, "old", []), "old": ("x", "older", _checks())})) is counts
 
 
+def test_the_pants_results_from_before_changed_build_files_do_not_count() -> None:
+    """Both sides changed ``tests/BUILD``; the rest of the CI does not read it. A later merge without such a file changes nothing about that."""
+    again, plain = (f"Merge main into the pull request{CarriedChecks.ending(True, pants_again)}" for pants_again in (True, False))
+    old: Tuple[str, str, List[Dict[str, Any]]] = ("x", "older", _checks())
+    assert again.endswith("Pants has to run again [skip ci]")
+    assert _filled_in({"new": (again, "old", []), "old": old}) == ["SUCCESS"] * len(CI_WORKFLOWS)
+    assert _filled_in({"new": (plain, "merge", []), "merge": (again, "old", []), "old": old}) == ["SUCCESS"] * len(CI_WORKFLOWS)
+
+
 def test_the_checks_before_ten_merges_count() -> None:
     """The one below changed ten times while only Pants had to run here. A run the label started and skipped says nothing."""
     names = ["new", *(f"merge-{number}" for number in range(9)), "old"]

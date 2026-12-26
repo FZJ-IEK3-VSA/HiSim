@@ -166,4 +166,6 @@ the translator's own build rather than a user's request.
 #: house before it. The simulation and the price use the same size.
 #: ``7.8.0`` the occupants also open the windows in the heating season when it is too warm inside and cooler outside. In a
 #: house with an air conditioner they keep them shut outside the heating season only.
-TRANSLATOR_VERSION: str = "7.8.0"
+#: ``7.9.0`` in a house without an air conditioner the occupants also open the windows when the cooling set point is 22 °C or
+#: lower, the temperature they air down to; before, they never opened them there.
+TRANSLATOR_VERSION: str = "7.9.0"

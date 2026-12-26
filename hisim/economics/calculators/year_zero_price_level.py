@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, Dict, FrozenSet, Mapping, Sequence, Set, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, carrier_escalation_rate, escalation_factor, resolve_feed_in_escalation_rate
 from hisim.economics.carriers import revenue_subject
@@ -19,7 +20,6 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import BenefitKind
 from hisim.economics.tariffs import TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass

@@ -20,25 +20,14 @@ import copy
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Mapping, Tuple
+from typing import Any, ClassVar, Mapping, Tuple
 
 import pytest
 import yaml
 
 from hisim.components.building.config import BuildingConfig
 from hisim.components.weather.config import WeatherConfig
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    ConfigSizingError,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingError,
-    SizingFactEngine,
-    sized_field,
-)
+from hisim.config import ComponentID, ConfigBase, ConfigSizingError, FactContribution, Sizable, Size, SizingContext, SizingError, SizingFactEngine, sized_field
 from hisim.energy_system.audit import AuditWriter, build_audit, write_audit
 from hisim.energy_system.executor import BuiltEnergySystem, build_energy_system, run_energy_system
 from hisim.energy_system.loader import dump_energy_system
@@ -135,7 +124,7 @@ def _build_renovisor_system(document: Mapping[str, Any], tmp_path: Path, stem: s
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    translated = Translator(ENERGY_SYSTEMS_DIR, whitelist).translate(request, applied)
+    translated = Translator(whitelist).translate(request, applied)
     es_path = tmp_path / f"{stem}.energy_system.yaml"
     es_path.write_text(dump_energy_system(translated.model), encoding="utf-8")
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)

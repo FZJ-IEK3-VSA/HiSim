@@ -14,6 +14,9 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.calculators.energy import build_energy_flows, priced_contract
 from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate
@@ -23,16 +26,13 @@ from hisim.economics.catalog_entries import Co2PricePath
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 

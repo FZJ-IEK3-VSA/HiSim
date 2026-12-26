@@ -14,6 +14,10 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import TenancyFact
 from hisim.economics.bridge import EconomicContext, _merge_context
 from hisim.economics.calculators.contract_terms import ContractTerm, ContractTermRecords
@@ -21,10 +25,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry
 from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
 from hisim.economics.sources import Authorship, EvidenceStatement
@@ -42,7 +43,6 @@ from hisim.economics.tariffs import (
     load_tariff_contract,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 

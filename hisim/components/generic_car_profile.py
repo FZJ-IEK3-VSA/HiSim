@@ -22,7 +22,7 @@ result and the car's name; the two minute series travel as payload that is not h
 with another seed or read by an edited reader has another key, and so its cars' series do.
 
 **The layering rule.** This module may import pandas, numpy, the LPG time conversion and the cache-key
-module; it may not import the component base class, the simulator or a repository
+module; it may not import the component base class or the simulator
 (:class:`hisim.caching.keys.ProducerLayering`, checked by ``tests/test_car_profile_producer.py``). The step
 that asks for the series and the component that publishes them are :mod:`hisim.components.car_driving`.
 """

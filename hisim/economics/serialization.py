@@ -16,16 +16,18 @@ import json
 import os
 from typing import Any, Dict, Optional
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.provenance import StatedProvenance
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
-from hisim.contracts.provenance import StatedProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import (
     AnnualEnergyQuantities,
@@ -53,9 +55,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.tariffs import TariffContract, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 
 
 class SerializationFileNames:
@@ -469,8 +469,8 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
 def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> EvaluationInputs:
     """Deserialize `EvaluationInputs`; only `simulation_year` and `simulated_period_fraction` are required.
 
-    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands, the
-    parity pass, and tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
+    tests with hand-written input files. Other fields fall back to their dataclass defaults.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.

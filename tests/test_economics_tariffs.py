@@ -20,6 +20,7 @@ contracts.
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.tariffs import (
@@ -36,7 +37,6 @@ from hisim.economics.tariffs import (
     validate_billing_interval,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

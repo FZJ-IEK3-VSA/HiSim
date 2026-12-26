@@ -20,6 +20,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
@@ -29,7 +30,6 @@ from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
 from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.energy_ports import EnergyPortWiringError, InputPortPairs
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.results import EnergyBalanceError
 from hisim.setup_rules.subjects import BuiltSystem
 from tests import functions_for_testing as fft
@@ -668,7 +668,8 @@ def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -
 def test_a_run_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
     """No port anywhere: not an error; the report's verdict is nothing_declared."""
     balance_report = report([("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0])], extra_components=["Weather"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold a component that declares no port
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())
@@ -778,7 +779,9 @@ def test_the_sankey_files_are_written_into_the_result_directory(tmp_path: Path) 
 
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
     assert list(written) == ["overall", "electricity", "space_heating_heat"]
-    assert not (tmp_path / "energy_sankeys" / "overall.html").exists() and all((tmp_path / "energy_sankeys" / f"{n}.html").stat().st_size > 0 for n in ("electricity", "space_heating_heat"))
+    assert not (tmp_path / "energy_sankeys" / "overall.html").exists() and all(
+        (tmp_path / "energy_sankeys" / f"{n}.html").stat().st_size > 0 for n in ("electricity", "space_heating_heat")
+    )
     assert (tmp_path / "energy_sankeys" / "plotly.min.js").exists()
 
 
@@ -921,7 +924,8 @@ def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: P
         "Building": [wired_input("HeatFromTank", "Tank", "HeatOut")],
     }
     balance_report = report(columns, inputs=inputs, extra_components=["Building"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold a component that declares no port
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())
@@ -1421,7 +1425,8 @@ def test_a_meter_that_publishes_other_than_it_reads_is_reported_while_a_componen
 ) -> None:
     """With the occupancy undeclared, the meter may read flows no port declares: the gap is reported, not failed."""
     balance_report = house(metered_import_watt=(4000.0, 0.0, 0.0), extra_components=["Occupancy"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold a component that declares no port
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     (entry,) = json.loads(report_path.read_text())["meters"]
@@ -1476,7 +1481,8 @@ def test_a_bought_carrier_port_no_meter_reads_is_unmetered_reported_then_failing
     """
     balance_report = boiler(metered=False, extra_components=["Occupancy"])
     assert flows(balance_report.sankeys()["overall"])[("natural gas supply", "Boiler")] == pytest.approx(1.0)
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold a component that declares no port
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())

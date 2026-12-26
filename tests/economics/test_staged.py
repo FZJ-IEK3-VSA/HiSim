@@ -19,6 +19,8 @@ from typing import Dict, List, Optional, Tuple
 import pytest
 
 from hisim import log
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
@@ -26,13 +28,11 @@ from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_y
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import EchoOrigin, ParameterKeys, PlanYearBounds, StagedParameters
 from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import Actor, CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.write_guard import CalculationDirectories, WriteGuard
 from tests.economics.synthetic_stages import (
@@ -787,8 +787,8 @@ class TestAReplacedBufferIsBoughtWhole:
             self._stage(self.NEW_SIZE, True, 0, "stage 1"),
             self._stage(self.NEW_SIZE, True, 4, "stage 2"),
         )
-        # pylint: disable=protected-access
-        assert not StagedEvaluator(database)._charged_subjects(stages, 2)
+        # pylint: disable=protected-access,use-implicit-booleaness-not-comparison
+        assert StagedEvaluator(database)._charged_subjects(stages, 2) == {}
 
     def test_the_plan_books_the_new_vessel_at_its_price_and_no_credit_for_the_old_one(self, database, parameters):
         """The whole new price in the stage's year, and no anyway credit (full-cost method, hisim-ryw1).

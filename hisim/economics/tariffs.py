@@ -20,13 +20,13 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDataError, SourceRegistry
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 # =========================================================================== data
 # Contract data, the §8.2 schema and catalog loading; this half knows nothing about bills. `TariffContract`'s

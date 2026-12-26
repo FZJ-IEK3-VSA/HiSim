@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import pytest
 import yaml
@@ -15,9 +16,12 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.staged import Stage, StagedEvaluator
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
+from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
-from hisim.economics.staged_record import MainSubjectError, MainSubjectRule, MainSubjectRuleKind
+from hisim.economics.staged_parameters import StagedParameters, StatedQuote
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -32,11 +36,13 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.cost_origins import PvCostBand
-from hisim.renovisor.economics import MainSubjects, RealizedTwin
+from hisim.renovisor.economics import EconomicContextBuilder, MainSubjects, RealizedTwin
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiDocument, KpiSources
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.pv_arrays import ArrayWork, PvInstallation
 from hisim.renovisor.request import Problem, ProblemCode, Request, RequestError
+from hisim.renovisor.roles import WriteOrigin
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.vocabulary import ReportStatus
 from tests.economics.synthetic_stages import brownfield_perspective
@@ -184,19 +190,33 @@ class TestTheRecordsOfARequest:
         """They are an array of their own, on the building and in the plan."""
         assert not self.problems_of(Roof.document([Roof.SOUTH, Roof.UNKNOWN], [Roof.UNKNOWN, Roof.SOUTH]))
 
-    @pytest.mark.parametrize("azimuth_in_degree, is_refused", [(0.00001, True), (0.0001, False), (0, False)])
-    def test_an_angle_the_name_of_an_array_cannot_hold_is_refused(self, azimuth_in_degree: float, is_refused: bool) -> None:
+    @pytest.mark.parametrize("field", ["azimuth_in_degree", "tilt_in_degree"])
+    @pytest.mark.parametrize("angle_in_degree, is_refused", [(0.00001, True), (0.0001, False), (0, False)])
+    def test_an_angle_the_name_of_an_array_cannot_hold_is_refused(self, field: str, angle_in_degree: float, is_refused: bool) -> None:
         """Python writes 0.00001 as 1e-05, which no name can hold: the request is refused at the angle."""
-        document = Roof.document([], [{**Roof.NORTH, "azimuth_in_degree": azimuth_in_degree}])
-        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][3]["azimuth_in_degree"] = azimuth_in_degree
+        document = Roof.document([], [{**Roof.NORTH, field: angle_in_degree}])
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][3][field] = angle_in_degree
 
         problems = self.problems_of(document)
 
         assert [(problem.path, problem.code) for problem in problems] == (
-            [(f"{self.PATHS[1]}[0].azimuth_in_degree", ProblemCode.RANGE_EXCEEDED)] if is_refused else []
+            [(f"{self.PATHS[1]}[0].{field}", ProblemCode.RANGE_EXCEEDED)] if is_refused else []
         )
         if not is_refused:
             assert translate(document)
+
+    @pytest.mark.parametrize("building", [[], [Roof.SOUTH]], ids=["no modules yet", "modules on the face"])
+    @pytest.mark.parametrize("field, codes", [
+        ("azimuth_in_degree", {ProblemCode.RANGE_EXCEEDED, ProblemCode.INVENTORY_CONTRADICTION}),
+        ("used_area_in_percent", {ProblemCode.RANGE_EXCEEDED}),
+        ("power_in_watt", {ProblemCode.RANGE_EXCEEDED}),
+    ])
+    def test_a_number_too_large_to_calculate_with_is_refused(self, building: List[Dict[str, Any]], field: str, codes: Set[ProblemCode]) -> None:
+        """JSON holds an integer of 400 digits, which no float does: the request is refused at the record, and the check does not break off."""
+        problems = self.problems_of(Roof.document(building, [{**Roof.SOUTH, field: 10**400}]))
+
+        assert {problem.code for problem in problems} == codes
+        assert all(problem.path.startswith(f"{self.PATHS[1]}[0]") for problem in problems)
 
 
 @pytest.mark.base
@@ -227,6 +247,50 @@ class TestTheTranslation:
         assert "which replaces them" in str(lines[0]) and "which takes them down" in str(lines[2])
         written = report.write_entry("imports.pv.instances.azimuth_180_tilt_30_renewed.power_in_watt")
         assert written is not None and written.value == 4000.0
+
+    def test_the_power_of_an_extension_names_the_plans_record_and_the_kept_ones(self) -> None:
+        """2,500 W are the planned 5,500 W less the 3,000 W on the face, so both records are its sources."""
+        report = Roof.translated([Roof.SOUTH], [{**Roof.SOUTH, "used_area_in_percent": 50, "power_in_watt": 5500}]).report
+        written = report.write_entry("imports.pv.instances.azimuth_180_tilt_30_extension.power_in_watt")
+
+        assert written is not None and (written.value, written.origin) == (2500.0, WriteOrigin.REQUEST_CONVERTED)
+        assert written.sources == {
+            "package.measures[id=photovoltaic_system].options.faces[0].power_in_watt": 5500,
+            "home_inventory.already_performed_measures.photovoltaic_system.faces[0].power_in_watt": 3000,
+        }
+
+    @pytest.mark.parametrize("plan", [[{**Roof.WEST, "installation_year": 2026}], [{**Roof.SOUTH, "installation_year": 2026}]], ids=["new", "replaced"])
+    def test_the_year_of_a_bought_array_is_the_plans(self, plan: List[Dict[str, Any]]) -> None:
+        """The year a plan's record states is not written: an array is bought in the year of its stage."""
+        instances = Roof.translated([Roof.SOUTH], plan).model.imports["pv"].instances
+
+        assert instances is not None and [instance.installation_year for instance in instances.values()] == [None]
+
+    @pytest.mark.parametrize("arrays, collector, target", [
+        ([Roof.UNKNOWN], None, "imports.pv.instances.pv_system.tilt_in_degree"),
+        ([Roof.UNKNOWN, Roof.SOUTH], None, "imports.pv.instances.pv_system.tilt_in_degree"),
+        ([Roof.SOUTH], None, None),
+        ([Roof.SOUTH], {}, "imports.solar.parameters.tilt_in_degree"),
+        ([], {"faces": [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 10}]}, None),
+        ([], None, None),
+    ])
+    def test_the_roofs_shape_names_the_tilt_it_sets(self, arrays: List[Dict[str, Any]], collector: Any, target: Optional[str]) -> None:
+        """Only an array or a collector whose face is unknown takes the shape's tilt; with none of them the line names no target."""
+        document = Roof.document(arrays)
+        if collector is not None:
+            document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = collector
+        report = translate(document).report
+        line, written = report.line(InventoryPaths.ROOF_SHAPE), None if target is None else report.write_entry(target)
+
+        assert line is not None and (line.status, line.target) == (ReportStatus.USED, target)
+        assert ("nothing on this roof does" in str(line.note)) == (target is None)
+        assert target is None or (written is not None and InventoryPaths.ROOF_SHAPE in written.sources)
+
+    def test_the_roofs_shape_names_the_tilt_of_an_array_only_the_plan_has(self) -> None:
+        """The building has no solar panels and the plan's record names no face, so its array takes the shape's tilt."""
+        line = Roof.translated([], [Roof.UNKNOWN]).report.line(InventoryPaths.ROOF_SHAPE)
+
+        assert line is not None and line.target == "imports.pv.instances.pv_system.tilt_in_degree"
 
     def test_an_extension_too_small_for_an_array_is_refused(self) -> None:
         """100 W more is half a module: the request is wrong, and no price or simulation of it would be right."""
@@ -269,6 +333,33 @@ class TestTheEconomicContext:
         line = translated.report.line("economic_context.existing_assets.pv-azimuth_270_tilt_30-PVSystem")
         assert line is not None and line.note == SolarArrayCosts.TAKEN_DOWN_NOTE
 
+    def test_an_installation_of_unstated_size_that_is_taken_down_says_both(self) -> None:
+        """Its line tells how the size was found and that the plan takes the array down."""
+        document = Roof.document([], [Roof.SOUTH])
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {}
+
+        line = translate(document).report.line("economic_context.existing_assets.pv-pv_system-PVSystem")
+
+        assert line is not None and line.note == f"{EconomicContextBuilder.DEVICE_SIZE_NOTE}; {SolarArrayCosts.TAKEN_DOWN_NOTE}"
+
+    def test_a_register_entry_names_the_record_its_year_comes_from(self) -> None:
+        """Two dated records of the building give two entries, each with the request pointer of its own record's year."""
+        register = self.register(Roof.translated([Roof.SOUTH, {**Roof.EAST, "installation_year": 2012}]))
+
+        years = "/home_inventory/already_performed_measures/photovoltaic_system/faces/{index}/installation_year"
+        assert [(asset.installation_year, asset.installation_year_request_pointer) for asset in register] == [
+            (2012, years.format(index=1)), (2017, years.format(index=0)),
+        ]
+
+    def test_the_array_a_plan_extends_stays_registered_as_itself(self) -> None:
+        """The extension stands beside it and replaces nothing, so the kept modules are not written off."""
+        translated = Roof.translated([Roof.SOUTH], [{**Roof.SOUTH, "used_area_in_percent": 50, "power_in_watt": 5500}])
+
+        assert [(asset.subject, asset.size, asset.replaced_by_asset_classes) for asset in self.register(translated)] == [
+            ("pv-azimuth_180_tilt_30-PVSystem", 3.0, []),
+        ]
+        assert translated.report.to_json()["replaces_subjects"]["pv-azimuth_180_tilt_30_extension-PVSystem"] == []
+
     def test_the_price_block_prices_every_bought_array_by_its_power_and_no_kept_one(self) -> None:
         """1,000 to 1,400 EUR per kWp on 2.5 kW is 2,500 to 3,500 EUR; an extension belongs to the array it enlarges."""
         translated = Roof.translated(
@@ -284,6 +375,10 @@ class TestTheEconomicContext:
             "pv-azimuth_180_tilt_30_extension-PVSystem": (2500.0, 3000.0, 3500.0), "pv-azimuth_0_tilt_32_5-PVSystem": (1500.0, 1800.0, 2100.0),
         }
         assert {subject for subject, override in overrides.items() if override.own_register_entry} == {"pv-azimuth_180_tilt_30_extension-PVSystem"}
+        origin = StatedProvenance(ParameterOrigin.REQUEST, source_text=Roof.BAND["source"], request_pointer="/package/measures/0/cost")
+        assert {(override.price_origin, override.price_source) for override in overrides.values()} == {
+            (origin, f"the request's measures[photovoltaic_system].cost block, over {power_in_kilowatt} kWp") for power_in_kilowatt in ("2.5", "1.5")
+        }
         line = translated.report.line("package.measures[0].cost")
         assert line is not None and line.status is ReportStatus.USED
 
@@ -302,6 +397,17 @@ class TestTheEconomicContext:
         assert {subject for subject, measure in report["subjects"].items() if measure == "photovoltaic_system"} == {
             "pv-azimuth_180_tilt_30_renewed-PVSystem", "pv-azimuth_270_tilt_30-PVSystem",
         }
+        assert {subject: names for subject, names in report["replaces_subjects"].items() if subject.startswith("pv-")} == {
+            "pv-azimuth_180_tilt_30_renewed-PVSystem": ["pv-azimuth_180_tilt_30-PVSystem"], "pv-azimuth_270_tilt_30-PVSystem": [],
+        }
+
+    def test_an_extension_is_bought_beside_the_array_it_enlarges_without_a_stated_price_too(self) -> None:
+        """The database prices it, and the register entry of the kept array is still not its own."""
+        overrides = self.context(
+            Roof.translated([Roof.SOUTH], [{**Roof.SOUTH, "used_area_in_percent": 50, "power_in_watt": 5500}])
+        ).subject_cost_overrides
+
+        assert overrides == {"pv-azimuth_180_tilt_30_extension-PVSystem": SubjectCostOverride(own_register_entry=True)}
 
     def test_a_band_without_a_source_is_refused(self) -> None:
         """A price nobody can trace is no price."""
@@ -337,6 +443,18 @@ class StagedArrays:
         arrays = [asset for asset in context.existing_assets.assets if asset.asset_class is ComponentType.PV]
         _merge_context(inputs, EconomicContext(existing_assets=ExistingAssetRegister(arrays), subject_cost_overrides=context.subject_cost_overrides))
         return Stage(inputs=inputs, from_year=2 * index, label=f"stage {index}", measures=("photovoltaic_system",) if index else ())
+
+    @staticmethod
+    def mapping(stages: Sequence[Stage]) -> StageMapping:
+        """Return what the stages' records say about the arrays: every array of a stage belongs to the measure."""
+        measure = "photovoltaic_system"
+        catalogue = StageCatalogue((measure,), (), {measure: MainSubjects.rules()[measure]})
+        records = [
+            EconomicsStageRecord(stage.measures, {facts.subject: measure for facts in stage.inputs.cost_facts}, (), (), {}, {}, (), catalogue)
+            for stage in stages
+        ]
+        subjects: Dict[str, Optional[str]] = {subject: measure for record in records for subject in record.subjects}
+        return StageMapping(subjects, [], [], {}, {}, catalogue, records)
 
     @classmethod
     def purchases_in_euro(cls, building: Sequence[Mapping[str, Any]], plans: Sequence[Sequence[Mapping[str, Any]]]) -> Dict[str, float]:
@@ -409,6 +527,27 @@ class TestAReadersQuote:
         )
         assert MainSubjectRule.from_json(rule.to_json(), "rule") == rule
 
+    def test_a_quote_for_a_later_stage_prices_the_array_of_that_stage(self) -> None:
+        """The south array of stage 1 is still on the roof in stage 2, and the quote for stage 2 passes over it to the east one."""
+        stages = [StagedArrays.stage(Roof.translated([], plan), index) for index, plan in enumerate((None, [Roof.SOUTH], [Roof.SOUTH, Roof.EAST]))]
+        east, south = "pv-azimuth_90_tilt_30-PVSystem", "pv-azimuth_180_tilt_30-PVSystem"
+        parsed = StagedParameters(None, investment_overrides=(StatedQuote(2, "photovoltaic_system", 5000.0, "a quote"),))
+        stages[1] = replace(stages[1], measures=())  # a quote is taken for the stage that begins the measure, here stage 2
+
+        (quote,) = StagedCli.investment_overrides(parsed, stages, StagedArrays.mapping(stages))
+
+        assert (quote.main_subject, quote.other_subjects) == (east, (south,))
+
+    def test_a_quote_for_a_stage_that_keeps_every_array_is_refused_as_a_wrong_parameter(self) -> None:
+        """The plan restates the building's array and buys none: the reader is told so, and it is no fault of the translator."""
+        stages = [StagedArrays.stage(Roof.translated([Roof.SOUTH], plan), index) for index, plan in enumerate((None, [Roof.SOUTH]))]
+        parsed = StagedParameters(None, investment_overrides=(StatedQuote(1, "photovoltaic_system", 5000.0, "a quote"),))
+
+        with pytest.raises(StagedEvaluationError) as refused:
+            StagedCli.investment_overrides(parsed, stages, StagedArrays.mapping(stages))
+
+        assert ["buys nothing for 'photovoltaic_system'" in problem["message"] for problem in refused.value.problems] == [True]
+
     def test_a_measure_that_buys_one_unit_still_refuses_two(self) -> None:
         """Two heat pumps in one stage are a mistake of the translator, not a choice."""
         rule = MainSubjectRule(MainSubjectRuleKind.ASSET_CLASS, frozenset({ComponentType.PV}))
@@ -471,6 +610,10 @@ class TestTheIrishSolarGrant:
     def test_an_array_the_house_keeps_takes_no_part_of_the_grant(self) -> None:
         """Beside a kept array of 3 kWp, a new one of 2 kWp gets its full 1,400 EUR."""
         assert self.grants_in_euro([2.0], kept_size_in_kwp=3.0) == {"new_0": pytest.approx(1400.0)}
+
+    def test_an_array_of_size_zero_gets_nothing(self) -> None:
+        """The engine takes an array of 0 kWp as not installed, so it has no part of a grant to divide."""
+        assert not any(self.grants_in_euro([0.0]).values())
 
     def test_a_quote_for_both_arrays_keeps_the_whole_grant(self) -> None:
         """The first array carries the quote of 9,000 EUR and the second costs nothing, so the first gets all 1,800 EUR."""

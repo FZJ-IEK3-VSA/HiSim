@@ -250,3 +250,16 @@ def test_worked_examples_runs_in_the_prebuilt_test_image_without_installs() -> N
     steps = job["steps"]
     assert not any(str(step.get("uses", "")).startswith("actions/setup-python") for step in steps)
     assert "pip install" not in "\n".join(_job_run_commands(job))
+
+
+def test_every_workflow_with_a_job_in_the_test_image_may_download_it() -> None:
+    """Catches a job in the image in a workflow without ``packages: read``, which ends with "Docker pull failed"."""
+    workflows = [_load_workflow(path.name) for path in sorted((REPOSITORY_ROOT / ".github" / "workflows").glob("*.yml"))]
+    in_the_image = [
+        (job.get("permissions", workflow.get("permissions", {})), name)
+        for workflow in workflows
+        for name, job in workflow["jobs"].items()
+        if isinstance(job.get("container"), dict) and "hisim-test" in job["container"]["image"]
+    ]
+    assert len(in_the_image) > 5, "the jobs in the image are found"
+    assert not [name for permissions, name in in_the_image if permissions.get("packages") not in ("read", "write")]

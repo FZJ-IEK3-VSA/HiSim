@@ -7,7 +7,6 @@
 """
 
 import copy
-from pathlib import Path
 from typing import Any, Dict, List, Mapping
 
 import pytest
@@ -18,12 +17,11 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.emitters import DesignDay, EmitterOrigin, EmitterRating
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import BaseFiles, TranslatedSystem, Translator
+from hisim.renovisor.translate import TranslatedSystem, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 pytestmark = pytest.mark.base
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 HEAT_PUMP = "heating-HeatPump"
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 
@@ -33,7 +31,7 @@ def _translate(document: Mapping[str, Any]) -> TranslatedSystem:
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def _mockup(measures: List[Dict[str, Any]], country: str = "IE") -> Dict[str, Any]:
@@ -163,7 +161,7 @@ class TestFloorHeatingAndBaselineAssetSizing:
         do_nothing = _translate(base_doc)
         emitter_only = _translate(emitter_only_doc)
 
-        component = BaseFiles.generator_component(emitter_only.base_file_name)
+        component = emitter_only.names.generator
         plan_hp = _realized(emitter_only)[component]
         assert plan_hp.flow_temperature_in_celsius == pytest.approx(35.0, abs=0.05)
         assert plan_hp.set_thermal_output_power_in_watt == pytest.approx(14000.0)

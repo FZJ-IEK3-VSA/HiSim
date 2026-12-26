@@ -190,10 +190,10 @@ def test_two_runs_in_one_process_each_carry_their_own_name_and_description(
 
     This is the failure the move off the process-global repository was made for: one dictionary
     held one scenario name for the whole program, so a caller building two systems — a parameter
-    study, a test session, the web tool — published the second under the first one's name. The
-    two systems here are the same mockup under two names, which is the sharpest form of the
-    question: nothing but the metadata differs, so nothing but the metadata can explain a
-    difference in what the two transfer objects carry.
+    study, a test session — published the second under the first one's name. The two
+    systems here are the same mockup under two names, which is the sharpest form of the question:
+    nothing but the metadata differs, so nothing but the metadata can explain a difference in what the
+    two transfer objects carry.
     """
     model = parse_energy_system(Fixtures.MINIMAL)
     names = [

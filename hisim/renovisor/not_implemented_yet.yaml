@@ -52,12 +52,12 @@
   note: "Not used yet: the generators are sized from HiSim's own heating load of the building."
   tracked: hisim-route-e-inventory-targets-6c1e
 
-# Read only through the face records that name a face (contract a2dc2f4): the orienting record's
-# face gives the azimuth and tilt, a collector record's face the area its share is taken of
-# (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
+# Read only through the face records that name a face (contract a2dc2f4): the face of every solar array
+# and of the largest collector record gives the azimuth and tilt, a collector record's face the area its
+# share is taken of (translate._report_roof_face, _report_face_areas). A face's shading, and every face no
 # simulated record reads, has no target.
 - path: home_inventory.building_config.envelope_details.roof.faces
-  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area. Its shading is not used: every PV array loses the same 14 % before its inverter, 3 % of it for shading, and a collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
+  note: "Not used: a roof face is read only where a solar array's record or the largest collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area. Its shading is not used: every PV array loses the same 14 % before its inverter, 3 % of it for shading, and a collector is simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
   tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm
@@ -122,9 +122,12 @@
   deliberate: A past assessment carries neither a cost nor an energy flow.
 
 # The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
-# control as an addition, so the kind in place is not read.
+# control as an addition. The kind in place is read for one thing: an energy management system spares the measure
+# optimize_behaviour_for_self_consumption_of_pv the purchase of one.
 - path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
-  note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
+  note: >-
+    The heating control in place is not simulated and not priced; the simulated energy system carries its own. An energy
+    management system in place saves the purchase of one for the use of surplus solar power.
   tracked: hisim-renovisor-translator-epc.4
 
 # The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The
@@ -215,7 +218,9 @@
 # Decision D-C (challenges.md): the image ships the precomputed CHR01 couple; hisim-renovisor-translator-epc.6 puts the
 # LoadProfileGenerator in it and takes residents, appliances and cars off this list.
 - path: home_inventory.occupancy_config.residents_count
-  note: Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image.
+  note: >-
+    Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image. Only the size of an air
+    conditioner without a cooling point follows the stated number of residents, who warm the house it is sized for.
   tracked: hisim-renovisor-translator-epc.6
 
 - path: home_inventory.occupancy_config.residents_type
@@ -281,12 +286,14 @@
   tracked: hisim-9mma
 
 # A measure's `cost` block prices the cost subject of an insulation measure, a window or door replacement,
-# air sealing, foundation insulation and, in euro per kWp, the solar arrays (EconomicContextBuilder.PRICED_FROM_REQUEST).
+# air sealing, foundation insulation, a facade surface, a roof covering, window shading, thermal window covers and,
+# in euro per kWp, the solar arrays (EconomicContextBuilder.PRICED_FROM_REQUEST).
 # On every other measure it is accepted and not read. The report line sits at the block's own
 # `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
 - path: package.measures[].cost
   note: HiSim prices this measure from its cost database; a request's cost block is used only for insulation,
-    windows, doors, air sealing and solar panels so far.
+    windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar
+    panels so far.
   tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------
@@ -361,7 +368,7 @@
   deliberate: The catalogue states the two rated outputs for the heat pump kinds only; every other generator states
     power_in_watt, which is read.
 
-# The district-heating and electric-heating twins carry no space-heating buffer (translate.py BaseFiles).
+# A house with district or electric heating has no space-heating buffer (composer.py, GeneratorBlueprints).
 - measure: heating_system.storage_volume_in_liter
   when: heating.type_of_system in [district_heating, electric_heating]
   note: No space-heating buffer store beside district heating or direct electric heating in HiSim yet; the
@@ -503,7 +510,7 @@
 # buys new modules.
 - measure: photovoltaic_system.faces.used_area_in_percent
   note: Not simulated; the record's power_in_watt sizes the array, not its share of the face. The building's record and the plan's are compared by it, to decide whether the array is kept, extended or bought anew.
-  deliberate: The stated peak power is what the simulation needs; the share only checks it against the face's area, which the backend's contract validation does.
+  deliberate: The stated peak power is what the simulation needs; the backend's contract validation checks the share against the face's area, and the translator only compares it between the building's record and the plan's.
 
 - measure: photovoltaic_system.faces.remaining_performance_in_percent
   note: Not simulated; the array works at its full rated performance. The building's record and the plan's are compared by it, to decide whether the array is kept or bought anew.
@@ -527,11 +534,6 @@
 - measure: battery_system.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
-
-- measure: solar_thermal_system
-  when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
-  note: No recorded solar-thermal wiring for this generator; the collector is left out.
-  tracked: hisim-component-physics-4g9.7
 
 # The house path's twin, for the measure's own option (hisim-l56w).
 - measure: solar_thermal_system.supplies=dhw_and_space_heating
@@ -641,12 +643,9 @@
 # --- Ventilation, controls, appliances, behaviour
 
 - measure: optimize_behaviour_for_self_consumption_of_pv
-  note: No EMS-without-battery option in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.3
-
-- measure: temperature_setpoints.cooling_setpoint_in_celsius
-  note: No cooling in the recorded base files; the cooling setpoint is recorded only.
-  tracked: hisim-route-e-physics-options-2f38
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: A heat pump is all the energy manager can shift, so a house without one is simulated and priced without the measure.
+  tracked: hisim-controllable-lpg-devices-e8e9
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
@@ -660,22 +659,23 @@
   note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
-# dehumidifier, air_conditioners: priced and not simulated.
+# dehumidifier: priced and not simulated.
 - path: home_inventory.already_performed_measures.dehumidifier.type_of_system
   note: Not simulated and not priced; a planned dehumidifier is priced as an addition.
   tracked: hisim-route-e-new-measures-0a81
 
+# air_conditioners: simulated, except an evaporative cooler, which is priced only.
 - measure: air_conditioners.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: air_conditioners.installation_year
-  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  note: The simulation reads no year. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
 - measure: air_conditioners.heating_rating_points
-  note: Not simulated; the price is per kW of cooling.
-  tracked: hisim-renovisor-translator-epc.5
+  note: HiSim simulates no heating with an air conditioner; the price is per kW of cooling.
+  tracked: hisim-air-conditioner-heats-rooms-q4w8
 
 # ventilation_system, diy_sealing_of_air_leaks: priced and not simulated.
 - measure: ventilation_system.condition

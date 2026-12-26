@@ -14,9 +14,10 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "translator": {"version", "commit", "request_schema_version",
                      "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
                      "hisim_commit", "legacy_factors"},
-      "base_file": "household_gas_building_sizer.composed.energy_system.yaml",
+      "base_file": "hydronic_buffer.site.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
+      "writes": [{"field", "value", "origin", "sources": {"<request path>": "<value as sent>"}, "rule"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
@@ -63,8 +64,9 @@ class FieldLine:
             a derived line or an input missing from the contract keeps v1's spelling, the only name it has.
         status: What the translator did with it.
         target: The HiSim component and field it landed on, when it landed on one.
-        value: The value as sent in the request for ``used``, ``approximated`` and
-            ``not_implemented_yet`` lines, and the default value simulated for ``defaulted`` lines.
+        value: The value as sent in the request. Where nothing was sent, the value simulated instead, which a
+            ``defaulted`` line always carries and an ``approximated`` one can. Example: a battery of unstated
+            capacity is ``approximated`` with the 8.1 kWh the translator sized.
         note: The sentence a person reads; for a ``not_implemented_yet`` line it is the
             whitelist entry's note, verbatim and nothing else.
         missing_from_contract: Whether the line is an input the contract does not carry (§5), whose
@@ -134,7 +136,7 @@ class MappingReport:
     MEASURES_FIELD: ClassVar[str] = "measures"
 
     #: The key of the write-provenance table, one entry per written config field, constructor
-    #: argument, or variant selection, sorted by target field name.
+    #: argument or import, sorted by target field name.
     WRITES_FIELD: ClassVar[str] = "writes"
 
     #: The statuses of a measure line the translation acts on. A measure whose line reads
@@ -184,7 +186,7 @@ class MappingReport:
             path: The leaf's dotted path.
             status: What the translator did with it.
             target: The HiSim component and field it reached, when it reached one.
-            value: The value written, which a default always names.
+            value: The value as sent in the request, or the default simulated, which a ``defaulted`` line always names.
             note: The sentence a person reads.
 
         Raises:
@@ -198,7 +200,11 @@ class MappingReport:
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
     def used(self, path: str, target: Optional[str], value: Any = None, note: Optional[str] = None) -> None:
-        """Record a leaf that was written to a HiSim target exactly as the request stated it."""
+        """Record a leaf the translation acted on exactly as the request stated it.
+
+        The target is ``None`` where the leaf decides something but is written nowhere, for example the shape of a roof
+        that carries nothing.
+        """
         self.field(path, ReportStatus.USED, target=target, value=value, note=note)
 
     def approximated(self, path: str, note: str, target: Optional[str] = None, value: Any = None) -> None:
@@ -338,10 +344,6 @@ class MappingReport:
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
-
-    def writes(self) -> Tuple[WriteProvenance, ...]:
-        """Return one :class:`WriteProvenance` per written energy-system field, sorted by field."""
-        return self._writes
 
     def write_entry(self, field: str) -> Optional[WriteProvenance]:
         """Return the write provenance entry for one target field, or ``None``."""

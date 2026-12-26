@@ -252,7 +252,8 @@ the horizon are dropped (hisim-staged-tax-credit-placement-nvz7). A measure HiSi
 (one whose class has no row in the country) becomes priced: one year-0 purchase, never replaced,
 maintained or written down. A stage the plan does not have
 (`parameters.investment_overrides.stage.unknown`), a measure the stage does not carry out or
-only carries over (`….measure_id.not_in_stage`), a costless one (`….measure_id.costless`), an
+only carries over (`….measure_id.not_in_stage`), a costless one, or one that costs
+nothing in the house of that stage (`….measure_id.costless`), an
 id outside the catalogue (`….measure_id.invalid`) and a second quote for one measure of one stage
 (`….duplicate`) are refused, exit 2; a quote whose main subject cannot be determined is exit 3.
 The document echoes the quotes in `parameters.investment_overrides` and says on every `by_subject`

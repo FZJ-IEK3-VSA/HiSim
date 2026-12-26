@@ -1,24 +1,24 @@
 """Configuration dataclass for the Building component.
 
-Holds ``BuildingConfig`` with its named default preset, its TABULA constructor and the sizing
-facts it contributes to every other component of a scenario. The physics behind those facts is
-``BuildingInformation`` in ``information.py``, which the contribution calls. It also declares the building's
-preparation step, whose functions are in ``preparation.py``.
+Holds ``BuildingConfig`` with its named default preset, its TABULA and its explicit constructor and the sizing facts it
+contributes to every other component of a scenario. The physics behind those facts is ``BuildingModelParameters`` in
+``model_parameters.py``, which the contribution calls. It also declares the building's preparation step, whose functions
+are in ``preparation.py``.
 """
 
-# pylint: disable=cyclic-import
-# (the only backward edges are runtime-local imports of Building and BuildingInformation;
-# module import order is acyclic)
-
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
+from hisim.components.building.description import BuildingDescription, require_a_number_in_range
+from hisim.components.building.envelope import EnvelopeRadiationParameters
+from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
+from hisim.components.building.tabula_derivation import HeatCapacityClass, TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, concrete, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
@@ -28,7 +28,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
 
     The law behind the ``technical_room_location`` field of :class:`BuildingConfig`: it reads the row the sibling
     field ``building_code`` names, takes its cellar code (``Code_CellarCond``) and maps it by
-    :attr:`BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
+    :attr:`BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
     ``DE.N.SFH.09.Gen.ReEx.001.002`` (cellar code ``N``, an unheated cellar) gives an unheated space, and
     ``DE.N.SFH.11.Gen.ReEx.001.002`` (``-``, no cellar) the heated zone. The house's own row is the one source HiSim
     has about where its technical room is; a construction year would only guess it.
@@ -41,14 +41,18 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
         The heated zone or an unheated space.
 
     Raises:
-        ValueError: If no TABULA row has the building code, or its cellar code is unknown.
+        ValueError: If the building is explicit and so has no row, no TABULA row has the building code, or its
+            cellar code is unknown.
     """
     del ctx
-    # Imported here because information.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
-
-    cellar_code = BuildingInformation.cellar_code_of(own.value_of("building_code"))
-    return BuildingInformation.technical_room_location_of_cellar_code(cellar_code)
+    building_code = own.value_of("building_code")
+    if building_code is None:
+        raise ValueError(
+            "An explicit building has no TABULA row to derive its technical room from: pin technical_room_location to "
+            "'heated_zone' or 'unheated_space'."
+        )
+    cellar_code = BuildingModelParameters.cellar_code_of(building_code)
+    return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
 
 
 @dataclass_json
@@ -56,8 +60,9 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
 class BuildingConfig(ConfigBase):
     """Configuration of the Building class.
 
-    The named default variant is :meth:`preset_german_single_family_home`, and any other
-    building comes from :meth:`for_tabula_code`. The building is the *source* of the sizing
+    The named default variant is :meth:`preset_german_single_family_home`, any other TABULA
+    building comes from :meth:`for_tabula_code` and an explicit building, stated in full by its
+    ``description``, from :meth:`for_description`. The building is the *source* of the sizing
     facts every other component sizes against (see :attr:`SIZING_CONTRIBUTIONS`) and therefore
     has few sizable fields of its own: the outside design temperature it is computed against, which
     the weather provides, and the technical room's location, which its own TABULA row decides. Its presets are plain concrete
@@ -66,6 +71,10 @@ class BuildingConfig(ConfigBase):
     """
 
     MAIN_CLASS = "hisim.components.building.Building"
+
+    #: How far above the highest heating set temperature of the season the occupants stop airing in the heating season, in K.
+    #: Assumed. At the set temperature itself the heating would replace what the windows let out.
+    AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as
@@ -80,17 +89,25 @@ class BuildingConfig(ConfigBase):
         ),
     )
 
+    #: The fields of the TABULA building specification that adjust the row: set only beside a ``building_code``.
+    TABULA_OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = TabulaBuildingDerivation.OVERRIDE_FIELDS
+
     component_id: ComponentID
-    #: TABULA/EPISCOPE code selecting the archetype, e.g. "DE.N.SFH.05.Gen.ReEx.001.002".
-    building_code: str
-    #: TABULA thermal-mass class, one of "very light" … "very heavy".
-    building_heat_capacity_class: str = "medium"
+    #: TABULA/EPISCOPE code selecting the archetype, e.g. "DE.N.SFH.05.Gen.ReEx.001.002"; ``None`` for an explicit
+    #: building. Exactly one of ``building_code`` and ``description`` is set.
+    building_code: Optional[str] = None
+    #: The building stated in full, an explicit building specification; ``None`` for a TABULA building.
+    description: Optional[BuildingDescription] = None
+    #: TABULA thermal-mass class, one of "very light" … "very heavy"; mandatory with a ``building_code`` and ``None``
+    #: beside a ``description``, which states the thermal capacity and the effective mass area itself.
+    building_heat_capacity_class: Optional[str] = None
     #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
     #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
     initial_internal_temperature_in_celsius: float = 22.0
     #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
     #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. 22 °C is the default initial temperature, an estimate.
+    #: whole step. In the heating season they stop at least 1 K above the highest heating set temperature of the season. 22 °C is the
+    #: default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
@@ -108,18 +125,24 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
-    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
-    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
-    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
-    #: the room for hours, and the cooling would depend on the length of the timestep.
+    #: Whether the occupants open the windows when the room is too warm and the outside is cooler, on every day of the
+    #: year. Off, they never do. In a house with a cooling device they leave the windows shut on the days it may cool,
+    #: outside the heating season. Side by side, the device would hold the room at the temperature above which the
+    #: windows open, so one short step above it would air the room for hours, and the cooling would depend on the length
+    #: of the timestep.
     enable_opening_windows: bool = False
+    #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
+    #: system with ``cooling_enabled``, a reversible air conditioner or heat pump. The connection does not tell, since a
+    #: heat distribution system has the same one with and without cooling. A device that cools with this off and
+    #: ``enable_opening_windows`` on stops the run. An air conditioner beside the heating needs no statement.
+    heating_device_also_cools: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
     #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
     #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
     #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
-    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
-    #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
+    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), the
+    #: windows beside a cooling device and heating-season comfort KPIs still follow ``HeatingSeason``.
     both_set_points_every_step: bool = False
 
     #: Outside design temperature the heating load is computed against, sized from the weather
@@ -140,17 +163,70 @@ class BuildingConfig(ConfigBase):
         note="the TABULA row's cellar code: an unheated cellar gives an unheated space, every other code the heated zone",
     )
 
-    def __post_init__(self) -> None:
-        """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
+    # The four values the absorbed radiation and the sky term of ISO 13790 11.3 compute with, on a TABULA and an explicit
+    # building alike; each is a default a stated value replaces.
+    #: The solar absorptance α of every wall and roof surface that states none, from 0 to 1; 0 switches the absorbed
+    #: radiation off.
+    opaque_solar_absorptance: float = EnvelopeRadiationParameters.opaque_solar_absorptance
+    #: The difference Δθ_er between the outdoor air and the apparent sky temperature, in K; 0 switches the sky term off.
+    sky_temperature_difference_in_kelvin: float = EnvelopeRadiationParameters.sky_temperature_difference_in_kelvin
+    #: The external surface resistance R_se, in m²K/W; R_se · U is the share of the absorbed radiation and of the
+    #: radiation to the sky that reaches the inside.
+    external_surface_resistance_in_m2_kelvin_per_watt: float = EnvelopeRadiationParameters.external_surface_resistance_in_m2_kelvin_per_watt
+    #: The external radiative heat transfer coefficient h_r, in W/(m²K).
+    external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = (
+        EnvelopeRadiationParameters.external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin
+    )
 
-        A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
-        comparison false and silently disable airing, so it is refused at configuration construction.
+    def __post_init__(self) -> None:
+        """Refuse a building that is not exactly one of TABULA or explicit, and a field whose value cannot be used.
+
+        A TABULA building names its code, its heat capacity class and possibly overrides of the row; an explicit
+        building states its description and nothing of a row. A technical room is under the house's roof, in the
+        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration. A
+        non-finite closing temperature would silently keep the windows shut or give a meaningless open share, so it is
+        refused at configuration construction.
 
         Raises:
-            ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a
-                ``bool`` or ``window_closing_temperature_in_celsius`` is not finite.
+            TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary, or one of the
+                four radiation values is not a number.
+            ValueError: If both or neither of ``building_code`` and ``description`` are set, a field of the TABULA
+                building specification is set beside a description, the description contradicts itself
+                (:meth:`BuildingDescription.refuse_contradictions`), the heat capacity class beside a code is not
+                one of the five, the apartment override is not a whole number, ``technical_room_location`` is
+                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool``,
+                ``window_closing_temperature_in_celsius`` is not finite, or one of the four radiation values is not
+                finite or out of its range (:attr:`EnvelopeRadiationParameters.RANGES`).
         """
+        name = self.component_id.name
+        if (self.building_code is None) == (self.description is None):
+            raise ValueError(
+                f"The building {name!r} must state exactly one of building_code (a TABULA building) and description "
+                f"(an explicit building), not {'both' if self.description is not None else 'neither'}."
+            )
+        if self.description is not None:
+            if not isinstance(self.description, BuildingDescription):
+                raise TypeError(
+                    f"The building {name!r} has a description of type {type(self.description).__name__}, which must be a "
+                    "BuildingDescription; BuildingDescription.from_dict builds one from a dictionary."
+                )
+            stated = [field for field in ("building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS) if getattr(self, field) is not None]
+            if stated:
+                raise ValueError(
+                    f"The building {name!r} states a description and also {', '.join(stated)}, which adjust a TABULA row: an "
+                    "explicit building has none, so remove them."
+                )
+            self.description.refuse_contradictions(building=name)
+        else:
+            classes = tuple(each.value for each in HeatCapacityClass)
+            if self.building_heat_capacity_class not in classes:
+                raise ValueError(
+                    f"The building {name!r} has building_heat_capacity_class {self.building_heat_capacity_class!r}, but a "
+                    f"TABULA building needs one of {', '.join(repr(each) for each in classes)}."
+                )
+            apartments = self.number_of_apartments
+            if apartments is not None and not float(apartments).is_integer():
+                raise ValueError(f"The building {name!r} has number_of_apartments {apartments!r}, which must be a whole number.")
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(
                 f"The building {self.component_id.name!r} has technical_room_location 'outdoors', but a technical room "
@@ -168,12 +244,38 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
                 f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
+        for field_name, allowed in EnvelopeRadiationParameters.RANGES.items():
+            value = getattr(self, field_name)
+            require_a_number_in_range(f"BuildingConfig of {name!r}", field_name, value, allowed)
+            # as a float, because a record writes 11 and 11.0 differently
+            setattr(self, field_name, float(value))
+
+    def envelope_radiation_parameters(self) -> EnvelopeRadiationParameters:
+        """Return the four values the absorbed radiation and the sky term of this building compute with."""
+        return EnvelopeRadiationParameters(**{field_name: getattr(self, field_name) for field_name in EnvelopeRadiationParameters.RANGES})
+
+    def aired_temperature_in_celsius(self, is_heating_season: bool, heated_up_to_in_celsius: float) -> float:
+        """Return the room air temperature the occupants air down to in this step, in °C.
+
+        It is the configured closing temperature, and in the heating season at least
+        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the temperature the house is heated up to, so that airing never makes
+        the heating run and leaves the heat an energy manager stored in the house. For example, with a 22 °C closing
+        temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in one heated to 24 °C.
+
+        Args:
+            is_heating_season: Whether this day belongs to the heating season.
+            heated_up_to_in_celsius: The temperature the house is heated up to, in °C
+                (:meth:`~hisim.components.building.state.BuildingState.heated_up_to_in_celsius`).
+        """
+        if not is_heating_season:
+            return self.window_closing_temperature_in_celsius
+        return max(self.window_closing_temperature_in_celsius, heated_up_to_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:
         """Contributes the building-scope facts every other component sizes against.
 
-        Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingInformation`, and
+        Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingModelParameters`, and
         snapshots the quantities derived from it — the heating load, the apartment count, the
         conditioned floor area and the roof area. The room set points belong to the L1 thermostat,
         not to the building. Doing it here rather than per consumer is what keeps the
@@ -190,11 +292,7 @@ class BuildingConfig(ConfigBase):
             dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
-        # Imported here because information.py imports this module; the call is long after both
-        # are loaded.
-        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
-
-        information = BuildingInformation(config=config)
+        information = BuildingModelParameters(config=config)
         return {
             "heating_load_in_watt": information.max_thermal_building_demand_in_watt,
             "number_of_apartments": information.number_of_apartments,
@@ -286,7 +384,7 @@ class BuildingConfig(ConfigBase):
         ),
     )
 
-    #: The building's one preparation step: the solar gains through its windows
+    #: The building's one preparation step: the solar gains through its windows, walls and roof
     #: over the run's window, computed from the prepared weather, keyed by the producer's code and inputs and filed in
     #: the cache.
     PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
@@ -355,3 +453,48 @@ class BuildingConfig(ConfigBase):
             total_base_area_in_m2=total_base_area_in_m2,
             number_of_apartments=number_of_apartments,
         )
+
+    @constructor(note="a building stated in full by its own description; no TABULA row")
+    @classmethod
+    def for_description(
+        cls,
+        name: str,
+        description: BuildingDescription,
+        technical_room_location: lt.InstallationLocation,
+        initial_internal_temperature_in_celsius: float = 22.0,
+        enable_opening_windows: bool = False,
+    ) -> "BuildingConfig":
+        """Builds an explicit building: every quantity of the model parameters comes from ``description``.
+
+        An explicit building has no TABULA row, so it states where its technical room is; every field of the
+        TABULA building specification stays unset.
+
+        Args:
+            name: Instance name of the building component; its ``ComponentID`` is built from it.
+            description: The building stated in full, its ``source`` naming where the numbers come from.
+            technical_room_location: ``heated_zone`` or ``unheated_space``.
+            initial_internal_temperature_in_celsius: Indoor air temperature at the start of the run.
+            enable_opening_windows: Whether the occupants open windows when it is too warm inside.
+
+        Returns:
+            A fresh configuration of an explicit building.
+        """
+        return cls(
+            component_id=ComponentID(name=name),
+            description=description,
+            technical_room_location=technical_room_location,
+            initial_internal_temperature_in_celsius=initial_internal_temperature_in_celsius,
+            enable_opening_windows=enable_opening_windows,
+        )
+
+    def record_view(self) -> "BuildingConfig":
+        """Return the configuration a realized record states: a TABULA building as its description.
+
+        The description is the one the TABULA building derivation returns, its ``source`` naming the code, the class
+        and the overrides; the fields of the TABULA building specification become ``None``. A record states facts,
+        and a code is a lookup a later catalogue could answer differently. An explicit building is stated as it is.
+        """
+        if self.description is not None:
+            return self
+        unset: Dict[str, Any] = dict.fromkeys(("building_code", "building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS))
+        return replace(self, description=TabulaBuildingDerivation(self).description, **unset)

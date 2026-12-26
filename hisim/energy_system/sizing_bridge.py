@@ -9,7 +9,7 @@ one mapping the kernel expects, inventing nothing and reordering nothing.
 
 Its second job is the return direction. The kernel stops at its first failure, which it states
 in prose; the bridge records that failure, with the component names a message is located by,
-instead of raising it. The sizing rules of the setup rules (:mod:`hisim.setup_rules.sizing`)
+instead of raising it. The sizing rules of the setup rules (:mod:`hisim.energy_system.rules.sizing`)
 classify it into the catalogue and refuse it with the file location that caused it, the
 kernel's own sentence kept verbatim — it already names the candidate providers and prints the
 block an author can paste, and no rewording could improve on that. The facts nobody read, which

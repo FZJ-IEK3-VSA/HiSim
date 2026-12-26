@@ -168,6 +168,7 @@ class PiThermostatValve(Subcomponent):
             timestep: Current simulation timestep index.
             active_mode: Active direction (``1`` heating, ``-1`` cooling).
             memory: Secant memory from the previous pass.
+            raw_target: The target before it was limited to ``[0, 1]``, which keeps the slope of the room's answer; ``None`` uses *target*.
 
         Returns:
             The new opening in ``[0, 1]`` and updated secant memory.

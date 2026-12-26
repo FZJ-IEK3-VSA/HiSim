@@ -14,19 +14,9 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.actors import TenancyFact
-from hisim.economics.bridge import EconomicContext, _merge_context
-from hisim.economics.calculators.contract_terms import ContractTerm, ContractTermRecords
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
-from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry
-from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
-from hisim.economics.sources import Authorship, EvidenceStatement
 from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
@@ -39,13 +29,19 @@ from hisim.contracts.tariffs import (
     TariffSupply,
     TimeOfUseBand,
 )
-from hisim.economics.tariffs import (
-    contract_from_json,
-    contract_to_json,
-    load_tariff_contract,
-)
-from hisim.economics.timeline import CostCategory
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.actors import TenancyFact
+from hisim.economics.bridge import EconomicContext, _merge_context
+from hisim.economics.calculators.contract_terms import ContractTerm, ContractTermRecords
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDatabase
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry
+from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
+from hisim.economics.sources import Authorship, EvidenceStatement
+from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
+from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 

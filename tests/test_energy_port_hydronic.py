@@ -20,6 +20,7 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
@@ -671,7 +672,7 @@ def test_an_other_end_that_declares_no_ports_is_drawn_as_undeclared() -> None:
         {"Boiler": [LoopRig.SUPPLY_END]},
     )
     assert not report.declared.loop_faults and report.declared.undeclared == ["Tank"]
-    fft.AfterRunRules.refuse(report)
+    fft.AfterRunRules.refuse(report, kind=SetupKind.DEMO)
     links = SankeyBuilder(report.declared, report.balances, (), report.links).build()
     assert ("Boiler", "undeclared: Tank") in {(link.source, link.target) for link in links}
 

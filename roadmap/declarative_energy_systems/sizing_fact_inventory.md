@@ -245,7 +245,7 @@ Three families of parameter recur across almost every module and account for mos
 | `RsocBatteryControllerConfig` | all 7 `*_in_kw` fields | `RsocConfig` band | copy | 1 | high |
 | `GenericHeatPumpControllerConfig` | `temperature_air_heating_in_celsius`, `temperature_air_cooling_in_celsius` | building set heating/cooling temperatures | copy | 1 | high |
 | `AirConditionerControllerConfig` | `heating_set_temperature_deg_c`, `cooling_set_temperature_deg_c` | building set heating/cooling temperatures | copy | 1 | high |
-| `SimpleAirConditionerControllerConfig` | `setpoint_temperature_c` | building `set_cooling_temperature_in_celsius` | copy (today literal 24) | 1 | high |
+| `SimpleAirConditionerControllerConfig` | `setpoint_temperature_c` | building `set_cooling_temperature_in_celsius` | copy (today literal 24) | 1 | ~~high~~ field deleted (2026-12-25): the controller reads the room thermostat's cooling set point |
 | `ExtendedControllerConfig` (configuration.py) | `chp`, `gas_heater`, `electrolyzer`, `chp_power_states_possible` | NEW: system topology (which generators exist) | presence / count | many | low |
 
 ### Heat distribution

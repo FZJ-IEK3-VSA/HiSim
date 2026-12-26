@@ -27,6 +27,8 @@ class ParameterType(enum.Enum):
     BOOL = "bool"
     ENUM = "enum"
     STRING = "string"
+    #: A list of mappings, such as the rating points of a unit. The config class of the member it feeds checks the mappings.
+    RECORDS = "records"
 
     @property
     def is_numeric(self) -> bool:

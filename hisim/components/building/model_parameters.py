@@ -362,10 +362,13 @@ class BuildingModelParameters:
         self.windows_directions: List[str] = derivation.windows_directions
         self.scaled_window_areas_in_m2: List[float] = derivation.scaled_window_areas_in_m2
         # Copied per instance so a caller mutating its lookup table cannot affect other instances.
-        self.building_heat_capacity_class_f_a: Dict[str, float] = dict(derivation.BUILDING_HEAT_CAPACITY_CLASS_F_A)
-        self.building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin: Dict[str, float] = dict(
-            derivation.BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN
-        )
+        self.building_heat_capacity_class_f_a: Dict[str, float] = {
+            capacity_class.value: factor for capacity_class, factor in derivation.BUILDING_HEAT_CAPACITY_CLASS_F_A.items()
+        }
+        self.building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin: Dict[str, float] = {
+            capacity_class.value: capacity
+            for capacity_class, capacity in derivation.BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN.items()
+        }
         self.ratio_between_internal_surface_area_and_floor_area = derivation.RATIO_BETWEEN_INTERNAL_SURFACE_AREA_AND_FLOOR_AREA
         self.reduction_factor_for_non_perpedicular_radiation = derivation.reduction_factor_for_non_perpedicular_radiation
         self.reduction_factor_for_frame_area_fraction_of_window = derivation.reduction_factor_for_frame_area_fraction_of_window

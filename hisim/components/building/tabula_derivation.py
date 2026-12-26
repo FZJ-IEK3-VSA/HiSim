@@ -17,6 +17,7 @@ catalogue.
 
 from __future__ import annotations
 
+import enum
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -53,6 +54,21 @@ class ZeroReferenceWindowAreaError(ValueError):
     A row with no window data anywhere keeps a window area and scaling factor of 0. A caller
     who wants windows has to name a row whose reference window areas carry them.
     """
+
+
+@enum.unique
+class HeatCapacityClass(str, enum.Enum):
+    """How heavy a building's construction is, as ``building_heat_capacity_class`` of its configuration spells it.
+
+    The five classes are those of ISO 13790, table 12. The class decides the thermal capacity and the effective mass area
+    per square metre of floor.
+    """
+
+    VERY_LIGHT = "very light"
+    LIGHT = "light"
+    MEDIUM = "medium"
+    HEAVY = "heavy"
+    VERY_HEAVY = "very heavy"
 
 
 class TabulaBuildingDerivation:
@@ -94,23 +110,27 @@ class TabulaBuildingDerivation:
     #: Effective-mass-area factor f_a per building heat capacity class, from ISO 13790,
     #: table 12, p. 69/70; multiplied with the conditioned floor area it gives the
     #: effective mass area A_m.
-    BUILDING_HEAT_CAPACITY_CLASS_F_A: ClassVar[Dict[str, float]] = {
-        "very light": 2.5,
-        "light": 2.5,
-        "medium": 2.5,
-        "heavy": 3.0,
-        "very heavy": 3.5,
-    }
+    BUILDING_HEAT_CAPACITY_CLASS_F_A: ClassVar[Mapping[HeatCapacityClass, float]] = MappingProxyType(
+        {
+            HeatCapacityClass.VERY_LIGHT: 2.5,
+            HeatCapacityClass.LIGHT: 2.5,
+            HeatCapacityClass.MEDIUM: 2.5,
+            HeatCapacityClass.HEAVY: 3.0,
+            HeatCapacityClass.VERY_HEAVY: 3.5,
+        }
+    )
     #: Internal heat capacity f_c [J/(m2 K)] per building heat capacity class, from ISO
     #: 13790, table 12, p. 69/70; multiplied with the conditioned floor area it gives the
     #: thermal capacity of the building mass.
-    BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN: ClassVar[Dict[str, float]] = {
-        "very light": 8e4,
-        "light": 1.1e5,
-        "medium": 1.65e5,
-        "heavy": 2.6e5,
-        "very heavy": 3.7e5,
-    }
+    BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN: ClassVar[Mapping[HeatCapacityClass, float]] = MappingProxyType(
+        {
+            HeatCapacityClass.VERY_LIGHT: 8e4,
+            HeatCapacityClass.LIGHT: 1.1e5,
+            HeatCapacityClass.MEDIUM: 1.65e5,
+            HeatCapacityClass.HEAVY: 2.6e5,
+            HeatCapacityClass.VERY_HEAVY: 3.7e5,
+        }
+    )
 
     @dataclass(frozen=True)
     class EnvelopeElement:
@@ -423,8 +443,11 @@ class TabulaBuildingDerivation:
         floor area, all three multiplied with the scaled conditioned floor area; the four
         optical reduction factors of every window are the row's. Requires
         :py:meth:`get_building_area_parameters` to have run.
+
+        Raises:
+            ValueError: If the configured heat capacity class is not one of :class:`HeatCapacityClass`.
         """
-        building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
+        building_heat_capacity_class = HeatCapacityClass(self.buildingconfig.building_heat_capacity_class)
         # Room Capacitance [J/K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
         # labeled as C_m in the paper [1] (** Check header), before c_m
         self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin = (

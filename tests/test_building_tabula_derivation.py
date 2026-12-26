@@ -104,6 +104,29 @@ def test_the_source_names_every_override_that_acted_in_the_fixed_order() -> None
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    ("heat_capacity_class", "capacity_in_joule_per_m2_per_kelvin", "mass_area_per_floor_area"),
+    [("very light", 80e3, 2.5), ("light", 110e3, 2.5), ("medium", 165e3, 2.5), ("heavy", 260e3, 3.0), ("very heavy", 370e3, 3.5)],
+)
+def test_the_heat_capacity_class_decides_the_thermal_mass(
+    heat_capacity_class: str, capacity_in_joule_per_m2_per_kelvin: float, mass_area_per_floor_area: float
+) -> None:
+    """Fails if a class of the configuration is unknown to the derivation or gets another class's numbers of ISO 13790, table 12."""
+    description = TabulaBuildingDerivation(_config(building_heat_capacity_class=heat_capacity_class)).description
+
+    floor_area_in_m2 = description.conditioned_floor_area_in_m2
+    assert description.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin == capacity_in_joule_per_m2_per_kelvin * floor_area_in_m2
+    assert description.effective_mass_area_in_m2 == floor_area_in_m2 * mass_area_per_floor_area
+
+
+@pytest.mark.base
+def test_an_unknown_heat_capacity_class_is_refused_by_name() -> None:
+    """Fails if a typing error in the class passes or is refused without naming it."""
+    with pytest.raises(ValueError, match="'havy' is not a valid HeatCapacityClass"):
+        TabulaBuildingDerivation(_config(building_heat_capacity_class="havy"))
+
+
+@pytest.mark.base
 def test_a_derived_value_out_of_range_is_refused_with_the_code() -> None:
     """Fails if a negative area override reaches the model parameters, or its refusal does not name the TABULA code."""
     with pytest.raises(ValueError, match=rf"^TABULA building {GERMAN_SINGLE_FAMILY_HOME}: OpaqueElementDescription\.area_in_m2 must be >= 0"):

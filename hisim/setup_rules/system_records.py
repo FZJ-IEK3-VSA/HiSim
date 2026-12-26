@@ -325,6 +325,20 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
+            rule_id="results.fluid_loop_mass_conserved", codes=("AR-12",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
+            when="after the run", enforcement="E",
+            checks="at every member of every closed fluid loop, outgoing mass flow equals incoming mass flow within 1e-4 kg/s in every step",
+            lives="hisim/setup_rules/results.py:FluidLoopMassConserved",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError(EnergyBalanceError)",
+        ),
+        RuleRecord(
+            rule_id="results.fluid_loop_energy_conserved", codes=("AR-13",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
+            when="after the run", enforcement="L",
+            checks="at every member of every closed fluid loop naming a booked_heat_output, booked thermal power equals m c dT within max(1 W, 0.1 %) in every step",
+            lives="hisim/setup_rules/results.py:FluidLoopEnergyConserved",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7), switched off (ENFORCED=False) until bead hisim-fluid-loop-energy-check-on-lpv9",
+        ),
+        RuleRecord(
             rule_id="costs.lifecycle_engine", nature=RuleNature.LAW, when="post-processing", enforcement="E / L",
             checks="the cost engine finished; CostDataError always propagates, other errors fail only with require_lifecycle_costs",
             lives="hisim/simulator.py:Simulator.compute_lifecycle_costs", note="the engine's own policy",

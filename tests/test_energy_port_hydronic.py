@@ -153,6 +153,10 @@ def test_a_design_supply_limit_is_metadata_and_does_not_change_a_loop_s_identity
     assert limited.design_supply_temperature_in_celsius == 35.0
     with pytest.raises(FluidLoopError, match="names its design supply limit and its source together"):
         dataclasses.replace(plain, design_supply_temperature_in_celsius=35.0)
+    booked = dataclasses.replace(plain, booked_heat_output="ThermalPowerDelivered")
+    assert booked == plain and booked.booked_heat_output == "ThermalPowerDelivered"
+    with pytest.raises(FluidLoopError, match="booked_heat_output as a non-empty output name"):
+        dataclasses.replace(plain, booked_heat_output="   ")
 
 
 def test_a_supplying_end_may_not_declare_a_design_supply_limit() -> None:

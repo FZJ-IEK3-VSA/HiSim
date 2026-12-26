@@ -512,6 +512,9 @@ class FluidLoop:
             members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
             ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
+        booked_heat_output: Name of this member's output carrying the thermal power it booked on this loop
+            (in W or kW, positive while heating and negative while cooling); None when the member does not name one.
+            Metadata of that member: it is left out of a loop's identity.
     """
 
     name: str
@@ -523,6 +526,7 @@ class FluidLoop:
     pumps: bool
     design_supply_temperature_in_celsius: Optional[float] = field(default=None, compare=False)
     design_limit_source: Optional[str] = field(default=None, compare=False)
+    booked_heat_output: Optional[str] = field(default=None, compare=False)
 
     #: The heat a loop can carry while it heats: space heating, hot water, or the environment's heat on a collector loop.
     LOOP_CARRIERS: ClassVar[Tuple[lt.EnergyBalanceCarrier, ...]] = (
@@ -562,6 +566,10 @@ class FluidLoop:
             raise FluidLoopError(
                 f"The fluid loop {self.name!r} supplies its loop (supplies=True) and declares a design supply limit of "
                 f"{self.design_supply_temperature_in_celsius!r} °C: the limit belongs to the receiving end's emitters."
+            )
+        if self.booked_heat_output is not None and (not isinstance(self.booked_heat_output, str) or not self.booked_heat_output.strip()):
+            raise FluidLoopError(
+                f"The fluid loop {self.name!r} states booked_heat_output as a non-empty output name, got {self.booked_heat_output!r}."
             )
 
     @property

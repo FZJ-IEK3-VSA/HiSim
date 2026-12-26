@@ -13,23 +13,30 @@ on an exempt component or a meter) require the two rules of the table, and ``AR-
 requires those two, since a balance that left out what it could not read is not the run's. ``AR-04`` to ``AR-06``
 and the meter rules of ``hisim/setup_rules/meters.py`` require ``AR-03``: a balance read from NaN reports nothing
 useful. ``AR-11`` (no supplier of a loop that may not cool removes heat from its water) requires ``AR-03`` too.
+``AR-12`` (mass conservation at every member of every closed fluid loop: outgoing mass flow equals incoming mass
+flow within 1e-4 kg/s) and ``AR-13`` (per-member loop energy conservation, switched off until every member's booked
+heat output is declared) read the result columns directly and require ``AR-01`` and ``AR-02``; ``AR-11``, ``AR-12``
+and ``AR-13`` raise ``FluidLoopConservationError``, a subclass of ``EnergyBalanceError``.
 ``AR-09`` (an unlinked port) and ``AR-10`` (an undeclared component) refuse every run but a demo's (the acceptance of
 the complete Sankeys, bead hisim-sankey-enforcement-4f03), so ``MT-01`` and ``MT-02`` are always enforced in non-demo
 runs. The codes follow the rows of the inventory. No rule raises: the balance
 records what it cannot read, and the rules report it.
 
-The balance is imported where it is read, by the subject's ``read_energy_balance``, so that collecting the rules
-imports no module of the post-processing.
+The balance is imported where it is read, by the subject's ``read_energy_balance``, and the fluid-loop walk is
+imported lazily when a conservation rule runs, so that collecting the rules imports no module of the post-processing
+or component layers.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, List, Sequence, Union
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from hisim import loadtypes as lt
+from hisim.contracts.energy_ports import LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 from hisim.setup_rules.subjects import RunResults
@@ -39,6 +46,7 @@ if TYPE_CHECKING:
 
     from hisim.component import ComponentOutput
     from hisim.contracts.run_record import ComponentOutputRecord
+    from hisim.fluid_loops import FluidLoopWalk
     from hisim.postprocessing.energy_balance.check import ComponentBalance
 
 
@@ -58,6 +66,94 @@ class EnergyBalanceError(SetupRuleViolation):
     energy balance (``hisim/setup_rules/results.py`` and ``hisim/setup_rules/meters.py``), each fault naming the
     component, the link, the loop or the meter. It is a ``ValueError``, as it was before the checks moved here.
     """
+
+
+class FluidLoopConservationError(EnergyBalanceError):
+    """A run whose fluid loop loses or gains mass at a member, cools a heating-only loop, or whose booked heat disagrees with its fluid.
+
+    Subclasses :class:`EnergyBalanceError` so callers catching either ``FluidLoopConservationError`` or
+    ``EnergyBalanceError`` handle fluid-loop conservation failures. The registry raises it when every refusing fault
+    after the run comes from the fluid-loop conservation rules (``AR-11``, ``AR-12`` and ``AR-13``).
+    """
+
+
+@dataclass(frozen=True)
+class MassMismatch:
+    """First failing step, failing step count and flow values for a fluid-loop member whose flow changed beyond tolerance.
+
+    For example, a pass-through boiler publishing 0.359 kg/s where 0.27 kg/s arrived in 592 of 672 steps, starting at
+    step 4.
+    """
+
+    #: Zero-based index of the first step where outgoing and incoming mass flows disagreed beyond tolerance.
+    first_step: int
+    #: Total number of steps where the mass flow disagreed beyond tolerance.
+    failing_steps: int
+    #: Total number of steps in the result table.
+    total_steps: int
+    #: Mass flow published by the member at ``first_step``, in kg/s.
+    sent_in_kg_per_second: float
+    #: Mass flow arriving at the member at ``first_step``, in kg/s.
+    arrived_in_kg_per_second: float
+
+    def describe(self, *, loop_id: str, members: Tuple[str, ...], member: str, first_time: str) -> str:
+        """Return one fault message naming the loop id, members, offending member, first failing step, count and flows.
+
+        Args:
+            loop_id: The fluid loop id, ``<pump owner>.<loop>``.
+            members: All member port-set labels of the loop, in flow order.
+            member: The component name whose outgoing and incoming flows disagreed.
+            first_time: The timestamp of ``first_step`` as formatted from the result index.
+
+        Returns:
+            The fault message without the rule-show pointer.
+        """
+        return (
+            f"Loop '{loop_id}' ({', '.join(members)}): member '{member}' sent {self.sent_in_kg_per_second:.6g} kg/s "
+            f"in step {self.first_step} ({first_time}) where {self.arrived_in_kg_per_second:.6g} kg/s arrived, and so "
+            f"in {self.failing_steps} of {self.total_steps} steps. Every member but the pump owner passes the flow "
+            "through unchanged"
+        )
+
+
+@dataclass(frozen=True)
+class EnergyMismatch:
+    """First failing step, failing step count and power values for a member whose booked heat disagrees with its fluid.
+
+    For example, a boiler booking 15,006.2 W on ``ThermalOutputPowerSh`` where its published flow and temperatures
+    carried 11,286 W in 592 of 672 steps, starting at step 4.
+    """
+
+    #: Zero-based index of the first step where booked heat and carried heat disagreed beyond tolerance.
+    first_step: int
+    #: Total number of steps where booked heat and carried heat disagreed beyond tolerance.
+    failing_steps: int
+    #: Total number of steps in the result table.
+    total_steps: int
+    #: Thermal power booked by the member at ``first_step``, in W.
+    booked_in_watt: float
+    #: Thermal power carried by the member's published flow and temperatures at ``first_step``, in W.
+    carried_in_watt: float
+
+    def describe(self, *, loop_id: str, members: Tuple[str, ...], member: str, channel: str, first_time: str) -> str:
+        """Return one fault message naming the loop id, members, member, output, first failing step, count and powers.
+
+        Args:
+            loop_id: The fluid loop id, ``<pump owner>.<loop>``.
+            members: All member port-set labels of the loop, in flow order.
+            member: The component name whose booked heat disagreed with its fluid.
+            channel: The output field name holding the booked heat.
+            first_time: The timestamp of ``first_step`` as formatted from the result index.
+
+        Returns:
+            The fault message without the rule-show pointer.
+        """
+        return (
+            f"Loop '{loop_id}' ({', '.join(members)}): member '{member}' booked {self.booked_in_watt:.6g} W on "
+            f"'{channel}' in step {self.first_step} ({first_time}) where its fluid carried {self.carried_in_watt:.6g} W, "
+            f"and so in {self.failing_steps} of {self.total_steps} steps. Every member books the heat its own "
+            "published flow and temperatures carry"
+        )
 
 
 @dataclass(frozen=True)
@@ -272,8 +368,8 @@ class ComponentBalanceCloses(EnergyBalanceRule):
     NAME = "component-balance-closes"
     STAGE = RuleStage.AFTER_RUN
     ENFORCED = True
-    # A balance read from a port that is NaN is NaN itself.
-    REQUIRES = frozenset({"AR-03"})
+    # A balance read from a NaN port is NaN itself, and a loop whose mass is not conserved cannot supply one flow to both ends.
+    REQUIRES = frozenset({"AR-03", "AR-12"})
 
     def check(self, subject: RunResults) -> Sequence[Fault]:
         """Return one fault per declared component whose balance does not close, with its residual and worst step."""
@@ -544,25 +640,64 @@ class ComponentDeclared(EnergyBalanceRule):
         ]
 
 
-class HeatingOnlyLoopNeverCools(EnergyBalanceRule):
-    """What it checks: no supplier of a fluid loop that may not cool removes heat from the loop's water beyond the noise.
+class FluidLoopConservationRule(EnergyBalanceRule):
+    """Shared base of the post-run fluid-loop conservation rules (``AR-11``, ``AR-12`` and ``AR-13``).
 
-    A loop may cool only if every member's ``FluidLoop`` says ``may_cool`` (D19 of ``roadmap/fluid_loops_spec.md``): a
-    boiler, a district-heating substation, a hot-water tank and a distribution system without ``cooling_enabled`` say
-    ``False``. The balance derives each loop's heat from its supplier's columns, ``m c (T_sup - T_ret)``; a negative
-    heat of at most 1 W is the noise of the convergence and is booked as the loop's heat, never as cooling
-    (``DeclaredPorts.COOLING_NOISE_IN_WATT``). A step beyond it on a loop that may not cool is a fault.
+    Declares no ``CODE``, so it is not collected as a rule itself. Sets ``VIOLATION`` to
+    :class:`FluidLoopConservationError` and provides lazy loop-walk access and timestamp formatting shared by the
+    mass and energy conservation checks.
+    """
+
+    VIOLATION = FluidLoopConservationError
+
+    @staticmethod
+    def loop_walk(components: Sequence[object]) -> FluidLoopWalk:
+        """Return the fluid-loop walk of ``components``, imported lazily so collecting rules imports no component code.
+
+        Args:
+            components: Live components or frozen ``ComponentRunRecord`` snapshots from ``RunResults``.
+
+        Returns:
+            The indexed fluid-loop walk.
+        """
+        from hisim.fluid_loops import FluidLoopWalk  # pylint: disable=import-outside-toplevel
+
+        return FluidLoopWalk(components)
+
+    @staticmethod
+    def step_time(index: pd.Index, step: int) -> str:
+        """Return the ISO timestamp string for ``step`` from a result table's index.
+
+        Args:
+            index: The result table's row index.
+            step: Zero-based step index.
+
+        Returns:
+            ISO-formatted timestamp string, or ``str(index[step])`` for non-datetime indices.
+        """
+        stamp = index[step]
+        return str(stamp.isoformat()) if hasattr(stamp, "isoformat") else str(stamp)
+
+
+class HeatingOnlyLoopNeverCools(FluidLoopConservationRule):
+    """What it checks: no supplier of a fluid loop that may not cool removes heat from the loop's fluid beyond the convergence noise.
+
+    A loop may cool only if every member's ``FluidLoop`` declares ``may_cool=True``: a boiler, a district-heating
+    substation, a hot-water tank and a distribution system without ``cooling_enabled`` declare ``False``. The balance
+    derives each loop's heat from its supplier's columns, ``m c (T_sup - T_ret)``; a negative heat of at most 1 W is
+    convergence noise and is booked on the loop's heating carrier, never as cooling
+    (``DeclaredPorts.COOLING_NOISE_IN_WATT``). Any step beyond 1 W of cooling on a heating-only loop is a fault.
 
     Why: the step books cooling the loop cannot deliver. A hot-water tank does not cool its heat pump, and a
-    distribution system that cannot cool does not take room heat to the generator; the run's heat and cooling flows,
-    and every Sankey and KPI built on them, would be wrong.
+    distribution system that cannot cool does not remove heat from the building to the generator; the run's heat and
+    cooling flows, and every Sankey and KPI built on them, would be wrong.
 
     Example of a fault: ``the loop HeatPump.dhw heats only (DHWStorage.generator says may_cool=False), and its supplier
     HeatPump removed heat from the water in 3 steps, first in step 1234 (2021-01-13T20:30:00), up to 209 W``.
 
-    How to fix: find why the supplier sends water colder than what comes back while it runs: a supply temperature
-    computed from a stale return, a generator in cooling mode wired to an emitter that cannot cool (switch the
-    emitter's cooling on, or the generator's off). A loop meant to cool says ``may_cool=True`` on every member.
+    How to fix: find why the supplier sends fluid colder than what returns while it runs, such as a supply temperature
+    computed from a stale return or a generator in cooling mode wired to an emitter that cannot cool (enable cooling on
+    the emitter or disable cooling on the generator). A loop meant to cool declares ``may_cool=True`` on every member.
     """
 
     CODE = "AR-11"
@@ -579,3 +714,284 @@ class HeatingOnlyLoopNeverCools(EnergyBalanceRule):
             self.fault(loop.describe(balance.step_time(loop.first_step)), component=loop.supplier, port=loop.flow)
             for loop in balance.declared.cooling_on_heating_only_loops
         ]
+
+
+class FluidLoopMassConserved(FluidLoopConservationRule):
+    """What it checks: at every member of every closed fluid loop, the outgoing mass flow equals the incoming mass flow within 1e-4 kg/s in every step.
+
+    One member of each loop is the declared pump owner and sets the loop's flow; every other member is a pass-through
+    that copies its incoming flow to its outgoing flow unchanged. After the run, this rule compares each member's
+    ``flow_out`` column against the upstream ``flow_out`` column wired to its ``flow_in`` input across all timesteps
+    in one vectorised pass.
+
+    Why: if a pass-through member invents a flow of its own instead of passing the pump owner's flow through, the two
+    ends of the loop book different heat flows for the same temperatures and water silently appears or vanishes in the
+    circuit. Checking every member names the exact component that altered the flow.
+
+    Example of a fault: ``Loop 'hds.distribution' (hds.distribution, boiler.space_heating): member 'boiler' sent
+    0.359 kg/s in step 0 (2021-01-01T00:00:00) where 0.27 kg/s arrived, and so in 96 of 96 steps. Every member but the
+    pump owner passes the flow through unchanged``.
+
+    How to fix: ensure every pass-through member (``pumps=False``) publishes its ``flow_in`` input unchanged on its
+    ``flow_out`` output in every step, and verify that the component that actually drives the circuit is the one
+    configured to pump the loop.
+    """
+
+    CODE = "AR-12"
+    NAME = "fluid-loop-mass-conserved"
+    STAGE = RuleStage.AFTER_RUN
+    ENFORCED = True
+    # Compare mass flows only once the result table has all steps and finite values.
+    REQUIRES = frozenset({"AR-01", "AR-02"})
+
+    #: Largest allowed difference ``|flow_out - flow_in|`` per step, in kg/s (matches pass convergence tolerance).
+    MASS_TOLERANCE_IN_KG_PER_SECOND: ClassVar[float] = 1e-4
+
+    @staticmethod
+    def find_mismatch(
+        *,
+        flow_in_in_kg_per_second: np.ndarray,
+        flow_out_in_kg_per_second: np.ndarray,
+        tolerance_in_kg_per_second: float = MASS_TOLERANCE_IN_KG_PER_SECOND,
+    ) -> Optional[MassMismatch]:
+        """Return the first mass-flow mismatch across steps when ``|flow_out - flow_in|`` exceeds tolerance, else ``None``.
+
+        For example, ``flow_in = [0.27, 0.27]`` kg/s and ``flow_out = [0.27, 0.359]`` kg/s with tolerance ``1e-4`` kg/s
+        returns a :class:`MassMismatch` with ``first_step=1``, ``failing_steps=1``, ``sent_in_kg_per_second=0.359``,
+        and ``arrived_in_kg_per_second=0.27``.
+
+        Args:
+            flow_in_in_kg_per_second: Arriving mass flow per step, in kg/s.
+            flow_out_in_kg_per_second: Outgoing mass flow per step, in kg/s.
+            tolerance_in_kg_per_second: Maximum allowed absolute difference, in kg/s.
+
+        Returns:
+            The mismatch summary, or ``None`` when every step is within tolerance.
+        """
+        failing = np.abs(flow_out_in_kg_per_second - flow_in_in_kg_per_second) > tolerance_in_kg_per_second
+        if not bool(failing.any()):
+            return None
+        first_step = int(np.argmax(failing))
+        return MassMismatch(
+            first_step=first_step,
+            failing_steps=int(failing.sum()),
+            total_steps=len(flow_out_in_kg_per_second),
+            sent_in_kg_per_second=float(flow_out_in_kg_per_second[first_step]),
+            arrived_in_kg_per_second=float(flow_in_in_kg_per_second[first_step]),
+        )
+
+    def check(self, subject: RunResults) -> Sequence[Fault]:
+        """Return one fault per fluid-loop member whose outgoing mass flow disagrees with its incoming mass flow."""
+        if not subject.components or len(subject.results) == 0 or subject.results.shape[1] != len(subject.outputs):
+            return ()
+        walk = self.loop_walk(subject.components)
+        loops = walk.loops()
+        if not loops:
+            return ()
+        position_of: Dict[Tuple[str, str], int] = {
+            (output.component_name, output.field_name): index for index, output in enumerate(subject.outputs)
+        }
+        faults: List[Fault] = []
+        for loop in loops:
+            members = tuple(port_set.label for port_set in loop.port_sets)
+            for port_set in loop.port_sets:
+                flow_out_channel = port_set.channels[LoopQuantity.FLOW_OUT].field_name
+                flow_out_key = (port_set.component_name, flow_out_channel)
+                flow_in_source = walk.sources.get((port_set.component_name, port_set.channels[LoopQuantity.FLOW_IN].field_name))
+                if flow_out_key not in position_of or flow_in_source is None or flow_in_source not in position_of:
+                    continue
+                flow_out = subject.results.iloc[:, position_of[flow_out_key]].to_numpy(dtype=float)
+                flow_in = subject.results.iloc[:, position_of[flow_in_source]].to_numpy(dtype=float)
+                mismatch = self.find_mismatch(flow_in_in_kg_per_second=flow_in, flow_out_in_kg_per_second=flow_out)
+                if mismatch is not None:
+                    faults.append(
+                        self.fault(
+                            mismatch.describe(
+                                loop_id=loop.loop_id,
+                                members=members,
+                                member=port_set.component_name,
+                                first_time=self.step_time(subject.results.index, mismatch.first_step),
+                            ),
+                            component=port_set.component_name,
+                            port=flow_out_channel,
+                        )
+                    )
+        return faults
+
+
+class FluidLoopEnergyConserved(FluidLoopConservationRule):
+    """What it checks: at every member declaring ``booked_heat_output``, booked thermal power matches ``m c dT`` within ``max(1 W, 0.1 %)`` per step.
+
+    For a supplying member, carried heat is ``m_out * c * (T_out - T_in)``; for a receiving member, it is
+    ``m_out * c * (T_in - T_out)``, where ``m_out`` and ``T_out`` are the member's own published columns, ``T_in`` is
+    the upstream ``temperature_out`` wired to its ``temperature_in`` input, and ``c`` is the loop fluid's specific heat
+    capacity in J/(kg K). This rule is currently non-enforced (switched off for run refusal) until every member
+    declares its booked heat output.
+
+    Why: a component whose internal thermal power output is computed with a different flow or stale temperature than
+    the flow and temperatures it publishes breaks per-step physical consistency even when its own energy ports close.
+
+    Example of a fault: ``Loop 'hds.distribution' (hds.distribution, boiler.space_heating): member 'boiler' booked
+    15006.2 W on 'ThermalOutputPowerSh' in step 0 (2021-01-01T00:00:00) where its fluid carried 11286 W, and so in
+    96 of 96 steps. Every member books the heat its own published flow and temperatures carry``.
+
+    How to fix: compute the member's booked thermal power output from the same mass flow, supply temperature, return
+    temperature and fluid specific heat that it publishes on its fluid-loop channels in every step.
+    """
+
+    CODE = "AR-13"
+    NAME = "fluid-loop-energy-conserved"
+    STAGE = RuleStage.AFTER_RUN
+    ENFORCED = False
+    # Compare booked and carried powers only once the result table has all steps and finite values.
+    REQUIRES = frozenset({"AR-01", "AR-02"})
+
+    #: Absolute power tolerance per step, in W.
+    ENERGY_TOLERANCE_IN_WATT: ClassVar[float] = 1.0
+    #: Relative power tolerance per step, dimensionless (0.1 % of carried power).
+    ENERGY_TOLERANCE_RELATIVE: ClassVar[float] = 1e-3
+    #: Conversion factors from supported booked-heat power units to W.
+    POWER_UNIT_TO_WATT: ClassVar[Mapping[lt.Units, float]] = MappingProxyType(
+        {
+            lt.Units.WATT: 1.0,
+            lt.Units.KILOWATT: 1000.0,
+        }
+    )
+
+    @staticmethod
+    def carried_heat_in_watt(
+        *,
+        mass_flow_in_kg_per_second: np.ndarray,
+        temperature_out_in_celsius: np.ndarray,
+        temperature_in_in_celsius: np.ndarray,
+        specific_heat_in_joule_per_kg_kelvin: float,
+        supplies: bool,
+    ) -> np.ndarray:
+        """Return the thermal power a loop member's published fluid stream carries per step, in W.
+
+        Positive when heating (supplier heats fluid: ``T_out > T_in``; receiver extracts heat: ``T_in > T_out``) and
+        negative when cooling. For example, a supplier publishing 0.27 kg/s of water at 60 °C from a 50 °C return
+        carries ``0.27 * 4180 * 10 = 11286`` W.
+
+        Args:
+            mass_flow_in_kg_per_second: Member's published ``flow_out`` per step, in kg/s.
+            temperature_out_in_celsius: Member's published ``temperature_out`` per step, in °C.
+            temperature_in_in_celsius: Arriving ``temperature_in`` per step, in °C.
+            specific_heat_in_joule_per_kg_kelvin: Loop fluid specific heat capacity, in J/(kg K).
+            supplies: ``True`` for the supplying member, ``False`` for a receiving member.
+
+        Returns:
+            Carried thermal power per step, in W.
+        """
+        delta_t_in_kelvin = (
+            temperature_out_in_celsius - temperature_in_in_celsius
+            if supplies
+            else temperature_in_in_celsius - temperature_out_in_celsius
+        )
+        return np.asarray(mass_flow_in_kg_per_second * specific_heat_in_joule_per_kg_kelvin * delta_t_in_kelvin, dtype=float)
+
+    @staticmethod
+    def find_mismatch(
+        *,
+        booked_in_watt: np.ndarray,
+        carried_in_watt: np.ndarray,
+        absolute_tolerance_in_watt: float = ENERGY_TOLERANCE_IN_WATT,
+        relative_tolerance: float = ENERGY_TOLERANCE_RELATIVE,
+    ) -> Optional[EnergyMismatch]:
+        """Return the first energy mismatch across steps when ``|booked - carried|`` exceeds ``max(abs_tol, rel_tol * |carried|)``, else ``None``.
+
+        For example, ``booked = [11286.0, 15006.2]`` W and ``carried = [11286.0, 11286.0]`` W returns an
+        :class:`EnergyMismatch` at ``first_step=1`` with ``failing_steps=1``.
+
+        Args:
+            booked_in_watt: Member's booked thermal power per step, in W.
+            carried_in_watt: Thermal power carried by the member's published flow and temperatures, in W.
+            absolute_tolerance_in_watt: Minimum absolute tolerance per step, in W.
+            relative_tolerance: Relative tolerance fraction of ``|carried_in_watt|``, dimensionless.
+
+        Returns:
+            The mismatch summary, or ``None`` when every step is within tolerance.
+        """
+        limit_in_watt = np.maximum(absolute_tolerance_in_watt, relative_tolerance * np.abs(carried_in_watt))
+        failing = np.abs(booked_in_watt - carried_in_watt) > limit_in_watt
+        if not bool(failing.any()):
+            return None
+        first_step = int(np.argmax(failing))
+        return EnergyMismatch(
+            first_step=first_step,
+            failing_steps=int(failing.sum()),
+            total_steps=len(booked_in_watt),
+            booked_in_watt=float(booked_in_watt[first_step]),
+            carried_in_watt=float(carried_in_watt[first_step]),
+        )
+
+    def check(self, subject: RunResults) -> Sequence[Fault]:
+        """Return one fault per fluid-loop member whose declared ``booked_heat_output`` disagrees with its fluid."""
+        if not subject.components or len(subject.results) == 0 or subject.results.shape[1] != len(subject.outputs):
+            return ()
+        walk = self.loop_walk(subject.components)
+        loops = walk.loops()
+        if not loops:
+            return ()
+        position_of: Dict[Tuple[str, str], int] = {
+            (output.component_name, output.field_name): index for index, output in enumerate(subject.outputs)
+        }
+        faults: List[Fault] = []
+        for loop in loops:
+            members = tuple(port_set.label for port_set in loop.port_sets)
+            for port_set in loop.port_sets:
+                booked_channel = port_set.loop.booked_heat_output
+                if booked_channel is None:
+                    continue
+                booked_key = (port_set.component_name, booked_channel)
+                if booked_key not in position_of:
+                    faults.append(
+                        self.fault(
+                            f"Loop '{loop.loop_id}' ({', '.join(members)}): member '{port_set.component_name}' "
+                            f"declares booked_heat_output '{booked_channel}', which the run does not publish",
+                            component=port_set.component_name,
+                            port=booked_channel,
+                        )
+                    )
+                    continue
+                booked_output = subject.outputs[position_of[booked_key]]
+                unit_factor = self.POWER_UNIT_TO_WATT.get(booked_output.unit)
+                if unit_factor is None:
+                    faults.append(
+                        self.fault(
+                            f"Loop '{loop.loop_id}' ({', '.join(members)}): member '{port_set.component_name}' "
+                            f"booked_heat_output '{booked_channel}' is in {booked_output.unit.value}, expected W or kW",
+                            component=port_set.component_name,
+                            port=booked_channel,
+                        )
+                    )
+                    continue
+                flow_out_key = (port_set.component_name, port_set.channels[LoopQuantity.FLOW_OUT].field_name)
+                temp_out_key = (port_set.component_name, port_set.channels[LoopQuantity.TEMPERATURE_OUT].field_name)
+                temp_in_source = walk.sources.get((port_set.component_name, port_set.channels[LoopQuantity.TEMPERATURE_IN].field_name))
+                if flow_out_key not in position_of or temp_out_key not in position_of or temp_in_source is None or temp_in_source not in position_of:
+                    continue
+                booked_in_watt = subject.results.iloc[:, position_of[booked_key]].to_numpy(dtype=float) * unit_factor
+                carried_in_watt = self.carried_heat_in_watt(
+                    mass_flow_in_kg_per_second=subject.results.iloc[:, position_of[flow_out_key]].to_numpy(dtype=float),
+                    temperature_out_in_celsius=subject.results.iloc[:, position_of[temp_out_key]].to_numpy(dtype=float),
+                    temperature_in_in_celsius=subject.results.iloc[:, position_of[temp_in_source]].to_numpy(dtype=float),
+                    specific_heat_in_joule_per_kg_kelvin=port_set.loop.fluid.specific_heat_j_per_kg_k,
+                    supplies=port_set.loop.supplies,
+                )
+                mismatch = self.find_mismatch(booked_in_watt=booked_in_watt, carried_in_watt=carried_in_watt)
+                if mismatch is not None:
+                    faults.append(
+                        self.fault(
+                            mismatch.describe(
+                                loop_id=loop.loop_id,
+                                members=members,
+                                member=port_set.component_name,
+                                channel=booked_channel,
+                                first_time=self.step_time(subject.results.index, mismatch.first_step),
+                            ),
+                            component=port_set.component_name,
+                            port=booked_channel,
+                        )
+                    )
+        return faults

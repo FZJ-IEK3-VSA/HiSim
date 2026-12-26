@@ -63,13 +63,16 @@ class FluidLoopWalk:
     def __init__(self, components: Sequence[Any]) -> None:
         """Group every component's tagged channels into port sets and index the wiring between them.
 
+        Accepts either live :class:`~hisim.component.Component` instances (whose ``port_sets`` is a method) or frozen
+        :class:`~hisim.contracts.run_record.ComponentRunRecord` snapshots (whose ``port_sets`` is a tuple).
+
         Args:
             components: The components of the run, with their inputs connected.
 
         Raises:
             FluidLoopError: If a component tags a loop by half, which the setup rule ``FL-01`` refuses first.
         """
-        self.port_sets: List[FluidLoopPortSet] = [port_set for component in components for port_set in component.port_sets()]
+        self.port_sets: List[Any] = [port_set for component in components for port_set in self.port_sets_of(component)]
         #: The fluid-loop tag of every output, ``(component, output) -> tag``; None for an untagged output.
         self.output_tags: Dict[Tuple[str, str], Optional[FluidLoopChannel]] = {}
         #: The output every connected input reads, ``(component, input) -> (component, output)``.
@@ -77,20 +80,47 @@ class FluidLoopWalk:
         #: The inputs that read each output, ``(component, output) -> [(component, input, the input's tag)]``.
         self.readers: Dict[Tuple[str, str], List[Tuple[str, str, Optional[FluidLoopChannel]]]] = {}
         #: The port set of every tagged input, ``(component, input) -> port set``.
-        self.set_of_input: Dict[Tuple[str, str], FluidLoopPortSet] = {}
+        self.set_of_input: Dict[Tuple[str, str], Any] = {}
         for component in components:
             name = component.component_name
             for output in component.outputs:
-                self.output_tags[(name, output.field_name)] = output.fluid_loop
+                self.output_tags[(name, output.field_name)] = getattr(output, "fluid_loop", None)
             for component_input in component.inputs:
                 if component_input.src_object_name is None or component_input.src_field_name is None:
                     continue
                 source = (component_input.src_object_name, component_input.src_field_name)
                 self.sources[(name, component_input.field_name)] = source
-                self.readers.setdefault(source, []).append((name, component_input.field_name, component_input.fluid_loop))
+                self.readers.setdefault(source, []).append(
+                    (name, component_input.field_name, getattr(component_input, "fluid_loop", None))
+                )
         for port_set in self.port_sets:
             for quantity in (LoopQuantity.FLOW_IN, LoopQuantity.TEMPERATURE_IN):
-                self.set_of_input[(port_set.component_name, port_set.channels[quantity].field_name)] = port_set
+                if quantity in port_set.channels:
+                    self.set_of_input[(port_set.component_name, port_set.channels[quantity].field_name)] = port_set
+
+    @staticmethod
+    def port_sets_of(component: Any) -> Tuple[Any, ...]:
+        """Return every fluid-loop port set declared by a live component or a frozen run record.
+
+        Args:
+            component: A live component, a frozen ``ComponentRunRecord``, or a test stand-in.
+
+        Returns:
+            The component's fluid-loop port sets, or an empty tuple when it declares none.
+        """
+        declared = getattr(component, "port_sets", ())
+        return tuple(declared()) if callable(declared) else tuple(declared)
+
+    def loops(self) -> Tuple[FluidLoopWiring, ...]:
+        """Return every named closed fluid loop in this walk, each starting at its pump owner."""
+        found: List[FluidLoopWiring] = []
+        for members in self.closed_loops():
+            pumping = [member for member in members if member.loop.pumps]
+            if len(pumping) != 1:
+                continue
+            first = members.index(pumping[0])
+            found.append(FluidLoopWiring(pumping[0].label, tuple(members[first:] + members[:first])))
+        return tuple(found)
 
     @classmethod
     def find_loops(cls, components: Sequence[Any]) -> Tuple[FluidLoopWiring, ...]:
@@ -111,14 +141,7 @@ class FluidLoopWalk:
         Raises:
             FluidLoopError: If a component tags a loop by half, which the setup rule ``FL-01`` refuses first.
         """
-        loops: List[FluidLoopWiring] = []
-        for members in cls(components).closed_loops():
-            pumping = [member for member in members if member.loop.pumps]
-            if len(pumping) != 1:
-                continue
-            first = members.index(pumping[0])
-            loops.append(FluidLoopWiring(pumping[0].label, tuple(members[first:] + members[:first])))
-        return tuple(loops)
+        return cls(components).loops()
 
     def complete_port_sets(self) -> List[FluidLoopPortSet]:
         """The port sets that can be members of a loop: all four channels connected and the flow out read by one flow in.
@@ -127,7 +150,13 @@ class FluidLoopWalk:
         well makes the boiler's set incomplete (its flow is read twice), and a boiler's hot-water side wired to nothing
         is idle, not complete.
         """
-        return [port_set for port_set in self.port_sets if self.is_connected(port_set) and len(self.flow_readers(port_set)) <= 1]
+        return [
+            port_set
+            for port_set in self.port_sets
+            if all(quantity in port_set.channels for quantity in LoopQuantity)
+            and self.is_connected(port_set)
+            and len(self.flow_readers(port_set)) <= 1
+        ]
 
     def closed_loops(self) -> List[List[FluidLoopPortSet]]:
         """The members of every closed loop of complete port sets, each in the order of the flow from the first one met.

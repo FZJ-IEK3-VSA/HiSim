@@ -717,6 +717,7 @@ class DeclaredPorts:
                 )
         noise_in_kilowatt_hours = self.COOLING_NOISE_IN_WATT * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR
         heating_only = self.heating_only_members(loops)
+        loop_ids = {columns.key: port_set.label for _, port_set, columns, _ in loops.ends if port_set.loop.pumps}
         # The heat of each loop, once for both ends; None for a loop whose flow or step cannot be read
         heat_of: Dict[Tuple[LoopColumns, float], Optional[np.ndarray]] = {}
         values_of: Dict[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
@@ -759,12 +760,8 @@ class DeclaredPorts:
             forbidding = heating_only.get(columns.key, ())
             if port_set.loop.supplies and forbidding:
                 breach = self.cooling_beyond_the_noise(
-                    heat,
-                    noise_in_kilowatt_hours,
-                    seconds_per_timestep,
-                    supplier=port_set,
-                    heating_only_members=forbidding,
-                    flow=columns.mass_flow[1],
+                    heat, noise_in_kilowatt_hours, seconds_per_timestep, supplier=port_set, heating_only_members=forbidding,
+                    flow=columns.mass_flow[1], loop_id=loop_ids.get(columns.key, port_set.label),
                 )
                 if breach is not None:
                     self.cooling_on_heating_only_loops.append(breach)
@@ -873,6 +870,7 @@ class DeclaredPorts:
         supplier: Any,
         heating_only_members: Tuple[str, ...],
         flow: str,
+        loop_id: Optional[str] = None,
     ) -> Optional[CoolingOnAHeatingOnlyLoop]:
         """The steps in which the supplier of a heating-only loop removed more heat from the water than the noise.
 
@@ -888,6 +886,7 @@ class DeclaredPorts:
             supplier: The supplier's port set.
             heating_only_members: The members whose loop says ``may_cool=False``.
             flow: The loop's mass-flow output.
+            loop_id: The loop's id (its pump owner's ``component.loop``); defaults to ``supplier.label``.
 
         Returns:
             The breach, or None when no step is beyond the noise.
@@ -898,7 +897,7 @@ class DeclaredPorts:
         largest_in_kilowatt_hours = float(-heat_in_kilowatt_hours[beyond].min())
         return CoolingOnAHeatingOnlyLoop(
             supplier=supplier.component_name,
-            loop=supplier.label,
+            loop=loop_id or supplier.label,
             heating_only_members=heating_only_members,
             flow=flow,
             first_step=int(beyond[0]),

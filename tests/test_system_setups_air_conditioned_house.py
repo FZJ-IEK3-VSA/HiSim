@@ -1,7 +1,7 @@
 """Test for the air_conditioned_house energy system.
 
 It runs the system for one day with the KPI and cost post-processing switched on and
-checks that a complete KPI collection comes out.
+checks that a complete KPI collection comes out and that the air conditioner heated the house.
 """
 
 import json
@@ -59,6 +59,10 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     post-processing has completed, so its presence separates a real run from a
     silent no-op, and ``all_kpis.json`` must then contain a value for every KPI
     in :class:`ExpectedKpis`.
+
+    The air conditioner is the house's only heating, and its controller decides on two values the building calculates
+    only for a reader. So a unit that heats and a room within a kelvin of its set temperature show that the wiring of
+    the run told the building of its reader; without it the unit would stay off and every KPI above would still be there.
     """
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     sim_params.result_directory = str(tmp_path / "results")
@@ -91,3 +95,9 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
             f"KPI '{name}' has no value -- the electricity balance could not be computed, "
             "which usually means the setup has no electricity meter."
         )
+
+    heat_in_kilowatt_hour = finder.value(name="Thermal energy delivered - heating")
+    assert isinstance(heat_in_kilowatt_hour, float) and heat_in_kilowatt_hour > 1.0
+    results = built.simulator.results_data_frame
+    (air_in_celsius,) = (results[column] for column in results.columns if "Building - TemperatureIndoorAir [" in column)
+    assert 19.0 < air_in_celsius.iloc[-720:].mean() < 22.0

@@ -3,8 +3,10 @@
 import math
 from typing import ClassVar
 
+from hisim.subcomponents.base import Subcomponent
 
-class RefrigerantCycle:
+
+class RefrigerantCycle(Subcomponent):
     """The efficiency of a machine that pumps heat from one air to another with a refrigerant.
 
     The refrigerant evaporates at a temperature below the air it cools and condenses at one above the air it heats. Each

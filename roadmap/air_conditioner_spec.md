@@ -71,15 +71,16 @@ run time and a minimum idle time. The 60 s run is the reference.
 
 ### 4.2 What the building publishes
 
-The building already solves the step's air temperature, which is linear in the heat taken from the room. It adds two outputs,
+The building already solves the step's air temperature, which with shut windows is linear in the heat taken from the room. It adds two outputs,
 calculated only when something reads them:
 
 - the indoor air temperature of this step without the air conditioner, in °C
   (`TemperatureIndoorAirWithoutAirConditionerInCelsius`);
 - the response, in K/W (`IndoorAirResponseToHeatInKelvinPerWatt`).
 
-Both use the ventilation of the current pass, open windows included. They are port quantities of the room, so a controller
-still knows nothing about how the building is modelled.
+Both are those of the step without the unit, the occupants' airing included. The airing of the pass itself would not do: a unit
+that heats an aired room lengthens it, so the values would follow from the unit's own heat. They are port quantities of the
+room, so a controller still knows nothing about how the building is modelled.
 
 ### 4.3 The controller up to 600 s
 
@@ -99,13 +100,13 @@ instead of iterating it makes it stable at any step length. **No condition depen
 pass**, so the passes cannot swing between on and off.
 
 Heating mirrors the table at the heating set temperature. The unit cools only outside the heating season and heats only
-inside it. When the season changes, it stops at once, whatever its run time.
+inside it. When the season changes, it stops at once, whatever its run time, and rests for its idle time.
 
 ### 4.4 The controller above 600 s
 
 The unit runs the share that ends the step at an aim temperature, by the rule in `hisim/part_load.py`. Below the minimum
 share it runs at the minimum share for a part of the step. Ramp, run time and idle time do not apply, because a step is
-about as long as they are.
+about as long as they are. So a unit that cooled in the step before the heating season starts may heat in the next one.
 
 **The aim is where the short steps hold the air on average**, and that depends on whether the unit modulates or cycles. With
 `T_wo`, `F` and `m` as in §4.3:
@@ -136,7 +137,10 @@ cooling capacity and power input at minimum, nominal and maximum) gives:
 | 60N | 1.7 / 6.0 / 7.0 | 0.28 | 5.12 / 3.29 / 2.35 |
 | 71N | 2.3 / 7.1 / 7.3 | 0.32 | 5.12 / 2.64 / 2.23 |
 
-A unit whose request states no minimum takes the one of the size nearest to it. A multi-split or VRF system counts as one
+A unit whose request states no minimum takes the one of the size nearest to it. Several units simulated as one take the
+minimum share of one unit of the largest size. A scale factor on a catalogue unit leaves the share of that unit as it is.
+
+In a RenoVisor request a multi-split or VRF system counts as one
 outdoor unit of its whole size, because all its rooms share the compressor; above 7.1 kW it takes the 0.32 of 7.1 kW. The
 request states neither the number of units nor their smallest power, so the mapping report says that this is assumed.
 
@@ -176,7 +180,8 @@ request states neither the number of units nor their smallest power, so the mapp
 
 Measured on 2026-12-25 with the code of the first pull request and the predefined household. Aachen is the example house of
 §1 with a 2 kW unit from May to September; Seville is `air_conditioned_house` over the year 2021, whose unit has 3.2 kW at 35 °C and also
-heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run had a forced step.
+heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run had a forced step. The share of 0.37 is rounded;
+the house itself has 1300 / 3500 = 0.3714, and its golden references lie up to 0.05 % beside these rows.
 
 **Cooling:**
 
@@ -206,8 +211,8 @@ heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run ha
 | | 900 s | 5914.4 (+0.2 %) | 1169.4 (-0.3 %) | 122 | 14 | 20.23 |
 | | 3600 s | 5938.9 (+0.6 %) | 1174.5 (+0.1 %) | 54 | 14 | 20.26 |
 
-Cooling and electricity lie within the 3 % of §6 everywhere. The heat of Seville at a minimum share of 0.65 does not, by up to
-4.9 %: at 0.65 its unit heats the room by about 2 K within a quarter of an hour and starts 2545 times a year. That unit's own share is 0.37, so
+Cooling and its electricity lie within the 3 % of §6 everywhere. The heating of Seville at a minimum share of 0.65 does not, by up
+to 4.9 % in heat and 3.4 % in electricity: at 0.65 its unit heats the room by about 2 K within a quarter of an hour and starts 2545 times a year. That unit's own share is 0.37, so
 this is a stress test and no house HiSim has.
 
 **The aim of the first design**, `T_set - hysteresis / 2` at every load, gives at 900 s:

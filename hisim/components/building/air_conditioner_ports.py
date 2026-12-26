@@ -4,25 +4,11 @@ Part of the ``hisim.components.building`` package: ``BuildingAirConditionerPorts
 ``building.py`` keeps the step of the heated zone.
 """
 
-from typing import Any, List, NamedTuple
+from typing import Any, List, Optional
 
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort
-
-
-class HeatOfAirConditioner(NamedTuple):
-    """The heat an air conditioner exchanges with the room in one pass, each direction at least 0 W."""
-
-    #: The heat the unit gives to the room while it heats, in W.
-    delivered_in_watt: float
-    #: The heat the unit takes from the room while it cools, in W.
-    removed_in_watt: float
-
-    @property
-    def net_in_watt(self) -> float:
-        """Return the heat the unit adds to the room, in W: negative while it cools."""
-        return self.delivered_in_watt - self.removed_in_watt
 
 
 class BuildingAirConditionerPorts:
@@ -30,9 +16,13 @@ class BuildingAirConditionerPorts:
 
     A room air conditioner changes the air within minutes, so its controller cannot decide on the air of the step before.
     The building tells it two quantities of the current step instead: the temperature the air would end the step at if the
-    unit did nothing, and how far one watt of the unit moves it. Both are independent of what the unit does in the pass,
-    because the step's air temperature is linear in the heat the air node receives. For example, 26.6 °C without the unit and
-    0.0008 K/W mean that 2000 W of cooling end the step at 25.0 °C. They hold for any device that heats or cools the air.
+    unit did nothing, and how far one watt of the unit moves it. For example, 26.6 °C without the unit and 0.0008 K/W mean that
+    2000 W of cooling end the step at 25.0 °C. They hold for any device that heats or cools the air.
+
+    Neither depends on what the unit does in the pass; a controller that reads them reaches the same decision whether or not
+    the unit already runs. With shut windows that holds because the step's air temperature is linear in the heat the air node
+    receives. With open windows it is not: a heated room is aired for longer. Both quantities are then those of the airing the
+    occupants would do without the unit.
 
     The two outputs cost a calculation in every pass, so the building makes it only when an input reads one of them, and
     publishes 0 otherwise.
@@ -56,6 +46,9 @@ class BuildingAirConditionerPorts:
     add_output: Any
     add_default_connections: Any
     indoor_air_response_in_kelvin_per_watt: Any
+    window_open_share_of_step: Any
+    thermal_conductance_by_ventilation_in_watt_per_kelvin: float
+    airing_conductance_in_watt_per_kelvin: float
 
     def add_air_conditioner_inputs(self) -> None:
         """Add the two inputs of the heat an air conditioner exchanges with the room, each with its energy port.
@@ -103,36 +96,43 @@ class BuildingAirConditionerPorts:
         """Return whether an air conditioner that can cool is connected to the building."""
         return self.heat_removed_by_air_conditioner_channel.source_output is not None
 
-    def heat_of_air_conditioner(self, stsv: cp.SingleTimeStepValues) -> HeatOfAirConditioner:
-        """Return the heat the connected air conditioner exchanges with the room in this pass; 0 W for an unconnected input.
+    def net_heat_of_air_conditioner_in_watt(self, stsv: cp.SingleTimeStepValues) -> float:
+        """Return the heat the connected air conditioner adds to the room in this pass, in W: negative while it cools.
+
+        For example, a unit that removes 1500 W gives -1500 W, and an unconnected input counts as 0 W.
 
         Args:
             stsv: The values of the pass.
         """
         delivered, removed = self.heat_delivered_by_air_conditioner_channel, self.heat_removed_by_air_conditioner_channel
-        return HeatOfAirConditioner(
-            delivered_in_watt=0.0 if delivered.source_output is None else stsv.get_input_value(delivered),
-            removed_in_watt=0.0 if removed.source_output is None else stsv.get_input_value(removed),
-        )
+        delivered_in_watt: float = 0.0 if delivered.source_output is None else stsv.get_input_value(delivered)
+        return delivered_in_watt - (0.0 if removed.source_output is None else stsv.get_input_value(removed))
 
     def publish_what_the_air_does_without_air_conditioner(
         self,
         stsv: cp.SingleTimeStepValues,
         *,
-        indoor_air_temperature_in_celsius: float,
-        heat_of_air_conditioner: HeatOfAirConditioner,
-        ventilation_conductance_in_watt_per_kelvin: float,
+        net_heat_in_watt: float,
+        air_temperature_with_shut_windows_in_celsius: float,
+        air_temperature_with_open_windows_in_celsius: Optional[float],
+        aired_temperature_in_celsius: float,
+        outside_temperature_in_celsius: float,
     ) -> None:
         """Publish the air temperature without the air conditioner and the air's response to heat, if an input reads them.
 
         For example, an air at 25.0 °C from which the unit takes 2000 W, with a response of 0.0008 K/W, would end the step at
-        26.6 °C without the unit.
+        26.6 °C without the unit. In a step with airing the unit's heat is first taken out of the air with shut and with fully
+        open windows, and the share of the step the windows are open follows from these two, as it does in the step itself.
 
         Args:
             stsv: The values of the pass.
-            indoor_air_temperature_in_celsius: The indoor air temperature of the pass, with the unit's heat, in °C.
-            heat_of_air_conditioner: The heat the unit exchanges with the room in the pass.
-            ventilation_conductance_in_watt_per_kelvin: The conductance of the pass's ventilation, open windows included, in W/K.
+            net_heat_in_watt: The heat the unit adds to the room in the pass, in W; negative while it cools.
+            air_temperature_with_shut_windows_in_celsius: The air at the end of the pass with shut windows and the unit's
+                heat, in °C.
+            air_temperature_with_open_windows_in_celsius: The same with windows open for the whole step, in °C; None in a step
+                in which the occupants keep them shut.
+            aired_temperature_in_celsius: The air temperature the occupants air down to, in °C.
+            outside_temperature_in_celsius: The outside temperature, in °C.
 
         Raises:
             ValueError: If an input reads one of the two outputs and the heat of no air conditioner is connected: the
@@ -148,11 +148,28 @@ class BuildingAirConditionerPorts:
                 f"A component reads what the air of {self.component_name!r} does without an air conditioner, but the heat of none "
                 f"is connected to {self.HeatRemovedByAirConditionerInWatt} or {self.HeatDeliveredByAirConditionerInWatt}."
             )
-        response_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(ventilation_conductance_in_watt_per_kelvin)
-        stsv.set_output_value(
-            self.temperature_without_air_conditioner_channel,
-            indoor_air_temperature_in_celsius - response_in_kelvin_per_watt * heat_of_air_conditioner.net_in_watt,
-        )
+        shut_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        response_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(shut_in_watt_per_kelvin)
+        air_in_celsius = air_temperature_with_shut_windows_in_celsius - response_in_kelvin_per_watt * net_heat_in_watt
+        if air_temperature_with_open_windows_in_celsius is not None:
+            open_in_watt_per_kelvin = shut_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin
+            fully_aired_in_celsius = (
+                air_temperature_with_open_windows_in_celsius
+                - self.indoor_air_response_in_kelvin_per_watt(open_in_watt_per_kelvin) * net_heat_in_watt
+            )
+            open_share = self.window_open_share_of_step(
+                air_temperature_with_shut_windows_in_celsius=air_in_celsius,
+                air_temperature_with_open_windows_in_celsius=fully_aired_in_celsius,
+                window_closing_temperature_in_celsius=aired_temperature_in_celsius,
+                outside_temperature_in_celsius=outside_temperature_in_celsius,
+            )
+            if open_share > 0.0:
+                response_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(
+                    shut_in_watt_per_kelvin + open_share * self.airing_conductance_in_watt_per_kelvin
+                )
+                # the occupants stop at the aired temperature, which even fully open windows may not reach
+                air_in_celsius = max(aired_temperature_in_celsius, fully_aired_in_celsius)
+        stsv.set_output_value(self.temperature_without_air_conditioner_channel, air_in_celsius)
         stsv.set_output_value(self.indoor_air_response_channel, response_in_kelvin_per_watt)
 
     @classmethod

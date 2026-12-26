@@ -17,15 +17,23 @@ class ReadBuilding:
     """The snapshot's building of one step with an air conditioner whose controller reads the building's two outputs."""
 
     @staticmethod
-    def with_an_air_conditioner(*, enable_opening_windows: bool = False, is_heating_season: bool = False) -> AiredBuilding:
-        """Return the building at 26 °C, with an air conditioner wired and its two outputs read.
+    def with_an_air_conditioner(
+        *, enable_opening_windows: bool = False, is_heating_season: bool = False, room_in_celsius: float = 26.0, windows_are_open: bool = False
+    ) -> AiredBuilding:
+        """Return the building with an air conditioner wired and its two outputs read.
 
         Args:
             enable_opening_windows: Whether the occupants may open the windows.
             is_heating_season: Whether the step lies in the heating season, in which they do so beside an air conditioner.
+            room_in_celsius: The room air and the thermal mass at the start of the step, in °C.
+            windows_are_open: Whether the step before left the windows open.
         """
         aired = AiredBuilding(
-            AiredBuilding.config(enable_opening_windows=enable_opening_windows), 26.0, 26.0, has_air_conditioner=True
+            AiredBuilding.config(enable_opening_windows=enable_opening_windows),
+            room_in_celsius,
+            room_in_celsius,
+            has_air_conditioner=True,
+            windows_are_open=windows_are_open,
         )
         aired.building.temperature_without_air_conditioner_channel.is_read = True
         aired.building.indoor_air_response_channel.is_read = True
@@ -56,6 +64,39 @@ def test_the_two_outputs_do_not_depend_on_what_the_unit_does(channel_name: str, 
         air_without_in_celsius + sign * 1500.0 * response_in_kelvin_per_watt, abs=1e-9
     )
     assert AiredBuilding.residual_in_watt(running) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("room_in_celsius", "airs_without_the_unit"),
+    [
+        (26.0, True),  # aired to 22 °C for a part of the step, a longer one the more the unit heats
+        (22.0, False),  # the windows were left open; the room cools to 21.9 °C, and only the unit's heat makes the occupants air
+        (45.0, True),  # windows open for the whole step do not reach 22 °C
+    ],
+)
+@pytest.mark.parametrize("heat_in_watt", [500.0, 3000.0])
+def test_the_two_outputs_do_not_depend_on_the_unit_beside_open_windows(
+    room_in_celsius: float, airs_without_the_unit: bool, heat_in_watt: float
+) -> None:
+    """A unit that heats an aired room lengthens the airing; the building still states the air and the response without it.
+
+    Catches the response taken at the airing the unit's own heat causes, which stated 20.3 instead of 22 °C.
+    """
+    aired = ReadBuilding.with_an_air_conditioner(
+        enable_opening_windows=True, is_heating_season=True, room_in_celsius=room_in_celsius, windows_are_open=True
+    )
+    at_rest = aired.simulate_pass()
+    aired.set_input("heat_delivered_by_air_conditioner_channel", heat_in_watt)
+    running = aired.simulate_pass()
+    assert (at_rest[Building.WindowOpenShareOfStep] > 0.0) == airs_without_the_unit
+    assert running[Building.WindowOpenShareOfStep] > 0.0
+    air_without_in_celsius = at_rest[Building.TemperatureIndoorAirWithoutAirConditionerInCelsius]
+    assert air_without_in_celsius == pytest.approx(at_rest[Building.TemperatureIndoorAir], abs=1e-9)
+    assert running[Building.TemperatureIndoorAirWithoutAirConditionerInCelsius] == pytest.approx(air_without_in_celsius, abs=1e-9)
+    assert running[Building.IndoorAirResponseToHeatInKelvinPerWatt] == pytest.approx(
+        at_rest[Building.IndoorAirResponseToHeatInKelvinPerWatt], rel=1e-9
+    )
 
 
 @pytest.mark.base

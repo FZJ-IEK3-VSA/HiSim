@@ -21,6 +21,7 @@ kinds:
   SimpleAirConditioner:      {title: "Air conditioner", color: "#48cae4"}
   # storages and distribution
   SimpleHotWaterStorage:     {title: "Buffer", color: "#f4a261"}
+  StratifiedHotWaterStorage: {title: "Buffer", color: "#f4a261"}
   SimpleDHWStorage:          {title: "Hot-water tank", color: "#f6bd60"}
   StratifiedDHWStorage:      {title: "Hot-water tank", color: "#f6bd60"}
   HeatDistribution:          {title: "Heat distribution", color: "#d4a73a"}

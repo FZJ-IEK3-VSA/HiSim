@@ -1688,19 +1688,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 unit=Units.CELSIUS,
                 output_description="Temperature of Water to District Heating Net Out HX",
             )
-            self.temperature_difference_primary_side: ComponentOutput = self.add_output(
-                object_name=self.component_name,
-                field_name=self.DeltaTHeatpumpPrimarySide,
-                load_type=LoadTypes.TEMPERATURE,
-                unit=Units.CELSIUS,
-                output_description="Temperature difference of brine at primary side",
-            )
+            self.temperature_difference_primary_side: ComponentOutput = self.add_output(self.component_name, self.DeltaTHeatpumpPrimarySide, LoadTypes.TEMPERATURE, Units.CELSIUS, output_description="Temperature difference of brine at primary side")
 
         self.add_default_connections(self.get_default_connections_from_heat_pump_controller_space_heating())
         self.add_default_connections(self.get_default_connections_from_weather())
 
         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
             self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
 
         if self.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
@@ -1740,13 +1735,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal, "Weather", "Pressure"),
         ]
 
-    def get_default_connections_from_simple_hot_water_storage(self):
-        """Get simple hot water storage default connections."""
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage"):
+        """Get space-heating buffer default connections."""
         return [
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, "SimpleHotWaterStorage", "WaterTemperatureToHeatGenerator"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, "SimpleHotWaterStorage", "WaterMassFlowRateToHeatGenerator"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, "SimpleHotWaterStorage", "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, storage_classname, "WaterTemperatureToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, storage_classname, "WaterMassFlowRateToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
         ]
+
+    def get_default_connections_from_stratified_hot_water_storage(self):
+        """Get stratified space-heating buffer default connections."""
+        return self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     def get_default_connections_from_simple_dhw_storage(self, dhw_classname: str = "SimpleDHWStorage"):
         """Get DHW water storage default connections."""

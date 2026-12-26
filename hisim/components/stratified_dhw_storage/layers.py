@@ -124,6 +124,9 @@ class StratifiedLayers:
     mains_water_temperature_c: float
     #: Full simulation step duration ``dt``, in s.
     dt_s: float
+    #: Whether circuits with ``outlet_layer > inlet_layer`` (upward through-flow, e.g. a space-heating distribution
+    #: draw returning at the bottom and drawing from the top) are allowed; False by default for downward DHW coils.
+    allow_upward_circuits: bool = False
 
     def __post_init__(self) -> None:
         """Validate all build-time invariants (§4.7, D6)."""
@@ -177,7 +180,7 @@ class StratifiedLayers:
                     f"Coil {index} outlet_layer must be an integer in 1..{self.number_of_layers}, "
                     f"got {ports.outlet_layer!r}."
                 )
-            if ports.outlet_layer > ports.inlet_layer:
+            if not self.allow_upward_circuits and ports.outlet_layer > ports.inlet_layer:
                 raise InvertedCoilPortsError(
                     f"Coil {index} outlet_layer ({ports.outlet_layer}) lies above inlet_layer ({ports.inlet_layer})."
                 )
@@ -199,9 +202,10 @@ class StratifiedLayers:
         heat_transfer_coefficient_w_per_m2_k: float,
         effective_vertical_conductivity_w_per_m_k: float,
         coil_height_fractions: Sequence[Tuple[float, float]],
-        tap_temperature_c: float,
-        mains_water_temperature_c: float,
+        tap_temperature_c: float = 40.0,
+        mains_water_temperature_c: float = 10.0,
         dt_s: float,
+        allow_upward_circuits: bool = False,
     ) -> "StratifiedLayers":
         """Build :class:`StratifiedLayers` from cylindrical tank geometry (``H = 4 R``) and fractional port heights.
 
@@ -256,7 +260,7 @@ class StratifiedLayers:
         for index, (inlet_height, outlet_height) in enumerate(coil_height_fractions):
             inlet_layer = cls.layer_of_height(inlet_height, number_of_layers)
             outlet_layer = cls.layer_of_height(outlet_height, number_of_layers)
-            if outlet_height > inlet_height:
+            if not allow_upward_circuits and outlet_height > inlet_height:
                 raise InvertedCoilPortsError(
                     f"Coil {index} outlet height ({outlet_height!r}) lies above inlet height ({inlet_height!r})."
                 )
@@ -289,6 +293,7 @@ class StratifiedLayers:
             tap_temperature_c=tap_temperature_c,
             mains_water_temperature_c=mains_water_temperature_c,
             dt_s=dt_s,
+            allow_upward_circuits=allow_upward_circuits,
         )
 
     @classmethod

@@ -78,6 +78,8 @@ tests:
     - {output: CarBattery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -15000, max: 10000}
     - {output: CarBattery.InverterLossInWatt, unit: WATT, min: -0.001, max: 10000}
     - {output: CarBattery.CellLossInWatt, unit: WATT, min: -0.001, max: 10000}
+    - {output: CarBattery.HeatLossInWatt, unit: WATT, min: -0.002, max: 20000}
+    - {output: CarBattery.HeatToHeatedZoneInWatt, unit: WATT, min: -0.002, max: 20000}
     - {output: L1EVChargeControl.ElectricityTargetToOrFromCarBattery, unit: WATT, min: -50000, max: 25000}
     - {output: L1EVChargeControl.BatteryChargingPowerToEMS, unit: WATT, min: 0, max: 25000}
   monotone:

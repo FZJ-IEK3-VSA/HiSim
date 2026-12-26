@@ -458,7 +458,7 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
             module_filename="test_mobility_sankey",
             my_simulation_parameters=params,
         )
-        sim.declare_setup_kind(SetupKind.RESIDENTIAL)
+        sim.declare_setup_kind(SetupKind.DEMO)
         driving = _DrivingStub(params, _DrivingStubConfig(component_id=ComponentID("CarDriving")))
         car = Car(params, CarConfig.preset_electric("Car"))
         car_battery = CarBattery(params, CarBatteryConfig.preset_standard("CarBattery"))
@@ -508,10 +508,8 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
         ("electricity", "ElectricityMeter", "CarBattery"),
         ("vehicle_electricity", "CarBattery", "Car"),
         ("driving", "Car", "driving"),
-        ("electricity", "CarBattery", "CarBattery · InverterLossInWatt"),
-        ("electricity", "CarBattery · InverterLossInWatt", "heat loss to outdoors"),
-        ("electricity", "CarBattery", "CarBattery · CellLossInWatt"),
-        ("electricity", "CarBattery · CellLossInWatt", "heat loss to outdoors"),
+        ("electricity", "CarBattery", "CarBattery · HeatLossInWatt"),
+        ("electricity", "CarBattery · HeatLossInWatt", "heat loss to outdoors"),
         ("electricity", "CarBattery", "CarBattery · stored"),
     } <= edges
     assert not {"grid import", "grid export", "unaccounted", "L1EVChargeControl"} & set(names)
@@ -552,10 +550,8 @@ def test_household_heatpump_car_writes_mobility_view_and_html_with_zero_residual
         ("electricity", "grid-ElectricityMeter", "car-CarBattery"),
         ("vehicle_electricity", "car-CarBattery", "car-Car"),
         ("driving", "car-Car", "driving"),
-        ("electricity", "car-CarBattery", "car-CarBattery · InverterLossInWatt"),
-        ("electricity", "car-CarBattery · InverterLossInWatt", "heat loss to outdoors"),
-        ("electricity", "car-CarBattery", "car-CarBattery · CellLossInWatt"),
-        ("electricity", "car-CarBattery · CellLossInWatt", "heat loss to outdoors"),
+        ("electricity", "car-CarBattery", "car-CarBattery · HeatLossInWatt"),
+        ("electricity", "car-CarBattery · HeatLossInWatt", "heat loss to outdoors"),
     }
     assert expected_edges <= edges
 

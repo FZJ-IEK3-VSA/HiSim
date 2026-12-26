@@ -88,6 +88,8 @@ setup(
             "renovisor/tabula_measures.yaml",
             "renovisor/interface/*.md",
             "renovisor/interface/*.json",
+            # The site templates a renovated house is put together from:
+            "renovisor/sites/*.yaml",
         ]
     },
     include_package_data=True,

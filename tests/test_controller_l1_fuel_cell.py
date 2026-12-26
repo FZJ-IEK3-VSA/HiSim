@@ -10,11 +10,10 @@ from typing import NamedTuple
 
 import pytest
 
-from hisim import component as cp
+from hisim import component as cp, loadtypes as lt
 from hisim.components import controller_l1_fuel_cell as fc
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

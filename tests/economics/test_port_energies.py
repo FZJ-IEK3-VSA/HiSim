@@ -14,8 +14,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.energy_port import FluidLoop, LoopFluid
 from hisim.postprocessing.energy_balance import ports as balance_ports

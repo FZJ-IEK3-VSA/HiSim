@@ -22,8 +22,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
@@ -31,17 +30,13 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
+from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.subjects import BuiltSystem
-from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household

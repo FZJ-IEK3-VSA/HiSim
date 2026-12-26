@@ -20,7 +20,6 @@ from hisim.economics.results import LifecycleCo2Result
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
-
 #: Difference in kg per kWh below which two records of the same carrier count as carrying the
 #: same emission factor. Both come from the same price entry, so the only difference that can
 #: legitimately appear is float noise.

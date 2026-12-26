@@ -6,13 +6,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import ClassVar, Any, Callable, Dict, List, Sequence, Set
+from typing import Any, Callable, ClassVar, Dict, List, Sequence, Set
 
 import pytest
 
 from scripts.pr_stack import check
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.check import Branch, Checks, CheckClient, PullRequestText, TextRules, Tools, check_branch
+from scripts.pr_stack.check import Branch, CheckClient, Checks, PullRequestText, TextRules, Tools, check_branch
 from scripts.pr_stack.follow import Checkout
 
 pytestmark = pytest.mark.base

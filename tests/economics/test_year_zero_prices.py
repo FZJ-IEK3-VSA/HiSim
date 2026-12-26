@@ -29,7 +29,6 @@ from hisim.economics.staged_parameters import StagedParameters
 from hisim.economics.subsidies import BenefitKind, LumpSumBenefit, PayoutKind
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -39,12 +38,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
-from tests.economics.test_investment_overrides import (
-    HEATING_QUOTE,
-    QUOTE,
-    _entries,
-    _stages,
-)
+from tests.economics.test_investment_overrides import HEATING_QUOTE, QUOTE, _entries, _stages
 
 pytestmark = pytest.mark.base
 

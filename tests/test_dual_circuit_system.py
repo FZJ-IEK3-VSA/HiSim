@@ -8,15 +8,14 @@ from typing import ClassVar, Optional
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
-from hisim.components.shared import SetTemperatureConfig
-from hisim.loadtypes import HeatingMode
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.components.generic_district_heating import DistrictHeatingController, DistrictHeatingControllerConfig
 from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
+from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 
 

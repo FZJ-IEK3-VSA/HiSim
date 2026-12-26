@@ -3,8 +3,8 @@
 import math
 from typing import ClassVar, NamedTuple, Optional, Tuple
 
-from hisim.component import ComponentInput, SingleTimeStepValues
 from hisim import loadtypes as lt
+from hisim.component import ComponentInput, SingleTimeStepValues
 from hisim.components import shared as shared_code
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.base import Subcomponent

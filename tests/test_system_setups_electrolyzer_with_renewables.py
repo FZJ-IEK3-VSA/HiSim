@@ -1,23 +1,21 @@
 """Tests for the electrolyzer with renewables system setup."""
 
 import datetime
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Iterator
 
 import pandas as pd
 import pytest
 
+from hisim import utils
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 from tests.functions_for_testing import SetupTestParameters
 from tests.testing_utils import TestingUtils
-
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 ELECTROLYZER_SETUP_PATH: Path = (

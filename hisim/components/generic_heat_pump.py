@@ -7,27 +7,23 @@ This module contains the following classes:
 
 """
 
-# Generic/Built-in
 import copy
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import List, Any, Optional
+from typing import Any, List, Optional
+
 import numpy as np
-from dataclasses_json import dataclass_json
 import pandas as pd
+from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import log
-
-# Owned
-from hisim import utils
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
 import hisim.loadtypes as lt
-from hisim.energy_port import EnergyPort
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim import component as cp, log, utils
+from hisim.component import CapexCostDataClass, OpexCostDataClass
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 def _validated_heat_pump_control_mode(mode: Any) -> int:

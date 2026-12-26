@@ -14,14 +14,7 @@ from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.reader import AssemblyReader
 from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder, assembly_schema_is_current
 from hisim.energy_system.errors import EnergySystemError, EnergySystemFormatError
-from hisim.energy_system.imports_model import (
-    BindingVerbs,
-    ImportEntry,
-    InstallationYearBounds,
-    InstanceEntry,
-    Port,
-    PortKind,
-)
+from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, InstallationYearBounds, InstanceEntry, Port, PortKind
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
 from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, Real, read_system, site
 

@@ -17,13 +17,11 @@ The run tests of the recorded twins are in ``tests/test_dhw_chain_twins.py``.
 """
 
 import dataclasses
-from typing import ClassVar, Any, List, Tuple
+from typing import Any, ClassVar, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters

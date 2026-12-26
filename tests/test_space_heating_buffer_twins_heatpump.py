@@ -3,11 +3,7 @@
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from tests.space_heating_buffer_twins_helper import (
-    BufferTwins,
-    check_file,
-    check_threshold_part_load_ratios,
-)
+from tests.space_heating_buffer_twins_helper import BufferTwins, check_file, check_threshold_part_load_ratios
 
 
 @pytest.mark.extendedbase2

@@ -1,12 +1,12 @@
 """Test for simple hot water storage."""
 
-import pytest
 import numpy as np
-from hisim import component as cp
+import pytest
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import simple_water_storage
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, auto_fields
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

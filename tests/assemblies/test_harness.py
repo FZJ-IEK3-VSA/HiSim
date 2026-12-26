@@ -27,16 +27,11 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
-from hisim.energy_system.assemblies.model import MonotoneDeclaration, MonotoneDirection
+from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.checks import (
-    AssemblyCheckFailure,
-    HeatDelivery,
-    MemberContract,
-    offending_pair,
-)
+from hisim.energy_system.assemblies.testing.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
 from hisim.energy_system.assemblies.testing.isolation import (
     SUBJECT,
     IsolationRun,
@@ -51,14 +46,7 @@ from hisim.energy_system.assemblies.testing.isolation import (
     run_isolation,
     unmetered_carriers,
 )
-from hisim.energy_system.assemblies.model import MemberTemplate
-from hisim.energy_system.assemblies.testing.partners import (
-    ServedKey,
-    TestPartner,
-    TestPartnerMissingError,
-    TestPartnerRegistry,
-    TestPartnerRegistryError,
-)
+from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
 from hisim.energy_system.assemblies.testing.samples import (
     Dimension,
     ParameterSpace,

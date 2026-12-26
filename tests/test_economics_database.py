@@ -14,13 +14,13 @@ import dataclasses
 import json
 import os
 import shutil
-
 from typing import ClassVar
+
 import pytest
 
-from hisim.economics import catalog_entries
-from hisim.economics import database as database_module
-from hisim.economics import sources
+from hisim import loadtypes as lt
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.economics import catalog_entries, database as database_module, sources
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
@@ -28,8 +28,6 @@ from hisim.economics.plausibility import PlausibilityConfig
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
-from hisim import loadtypes as lt
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
 from hisim.loadtypes import ComponentType
 
 pytestmark = pytest.mark.base

@@ -11,10 +11,10 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.ci_start import CiRule
-from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
+from scripts.pr_stack.follow import FollowClient, Follower, WrongStack
 from scripts.pr_stack.next_up import ReadyRule
 from tests.pr_stack_repository import Stack, ci_checks, look_once, ready_to_test
 

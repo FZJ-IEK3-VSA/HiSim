@@ -309,6 +309,9 @@ disable=raw-checker-failed,
         subprocess-run-check,
         useless-with-lock,
         nested-min-max,
+        # Order of the imports (I)
+        ungrouped-imports,
+        wrong-import-order,
         # Ruff RET / B / C4 / SIM / A / T10 / TRY / G equivalents
         no-else-raise,
         dangerous-default-value,

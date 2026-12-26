@@ -101,6 +101,7 @@ load_energy_system`` — is the canonical spelling; the submodules are equally i
 for code that prefers the fully-qualified path.
 """
 
+from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import (
     EnergySystemBindingError,
     EnergySystemCatalogueError,
@@ -112,7 +113,8 @@ from hisim.energy_system.errors import (
     EnergySystemSizingError,
     EnergySystemWiringError,
 )
-from hisim.energy_system.names import NameRules
+from hisim.energy_system.groups import DroppedInputItem, ExpansionRecord, GroupExpander, ShrunkSizingList, VariantSelection, enabled_component_names, expand_groups
+from hisim.energy_system.loader import EnergySystemReader, dump_energy_system, load_energy_system, parse_energy_system
 from hisim.energy_system.model import (
     AggregatorFeed,
     ComponentEntry,
@@ -127,22 +129,7 @@ from hisim.energy_system.model import (
     Variant,
     VariantOption,
 )
-from hisim.energy_system.emitter import EnergySystemEmitter
-from hisim.energy_system.groups import (
-    DroppedInputItem,
-    ExpansionRecord,
-    GroupExpander,
-    ShrunkSizingList,
-    VariantSelection,
-    enabled_component_names,
-    expand_groups,
-)
-from hisim.energy_system.loader import (
-    EnergySystemReader,
-    dump_energy_system,
-    load_energy_system,
-    parse_energy_system,
-)
+from hisim.energy_system.names import NameRules
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver, PathVariable
 
 __all__ = [

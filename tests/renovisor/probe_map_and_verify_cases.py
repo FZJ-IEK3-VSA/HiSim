@@ -6,8 +6,8 @@ Collected via ``tests/renovisor/test_renovisor_probes.py`` so Pants runs the ses
 
 import html
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Set
 
 import pytest

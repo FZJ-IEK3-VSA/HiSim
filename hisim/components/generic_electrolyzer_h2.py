@@ -1,34 +1,25 @@
 """Green hydrogen electrolyzer."""
 
-from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
 import difflib
 import json
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
-from scipy.interpolate import interp1d
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
+
 import numpy as np
 import pandas as pd
+from dataclasses_json import dataclass_json
+from scipy.interpolate import interp1d
 
-# Import modules from HiSim
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt, utils
+from hisim.component import CapexCostDataClass, ComponentInput, ComponentOutput, OpexCostDataClass, SingleTimeStepValues
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim import utils
 from hisim.simulationparameters import SimulationParameters
-
-from hisim import component as cp
-from hisim.economics.facts import CostRelevance
 
 ELECTROLYZER_TABLE_FILE_NAME = "electrolyzer_manufacturer_config.json"
 ELECTROLYZER_VARIANTS_SECTION = "Electrolyzer variants"

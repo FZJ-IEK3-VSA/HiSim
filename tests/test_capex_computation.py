@@ -23,10 +23,7 @@ from dataclasses_json import dataclass_json
 from hisim.components.configuration import EmissionFactorsAndCostsForDevicesConfig
 from hisim.config import ComponentID, ConfigBase
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import (
-    CapexComputationHelperFunctions,
-    prorate_to_simulated_period,
-)
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions, prorate_to_simulated_period
 from hisim.simulationparameters import SimulationParameters
 
 

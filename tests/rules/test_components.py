@@ -48,15 +48,7 @@ from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
-from tests.test_component_kinds import (
-    ControllerProbe,
-    DataSourceProbe,
-    DeviceProbe,
-    KindProbe,
-    KindProbeConfig,
-    probe_simulator,
-    wired_probes,
-)
+from tests.test_component_kinds import ControllerProbe, DataSourceProbe, DeviceProbe, KindProbe, KindProbeConfig, probe_simulator, wired_probes
 from tests.test_economics_declaration_gate import PricedWithoutFacts, UndeclaredDevice
 
 pytestmark = pytest.mark.base

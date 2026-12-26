@@ -1,12 +1,13 @@
 """Charts for a single day."""
 
 import datetime
-from typing import Callable, List, Tuple
 from pathlib import Path
+from typing import Callable, List, Tuple
+
 import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib.axis import Axis
 from matplotlib.dates import DateFormatter
-import pandas as pd
 
 from hisim.postprocessing.chartbase import Chart, ChartFontsAndSize
 from hisim.simulation_day import SimulationDay

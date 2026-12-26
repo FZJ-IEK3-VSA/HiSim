@@ -9,7 +9,7 @@ investment escalation rate raises a heat pump bought in year 4, so that purchase
 import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import ClassVar, Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Set
 
 import pytest
 

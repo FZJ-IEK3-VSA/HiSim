@@ -56,14 +56,14 @@ added attribute), never a changed number.
 """
 
 import dataclasses
-from typing import ClassVar, Any, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 import pandas
 import pytest
 
 from hisim import utils
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.config import ComponentID
 from tests import building_golden_support as golden_support
 
 

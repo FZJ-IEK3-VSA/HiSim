@@ -10,11 +10,11 @@ import yaml
 
 from hisim.cli import main
 from hisim.cli_exit import ExitCodes
-from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemWiringError
-from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.executor import EnergySystemExecutor
+from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
 from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, read_system, site

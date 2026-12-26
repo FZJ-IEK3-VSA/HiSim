@@ -49,9 +49,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
-
 
 RESOURCE_COLLECTION_DEADLINE = timedelta(hours=24)
 """How long a record on the memory branch waits for its resource artifact before it is expired.

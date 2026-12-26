@@ -52,10 +52,17 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 import numpy as np
 import pandas as pd
 
-from hisim import hydronics
-from hisim import loadtypes as lt
-from hisim.component import Component, ComponentKindNotDeclaredError, ComponentKinds, ComponentOutput, FluidLoopPortSet
-from hisim.component import L1ControllerComponent, L2ControllerComponent, MeterComponent
+from hisim import hydronics, loadtypes as lt
+from hisim.component import (
+    Component,
+    ComponentKindNotDeclaredError,
+    ComponentKinds,
+    ComponentOutput,
+    FluidLoopPortSet,
+    L1ControllerComponent,
+    L2ControllerComponent,
+    MeterComponent,
+)
 from hisim.config.channels import PortTypeCompatibility
 from hisim.contracts.port_energies import PeerKind
 from hisim.energy_port import EnergyPort, LoopQuantity, MeteredExchange
@@ -211,9 +218,7 @@ class LoopColumns:
         supply = np.asarray(supply_temperature_in_celsius, dtype=float)
         returned = np.asarray(return_temperature_in_celsius, dtype=float)
         power_in_watt = mass_flow * specific_heat_in_joule_per_kilogram_kelvin * (supply - returned)
-        return np.asarray(
-            power_in_watt * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR, dtype=float
-        )
+        return np.asarray(power_in_watt * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR, dtype=float)
 
     @staticmethod
     def refusal(mass_flow_in_kg_per_second: np.ndarray, seconds_per_timestep: float) -> Optional[hydronics.HydronicsError]:
@@ -1365,12 +1370,7 @@ class Wiring:
             resolved[leg] = source
         return LoopColumns(**resolved), None
 
-    def loop_peer(
-        self,
-        component_name: str,
-        columns: LoopColumns,
-        ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]],
-    ) -> Optional[str]:
+    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]]) -> Optional[str]:
         """The other end of a loop, found from the wiring alone; None when there is none.
 
         The component that reads the loop's mass flow is the other end of the flow's owner, and the owner the

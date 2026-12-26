@@ -49,12 +49,7 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import (
-    EnergySystemBindingError,
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemPreparationError,
-)
+from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge

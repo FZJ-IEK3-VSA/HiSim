@@ -44,7 +44,6 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.simulationparameters import SimulationParameters
 
-
 HOUSEHOLD_FACT = "household_electricity_consumption_in_kwh_per_year"
 
 

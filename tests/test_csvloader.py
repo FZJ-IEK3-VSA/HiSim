@@ -10,9 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import utils
+from hisim import component as cp, loadtypes as lt, utils
 from hisim.components.csvloader import CSVLoader, CSVLoaderConfig
 from hisim.simulationparameters import SimulationParameters
 

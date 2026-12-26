@@ -9,16 +9,12 @@ in `test_economics_invariants_conservation.py`.
 
 import random
 from typing import Tuple
+
 import pytest
+
 from hisim.economics.actors import AllocationContext, DE2024Ruleset, assert_zero_sum
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base

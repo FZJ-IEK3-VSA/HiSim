@@ -18,8 +18,7 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution

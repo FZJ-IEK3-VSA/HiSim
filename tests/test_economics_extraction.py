@@ -47,7 +47,7 @@ import importlib
 import json
 import os
 import re
-from typing import ClassVar, Any
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
@@ -55,11 +55,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, bridge
-from hisim.economics.bridge import (
-    _peaks_from_power_series,
-    _sum_output_column,
-    build_evaluation_inputs,
-)
+from hisim.economics.bridge import _peaks_from_power_series, _sum_output_column, build_evaluation_inputs
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
@@ -359,11 +355,7 @@ def _fail_evaluation(inputs) -> str:
         The `UnresolvableSubjectsError` message; the call fails the test if nothing is raised.
     """
     from hisim.economics.database import CostDatabase
-    from hisim.economics.evaluator import (
-        EconomicEvaluator,
-        UnresolvableSubjectsError,
-        require_resolvable_subjects,
-    )
+    from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
     from hisim.economics.parameters import EconomicParameters
 
     evaluator = EconomicEvaluator(
@@ -862,11 +854,7 @@ class TestFaithfulness:
     def test_unresolvable_subject_is_written_and_then_fails_the_evaluation(self, tmp_path):
         """The file holds every extracted subject; evaluating it is a hard error (§8, D7)."""
         from hisim.economics.database import CostDatabase
-        from hisim.economics.evaluator import (
-            EconomicEvaluator,
-            UnresolvableSubjectsError,
-            require_resolvable_subjects,
-        )
+        from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
         from hisim.economics.serialization import write_inputs
 

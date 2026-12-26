@@ -22,14 +22,7 @@ from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    DwellingType,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.energy_system.executor import run_energy_system

@@ -43,20 +43,20 @@ from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.presentation_style import PresentationStyle, group_name, sankey_node_boxes
 from hisim.economics.report_plots import (
     AUDIT_HEATMAP_FILE_NAME,
-    SkippedPlot,
     PERSPECTIVE_COSTS_FILE_NAME,
-    _draw_lane_events,
-    _fitting_font_size,
-    _HeatmapStyle,
-    _SankeyStyle,
-    _SwimlaneStyle,
+    SkippedPlot,
     _comparison_basis,
     _component_label_geometry,
+    _draw_lane_events,
     _draw_sankey,
     _figure,
+    _fitting_font_size,
     _heatmap_caption_lines,
+    _HeatmapStyle,
     _legend_below_axes_anchor,
+    _SankeyStyle,
     _stack_positive_negative,
+    _SwimlaneStyle,
     plot_component_costs,
     plot_payback_curve,
     report_plot_file_name,
@@ -65,8 +65,8 @@ from hisim.economics.report_plots import (
 )
 from hisim.economics.report_prose import payback_interval_sentence, treemap_disclosure
 from hisim.economics.results import EvaluationMatrix, compare
-from hisim.economics.timeline import CostCategory
 from hisim.economics.subsidies import SubsidyCatalog
+from hisim.economics.timeline import CostCategory
 from hisim.postprocessing.chartbase import SavedChartResolution
 
 # The oracle's fixture, reused rather than rebuilt: it is the run these charts are meant to draw —

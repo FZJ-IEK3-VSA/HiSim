@@ -31,6 +31,7 @@ from scripts.golden_history import (
     MODE_EMPTY,
     MODE_PERCENT,
     Commit,
+    HistoryError,
     apply_kpi_renames,
     build_pair_history,
     build_panel,
@@ -47,15 +48,7 @@ from scripts.golden_history import (
     resolve_pairs,
     write_moves_csv,
 )
-from scripts.golden_history import HistoryError
-from scripts.golden_kpi_renames import (
-    FLEET_WIDE,
-    KPI_RENAMES,
-    PAIR_RENAMES,
-    MemberRenames,
-    canonical_pair,
-    kpi_renames_for,
-)
+from scripts.golden_kpi_renames import FLEET_WIDE, KPI_RENAMES, PAIR_RENAMES, MemberRenames, canonical_pair, kpi_renames_for
 from tests.golden_leaf_factory import component, derived, leaf_map
 
 pytestmark = pytest.mark.base

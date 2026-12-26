@@ -1,12 +1,13 @@
 """Data Transfer Object to get all the result data to the post processing."""
 
 from typing import Any, Dict, List, Optional
+
 import pandas as pd
 
 from hisim.component import ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
-from hisim.simulationparameters import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import SimulationParameters
 
 
 class PostProcessingDataTransfer:

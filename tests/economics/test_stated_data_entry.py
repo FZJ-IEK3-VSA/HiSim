@@ -23,7 +23,6 @@ from hisim.economics.staged import InvestmentOrigin, Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS
 
 pytestmark = pytest.mark.base

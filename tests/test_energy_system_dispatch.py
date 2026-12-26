@@ -30,10 +30,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
-from hisim.components.controller_l2_energy_management_system import (
-    EMSConfig,
-    L2GenericEnergyManagementSystem,
-)
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.config import SizingContext
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemWiringError

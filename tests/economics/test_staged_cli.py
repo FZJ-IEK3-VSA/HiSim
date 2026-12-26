@@ -13,7 +13,7 @@ of what the subcommand does.
 
 import json
 from pathlib import Path
-from typing import ClassVar, Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
@@ -25,24 +25,16 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
-from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
 from hisim.economics.staged_cli import StagedCli
+from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
 from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, StageRecordError
 from hisim.renovisor.economics import EconomicContextBuilder
-
-from tests.economics.synthetic_stages import (
-    StageReports,
-    SyntheticPlan,
-    baseline_stage,
-    envelope_stage,
-    heat_pump_stage,
-    write_database,
-)
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, envelope_stage, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 

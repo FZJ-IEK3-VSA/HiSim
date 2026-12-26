@@ -8,7 +8,6 @@ with explicit errors, while a well-formed non-JSON answer is recorded as ``unpar
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import http.client
 import json
@@ -19,6 +18,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple, cast
 

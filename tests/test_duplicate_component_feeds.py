@@ -14,8 +14,8 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput
-from hisim.dynamic_component import DuplicateComponentFeedError
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+from hisim.dynamic_component import DuplicateComponentFeedError
 from hisim.simulationparameters import SimulationParameters
 
 

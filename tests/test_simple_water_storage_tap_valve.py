@@ -11,14 +11,7 @@ import random
 import pytest
 
 from hisim import hydronics
-from hisim.components.simple_water_storage import (
-    FixedPointNotFoundError,
-    NegativeDemandError,
-    SimpleDHWStorage,
-    TemperatureRange,
-    ValveDraw,
-    ValveTemperatureOrderError,
-)
+from hisim.components.simple_water_storage import FixedPointNotFoundError, NegativeDemandError, SimpleDHWStorage, TemperatureRange, ValveDraw, ValveTemperatureOrderError
 from hisim.hydronics import Inflow, Water
 
 pytestmark = pytest.mark.base

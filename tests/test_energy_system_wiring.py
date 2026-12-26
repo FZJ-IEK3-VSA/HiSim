@@ -26,18 +26,11 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.dynamic_component import DynamicComponent
-from hisim.components.lpg_household import (
-    LpgHousehold,
-    LpgHouseholdConfig,
-)
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.document import RawDocument
-from hisim.energy_system.errors import (
-    EnergySystemFormatError,
-    EnergySystemPreparationError,
-    EnergySystemWiringError,
-)
+from hisim.energy_system.errors import EnergySystemFormatError, EnergySystemPreparationError, EnergySystemWiringError
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.loader import EnergySystemReader

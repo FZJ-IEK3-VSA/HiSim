@@ -14,10 +14,10 @@ had no night-setback group, no air conditioner and no energy management system w
 battery.
 """
 
-from typing import Any, ClassVar, Dict, List, Optional, Set
-
 import copy
 import dataclasses
+from typing import Any, ClassVar, Dict, List, Optional, Set
+
 import pytest
 
 from hisim.renovisor.capabilities import (
@@ -36,16 +36,7 @@ from hisim.renovisor.capabilities import (
     value_key,
 )
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import (
-    Bound,
-    Bounds,
-    CatalogueTable,
-    InventorySchema,
-    ProblemCode,
-    Request,
-    RequestError,
-    ValueType,
-)
+from hisim.renovisor.request import Bound, Bounds, CatalogueTable, InventorySchema, ProblemCode, Request, RequestError, ValueType
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;

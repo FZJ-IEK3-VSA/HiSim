@@ -14,15 +14,7 @@ from pathlib import Path
 import pytest
 
 from hisim.loadtypes import LpgSourceKind
-from scripts.golden_check import (
-    DECLARATIVE_PRIMARY_SETUP,
-    PORT_NAMED_KPIS,
-    _parse_args,
-    check_modes,
-    expand_modes,
-    golden_filename,
-    main,
-)
+from scripts.golden_check import DECLARATIVE_PRIMARY_SETUP, PORT_NAMED_KPIS, _parse_args, check_modes, expand_modes, golden_filename, main
 from scripts.runner import GoldenConfig, RunResult, run_all, select_pairs
 from tests.golden_leaf_factory import derived, general, leaf_map
 

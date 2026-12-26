@@ -19,10 +19,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.simulator import Simulator
+from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.simulator import Simulator
 
 
 def _make_outputs(units: list[lt.Units]) -> list[cp.ComponentOutput]:

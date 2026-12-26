@@ -21,9 +21,7 @@ from typing import Any, Dict
 
 import pytest
 
-from hisim.components import controller_l1_electrolyzer_h2 as l1
-from hisim.components import controller_l2_ptx_energy_management_system as l2
-from hisim.components import generic_electrolyzer_h2 as electrolyzer
+from hisim.components import controller_l1_electrolyzer_h2 as l1, controller_l2_ptx_energy_management_system as l2, generic_electrolyzer_h2 as electrolyzer
 
 #: the device the live setup ``electrolyzer_with_renewables`` builds, through two of the readers.
 KNOWN_DEVICE = "HTecME450"

@@ -10,10 +10,9 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-from hisim import log
-from hisim import loadtypes as lt
+from hisim import loadtypes as lt, log
 from hisim.config import concrete
 from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError

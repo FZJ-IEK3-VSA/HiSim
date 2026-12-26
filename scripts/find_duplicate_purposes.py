@@ -58,21 +58,9 @@ if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from scripts.duplicate_purposes.candidates import candidate_pairs, cluster_candidates  # noqa: E402  # pylint: disable=wrong-import-position
-from scripts.duplicate_purposes.context import (  # noqa: E402  # pylint: disable=wrong-import-position
-    ModuleGraphPolicy,
-    OpenBeadIndex,
-    build_architecture_context,
-)
+from scripts.duplicate_purposes.context import ModuleGraphPolicy, OpenBeadIndex, build_architecture_context  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.extract import extract_purposes  # noqa: E402  # pylint: disable=wrong-import-position
-from scripts.duplicate_purposes.judge import (  # noqa: E402  # pylint: disable=wrong-import-position
-    cluster_source_hash,
-    judge_clusters,
-    load_cache,
-    pair_source_hash,
-    request_cluster_verdict,
-    request_verdict,
-    write_cache,
-)
+from scripts.duplicate_purposes.judge import cluster_source_hash, judge_clusters, load_cache, pair_source_hash, request_cluster_verdict, request_verdict, write_cache  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable=wrong-import-position
     ArchitectureContext,
     CandidateCluster,

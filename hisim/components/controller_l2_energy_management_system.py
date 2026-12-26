@@ -7,24 +7,22 @@ The component with the lowest source weight is activated first.
 """
 
 import dataclasses
-from dataclasses import dataclass, field
-
-from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Tuple, Optional, cast
 from collections import OrderedDict
-from dataclasses_json import dataclass_json
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple, cast
+
 import pandas as pd
-from hisim import component as cp
-from hisim import dynamic_component
-from hisim import loadtypes as lt
-from hisim import utils
+from dataclasses_json import dataclass_json
+
+from hisim import component as cp, dynamic_component, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

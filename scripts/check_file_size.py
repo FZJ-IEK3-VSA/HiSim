@@ -32,16 +32,7 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence,
 try:
     from scripts.ratchet import BaselineEntry, BaselineFile, BaselineLayout, BeadIds, EntryKey, Finding, FindingKind, Ratchet
 except ImportError:  # pragma: no cover - only when run as a plain script
-    from ratchet import (  # type: ignore[no-redef, import-not-found]  # the same module under its script-mode name
-        BaselineEntry,
-        BaselineFile,
-        BaselineLayout,
-        BeadIds,
-        EntryKey,
-        Finding,
-        FindingKind,
-        Ratchet,
-    )
+    from ratchet import BaselineEntry, BaselineFile, BaselineLayout, BeadIds, EntryKey, Finding, FindingKind, Ratchet  # type: ignore[no-redef, import-not-found]  # the same module under its script-mode name
 
 # The owner's hard limit for one Python file, in lines of code (system_docs/coding_style.md, code rule 1).
 MAX_CODE_LINES = 750

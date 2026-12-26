@@ -25,31 +25,11 @@ from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
-from hisim.economics.input_audit import write_input_audit
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import (
-    EconomicEvaluator,
-    EvaluationInputs,
-    SubjectCostFacts,
-    UnresolvedSubject,
-    effective_price_basis_year,
-    require_resolvable_subjects,
-)
-from hisim.economics.exports import (
-    write_cash_flow_timeline,
-    write_component_costs,
-    write_lifecycle_costs_json,
-    write_lifecycle_kpis,
-    write_provenance_ledger,
-)
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    CostRelevance,
-    ExistingAssetRegister,
-    describe_undeclared_class,
-    missing_meter_column_error,
-)
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
+from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, CostRelevance, ExistingAssetRegister, describe_undeclared_class, missing_meter_column_error
+from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
@@ -1171,8 +1151,9 @@ def compute_lifecycle_costs(
         context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
         scenario_cube = None
         if context is not None and context.scenario_set is not None:
-            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
             import os
+
+            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
 
             try:
                 scenario_cube = evaluate_cube(
@@ -1200,11 +1181,7 @@ def compute_lifecycle_costs(
         if generate_report and matrix.results:
             from hisim.economics.plausibility import run_plausibility_checks
             from hisim.economics.report_plots import write_report_plots
-            from hisim.economics.reporting import (
-                render_plausibility_findings,
-                write_cost_summary,
-                write_lifecycle_report,
-            )
+            from hisim.economics.reporting import render_plausibility_findings, write_cost_summary, write_lifecycle_report
 
             # The simulated fraction goes in so the §8.5 extrapolation of a short run, and a
             # heat-cost figure that divides by the rooms' heat alone, appear in the plausibility

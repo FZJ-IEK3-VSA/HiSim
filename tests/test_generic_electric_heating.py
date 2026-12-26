@@ -17,13 +17,12 @@ from typing import List
 import pandas as pd
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.loadtypes import HeatingMode
-from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
 from tests.part_load_rigs import AllInputsRig
@@ -240,10 +239,7 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
 
 def test_electric_heating_controller_display_config_default_instances_are_isolated() -> None:
     """The controller default ``my_display_config`` must also be per-instance."""
-    from hisim.components.generic_electric_heating import (
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
 
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
@@ -480,10 +476,7 @@ def test_parallel_step_refuses_hot_water_power_that_takes_the_whole_maximum() ->
 @pytest.mark.base
 def test_the_controller_states_its_hot_water_set_temperature() -> None:
     """A controller that published another set temperature than it charges to would cap the heater elsewhere."""
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     controller = ElectricHeatingController(
@@ -513,10 +506,7 @@ def test_the_controller_heats_the_rooms_only_in_the_heating_season_the_curve_pub
     The controller of the electric twin prepares hot water and may serve both circuits at once; it is stepped from its
     initial mode with the season and the tank temperature, and its operating mode is read.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
@@ -542,10 +532,7 @@ def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
     controller on every pass and saving that instead would commit a different mode than the output shows, and the
     next step would ignore the running hot-water charge.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
@@ -580,10 +567,7 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
     keep charging to 60 °C.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True

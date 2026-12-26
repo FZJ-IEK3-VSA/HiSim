@@ -6,37 +6,16 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.component import ComponentInput, OpexCostDataClass
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    SizingLaw,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.config.channels import (
-    DispatchRule,
-    DynamicConnectionChannel,
-    PortTypeCompatibility,
-    ResolvedDynamicConnection,
-)
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-    DynamicComponentConnection,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

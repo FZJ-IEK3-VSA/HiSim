@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 from uuid import uuid4
 
-from hisim import component as cp
-from hisim import log
+from hisim import component as cp, log
 from hisim.component_wrapper import ComponentWrapper
 from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
@@ -22,7 +21,6 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENERGY_SYSTEMS = REPO_ROOT / "energy_systems"

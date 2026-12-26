@@ -17,15 +17,7 @@ from typing import Any, NoReturn
 import pytest
 
 from hisim.loadtypes import LpgSourceKind
-from scripts.golden_update import (
-    MAX_NAMED_KEYS,
-    MergeRecord,
-    _parse_args,
-    golden_filename,
-    main,
-    merge_into_golden,
-    summarize_record,
-)
+from scripts.golden_update import MAX_NAMED_KEYS, MergeRecord, _parse_args, golden_filename, main, merge_into_golden, summarize_record
 from scripts.runner import GoldenConfig, RunResult
 from tests.golden_leaf_factory import derived, general, key_of, leaf_map
 

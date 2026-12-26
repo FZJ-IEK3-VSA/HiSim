@@ -45,13 +45,7 @@ import pandas as pd
 from hisim import log
 from hisim.component import ComponentOutput
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
-from hisim.postprocessing.energy_balance.check import (
-    BalanceCheck,
-    ComponentBalance,
-    LinkBalance,
-    NonFinitePort,
-    Tolerance,
-)
+from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing

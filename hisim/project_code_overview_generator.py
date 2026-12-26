@@ -1,14 +1,15 @@
 """ Makes an overview of all the components and collects important information for each module. """
-from types import ModuleType
-from typing import List, Optional, Set, TypedDict, Union
-from pathlib import Path as Pathlibpath
 import importlib.machinery
 import importlib.util
-from dataclasses import dataclass, field
 import inspect
 import logging
 import os
 import sys
+from dataclasses import dataclass, field
+from pathlib import Path as Pathlibpath
+from types import ModuleType
+from typing import List, Optional, Set, TypedDict, Union
+
 from openpyxl import Workbook  # type: ignore
 from openpyxl.worksheet.worksheet import Worksheet  # type: ignore
 

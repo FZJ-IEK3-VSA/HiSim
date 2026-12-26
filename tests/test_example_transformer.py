@@ -1,12 +1,11 @@
 """Test for the Example Transformer."""
 
 import pytest
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import example_transformer
-from hisim.simulationparameters import SimulationParameters
-from hisim import loadtypes as lt
-from hisim import log
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

@@ -17,26 +17,11 @@ from typing import ClassVar, Dict, Optional
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim.config import (
-    AUTO,
-    ComponentID,
-    ConfigBase,
-    ConfigSizingError,
-    Many,
-    Self,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingError,
-    SizingFactEngine,
-    Sum,
-    law,
-    sized_field,
-)
+from hisim.config import AUTO, ComponentID, ConfigBase, ConfigSizingError, Many, Self, Sizable, Size, SizingContext, SizingError, SizingFactEngine, Sum, law, sized_field
 from hisim.config.contributions import FactContribution
 from hisim.config.engine import resolve_all
-from hisim.config.sizing import resolve_config
 from hisim.config.report import LookupMode
+from hisim.config.sizing import resolve_config
 from hisim.loadtypes import HeatDistributionSystemType
 
 

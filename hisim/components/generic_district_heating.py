@@ -5,60 +5,35 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
-from hisim.components.shared import SetTemperatureConfig
 from hisim import hydronics, loadtypes as lt
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import (
-    DesignSupplyClass,
-    EnergyBalanceCarrier,
-    EnergyRole, HeatingMode,
-    LoadTypes,
-    Units,
-    ComponentType,
-    OutputAggregation,
-)
 from hisim.component import (
-    L1ControllerComponent,
-    PhysicsComponent,
+    CapexCostDataClass,
     ComponentConnection,
-    SingleTimeStepValues,
     ComponentInput,
     ComponentOutput,
+    L1ControllerComponent,
     OpexCostDataClass,
-    CapexCostDataClass,
+    PhysicsComponent,
+    SingleTimeStepValues,
 )
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
+from hisim.components.shared import SetTemperatureConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.loadtypes import ComponentType, DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, Units
+from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json

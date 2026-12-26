@@ -57,17 +57,19 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Seque
 
 from jsonschema import Draft202012Validator
 
+from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry, apply
 from hisim.renovisor.catalogue_check import assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostSchema
-from hisim.renovisor.kpis import KpiSchema
-from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.kpis import KpiSchema
 from hisim.renovisor.pv_array_probes import SolarArrayProbes
 from hisim.renovisor.request import (
-    Bound, Bounds, CatalogueTable,
+    Bound,
+    Bounds,
+    CatalogueTable,
     FaceRecords,
     InventoryRules,
     InventorySchema,
@@ -1369,9 +1371,7 @@ class ProbeSet:
     #: four installations whose ``type_of_system`` the catalogue required until contract ``7df3b02``,
     #: so that a probe of one of their options describes a definite device. Any other key's
     #: occurrence is ``{}``.
-    TYPED_OCCURRENCES: ClassVar[Tuple[str, ...]] = (
-        "heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system",
-    )
+    TYPED_OCCURRENCES: ClassVar[Tuple[str, ...]] = ("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system")
 
     @classmethod
     def occurrence(cls, key: str) -> Dict[str, Any]:

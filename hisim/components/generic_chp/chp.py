@@ -10,22 +10,12 @@ from dataclasses import dataclass
 from typing import ClassVar, List
 
 from dataclasses_json import dataclass_json
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Self,
-    Sizable,
-    SizingLaw,
-    concrete,
-    preset,
-    sized_field,
-)
+
+from hisim import component as cp, loadtypes as lt
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Self, Sizable, SizingLaw, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json

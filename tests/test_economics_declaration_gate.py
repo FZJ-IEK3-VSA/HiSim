@@ -37,12 +37,7 @@ from hisim.contracts.port_energies import PortEnergies
 from hisim.economics.bridge import build_evaluation_inputs
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.components import (
-    CostRelevanceDeclared,
-    PricedHasCostFacts,
-    UndeclaredCostRelevanceError,
-    UnpriceableComponentError,
-)
+from hisim.setup_rules.components import CostRelevanceDeclared, PricedHasCostFacts, UndeclaredCostRelevanceError, UnpriceableComponentError
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
@@ -379,11 +374,7 @@ class TestBridgeStillFailsOnUndeclaredComponents:
         component after the pre-run check take, so it must keep failing on its own.
         """
         from hisim.economics.database import CostDatabase
-        from hisim.economics.evaluator import (
-            EconomicEvaluator,
-            UnresolvableSubjectsError,
-            require_resolvable_subjects,
-        )
+        from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
 
         inputs = build_evaluation_inputs(

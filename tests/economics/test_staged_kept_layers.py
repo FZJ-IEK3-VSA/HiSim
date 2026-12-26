@@ -10,7 +10,6 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_kept_layers import KeptLayers
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, inventory_register, write_database
 
 pytestmark = pytest.mark.base

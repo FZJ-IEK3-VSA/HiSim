@@ -10,12 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import (
-    ContextResolutionConstants,
-    RegisterCostField,
-    _replaced_asset_price_and_life,
-    resolve_removal_cost,
-)
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, RegisterCostField, _replaced_asset_price_and_life, resolve_removal_cost
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator
@@ -29,7 +24,6 @@ from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
 pytestmark = pytest.mark.base

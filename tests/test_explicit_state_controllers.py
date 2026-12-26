@@ -33,17 +33,16 @@ import pytest
 from dataclasses_json import dataclass_json
 
 import hisim.components
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.preparation.store import PreparedSeriesStore
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 pytestmark = pytest.mark.base
 

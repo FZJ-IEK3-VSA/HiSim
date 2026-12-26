@@ -11,15 +11,7 @@ import dataclasses
 import enum
 import typing
 from dataclasses import dataclass
-from typing import (
-    ClassVar,
-    Any,
-    Dict,
-    FrozenSet,
-    Optional,
-    Set,
-    Tuple,
-)
+from typing import Any, ClassVar, Dict, FrozenSet, Optional, Set, Tuple
 
 from hisim.economics.facts import ExistingAsset
 

@@ -42,12 +42,7 @@ import pytest
 from openpyxl import Workbook
 from openpyxl.formula.tokenizer import Tokenizer
 
-from tools.worked_examples.arithmetic import (
-    arithmetic_expression,
-    cross_check_arithmetic,
-    evaluate_arithmetic,
-    is_pure_arithmetic,
-)
+from tools.worked_examples.arithmetic import arithmetic_expression, cross_check_arithmetic, evaluate_arithmetic, is_pure_arithmetic
 from tools.worked_examples.attestation import EnforcementMode, read_enforcement_mode
 from tools.worked_examples.cli import find_workbooks, main
 from tools.worked_examples.emitter import decimals_for_tolerance, format_tolerance

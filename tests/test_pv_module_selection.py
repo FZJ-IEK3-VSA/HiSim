@@ -9,10 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from hisim.inputs.photovoltaic.module_selection import (
-    select_pv_module,
-    default_module as real_selected_module,
-)
+from hisim.inputs.photovoltaic.module_selection import default_module as real_selected_module, select_pv_module
 
 
 def _row(

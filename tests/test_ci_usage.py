@@ -27,7 +27,7 @@ import json
 import sys
 import urllib.error
 import zipfile
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, ContextManager, Dict, Iterator, List, Optional, Tuple

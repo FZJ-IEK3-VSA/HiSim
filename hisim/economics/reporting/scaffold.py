@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Tuple
 
 from hisim.economics.report_prose import ReportProse
-
 from hisim.economics.reporting.charts import _details, _esc
 
 

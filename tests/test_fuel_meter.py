@@ -6,36 +6,34 @@ oil boiler's consumption within tolerance, and logs the OPEX cost and CO2
 footprint KPI values for inspection.
 """
 
+import json
 import os
 from pathlib import Path
-import json
 from typing import Optional
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim import loadtypes as lt
-from hisim.config import SizingContext, concrete
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import loadtypes as lt, log, utils
 from hisim.components import (
     building,
     electricity_meter,
     fuel_meter,
     generic_boiler,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim import utils
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.config import SizingContext, concrete
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
-
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_fuel_meter.py"

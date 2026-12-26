@@ -28,15 +28,7 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from hisim.economics.presentation_style import (
-    ChromeColors,
-    SankeyGeometry,
-    SankeyLayout,
-    SequentialRamp,
-    _place_nodes,
-    sankey_node_boxes,
-    squarified_layout,
-)
+from hisim.economics.presentation_style import ChromeColors, SankeyGeometry, SankeyLayout, SequentialRamp, _place_nodes, sankey_node_boxes, squarified_layout
 from hisim.economics.report_prose import ReportProse
 
 pytestmark = pytest.mark.base

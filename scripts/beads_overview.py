@@ -24,7 +24,7 @@ import subprocess  # nosec B404 -- runs the local br binary with fixed arguments
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 KINDS: Tuple[str, ...] = ("bug", "feature", "task", "chore", "docs", "question", "epic")

@@ -33,7 +33,6 @@ from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
 pytestmark = pytest.mark.base

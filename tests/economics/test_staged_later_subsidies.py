@@ -22,15 +22,8 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import Stage, StagedEvaluator
-from hisim.economics.subsidies import (
-    BenefitKind,
-    OperationalBenefit,
-    PayoutKind,
-    SubsidyCatalog,
-    TaxCreditBenefit,
-)
+from hisim.economics.subsidies import BenefitKind, OperationalBenefit, PayoutKind, SubsidyCatalog, TaxCreditBenefit
 from hisim.economics.timeline import CostCategory
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_scheme,

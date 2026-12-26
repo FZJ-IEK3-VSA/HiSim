@@ -20,7 +20,6 @@ from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import PricedLayer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_economics_context import _builder, _mockup
 
 pytestmark = pytest.mark.base

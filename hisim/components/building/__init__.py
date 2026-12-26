@@ -65,11 +65,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 if TYPE_CHECKING:
     from hisim.components.building.building import Building, BuildingState
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.building.information import (
-        BuildingInformation,
-        CellarCondition,
-        ZeroReferenceWindowAreaError,
-    )
+    from hisim.components.building.information import BuildingInformation, CellarCondition, ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.

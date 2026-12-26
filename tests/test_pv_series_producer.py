@@ -23,16 +23,9 @@ import pytest
 
 from hisim.caching import CacheKey, CanonicalJson, Fingerprints, ImportClosure, ProducerLayering
 from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.generic_pv_system.calculation import (
-    ARTIFACT_KIND,
-    GenericInverter,
-    PVLibModuleAndInverterEnum,
-    PvSeriesInputs,
-    PvWeatherSeries,
-)
-from hisim.components.weather import WeatherDataSourceEnum
+from hisim.components.generic_pv_system.calculation import ARTIFACT_KIND, GenericInverter, PVLibModuleAndInverterEnum, PvSeriesInputs, PvWeatherSeries
+from hisim.components.weather import WeatherDataSourceEnum, calculation as weather_calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs
-from hisim.components.weather import calculation as weather_calculation
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"

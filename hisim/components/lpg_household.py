@@ -1,45 +1,35 @@
 """Contains the component that provides a household's LoadProfileGenerator data, computed for it or from a shipped profile."""
 
 import datetime
+import enum
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
-import enum
+
 import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
-
-from pylpg.lpgdata import (
-    ChargingStationSets,
-    Households,
-    TransportationDeviceSets,
-    TravelRouteSets,
-    EnergyIntensityType,
-)
+from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, TransportationDeviceSets, TravelRouteSets
 from pylpg.lpgpythonbindings import JsonReference
 
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-# Owned
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log, utils
-from hisim.components.shared import HouseholdWarmWaterDemandConfig
-from hisim.components.configuration import PhysicsConfig
-from hisim.simulationparameters import SimulationParameters
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.component import OpexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, constructor, preset
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
-from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.household_result import LpgHouseholdResult
+from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, SummedOccupancySeries
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError
+from hisim.simulationparameters import SimulationParameters
 
 
 class LpgDataAcquisitionMode(enum.Enum):

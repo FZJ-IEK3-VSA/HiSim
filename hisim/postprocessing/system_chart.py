@@ -4,8 +4,7 @@ import shutil
 import subprocess  # nosec B404 -- runs Graphviz's dot with a fixed argument list, no shell
 from collections import defaultdict
 from pathlib import Path
-from typing import Optional
-from typing import TypedDict
+from typing import Optional, TypedDict
 
 import pydot
 

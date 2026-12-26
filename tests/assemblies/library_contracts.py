@@ -23,13 +23,7 @@ from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAs
 from hisim.energy_system.assemblies.testing import checks
 from hisim.energy_system.assemblies.testing.isolation import IsolationRun, run_isolation
 from hisim.energy_system.assemblies.testing.partners import TestPartnerRegistry
-from hisim.energy_system.assemblies.testing.samples import (
-    ParameterSpace,
-    Sample,
-    deterministic_samples,
-    hypercube_samples,
-    sweeps,
-)
+from hisim.energy_system.assemblies.testing.samples import ParameterSpace, Sample, deterministic_samples, hypercube_samples, sweeps
 from hisim.setup_rules.assemblies import LibraryChecker
 from tests.assemblies.helpers import Mocks
 

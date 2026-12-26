@@ -21,14 +21,7 @@ from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.economics.results import LevyBindingMechanism, ModernizationLevySummary
 from hisim.economics.sources import FieldEvidence
-from hisim.economics.timeline import (
-    Actor,
-    AllocationTarget,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CategorySpecs,
-    CostCategory,
-)
+from hisim.economics.timeline import Actor, AllocationTarget, CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 

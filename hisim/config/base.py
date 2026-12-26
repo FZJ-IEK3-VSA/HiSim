@@ -30,8 +30,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, TypeVar
 
-from dataclasses_json import config as dataclasses_json_config
-from dataclasses_json import dataclass_json
+from dataclasses_json import config as dataclasses_json_config, dataclass_json
 
 # Imported from the submodules rather than through the package, so that this module
 # stays importable while ``hisim/config/__init__.py`` is still executing its own first
@@ -40,12 +39,7 @@ from dataclasses_json import dataclass_json
 from hisim.config.context import SizingContext
 from hisim.config.names import NameSyntax
 from hisim.config.presets import check_builder_declarations
-from hisim.config.sizing import (
-    SizedFieldMetadata,
-    _sizable_decoder,
-    auto_fields as sizing_auto_fields,
-    resolve_config as sizing_resolve_config,
-)
+from hisim.config.sizing import SizedFieldMetadata, _sizable_decoder, auto_fields as sizing_auto_fields, resolve_config as sizing_resolve_config
 
 
 def _field_names_under_construction(config_class: type) -> List[str]:

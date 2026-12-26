@@ -20,7 +20,7 @@ from hisim import utils
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSourceFiles
 from hisim.components.weather.preparation import WeatherSeriesStep
-from hisim.config import ConfigBase, ComponentID, FactContribution, constructor, preset
+from hisim.config import ComponentID, ConfigBase, FactContribution, constructor, preset
 from hisim.preparation.step import PreparationStep, PreparedKind
 
 

@@ -1,38 +1,35 @@
 """Test for gas meter."""
 
 import dataclasses
-import os
 import json
+import os
 from typing import ClassVar, Dict, List, Optional, Tuple
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.config import ComponentID, SizingContext, concrete
-from hisim.energy_port import EnergyPort
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components import (
     building,
     electricity_meter,
     gas_meter,
     generic_boiler,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim import utils
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.config import ComponentID, SizingContext, concrete
+from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests import functions_for_testing as fft
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_gas_meter.py"
@@ -371,6 +368,7 @@ def test_the_opex_record_reports_the_gas_the_meter_actually_measured() -> None:
     has to be that same sum.
     """
     import pandas as pd
+
     from hisim.components.gas_meter import GasMeter
 
     meter = GasMeter(

@@ -16,10 +16,7 @@ from typing import Iterable, List, Set
 import pytest
 
 from scripts.check_criteria import OPEN_BEAD_STATUSES
-from tests.time_resolution_tolerances import (
-    COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
-    RELAXED_TOLERANCES,
-)
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 pytestmark = pytest.mark.base
 

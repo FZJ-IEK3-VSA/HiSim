@@ -19,7 +19,6 @@ from hisim.renovisor.kpis import KpiField
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Layer, Material
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_kpis import a_material, build, document_of, layers_of, measure_paths_of, one_day
 
 pytestmark = pytest.mark.base

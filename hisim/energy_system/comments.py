@@ -28,7 +28,6 @@ import io
 from typing import Any, ClassVar, List, Optional, Tuple, Type
 
 import numpy as np
-
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
@@ -37,8 +36,8 @@ from hisim.config.introspection import SizableFieldKind
 from hisim.energy_system.audit_records import AuditRecord, BuiltFrom, ComponentAudit
 from hisim.energy_system.emitter import CanonicalDumper, EnergySystemEmitter
 from hisim.energy_system.loader import EnergySystemReader, dump_energy_system
-from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 from hisim.energy_system.metadata import RunMetadata
+from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 
 
 class CanonicalRepresenter(RoundTripRepresenter):

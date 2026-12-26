@@ -11,15 +11,10 @@ import json
 import pandas as pd
 import pytest
 
-from hisim.components.transformer_rectifier import Transformer, TransformerConfig
-from hisim.component import (
-    Component,
-    ComponentOutput,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
-from hisim.config import ComponentID, DisplayConfig
 from hisim import loadtypes as lt
+from hisim.component import Component, ComponentOutput, SingleTimeStepValues, StatelessComponent
+from hisim.components.transformer_rectifier import Transformer, TransformerConfig
+from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 

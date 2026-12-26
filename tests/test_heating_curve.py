@@ -7,21 +7,14 @@ from typing import ClassVar, List, Tuple
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import building
-from hisim.components.heating_curve import (
-    EmitterDesign,
-    HeatingCurveController,
-    HeatingCurveControllerConfig,
-)
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController, HeatingCurveControllerConfig
 from hisim.components.weather import Weather, WeatherConfig
-from hisim.components.weather.calculation import (
-    calculate_previous_three_days_average_outside_temperature,
-)
+from hisim.components.weather.calculation import calculate_previous_three_days_average_outside_temperature
 from hisim.config import ComponentID, SizingContext
-from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 

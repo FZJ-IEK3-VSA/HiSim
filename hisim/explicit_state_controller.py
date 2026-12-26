@@ -15,7 +15,6 @@ from hisim import config as cfg
 from hisim.component import Component, SingleTimeStepValues
 from hisim.simulationparameters import SimulationParameters
 
-
 #: The type of a controller's state in :class:`ExplicitStateController`: a NamedTuple, so immutable and cheap to build.
 ControllerStateT = typing.TypeVar("ControllerStateT", bound=tuple)
 

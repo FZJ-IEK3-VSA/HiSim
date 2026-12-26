@@ -21,12 +21,7 @@ from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.postprocessing_main import region_of
 from tests import functions_for_testing as fft
-from tests.postprocessing_option_test_framework import (
-    PreparedPostProcessingCase,
-    SETUP_MODULE_NAME,
-    _clone_ppdt,
-    _prepare_case,
-)
+from tests.postprocessing_option_test_framework import SETUP_MODULE_NAME, PreparedPostProcessingCase, _clone_ppdt, _prepare_case
 
 
 @pytest.fixture(name="prepared_case", scope="module")

@@ -8,12 +8,12 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 import pandas as pd
 import pytest
 from scipy.optimize import brentq
-from hisim import component as cp
-from hisim.components import heat_distribution_system, building, heating_curve
+
+from hisim import component as cp, loadtypes as lt
+from hisim.components import building, heat_distribution_system, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 
 

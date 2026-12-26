@@ -19,20 +19,7 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
 from hisim.components.building.preparation import SolarGainsStep
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    FactContribution,
-    OwnFields,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    constructor,
-    law,
-    preset,
-    sized_field,
-)
+from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
 
@@ -58,9 +45,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
     """
     del ctx
     # Imported here because information.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-        BuildingInformation,
-    )
+    from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
 
     cellar_code = BuildingInformation.cellar_code_of(own.value_of("building_code"))
     return BuildingInformation.technical_room_location_of_cellar_code(cellar_code)
@@ -245,9 +230,7 @@ class BuildingConfig(ConfigBase):
         del ctx
         # Imported here because information.py imports this module; the call is long after both
         # are loaded.
-        from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-            BuildingInformation,
-        )
+        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
 
         information = BuildingInformation(config=config)
         return {

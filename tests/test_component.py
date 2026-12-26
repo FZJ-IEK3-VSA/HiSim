@@ -15,13 +15,11 @@ import numpy as np
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import example_component
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import ConfigBase, ComponentID, DisplayConfig
 from tests import functions_for_testing as fft
 
 

@@ -3,22 +3,18 @@
 import shutil
 from pathlib import Path
 from typing import Optional, Tuple
+
 import numpy as np
 import pytest
 
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import electricity_meter
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
-from tests.testing_utils import TestingUtils
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
+from tests.testing_utils import TestingUtils
 
 __authors__ = "Katharina Rieck, Noah Pflugradt"
 __copyright__ = "Copyright 2022, FZJ-IEK-3"

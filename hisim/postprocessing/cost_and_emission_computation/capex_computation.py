@@ -40,13 +40,14 @@ for the simulation year and country.
 
 from dataclasses import dataclass
 from typing import Optional, TypeVar
+
+from hisim import log
 from hisim.component import CapexCostDataClass
-from hisim.config import ConfigBase
 from hisim.components.configuration import EmissionFactorsAndCostsForDevicesConfig
+from hisim.config import ConfigBase
+from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim.loadtypes import ComponentType, Units
 from hisim.units import Quantity
 
 # The capex overwrite helper hands back the very config it received, so callers keep

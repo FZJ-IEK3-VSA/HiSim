@@ -7,13 +7,8 @@ from typing import ClassVar, Dict, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim import component as cp, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

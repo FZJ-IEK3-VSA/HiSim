@@ -7,27 +7,27 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from tests import functions_for_testing as fft
-from tests.test_heat_pump_flow_booking import SingleStep
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt
 from hisim.components import weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     MoreAdvancedHeatPumpHPLibState,
+    PositionHotWaterStorageInSystemSetup,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
-from hisim import loadtypes as lt
+from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.loader import load_energy_system
-from hisim.simulator import Simulator
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import ComponentID, SizingContext
+from hisim.simulator import Simulator
+from tests import functions_for_testing as fft
+from tests.test_heat_pump_flow_booking import SingleStep
 
 # Heat pump configuration constants
 CO2_FOOTPRINT_COEFFICIENT: float = 165.84  # kg CO2 per kW thermal power over lifetime

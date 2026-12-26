@@ -32,11 +32,7 @@ from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
-from hisim.energy_system.schema_export import (
-    build_schema,
-    default_schema_path,
-    schema_is_current,
-)
+from hisim.energy_system.schema_export import build_schema, default_schema_path, schema_is_current
 from tests.test_energy_system_classes import ExpectedFailures
 from tests.test_energy_system_loader import Mockups
 

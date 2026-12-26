@@ -19,9 +19,9 @@ import pytest
 
 from hisim.caching import CacheSettings
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.renovisor.costs import CostField
 from hisim.renovisor.capabilities import ProbeKind, ProbeSet
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.costs import CostField
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
 

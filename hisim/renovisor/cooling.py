@@ -42,12 +42,12 @@ class AirConditioning:
     #: The note of an occurrence with points at part load.
     PART_LOAD_NOTE: ClassVar[str] = (
         "at {temperatures} °C the unit is rated at part load, since it cools less there than at its size of {power:g} W; it is simulated with "
-        "this size there, and with the stated efficiency unless that is lowered too"
+        "this size there, and the efficiency counts for the stated power; at more power it is lower"
     )
     #: The note of an occurrence with an efficiency the simulated unit cannot have.
     LOWERED_EFFICIENCY_NOTE: ClassVar[str] = (
-        "the efficiency at {temperatures} °C is above what a unit with a refrigerant reaches at full power, so it is lowered to that "
-        "limit; data sheets state such values for part load"
+        "the efficiency at {temperatures} °C is above what a unit with a refrigerant and the heat exchangers HiSim assumes can reach, so it is "
+        "lowered to that limit; data sheets state such values for part load"
     )
     #: The note of an occurrence without a cooling point, and what it adds when no usual size is large enough.
     SIZED_NOTE: ClassVar[str] = (

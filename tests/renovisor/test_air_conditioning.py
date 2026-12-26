@@ -167,6 +167,7 @@ class TestCoolingUnit:
         simulated = CoolingUnit.stated(options).cooling_points
         assert [point["capacity_in_watt"] for point in simulated] == [2500.0] * 4
         assert [point["efficiency"] for point in simulated] == pytest.approx([288.15 / 15.0, 12.7, 8.0, 5.15])
+        assert [point.get("power_share", 1.0) for point in simulated] == pytest.approx([0.44, 0.44, 0.72, 1.0])
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.CAPACITY) == [20.0, 25.0, 30.0]
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.EFFICIENCY) == [20.0]
 

@@ -13,7 +13,7 @@ description: >-
 parameters:
   cooling_points:
     {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 3.75}],
-     description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first."}
+     description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first. An efficiency measured at part load has its power_share beside it."}
   minimum_power_share:
     {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
      description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes that of a common split unit of the size of cooling_points."}

@@ -153,7 +153,7 @@ share of 0.65, whose unit cycles most of the time. It is wrong for a share of 0.
 temperature, and for heating with 0.65 (-3.9 % heat, -6.1 % electricity), where the minimum power alone moves the room further than
 the hysteresis. The new aim is Q2.
 
-### 4.5 The minimum share
+### 4.5 The minimum share and the efficiency at part load
 
 It is a parameter of the unit with a source, not a constant of the controller. Daikin's FTXP-N product sheet (ECPEN23-046,
 cooling capacity and power input at minimum, nominal and maximum) gives:
@@ -167,8 +167,26 @@ cooling capacity and power input at minimum, nominal and maximum) gives:
 | 60N | 1.7 / 6.0 / 7.0 | 0.28 | 5.12 / 3.29 / 2.35 |
 | 71N | 2.3 / 7.1 / 7.3 | 0.32 | 5.12 / 2.64 / 2.23 |
 
-Full power in HiSim is the nominal capacity, so the share is the minimum over the nominal; the maximum is not used. The sheet
-states the three powers for cooling only, and the share of cooling is used for heating too.
+Full power in HiSim is the nominal capacity, so the share is the minimum over the nominal; the maximum is not used. The one share
+of cooling is used for heating too, where the sheet gives 0.24 to 0.52.
+
+The efficiency at the minimum share is that of full power times a ratio, the efficiency at minimum over that at nominal power of
+the size nearest to the unit. Between the two powers it lies on the straight line; below the minimum share the unit cycles at it and
+keeps its efficiency. It never passes that of a loss-free cycle.
+
+| Unit | Ratio cooling | Ratio heating (COP min / nominal) | SEER of the sheet | SEER without the ratio | SEER with it |
+|---|---|---|---|---|---|
+| 20N | 1.11 | 1.08 (5.20 / 4.81) | 7.20 | 5.15 | 5.64 |
+| 25N | 1.11 | 1.20 (5.20 / 4.35) | 7.20 | 5.29 | 5.73 |
+| 35N | 1.37 | 1.11 (4.48 / 4.04) | 7.20 | 4.67 | 5.79 |
+| 50N | 1.47 | 1.02 (3.86 / 3.80) | 7.30 | 5.17 | 6.68 |
+| 60N | 1.56 | 1.03 (3.73 / 3.63) | 6.82 | 4.74 | 6.26 |
+| 71N | 1.94 | 1.17 (3.73 / 3.19) | 6.20 | 3.79 | 5.87 |
+
+The seasonal efficiency (SEER) of the sheet is an independent check, since the ratio does not use it. The last two columns are the
+SEER of the simulated law, computed with the cooling hours, the load line and the cycling loss of 25 % of EN 14825. Without the
+ratio it lies 27 to 39 % below the sheet, with it 5 to 22 %. A likely reason for the rest is that a real unit is most efficient at a
+power between the minimum and the nominal one, which the sheet does not state.
 
 A unit whose request or energy-system file states no minimum takes the one of the size nearest to it. Several units simulated as one take the
 minimum share of one unit of the largest size. A scale factor on a catalogue unit leaves the share of that unit as it is.
@@ -182,8 +200,8 @@ request states neither the number of units nor their smallest power, so the mapp
 - The size, which decides the price, is the capacity of the point nearest 35 °C; at the same distance the warmer one counts.
 - EU data sheets rate a unit at part load below 35 °C (EN 14825): 1100 W at 25 °C for a unit of 2500 W. Written as they are,
   such points make the unit too weak on every day below 35 °C. A point colder than the one that gives the size therefore gets
-  at least the size as its capacity and keeps its efficiency. The efficiency of a data sheet at part load is then also used at
-  full power, which overstates it there until the efficiency follows the power share (Q1). This treatment is Q3.
+  at least the size as its capacity. Its efficiency holds at the stated power, here at a share of 0.44, which the point states as
+  its `power_share`; at more power the efficiency is lower by the rule of §4.5 (Q3).
 - At the point that gives the size, an efficiency above 9.5 when converted to 35 °C is refused, because a loss-free
   refrigerant cycle reaches 9.6 there.
 - At every other point, an efficiency above that of a loss-free cycle (14.4 at 25 °C, 19.2 at 20 °C) is lowered to it. Data sheets
@@ -328,7 +346,7 @@ power (71N: 5.12 against 2.64), so leaving it out overstates the electricity of 
 - (a) Yes, as its own pull request after the three of §9, with the ratios of §4.5.
 - (b) No (built).
 
-**Decided: (a)**, as its own pull request.
+**Decided: (a)**, as its own pull request; built (§4.5).
 
 **Q2. Which air temperature does a long step aim at while the unit runs without stopping?** The decided design aimed at
 `T_set - hysteresis / 2` at every load. A unit that runs without stopping holds `T_set` at 60 s, for example 24 °C and not 23.5 °C.
@@ -360,7 +378,7 @@ unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power, and HiS
 | 2.5 kW, 5.15 at 35 °C | 38.0 kWh | 54.2 kWh |
 
 While the 2.5 kW unit runs, it delivers 72 % of its size on average, more than the 44 % of the sheet at 25 °C. So the true value
-lies between the two columns. **Decided: (a) now, and (c) together with Q1.**
+lies between the two columns. **Decided: (a) at first, and (c) together with Q1**, which is built (§4.6).
 
 **Q4. How closely must 900 s and 3600 s agree with 60 s?** `system_docs/modelling_guide.md` (§3) asks for 1 % of the energies, unless a
 spec states and justifies another tolerance, and for a test that asserts it. §6 uses 3 %, and no test asserts it.

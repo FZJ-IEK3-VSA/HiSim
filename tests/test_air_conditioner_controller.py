@@ -18,7 +18,7 @@ from hisim.components.air_conditioner import (
     RoomReaction,
 )
 from hisim.components.building import Building
-from hisim.config import ComponentID
+from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_building_window_airing import AiredBuilding
@@ -435,7 +435,7 @@ class SolvedStep:
             cooling_points=[AirConditionerRatingPoint(35.0, 2000.0, 3.75)],
             heating_points=[AirConditionerRatingPoint(7.0, heating_power_in_watt, 3.75)],
             minimum_power_share=0.4,
-        )
+        ).resolve(SizingContext())
         parameters = aired.building.my_simulation_parameters
         self.unit = AirConditioner(parameters, unit_config)
         self.controller = AirConditionerController(parameters, AirConditionerControllerConfig.preset_standard("AirConditionerController"))

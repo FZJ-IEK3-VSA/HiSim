@@ -352,7 +352,13 @@ class TestEvaluationOrder:
 
     def test_kind_in_evaluation_order_finds_a_kind_the_order_lacks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Catches a kind base class added to the component layer and not to the order of a pass."""
-        monkeypatch.setattr(Simulator, "EVALUATION_ORDER_OF_KINDS", tuple(kind for kind in Simulator.EVALUATION_ORDER_OF_KINDS if kind is not PhysicsComponent))
+        from hisim import evaluation_order
+
+        monkeypatch.setattr(
+            evaluation_order,
+            "EVALUATION_ORDER_OF_KINDS",
+            tuple(kind for kind in evaluation_order.EVALUATION_ORDER_OF_KINDS if kind is not PhysicsComponent),
+        )
 
         faults = KindInEvaluationOrder().check(Rig.built([Rig.device("P"), DataSourceProbe(Rig.PARAMETERS, "D", [])]))
 

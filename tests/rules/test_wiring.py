@@ -23,8 +23,8 @@ from hisim.energy_system.model import ConsumingOutput
 from hisim.energy_system.wiring import PlannedWire, WiredSystem
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, Skip
-from hisim.setup_rules.subjects import BuiltDocument
-from hisim.setup_rules.wiring import (
+from hisim.energy_system.rules.subjects import BuiltDocument
+from hisim.energy_system.rules.wiring import (
     ChannelMatches,
     Constructed,
     ConsumingOutputCarrier,

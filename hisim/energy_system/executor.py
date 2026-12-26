@@ -68,10 +68,11 @@ from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.store import PreparedSeriesStore
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
+from hisim.energy_system.rules.wiring import UnconsumedSource
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
-from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
@@ -392,7 +393,7 @@ class EnergySystemExecutor:
         """
         built = self.construct()
         try:
-            SetupRuleRegistry.collect().run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
         except SetupRuleViolation as violation:
             refusal = EnergySystemRuleError.wrap_if_needed(violation)
             cause = built.wired.construction_cause()
@@ -493,7 +494,7 @@ class EnergySystemExecutor:
     def _run_load_rules(self, document: LoadedDocument) -> None:
         """Run the ``LOAD`` setup rules on one document, guaranteeing every refusal is an :class:`EnergySystemError`."""
         try:
-            SetupRuleRegistry.collect().run(RuleStage.LOAD, document, self.model.setup_kind)
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.LOAD, document, self.model.setup_kind)
         except SetupRuleViolation as violation:
             refusal = EnergySystemRuleError.wrap_if_needed(violation)
             if refusal is violation:

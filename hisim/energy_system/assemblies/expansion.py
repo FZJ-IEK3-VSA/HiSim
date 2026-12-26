@@ -44,9 +44,10 @@ from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption
 from hisim.energy_system.source_lines import LineIndex
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import ExpandedImports, ImportedAssemblies
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import ExpandedImports, ImportedAssemblies
 
 
 class ImportExpander:
@@ -205,7 +206,7 @@ class ImportExpander:
                 a step it could not finish: a code no assembly rule reads.
         """
         try:
-            SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, subject.model.setup_kind)
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, subject.model.setup_kind)
         except SetupRuleViolation as violation:
             refusal = EnergySystemRuleError.wrap_if_needed(violation)
             if refusal is violation:

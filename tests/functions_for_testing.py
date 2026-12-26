@@ -32,9 +32,12 @@ from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.contracts.setup_kind import SetupKind
+from hisim.component_system import BuiltSystem
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from hisim.simulationparameters import SimulationParameters
 
 #: Conditioned floor area of the default TABULA building (``BuildingConfig.preset_german_single_family_home``,
@@ -133,7 +136,11 @@ class FamilyRules:
         # The sample rules are a tool of the tests of the rules package.
         from tests.rules.sample_rules import SampleRules  # pylint: disable=import-outside-toplevel
 
-        chosen = list(rules) if rules is not None else [rule for rule in SetupRuleRegistry.discover() if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        chosen = (
+            list(rules)
+            if rules is not None
+            else [rule for rule in ALL_RULES.rules if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        )
         codes = {rule.CODE for rule in chosen}
         met = sorted({code for rule in chosen for code in rule.REQUIRES} - codes)
         return SetupRuleRegistry(chosen + [SampleRules.rule(code, f"taken-as-met-{code.lower()}") for code in met])

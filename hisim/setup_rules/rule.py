@@ -17,8 +17,9 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Dict, FrozenSet, Generic, Iterable, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, Generic, Iterable, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar, Union, get_args, get_origin
 
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
 
 if TYPE_CHECKING:
@@ -49,17 +50,33 @@ class RuleStage(str, Enum):
 class RuleSubject:
     """The base of the object a stage hands to each of its rules: the document, the built system or the results.
 
-    Each subject class states the stage it belongs to. A rule names its subject class as the type argument of its
-    base, ``SetupRule[BuiltSystem]``; the registry hands a subject only to the rules that name its class. The
-    subjects themselves are in ``hisim/setup_rules/subjects.py``.
+    Each subject class states the stage it belongs to, either as a :class:`RuleSubject` subclass declaring
+    ``STAGE`` or as a plain record from :mod:`hisim.component_system` mapped in :attr:`EXTERNAL_STAGES`.
+    A rule names its subject class as the type argument of its base, ``SetupRule[BuiltSystem]``; the registry
+    hands a subject only to the rules that name its class.
     """
 
     #: The stage whose rules read this subject.
     STAGE: ClassVar[RuleStage]
 
+    #: Stages of plain subject records defined outside ``hisim.setup_rules`` (in ``hisim.component_system``).
+    EXTERNAL_STAGES: ClassVar[Mapping[type, RuleStage]] = MappingProxyType(
+        {
+            AddedSystem: RuleStage.BUILD,
+            BuiltSystem: RuleStage.BUILD,
+        }
+    )
 
-#: The type of the subject a rule reads (a ``RuleSubject`` subclass).
-SubjectT = TypeVar("SubjectT", bound=RuleSubject)
+    @classmethod
+    def stage_of(cls, subject_type: type) -> Optional[RuleStage]:
+        """Return the ``RuleStage`` of a subject class, or ``None`` if it is not a rule subject."""
+        if issubclass(subject_type, cls):
+            return subject_type.STAGE
+        return cls.EXTERNAL_STAGES.get(subject_type)
+
+
+#: The type of the subject a rule reads (a ``RuleSubject`` subclass or a system record in ``hisim.component_system``).
+SubjectT = TypeVar("SubjectT")
 
 #: One step of a key path from a file's top level to a value: a mapping key or a list index.
 KeyPathStep = Union[str, int]
@@ -270,18 +287,18 @@ class RuleCodes:
     #: The codes of rules that were removed. A code here is never given to another rule; the set only grows.
     RETIRED_CODES: ClassVar[FrozenSet[str]] = frozenset()
 
-    #: The package that holds the rules; a rule class in one of its modules belongs to the family of that module.
-    PACKAGE: ClassVar[str] = "hisim.setup_rules"
+    #: The packages that hold the rules; a rule class in one of their modules belongs to the family of that module.
+    PACKAGES: ClassVar[Tuple[str, ...]] = ("hisim.setup_rules", "hisim.energy_system.rules")
 
     @classmethod
     def family_of(cls, module: str) -> Optional[str]:
-        """Return the family of a rule defined in a module, or ``None`` for a module outside the rules package.
+        """Return the family of a rule defined in a module, or ``None`` for a module outside the rule packages.
 
-        Example: ``hisim.setup_rules.energy_ports`` gives ``energy_ports``; ``tests.rules.test_aggregation`` gives
-        ``None``.
+        Example: ``hisim.setup_rules.energy_ports`` gives ``energy_ports``;
+        ``hisim.energy_system.rules.document`` gives ``document``; ``tests.rules.test_aggregation`` gives ``None``.
         """
         package, _, family = module.rpartition(".")
-        return family if package == cls.PACKAGE else None
+        return family if package in cls.PACKAGES else None
 
     @classmethod
     def code_problems(cls, code: object, module: str) -> List[str]:
@@ -468,9 +485,11 @@ class SetupRule(Generic[SubjectT]):
         problems += RuleDocstring.problems(cls.__doc__)
         subject = cls.subject_type()
         if subject is None:
-            problems.append("it names no subject: derive it from SetupRule[<a subject class of hisim/setup_rules/subjects.py>]")
-        elif isinstance(stage, RuleStage) and subject.STAGE != stage:
-            problems.append(f"its subject {subject.__name__} belongs to the stage {subject.STAGE.value}, not {stage.value}")
+            problems.append("it names no subject: derive it from SetupRule[<a subject class>]")
+        else:
+            subject_stage = RuleSubject.stage_of(subject)
+            if isinstance(stage, RuleStage) and subject_stage is not None and subject_stage != stage:
+                problems.append(f"its subject {subject.__name__} belongs to the stage {subject_stage.value}, not {stage.value}")
         return problems
 
     @staticmethod
@@ -498,13 +517,13 @@ class SetupRule(Generic[SubjectT]):
         return problems
 
     @classmethod
-    def subject_type(cls) -> Optional[Type[RuleSubject]]:
+    def subject_type(cls) -> Optional[Type[Any]]:
         """Return the subject class the rule reads, the type argument of its ``SetupRule[...]`` base, or ``None`` when it names none."""
         for klass in cls.__mro__:
             for base in klass.__dict__.get("__orig_bases__", ()):
                 if get_origin(base) is SetupRule:
                     (argument,) = get_args(base)
-                    if isinstance(argument, type) and issubclass(argument, RuleSubject):
+                    if isinstance(argument, type) and RuleSubject.stage_of(argument) is not None:
                         return argument
                     return None
         return None

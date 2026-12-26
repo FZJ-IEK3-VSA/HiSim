@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional, Sequence, Tupl
 
 from hisim.setup_rules.components import ConnectionRules
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltSystem
+from hisim.component_system import BuiltSystem
 
 if TYPE_CHECKING:
     from hisim.component import FluidLoopPortSet

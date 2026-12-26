@@ -27,7 +27,7 @@ from hisim.energy_system.errors import CatalogueRefusal, EnergySystemAssemblyErr
 from hisim.energy_system.imports_model import PortState, Selection
 from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.wiring import WiredSystem
-from hisim.setup_rules.assemblies import (
+from hisim.energy_system.rules.assemblies import (
     ActuationSelection,
     AssemblyFound,
     AssemblyFoundOnce,
@@ -52,9 +52,10 @@ from hisim.setup_rules.assemblies import (
     WeightFree,
 )
 from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules import ALL_RULES
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRule, Skip
-from hisim.setup_rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies
+from hisim.energy_system.rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies
 from tests import functions_for_testing as fft
 from tests.assemblies.helpers import Library, Mocks, read_system, site
 
@@ -397,7 +398,7 @@ class TestTheSelectionRefusesAlone:
     def test_an_actuation_fault_is_an_imports_error_and_the_wiring_rules_are_not_run(self) -> None:
         """Catches a refused selection reported again by the wiring rules as an open or doubly fed input."""
         refusal = SelectionPlan.refusal(EnergySystemErrorId.ACTUATION, "battery", "ranked by no controller.")
-        findings = SetupRuleRegistry.collect().findings(RuleStage.BUILD, Imports.built(refusal), SetupKind.DEMO)
+        findings = SetupRuleRegistry.from_catalogue(ALL_RULES).findings(RuleStage.BUILD, Imports.built(refusal), SetupKind.DEMO)
 
         assert [fault.code for fault in findings.faults] == ["EF-7U"]
         assert isinstance(findings.violation(), EnergySystemImportsError)

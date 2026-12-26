@@ -24,7 +24,8 @@ from hisim.energy_system.sizing_bridge import SizingOutcome
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.sizing import (
+from hisim.energy_system.rules import DOCUMENT_RULES
+from hisim.energy_system.rules.sizing import (
     ConsumerPhrasing,
     FactNotNull,
     FactProvided,
@@ -40,7 +41,7 @@ from hisim.setup_rules.sizing import (
     UnconsumedFact,
     UniqueInstance,
 )
-from hisim.setup_rules.subjects import ConfiguredDocument
+from hisim.energy_system.rules.subjects import ConfiguredDocument
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base
@@ -155,8 +156,8 @@ def test_the_kernels_failure_is_one_fault_raised_as_the_sizing_error_with_the_lo
 def test_the_sizing_rules_are_skipped_when_an_entry_could_not_be_configured() -> None:
     """Catches the sizing rules running on a system the kernel never sized, or their skip left unsaid."""
     subject = fft.SizingRules.configured(Entries.BOILER + "    config:\n      seasonal_efficiency: very high\n")
-    families = ("hisim.setup_rules.bindings", "hisim.setup_rules.sizing")
-    registry = SetupRuleRegistry([rule for rule in SetupRuleRegistry.discover() if rule.__module__ in families])
+    families = ("hisim.energy_system.rules.bindings", "hisim.energy_system.rules.sizing")
+    registry = SetupRuleRegistry([rule for rule in DOCUMENT_RULES.rules if rule.__module__ in families])
 
     findings = registry.findings(RuleStage.BUILD, subject, SetupKind.DEMO)
 

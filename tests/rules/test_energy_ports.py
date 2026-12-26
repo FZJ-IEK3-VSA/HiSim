@@ -29,6 +29,7 @@ from hisim.setup_rules.energy_ports import (
     RoomHeatNeedsReceiver,
 )
 from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules import ALL_RULES
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, Skip
 from hisim.setup_rules.subjects import BuiltSystem
@@ -337,7 +338,7 @@ class TestRoomHeatNeedsReceiver:
         declared = tmp_path / twin.name
         declared.write_text(text.replace("\nsetup_kind: demo\n", f"\nsetup_kind: {kind}\n"), encoding="utf-8")
 
-        findings = SetupRuleCommands(SetupRuleRegistry.collect()).findings_of(declared, RuleStage.BUILD)[-1]
+        findings = SetupRuleCommands(SetupRuleRegistry.from_catalogue(ALL_RULES)).findings_of(declared, RuleStage.BUILD)[-1]
 
         assert findings.subject == "BuiltSystem"
         expected = (

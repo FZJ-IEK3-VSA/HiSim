@@ -33,7 +33,7 @@ from hisim.config.channels import PortTypeCompatibility
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltDocument
+from hisim.energy_system.rules.subjects import BuiltDocument
 
 if TYPE_CHECKING:
     from hisim.component import Component, ComponentInput, ComponentOutput

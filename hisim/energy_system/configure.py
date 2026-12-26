@@ -62,11 +62,12 @@ from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, siz
 from hisim.preparation.phase import PreparationError, PreparationPhase
 from hisim.preparation.plan import PreparationPlanError
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.setup_rules.document import NoAbsolutePath
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.document import NoAbsolutePath
+from hisim.energy_system.rules.sizing import UnconsumedFact
+from hisim.energy_system.rules.subjects import ConfiguredDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.sizing import UnconsumedFact
-from hisim.setup_rules.subjects import ConfiguredDocument
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -691,7 +692,7 @@ def configure_energy_system(
     outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, simulation_parameters, prepared_series)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
     try:
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, model.setup_kind)
     except SetupRuleViolation as violation:
         refusal = EnergySystemRuleError.wrap_if_needed(violation)
         cause = outcome.cause()

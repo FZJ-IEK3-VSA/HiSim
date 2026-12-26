@@ -31,9 +31,10 @@ from hisim.energy_system.imports_reader import ImportsReader
 from hisim.energy_system.model import EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
 from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import LoadedDocument
 
 
 class EnergySystemReader:
@@ -348,7 +349,9 @@ def run_load_rules(model: EnergySystemFile, document: Mapping[str, Any], file: O
             catalogue family; every refusal from this function is an :class:`~hisim.energy_system.errors.EnergySystemError`.
     """
     try:
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind)
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(
+            RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind
+        )
     except SetupRuleViolation as violation:
         refusal = EnergySystemRuleError.wrap_if_needed(violation)
         if refusal is violation:

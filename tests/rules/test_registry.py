@@ -11,22 +11,26 @@ import sys
 
 import pytest
 
-from hisim.setup_rules.inventory import Inventory
+from hisim.component_system import BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
-from hisim.setup_rules.registry import SetupRuleRegistry
+from hisim.energy_system.rules import ALL_RULES, DOCUMENT_RULES
+from hisim.energy_system.rules.subjects import BuiltDocument, LoadedDocument
+from hisim.setup_rules.catalogue import CORE_RULES
+from hisim.setup_rules.inventory import Inventory
+from hisim.setup_rules.registry import RuleCatalogue, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage, UndeclaredSetupKindError
-from hisim.setup_rules.subjects import BuiltDocument, BuiltSystem, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import Finding, SampleRules
 
 pytestmark = pytest.mark.base
 
 
 class TestThePackage:
-    """Every rule ``SetupRuleRegistry.collect()`` finds in ``hisim/setup_rules/``."""
+    """Every rule ``ALL_RULES`` combines across ``hisim/setup_rules/`` and ``hisim/energy_system/rules/``."""
 
     def test_every_rule_declares_a_code_of_its_family_a_kebab_name_a_stage_and_an_enforcement(self) -> None:
         """Catches a rule whose declarations the base let through, for example one defined outside a family module."""
-        for rule in SetupRuleRegistry.collect().rules:
+        for rule in SetupRuleRegistry.from_catalogue(ALL_RULES).rules:
             family = RuleCodes.family_of(rule.__module__)
             assert family is not None and family in RuleCodes.PREFIX_BY_FAMILY, rule
             assert rule.CODE.startswith(RuleCodes.PREFIX_BY_FAMILY[family] + "-"), rule
@@ -35,7 +39,7 @@ class TestThePackage:
 
     def test_no_two_rules_share_a_code_or_a_name_and_no_live_code_is_retired(self) -> None:
         """Catches a copied rule that kept its template's code, or a retired code brought back."""
-        rules = SetupRuleRegistry.collect().rules
+        rules = SetupRuleRegistry.from_catalogue(ALL_RULES).rules
         codes = [rule.CODE for rule in rules]
         names = [rule.NAME for rule in rules]
 
@@ -44,14 +48,15 @@ class TestThePackage:
 
     def test_every_requirement_names_a_live_rule_of_the_same_or_an_earlier_stage_without_a_cycle(self) -> None:
         """Catches a requirement on a removed rule, on a rule that runs later, or a cycle that would skip both rules."""
-        rules = SetupRuleRegistry.collect().rules
+        rules = SetupRuleRegistry.from_catalogue(ALL_RULES).rules
 
         assert not SetupRuleRegistry.registry_problems(rules)
 
     def test_the_registry_collects_exactly_the_rules_the_inventory_places_in_the_package(self) -> None:
         """Catches a moved rule whose record still names its old place, or a record that claims a rule nobody wrote."""
         collected = {
-            f"{RuleCodes.family_of(rule.__module__)}.{rule.NAME.replace('-', '_')}" for rule in SetupRuleRegistry.collect().rules
+            f"{RuleCodes.family_of(rule.__module__)}.{rule.NAME.replace('-', '_')}"
+            for rule in SetupRuleRegistry.from_catalogue(ALL_RULES).rules
         }
         recorded = {record.rule_id for record in Inventory.RECORDS if record.in_package}
 
@@ -63,15 +68,20 @@ class TestThePackage:
 
         assert all("CODE" in rule.__dict__ for rule in discovered)
         assert len(set(discovered)) == len(discovered)
+        assert discovered == CORE_RULES.rules
+        assert ALL_RULES == CORE_RULES + DOCUMENT_RULES
+        assert isinstance(ALL_RULES, RuleCatalogue)
 
     def test_the_package_imports_no_component(self) -> None:
         """Catches a rule importing a component module: the rules read their subject and nothing else.
 
-        A fresh interpreter collects the registry and lists what that loaded; ``hisim.components`` must not be
+        A fresh interpreter collects the full catalogue and lists what that loaded; ``hisim.components`` must not be
         among it, so the schema exporter and the editor-side checks can import the rules without the component tree.
         """
         program = (
-            "import sys; from hisim.setup_rules.registry import SetupRuleRegistry; SetupRuleRegistry.collect(); "
+            "import sys; from hisim.energy_system.rules import ALL_RULES; "
+            "from hisim.setup_rules.registry import SetupRuleRegistry; "
+            "SetupRuleRegistry.from_catalogue(ALL_RULES); "
             "print('\\n'.join(sorted(sys.modules)))"
         )
         finished = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, check=False)

@@ -20,13 +20,15 @@ from hisim.cli import build_parser, main
 from hisim.cli_exit import ExitCodes
 from hisim.cli_setup_rules import SetupRuleCommands
 from hisim.component import PhysicsComponent, SingleTimeStepValues
+from hisim.component_system import BuiltSystem
 from hisim.config import ComponentID, ConfigBase, preset
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import run_energy_system
-from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument
 from hisim.simulationparameters import SimulationParameters
 from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks
 from tests.assemblies.mock_components import MockComponent
@@ -197,7 +199,7 @@ def test_check_and_a_run_report_the_same_fault_after_preparing_the_calculation(t
         encoding="utf-8",
     )
 
-    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.from_catalogue(ALL_RULES))
     report = json.loads(printed)
     run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
     with pytest.raises(SetupRuleViolation) as refusal:
@@ -237,7 +239,7 @@ def test_check_and_a_run_report_the_same_import_fault_with_its_file_lines(
         encoding="utf-8",
     )
 
-    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.from_catalogue(ALL_RULES))
     report = json.loads(printed)
     run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
     with pytest.raises(SetupRuleViolation) as refusal:
@@ -260,7 +262,7 @@ def test_check_and_a_run_report_the_same_metadata_fault_on_a_plain_file(tmp_path
         encoding="utf-8",
     )
 
-    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.from_catalogue(ALL_RULES))
     report = json.loads(printed)
     run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
     with pytest.raises(SetupRuleViolation) as refusal:
@@ -293,10 +295,10 @@ def test_check_and_a_run_refuse_an_invalid_entry_in_a_disabled_group(tmp_path: P
     )
 
     load_code, load_out, _ = Overview.run(
-        ["check", str(fixture), "--stage", "load", "--format", "json"], SetupRuleRegistry.collect()
+        ["check", str(fixture), "--stage", "load", "--format", "json"], SetupRuleRegistry.from_catalogue(ALL_RULES)
     )
     build_code, build_out, _ = Overview.run(
-        ["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect()
+        ["check", str(fixture), "--format", "json"], SetupRuleRegistry.from_catalogue(ALL_RULES)
     )
     load_report = json.loads(load_out)
     build_report = json.loads(build_out)
@@ -315,6 +317,6 @@ def test_the_command_line_answers_from_the_package_registry(capsys: pytest.Captu
     assert main(["setup-rules", "waivers", "--kind", "plant"]) == ExitCodes.OK
     out = capsys.readouterr().out
 
-    if not SetupRuleRegistry.collect().rules:
+    if not SetupRuleRegistry.from_catalogue(ALL_RULES).rules:
         assert "No setup rule is in the package yet" in out
     assert "plant: " in out

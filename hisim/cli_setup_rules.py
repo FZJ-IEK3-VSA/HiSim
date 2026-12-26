@@ -53,9 +53,10 @@ class SetupRuleCommands:
 
         def _dispatch(method_name: str) -> Verb:
             def _run(arguments: argparse.Namespace, out: TextIO, error: TextIO) -> int:
+                from hisim.energy_system.rules import ALL_RULES  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
                 from hisim.setup_rules.registry import SetupRuleRegistry  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
-                handler: Verb = getattr(cls(SetupRuleRegistry.collect()), method_name)
+                handler: Verb = getattr(cls(SetupRuleRegistry.from_catalogue(ALL_RULES)), method_name)
                 return handler(arguments, out, error)
 
             return _run

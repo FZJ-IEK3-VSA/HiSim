@@ -83,8 +83,8 @@ static:
       - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   AirConditionerController:
     standard:
-      - [Building, TemperatureIndoorAirWithoutAirConditionerInCelsius, TemperatureIndoorAirWithoutAirConditionerInCelsius]
-      - [Building, IndoorAirResponseToHeatInKelvinPerWatt, IndoorAirResponseToHeatInKelvinPerWatt]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [AirConditioner, ThermalPowerDelivered, ThermalPowerDelivered]
       - [AirConditioner, GreatestCoolingPowerInWatt, GreatestCoolingPowerInWatt]
       - [AirConditioner, GreatestHeatingPowerInWatt, GreatestHeatingPowerInWatt]
       - [AirConditioner, MinimumPowerShare, MinimumPowerShare]

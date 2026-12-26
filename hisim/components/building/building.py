@@ -700,7 +700,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
-        self.add_air_conditioner_outputs()
 
         # =================================================================================================================================
         # Add and get default connections
@@ -1053,7 +1052,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
         air_temperature_with_shut_windows_in_celsius = step_result[2]
-        air_temperature_with_open_windows_in_celsius: Optional[float] = None  # None in a step without airing
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1244,12 +1242,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
-        )
-        self.publish_what_the_air_does_without_air_conditioner(
-            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
-            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
-            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
-            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================

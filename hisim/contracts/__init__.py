@@ -1,8 +1,9 @@
 """The types that cross the seams between HiSim's module groups, as plain data.
 
 A contract is a plain data type or pure helper that one group fills and another reads, so that neither imports the
-other: port energies (:mod:`~hisim.contracts.port_energies`), KPI structures and addresses
-(:mod:`~hisim.contracts.kpi_structure`, :mod:`~hisim.contracts.kpi_address`), setup kinds
+other: port energies (:mod:`~hisim.contracts.port_energies`), energy-port and fluid-loop declarations
+(:mod:`~hisim.contracts.energy_ports`), frozen run records (:mod:`~hisim.contracts.run_record`), KPI structures
+and addresses (:mod:`~hisim.contracts.kpi_structure`, :mod:`~hisim.contracts.kpi_address`), setup kinds
 (:mod:`~hisim.contracts.setup_kind`), saved chart resolution (:mod:`~hisim.contracts.chartbase`), cost facts, errors,
 carriers, uncertainty bands, tariff contracts and resolution protocols, evidence vocabularies, and provenance records
 (:mod:`~hisim.contracts.cost_facts`, :mod:`~hisim.contracts.cost_errors`, :mod:`~hisim.contracts.carriers`,

@@ -23,6 +23,8 @@ class CarriedChecks:
     MERGE_OF_MAIN_ALONE = "Merge main into the pull request"
     #: GitHub starts no workflow for a push whose last commit says this.
     SKIP_CI = " [skip ci]"
+    #: Stands in the message when both sides changed a BUILD file: the Pants results from before the merge do not count.
+    PANTS_AGAIN = ", Pants has to run again"
     #: How many merges are passed over. A pull request gets one each time the one below it changes and only Pants has to run.
     MAXIMAL_MERGES = 10
     QUERY = """query($owner: String!, $name: String!, $commit: GitObjectID!, $after: String) {
@@ -42,19 +44,24 @@ class CarriedChecks:
         self._run = run
 
     @classmethod
-    def message(cls, merged_number: int, keeps_ci: bool) -> str:
+    def message(cls, merged_number: int, ending: str) -> str:
         """Return the message of a merge of ``main``; the number is that of the pull request merged before."""
-        return f"{cls.MERGE_OF_MAIN}{merged_number}{cls.SKIP_CI if keeps_ci else ''}"
+        return f"{cls.MERGE_OF_MAIN}{merged_number}{ending}"
 
     @classmethod
-    def message_of_below(cls, below_number: int, keeps_ci: bool) -> str:
+    def message_of_below(cls, below_number: int, ending: str) -> str:
         """Return the message of a merge of the pull request below."""
-        return f"{cls.MERGE_OF_BELOW}{below_number} into the pull request above it{cls.SKIP_CI if keeps_ci else ''}"
+        return f"{cls.MERGE_OF_BELOW}{below_number} into the pull request above it{ending}"
 
     @classmethod
-    def message_of_main(cls, keeps_ci: bool) -> str:
+    def message_of_main(cls, ending: str) -> str:
         """Return the message of a merge of ``main`` that follows no merge of the stack."""
-        return f"{cls.MERGE_OF_MAIN_ALONE}{cls.SKIP_CI if keeps_ci else ''}"
+        return f"{cls.MERGE_OF_MAIN_ALONE}{ending}"
+
+    @classmethod
+    def ending(cls, keeps_ci: bool, pants_again: bool) -> str:
+        """Return what each of these messages ends with; ``pants_again`` counts only for a merge that keeps the CI result."""
+        return f"{cls.PANTS_AGAIN if pants_again else ''}{cls.SKIP_CI}" if keeps_ci else ""
 
     @classmethod
     def _keeps_the_result(cls, headline: str) -> bool:
@@ -104,6 +111,7 @@ class CarriedChecks:
         commit it gets only the runs by hand on that one.
 
         A run by hand is looked up also when nothing is missing: it may have failed after the pull request's own succeeded.
+        The Pants results from before a merge that says :attr:`PANTS_AGAIN` are left out, so that these workflows run again.
 
         Args:
             pull_request: The pull request with the checks of its last commit.
@@ -111,14 +119,16 @@ class CarriedChecks:
         commit = pull_request.head_sha
         if not commit:
             return pull_request
+        pants_again = False
         for step in range(self.MAXIMAL_MERGES + 1):
-            if step:
-                pull_request = replace(pull_request, checks=(*pull_request.checks, *parse_checks(self._checks(commit))))
-            pull_request = replace(pull_request, checks=(*pull_request.checks, *self._runs_by_hand(commit)))
+            before = [*(parse_checks(self._checks(commit)) if step else ()), *self._runs_by_hand(commit)]
+            counted = [check for check in before if not (pants_again and check.workflow in PANTS_WORKFLOWS)]
+            pull_request = replace(pull_request, checks=(*pull_request.checks, *counted))
             if any(check.workflow in CI_WORKFLOWS and check.conclusion != "SKIPPED" for check in pull_request.checks):
                 break
             found = self._commit(commit)
             if not self._keeps_the_result(found["messageHeadline"]):
                 break
+            pants_again = pants_again or self.PANTS_AGAIN in found["messageHeadline"]
             commit = found["parents"]["nodes"][0]["oid"]
         return pull_request

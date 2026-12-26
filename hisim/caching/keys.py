@@ -434,7 +434,7 @@ class ProducerLayering:
     """The import rule for producer modules, and the check that enforces it.
 
     A producer is a pure calculation. It may import numpy, pandas, pvlib and config dataclasses; it may
-    not import the component base class, the simulator or a repository, and it may not import dynamically.
+    not import the component base class or the simulator, and it may not import dynamically.
     Two reasons: a producer must stay callable without a ``Simulator``, and every module in its closure is
     fingerprinted, so importing a frequently edited module would invalidate all of its cache entries on
     every edit. Dynamic imports are forbidden because the closure walk cannot see them.

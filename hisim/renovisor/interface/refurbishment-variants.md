@@ -271,7 +271,7 @@ are spelled as the schema spells them.
   "engine": "hisim",
   "engine_version": "hisim-<commit>",
   "translator": {
-    "version": "7.2.0",
+    "version": "7.10.0",
     "commit": "<commit>",
     "hisim_commit": "<commit>",
     "request_schema_version": 2,
@@ -291,7 +291,7 @@ are spelled as the schema spells them.
     {
       "country_code": "ES",
       "problem_code": "location.country.unsupported",
-      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed shutters and air conditioning in a Spanish summer yet"
+      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim does not simulate closed roller shutters in a Spanish summer yet"
     }
   ]
 }

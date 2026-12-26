@@ -202,8 +202,6 @@
             "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
             "hisim.components.night_setback_controller.NightSetbackController",
             "hisim.components.room_thermostat.RoomThermostat",
-            "hisim.components.simple_air_conditioner.SimpleAirConditioner",
-            "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
             "hisim.components.simple_heat_source.SimpleHeatSource",
             "hisim.components.simple_water_storage.SimpleDHWStorage",
             "hisim.components.simple_water_storage.SimpleHotWaterStorage",
@@ -620,7 +618,8 @@
             "properties": {
               "preset": {
                 "enum": [
-                  "samsung_ac120"
+                  "samsung_ac120",
+                  "cooling_only_split"
                 ]
               },
               "constructor": {
@@ -675,62 +674,70 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "manufacturer": {
-                    "type": "string"
+                  "cooling_points": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "outdoor_temperature_in_celsius": {
+                          "type": "number"
+                        },
+                        "capacity_in_watt": {
+                          "type": "number"
+                        },
+                        "efficiency": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "outdoor_temperature_in_celsius",
+                        "capacity_in_watt",
+                        "efficiency"
+                      ]
+                    }
                   },
-                  "model_name": {
-                    "type": "string"
-                  },
-                  "scale_factor": {
+                  "minimum_power_share": {
                     "type": "number"
                   },
-                  "t_out_cooling_ref": {
+                  "heating_points": {
                     "type": "array",
                     "items": {
-                      "type": "number"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "outdoor_temperature_in_celsius": {
+                          "type": "number"
+                        },
+                        "capacity_in_watt": {
+                          "type": "number"
+                        },
+                        "efficiency": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "outdoor_temperature_in_celsius",
+                        "capacity_in_watt",
+                        "efficiency"
+                      ]
                     }
                   },
-                  "t_out_heating_ref": {
-                    "type": "array",
-                    "items": {
-                      "type": "number"
-                    }
-                  },
-                  "eer_ref": {
-                    "type": "array",
-                    "items": {
-                      "type": "number"
-                    }
-                  },
-                  "cop_ref": {
-                    "type": "array",
-                    "items": {
-                      "type": "number"
-                    }
-                  },
-                  "cooling_capacity_ref": {
-                    "type": "array",
-                    "items": {
-                      "type": "number"
-                    }
-                  },
-                  "heating_capacity_ref": {
-                    "type": "array",
-                    "items": {
-                      "type": "number"
-                    }
-                  },
-                  "investment_costs_in_euro": {
+                  "evaporator_approach_in_kelvin": {
                     "type": "number"
                   },
-                  "lifetime_in_years": {
-                    "type": "integer"
-                  },
-                  "co2_emissions_kg_co2_eq": {
+                  "condenser_approach_in_kelvin": {
                     "type": "number"
                   },
-                  "maintenance_costs_in_euro_per_year": {
+                  "minimal_refrigerant_lift_in_kelvin": {
                     "type": "number"
+                  },
+                  "air_conditioner_type": {
+                    "enum": [
+                      "SPLIT",
+                      "MULTI_SPLIT",
+                      "VRF"
+                    ]
                   }
                 }
               },
@@ -1026,6 +1033,9 @@
                     ]
                   },
                   "enable_opening_windows": {
+                    "type": "boolean"
+                  },
+                  "heating_device_also_cools": {
                     "type": "boolean"
                   },
                   "both_set_points_every_step": {
@@ -1934,6 +1944,7 @@
                           "KG_PER_SEC",
                           "CELSIUS",
                           "KELVIN",
+                          "KELVIN_PER_WATT",
                           "DEGREES",
                           "BAR",
                           "PASCAL",
@@ -2040,6 +2051,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2254,6 +2266,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2389,6 +2402,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2495,6 +2509,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2610,6 +2625,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -4225,9 +4241,6 @@
                   },
                   "load_module_data": {
                     "type": "boolean"
-                  },
-                  "source_weight": {
-                    "type": "integer"
                   },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
@@ -5898,99 +5911,6 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.simple_air_conditioner.SimpleAirConditioner"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "nominal_cooling_power_w": {
-                    "type": "number"
-                  },
-                  "eta_carnot": {
-                    "type": "number"
-                  },
-                  "evaporator_approach_in_kelvin": {
-                    "type": "number"
-                  },
-                  "condenser_approach_in_kelvin": {
-                    "type": "number"
-                  },
-                  "minimal_refrigerant_lift_in_kelvin": {
-                    "type": "number"
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.simple_air_conditioner.SimpleAirConditionerController"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "setpoint_temperature_c": {
-                    "type": "number"
-                  },
-                  "deadband_k": {
-                    "type": "number"
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
                   "hisim.components.simple_heat_source.SimpleHeatSource"
                 ]
               }
@@ -6591,6 +6511,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -6694,6 +6615,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -6797,6 +6719,7 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
+                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",

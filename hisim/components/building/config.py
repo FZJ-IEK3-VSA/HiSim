@@ -174,7 +174,8 @@ class BuildingConfig(ConfigBase):
         Raises:
             TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary.
             ValueError: If both or neither of ``building_code`` and ``description`` are set, a field of the TABULA
-                building specification is set beside a description, the heat capacity class beside a code is not
+                building specification is set beside a description, the description contradicts itself
+                (:meth:`BuildingDescription.refuse_contradictions`), the heat capacity class beside a code is not
                 one of the five, the apartment override is not a whole number, ``technical_room_location`` is
                 ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool`` or
                 ``window_closing_temperature_in_celsius`` is not finite.
@@ -197,6 +198,7 @@ class BuildingConfig(ConfigBase):
                     f"The building {name!r} states a description and also {', '.join(stated)}, which adjust a TABULA row: an "
                     "explicit building has none, so remove them."
                 )
+            self.description.refuse_contradictions(building=name)
         else:
             classes = tuple(each.value for each in HeatCapacityClass)
             if self.building_heat_capacity_class not in classes:

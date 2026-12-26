@@ -428,6 +428,13 @@ class BuildingDescription:
             "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
         }
     )
+    #: How many times the window element's area the solar windows may have together. The two come from different
+    #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
+    #: a mistake.
+    MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
+    #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
+    #: is no home. Every TABULA row has 2.5 m.
+    ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
     #: The class each element field must hold: an opaque element carries an adjustment factor, a window or a door
     #: none.
     ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = MappingProxyType(
@@ -469,4 +476,47 @@ class BuildingDescription:
             raise ValueError(
                 f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "
                 f"({self.total_internal_surface_area_in_m2!r}), not {self.effective_mass_area_in_m2!r}"
+            )
+
+    def refuse_contradictions(self, building: str) -> None:
+        """Refuse a description two of whose values cannot both be true of one building.
+
+        Each value alone passed its range before. The check is for a building whose author stated the description, so
+        it refuses only what no house explains. For example, 303 m³ of air over 121.2 m² of floor are rooms of 2.5 m and
+        pass, while 3030 m³ would be rooms of 25 m and are refused.
+
+        A window element without any entry in ``solar_windows`` is refused, because the house would get no sun without
+        a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
+        orientation.
+
+        Args:
+            building: The name of the building, for the message.
+
+        Raises:
+            ValueError: If solar windows have an area and the window element has none, the window element has an area
+                and no solar window is stated, the solar windows are much larger than the window element
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), or the air volume over the floor area is no room
+                height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
+        """
+        start = f"The description of the building {building!r} contradicts itself:"
+        window_area_in_m2 = self.window.area_in_m2
+        solar_window_area_in_m2 = sum(window.area_in_m2 for window in self.solar_windows)
+        if window_area_in_m2 > 0 and not self.solar_windows:
+            raise ValueError(
+                f"{start} window.area_in_m2 is {window_area_in_m2:g}, but solar_windows is empty, so no sun would reach the "
+                "house. State the windows by orientation; windows that get no sun have 0 m2 there."
+            )
+        if solar_window_area_in_m2 > self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA * window_area_in_m2:
+            raise ValueError(
+                f"{start} the areas of solar_windows add up to {solar_window_area_in_m2:g} m2, but window.area_in_m2 is "
+                f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
+                f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
+            )
+        room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
+        lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
+        if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):
+            raise ValueError(
+                f"{start} conditioned_air_volume_in_m3 is {self.conditioned_air_volume_in_m3:g} and "
+                f"conditioned_floor_area_in_m2 is {self.conditioned_floor_area_in_m2:g}, which would be rooms {room_height_in_m:.3g} m "
+                f"high. Between {lowest_in_m:g} m and {highest_in_m:g} m are possible."
             )

@@ -5,6 +5,7 @@ the configuration refuses, what the energy-system reader accepts and refuses ins
 realized record states for a TABULA building, and which KPIs an explicit building writes.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict
 
@@ -224,6 +225,68 @@ class TestTheConfigurationRefuses:
         with pytest.raises(ValueError, match="1.5, which must be a whole number"):
             _tabula(number_of_apartments=1.5)
         assert _tabula(number_of_apartments=2.0).number_of_apartments == 2.0
+
+
+@pytest.mark.base
+class TestADescriptionThatContradictsItself:
+    """Two values that cannot both be true of one building are refused, and what a real building has is not."""
+
+    @pytest.mark.parametrize(
+        "changes, both_values",
+        [
+            ({"window": ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=1.0)}, r"add up to 10 m2, but window\.area_in_m2 is 0\."),
+            ({"solar_windows": ()}, r"window\.area_in_m2 is 20, but solar_windows is empty"),
+            (
+                {"window": ElementDescription(area_in_m2=3.9, u_value_in_watt_per_m2_per_kelvin=1.0)},
+                r"add up to 10 m2, but window\.area_in_m2 is 3\.9\..* at most 2\.5 times",
+            ),
+            ({"conditioned_air_volume_in_m3": 179.0}, r"volume_in_m3 is 179 and conditioned_floor_area_in_m2 is 100, .* 1\.79 m high"),
+            ({"conditioned_air_volume_in_m3": 3000.0}, r"volume_in_m3 is 3000 and conditioned_floor_area_in_m2 is 100, .* 30 m high"),
+        ],
+        ids=["sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "low_rooms", "high_rooms"],
+    )
+    def test_the_refusal_names_the_building_and_both_values(self, changes: Dict[str, Any], both_values: str) -> None:
+        """The hand-written house with one value changed is refused when its configuration is built."""
+        with pytest.raises(ValueError, match=rf"building 'Building' contradicts itself: .*{both_values}"):
+            _explicit(replace(_hand_written(), **changes))
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"window": ElementDescription(area_in_m2=4.0, u_value_in_watt_per_m2_per_kelvin=1.0)},
+            {"window": ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=1.0), "solar_windows": ()},
+            {"solar_windows": (replace(_hand_written().solar_windows[0], area_in_m2=0.0),)},
+            {"conditioned_air_volume_in_m3": 180.0},
+            {"conditioned_air_volume_in_m3": 600.0},
+        ],
+        ids=["at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "lowest_rooms", "highest_rooms"],
+    )
+    def test_what_a_real_building_can_have_is_accepted(self, changes: Dict[str, Any]) -> None:
+        """The ends of the margins pass, and so does a house whose windows get no sun because the file says so."""
+        changed = replace(_hand_written(), **changes)
+        assert _explicit(changed).description == changed
+
+    def test_a_file_with_a_contradiction_is_refused_before_the_run(self, tmp_path: Path) -> None:
+        """The reader of the energy-system file reports the same sentence."""
+        description = {**_wire_description(), "solar_windows": []}
+        with pytest.raises(EnergySystemError, match=r"window\.area_in_m2 is 27\.1, but solar_windows is empty"):
+            _build_with_building(tmp_path, {"config": {"description": description, "technical_room_location": "HEATED_ZONE"}})
+
+    def test_no_tabula_row_contradicts_itself(self) -> None:
+        """A record states every TABULA building as a description, so the margins must accept every row that derives.
+
+        The 121 district rows (``DE.DistrictM``) state no area at all, so no building can be derived from them.
+        """
+        codes = [code for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique() if isinstance(code, str)]
+        accepted = 0
+        for code in codes:
+            try:
+                description = TabulaBuildingDerivation(BuildingConfig.for_tabula_code(name="House", building_code=code)).description
+            except ZeroDivisionError:
+                continue
+            description.refuse_contradictions(building=code)
+            accepted += 1
+        assert accepted == 2853
 
 
 @pytest.mark.base

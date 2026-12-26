@@ -847,6 +847,59 @@ def _replaced_asset_price_and_life(
     return like_for_like, old_life, record_ids
 
 
+def replaced_asset_age_in_years(
+    asset: ExistingAsset,
+    *,
+    ageing_reference_year: int,
+    service_life_years: float,
+    replacement_year: int = 0,
+) -> int:
+    """Return the age, in the replacement year, of the unit standing in the house then, in years.
+
+    A staged plan can replace an existing part in a later year (`replacement_year > 0`). Between year 0 and
+    `replacement_year`, the house's original part either stays in place and ages by `replacement_year` years, or wears
+    out and is renewed on the engine's keep-and-renew schedule (`first_replacement = max(1, round(service_life - age))`,
+    then every `max(1, round(service_life))` years strictly before `replacement_year`). A renewal due in
+    `replacement_year` itself is skipped because the replacement supersedes it.
+
+    Example: a boiler installed in 2014 with an 18-year life in a plan starting in 2026 has age 16 in year 4 (first
+    renewal would be year 6); one installed in 2010 wears out and is renewed in year 2, so in year 5 the unit standing
+    in the house has age 3. For a part bought by an earlier stage (`ExistingAsset.stated_age_in_years`), the stated age
+    is already the years elapsed from purchase to replacement, and any renewal strictly inside those elapsed years
+    resets the age to the time since that renewal.
+
+    Args:
+        asset: The replaced register entry.
+        ageing_reference_year: Calendar year of the timeline's year 0.
+        service_life_years: The replaced asset's service life, in years.
+        replacement_year: Plan year in which the replacement takes place, relative to year 0; 0 for year 0.
+
+    Returns:
+        The age of the unit being replaced in `replacement_year`, in years.
+
+    Raises:
+        ValueError: If `replacement_year` is negative.
+    """
+    if replacement_year < 0:
+        raise ValueError(f"replacement_year must be >= 0, got {replacement_year}.")
+    step = max(1, int(round(service_life_years)))
+    if asset.stated_age_in_years is not None:
+        elapsed = asset.stated_age_in_years
+        if service_life_years > 0.0 and elapsed > step:
+            last_renewal = step + ((elapsed - 1 - step) // step) * step
+            return elapsed - last_renewal
+        return elapsed
+    if replacement_year == 0:
+        return asset.age_in_years(ageing_reference_year)
+    if service_life_years > 0.0:
+        age_at_year_zero = asset.age_in_years(ageing_reference_year)
+        first_replacement = max(1, int(round(service_life_years - age_at_year_zero)))
+        if replacement_year > first_replacement:
+            last_renewal = first_replacement + ((replacement_year - 1 - first_replacement) // step) * step
+            return replacement_year - last_renewal
+    return asset.age_in_years(ageing_reference_year + replacement_year)
+
+
 def resolve_replaced_asset(
     costing: DeviceCosting,
     gross: UncertainValue,
@@ -855,13 +908,15 @@ def resolve_replaced_asset(
     price_basis_year: int,
     ageing_reference_year: int,
     ledger: Optional[ProvenanceLedger] = None,
+    replacement_year: int = 0,
 ) -> ReplacedAssetOutcome:
     """Compute the sunk cost and the anyway credit for the asset a measure replaces.
 
-    Called only for measures charged at year 0 that replace a registered asset. The sunk cost is the old asset's
-    straight-line residual book value, `like_for_like_price * remaining_life / service_life`; it is reported but kept
-    out of decision KPIs. The anyway credit applies when the old asset had at most `anyway_threshold_years` left: the
-    replacement it would have needed anyway is credited, so only the extra cost of the measure is charged.
+    Called only for measures charged at year 0 (or in `replacement_year` of a staged plan) that replace a registered
+    asset. The sunk cost is the old asset's straight-line residual book value,
+    `like_for_like_price * remaining_life / service_life`; it is reported but kept out of decision KPIs. The anyway
+    credit applies when the old asset had at most `anyway_threshold_years` left: the replacement it would have needed
+    anyway is credited, so only the extra cost of the measure is charged.
 
     With `energy_related_cost_share < 1` (envelope measures, where scaffolding and render are paid anyway) the credit
     is the non-energy share of the measure's own gross cost; otherwise it is the old asset's like-for-like replacement.
@@ -876,12 +931,13 @@ def resolve_replaced_asset(
         database: Loaded cost database, for the replaced asset's price and service life.
         parameters: Economic parameters: the country and the escalation-rate fallbacks.
         price_basis_year: The economic "today" the replaced asset's price is looked up for.
-        ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured.
+        ageing_reference_year: Calendar year of the timeline's year 0, at which ageing starts.
         ledger: Provenance ledger the replaced asset's price, size, age and service life (or the register's price and
             the fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all
             cited by the credit entry with the records of the coupled-cost share and the anyway threshold and, on the
             coupled-cost branch only, the records of the measure's own purchase (`DeviceCosting.purchased_gross_ids`);
             the sunk cost cites the price, size, life and age records. Optional for arithmetic-only tests.
+        replacement_year: Plan year in which the replacement takes place, relative to year 0; 0 outside a later stage.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero) with the ids it is computed from;
@@ -897,7 +953,12 @@ def resolve_replaced_asset(
     like_for_like, old_life, replaced_asset_ids = _replaced_asset_price_and_life(
         replaced, database, parameters, price_basis_year, ledger
     )
-    age = _age(replaced, ageing_reference_year)
+    age = replaced_asset_age_in_years(
+        replaced,
+        ageing_reference_year=ageing_reference_year,
+        service_life_years=old_life,
+        replacement_year=replacement_year,
+    )
     remaining = max(0.0, old_life - age)
     sunk_cost = like_for_like.scale(remaining / old_life if old_life else 0.0)
     # The age dates the sunk cost and the credit alike; the price, size and life are both one's basis and the other's.

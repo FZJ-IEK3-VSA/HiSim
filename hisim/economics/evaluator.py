@@ -582,6 +582,7 @@ class EconomicEvaluator:
         ledger: ProvenanceLedger,
         quoted_purchases: Sequence[QuotedPurchase] = (),
         booked_price_levels: Mapping[str, float] = MappingProxyType({}),
+        replacement_year: int = 0,
     ) -> TimelineBuildResult:
         """Build the canonical timeline for one perspective, plus its non-cash outputs.
 
@@ -608,6 +609,9 @@ class EconomicEvaluator:
             booked_price_levels: Subject -> the price level, relative to year 0, at which the caller books its year-0
                 purchase (a later stage's purchase is booked in the stage's year). Subsidies and the levy basis are
                 valued at that level. Missing or 1.0 means year-0 money. Empty except for a staged plan.
+            replacement_year: Plan year in which this stage's replacements take place, relative to year 0; 0 outside a
+                later stage of a staged plan. Used to age replaced assets (including renewals in between) to the year
+                they actually leave the house.
 
         Returns:
             A `TimelineBuildResult`: the timeline in nominal, undiscounted euro bands, plus the subsidy decisions, the
@@ -739,6 +743,7 @@ class EconomicEvaluator:
                     price_basis_year=price_basis_year,
                     ledger=ledger,
                     ageing_reference_year=ageing_reference_year,
+                    replacement_year=replacement_year,
                 )
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
                 sunk_cost_ids[subject] = list(ProvenanceLedger.union_of_ids([sunk_cost_ids.get(subject, ()), replaced_outcome.sunk_cost_provenance_ids]))
@@ -951,6 +956,7 @@ class EconomicEvaluator:
         ledger: Optional[ProvenanceLedger] = None,
         quoted_purchases: Sequence[QuotedPurchase] = (),
         booked_price_levels: Mapping[str, float] = MappingProxyType({}),
+        replacement_year: int = 0,
     ) -> LifecycleCostResult:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
@@ -966,6 +972,7 @@ class EconomicEvaluator:
             ledger: Provenance ledger to record into; a fresh one when None. Stored on the result for `explain()`.
             quoted_purchases: Purchases priced by a stated amount; see `build_timeline`.
             booked_price_levels: Subject -> the price level its year-0 purchase is booked at; see `build_timeline`.
+            replacement_year: Plan year in which this stage's replacements take place; see `build_timeline`.
 
         Returns:
             The `LifecycleCostResult`; every money field is a LOW/BEST_ESTIMATE/HIGH band and `parameters`
@@ -976,7 +983,7 @@ class EconomicEvaluator:
         # `is None`, not `or`: `ProvenanceLedger` defines `__len__`, so a caller-supplied but
         # still-empty ledger is falsy and must not be replaced by a fresh one.
         ledger = ledger if ledger is not None else ProvenanceLedger()
-        build = self.build_timeline(inputs, perspective, ledger, quoted_purchases, booked_price_levels)
+        build = self.build_timeline(inputs, perspective, ledger, quoted_purchases, booked_price_levels, replacement_year)
         timeline = build.timeline
         co2_result = build.co2_result
 

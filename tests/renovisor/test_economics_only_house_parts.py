@@ -408,7 +408,7 @@ class TestThePlanAndTheComparison:
         assert result.per_stage[2].sunk_cost_written_off_in_euro.best_estimate == 0.0
 
     def test_the_old_roof_s_remaining_value_is_written_off_once(self, database: CostDatabase) -> None:
-        """In year 0 the slate has used 36 of 60 years, the age the engine writes a replaced asset off at: 24/60 of 10,000 EUR."""
+        """Replaced in year 4 (2030), the 1990 slate has used 40 of 60 years: 20/60 of 10,000 EUR."""
         result = self.roof_plan(database, (self.NEW_ROOF,))
 
-        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(4000.0)
+        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(10000.0 * 20.0 / 60.0)

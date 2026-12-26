@@ -741,7 +741,7 @@ class StagedEvaluator:
             booked = charges.booked_price_levels(inputs.cost_facts, stage.from_year)
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
-                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked))
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked, stage.from_year))
                 lives_by_stage.append(
                     self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )

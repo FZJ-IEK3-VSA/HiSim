@@ -118,8 +118,8 @@ class TestASecondPartOfOneClass:
             Plans.stage(3, [foundation, basement], [replaced]),
         )
         assert Plans.purchases(result) == {"foundation": [(1, 9000.0), (11, 9000.0)], "basement": [(3, 25180.0), (13, 25180.0)]}
-        # The floor entry is written off once, by the measure that replaced it: 4 to 5 of 20 years used.
-        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(800.0)
+        # The floor entry (installed 2020) is written off once in year 1 (2025): 5 of 20 years used -> 15/20 of 1,000 EUR.
+        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(750.0)
         assert result.per_stage[2].sunk_cost_written_off_in_euro.best_estimate == 0.0
 
     def test_an_energy_management_system_beside_a_battery_controller(self, evaluate):

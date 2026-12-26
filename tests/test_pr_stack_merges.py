@@ -26,7 +26,7 @@ def stack_fixture(tmp_path: Path) -> Stack:
 @pytest.mark.parametrize(
     ("checks", "counts"),
     [
-        (ci_checks(), True), (unfinished_checks("tests"), True), (unfinished_checks(*PANTS_WORKFLOWS), True), (cancelled_checks(*PANTS_WORKFLOWS), True),
+        (ci_checks(), True), (unfinished_checks("quality"), True), (unfinished_checks(*PANTS_WORKFLOWS), True), (cancelled_checks(*PANTS_WORKFLOWS), True),
         (unfinished_checks(*PANTS_WORKFLOWS)[len(CI_WORKFLOWS):], False),
         ([*cancelled_checks("golden-check"), {**ci_checks()[0], "name": "docs", "workflowName": "docs-build", "status": "QUEUED", "conclusion": ""}], False),
         ([*ci_checks(), {**ci_checks("CANCELLED")[0], "name": "another job"}], False),
@@ -44,12 +44,12 @@ def test_when_a_push_may_skip_the_ci(checks: List[Dict[str, Any]], counts: bool)
 
 def test_a_ci_cancelled_after_the_merge_starts_again(stack: Stack) -> None:
     """The last commit says ``[skip ci]``, so the label alone would start nothing. A commit without it is pushed first."""
-    stack.pull_requests[2]["statusCheckRollup"] = unfinished_checks("tests")
+    stack.pull_requests[2]["statusCheckRollup"] = unfinished_checks("quality")
     stack.merge()
     stack.follow()
     skipping = stack.head(2)
     ready_to_test(stack, 2)
-    stack.pull_requests[2]["statusCheckRollup"] = cancelled_checks("tests")
+    stack.pull_requests[2]["statusCheckRollup"] = cancelled_checks("quality")
     stack.heads_before.clear()
 
     result = look_once(stack)
@@ -164,7 +164,7 @@ def test_a_failure_is_not_tested_again_while_the_one_below_runs(stack: Stack) ->
     """Its result may still say that the correction was none."""
     stack.commit("branch-1", 4, "late", file="other")
     ready_to_test(stack, 1, 2)
-    stack.pull_requests[1]["statusCheckRollup"] = unfinished_checks("tests")
+    stack.pull_requests[1]["statusCheckRollup"] = unfinished_checks("quality")
     stack.pull_requests[2]["statusCheckRollup"] = ci_checks("FAILURE")
     before = stack.head(2)
     assert look_once(stack)["started"] is None and stack.head(2) == before

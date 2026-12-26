@@ -174,4 +174,19 @@ the translator's own build rather than a user's request.
 #: ``minimum_power_share`` instead of ``nominal_cooling_power_in_watt`` and ``rated_energy_efficiency_ratio``. The size of a
 #: unit, its price and the cost subjects are unchanged. Because every cooling point is simulated, one whose efficiency converted
 #: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
-TRANSLATOR_VERSION: str = "7.10.0"
+#: ``7.11.0`` an air conditioner is more efficient at part load than at full power, by the ratio of a common split unit of its
+#: size, and a cooling point rated at part load holds at its own power. Such a point of ``cooling_points`` has a ``power_share``.
+#: ``7.12.0`` a planned measure that states only its ``condition``, with or without an ``installation_year``, is refused
+#: (``measure.option.missing`` at the measure's ``options``): it can mean servicing the device, which HiSim does not calculate,
+#: or buying a new one. ``facade_surface``, a repair itself, still may.
+#: ``7.13.0`` in the heating season the occupants no longer air out the heat that the energy manager stored in the house: they
+#: air down to 1 K above the highest heating set temperature of the season, no longer to 1 K above the one of the moment.
+#: ``7.14.0`` a heating control that is an energy management system (``temperature_control_system``), planned or in place, is
+#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, only its
+#: price counted. The names and the price of the measure are unchanged.
+#: ``7.15.0`` a planned insulation measure the stated house contradicts is refused (``inventory.contradiction`` at
+#: ``package.measures[i].id``), as one already performed is: a basement stated as ``none`` beside the insulation of its ceiling.
+#: Where the request does not state the attic, the basement, the shape of the roof or the kind of ground floor, HiSim assumes what
+#: the measure needs and says so in the mapping report; two measures that need different houses are both refused. A new roof
+#: covering beside a planned insulation of the attic floor is as large as the pitched roof, also where the attic is not stated.
+TRANSLATOR_VERSION: str = "7.15.0"

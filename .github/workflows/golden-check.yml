@@ -249,7 +249,7 @@ jobs:
   lpg-profile-cap:
     name: lpg-profile-cap
     needs: [discover, golden]
-    if: always() && needs.discover.outputs.run_goldens == 'true' && github.workflow == 'golden-check'
+    if: ${{ !cancelled() && needs.discover.outputs.run_goldens == 'true' && github.workflow == 'golden-check' }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
       - uses: actions/checkout@v7

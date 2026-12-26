@@ -106,6 +106,16 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "The 3600 s divergence (-26.2 %) remains tracked in bead hisim-cooling-step-length-27a7."
         ),
     ),
+    "air_conditioner_energies": RelaxedResolutionTolerance(
+        tolerance=0.03,
+        bead_id="hisim-air-conditioner-one-percent-r2m8",
+        measured_drift=0.028,
+        reason=(
+            "While an air conditioner cycles, a step above 600 s only estimates the average of the swing of the air, and an air "
+            "0.05 K off already costs 1 % of the cooling. From May to September the house in Aachen needs 2.3 % less cooling at "
+            "900 s and 2.8 % less at 3600 s than at 60 s (roadmap/air_conditioner_spec.md, Q4)."
+        ),
+    ),
     "legacy_cluster_house_yearly_similarity": RelaxedResolutionTolerance(
         tolerance=0.05,
         bead_id=TRACKING_BEAD_ID,

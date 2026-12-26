@@ -99,7 +99,7 @@ class TestTheSizeOfAUnit:
         system.report.assert_complete(document)
         assert (Sizes.simulated(system), Sizes.priced(system, "existing_air_conditioners"), Sizes.registered(system)) == (3.5, [3.5], [3.5])
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
-        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 3500.0)
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.75, 3500.0)])
         assert "sized for the house before the package" in str(line.note) and "It needs 2986 W and gets 3500 W" in str(line.note)
 
     def test_a_house_without_a_package_is_named_so(self) -> None:

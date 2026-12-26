@@ -40,7 +40,8 @@ subroutines:
   :class:`~hisim.postprocessing.postprocessing_datatransfer.PostProcessingDataTransfer`
   object for downstream use.
 
-* **Costs and emissions** — with ``COMPUTE_LIFECYCLE_COSTS`` the lifecycle
+* **Costs and emissions** — with ``COMPUTE_LIFECYCLE_COSTS``, or one of its two reports
+  ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP``, the lifecycle
   cost engine :mod:`hisim.economics` prices the run and writes its own files.
 
 * **CSV / Pickle export** — raw time-series data is written to disk for

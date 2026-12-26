@@ -32,7 +32,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - `interpolate(…, C)` and the resampling are unchanged. The sun stays on C.
 4. **Future climates are weather files** (a LocationEnum entry or `WeatherConfig.for_data_file`), never a weather_year value. Revisit a `climate_scenario` parameter when scenario files ship.
 5. **Cache keys and records:**
-   - `get_unique_key` gets `###weather=W` and `get_unique_key_as_list` a line, **only when set**.
+   - `get_unique_key` gets `###weather=W` **only when set**.
    - `ParameterNormalisation.normalise` and `ParameterFileWriter` write `weather_year` only when set, and `ParameterFileName` gets a `_weatherW` suffix only when set.
    - `WeatherSeriesInputs` gets `weather_year: Optional[int]`.
    - The LPG, car and solar-thermal caches key on W when set.

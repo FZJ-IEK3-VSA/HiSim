@@ -31,8 +31,7 @@ into the results directory:
   (:mod:`hisim.postprocessing.kpi_computation`).
 * **Costs and emissions** -- the lifecycle costs, when
   ``COMPUTE_LIFECYCLE_COSTS`` is set (:mod:`hisim.economics`).
-* **CSV / Pickle export** -- raw time-series data and housing-database
-  exports (:mod:`hisim.postprocessing.generate_csv_for_housing_database`).
+* **CSV / Pickle export** -- raw time-series data.
 
 Invocation
 ----------

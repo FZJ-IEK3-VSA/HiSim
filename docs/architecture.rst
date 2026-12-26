@@ -147,8 +147,8 @@ behaviour:
 
 1. **New standard components** — subclass
    :py:class:`~hisim.component.Component`, implement the abstract methods
-   (``get_config``, ``get_outputs``, ``get_inputs``, ``i_prepare_component``,
-   ``i_simulate``, ``write_to_report``), and define ``default_connections`` if
+   (``i_prepare_simulation``, ``i_simulate``, ``i_save_state``,
+   ``i_restore_state``), and define ``default_connections`` if
    automatic wiring is desired.  See the
    :py:mod:`~hisim.components.example_component` module for a minimal template.
 

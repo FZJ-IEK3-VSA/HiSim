@@ -11,7 +11,7 @@ means a diagnostic went blind, so read a failure as "the safety net has a hole",
 costs are wrong".
 """
 
-from typing import ClassVar, Optional
+from typing import ClassVar
 
 import pytest
 

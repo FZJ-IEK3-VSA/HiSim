@@ -430,9 +430,7 @@ def test_every_entry_of_the_record_states_its_configuration_in_full(tmp_path: Pa
     record = realize(Fixtures.build(Fixtures.MINIMAL, tmp_path))
 
     for name, entry in record.all_components().items():
-        assert entry.preset is None, name
-        assert entry.constructor is None, name
-        assert entry.config, name
+        assert entry.config_is_origin(), name
     assert "AUTO" not in dump_energy_system(record)
 
 

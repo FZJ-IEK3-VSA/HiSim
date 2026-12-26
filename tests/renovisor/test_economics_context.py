@@ -16,7 +16,6 @@ import dataclasses
 import json
 import os
 import types
-from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 import pytest
@@ -39,6 +38,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.simulationparameters import SimulationParameters
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.composer import GeneratorBlueprints
 from hisim.renovisor.contract import ContractFiles
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -64,12 +64,13 @@ from hisim.renovisor.economics import (
     TwinEquipment,
     UnknownAge,
 )
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
-from hisim.renovisor.translate import BaseFiles, Targets, Translator
+from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 from tests.renovisor.test_economics_only_costs import acting_on
@@ -1154,7 +1155,7 @@ class TestTheTables:
         The twin table and the asset table name the same generators, so a generator added to one
         and forgotten in the other fails here and not in a production request.
         """
-        twins, assets = set(BaseFiles.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
+        twins, assets = set(GeneratorBlueprints.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
 
         assert twins == assets == set(HeatGenerator)
         assert not set(SemanticChecks.UNSUPPORTED_GENERATORS) & {member.value for member in HeatGenerator}
@@ -1162,9 +1163,9 @@ class TestTheTables:
     def test_a_generator_a_table_lacks_is_a_named_translator_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Not a bare ``KeyError``: the message names the generator and says the table lacks its row."""
         generator = HeatGenerator.CONVENTIONAL_GAS_HEATING
-        for table in (BaseFiles, GeneratorAssets):
+        for table in (GeneratorBlueprints, GeneratorAssets):
             monkeypatch.setattr(table, "BY_GENERATOR", {key: value for key, value in table.BY_GENERATOR.items() if key is not generator})
-        for lookup in (GeneratorAssets.of, lambda member: BaseFiles.select(member, with_solar_thermal=False)):
+        for lookup in (GeneratorAssets.of, GeneratorBlueprints.of):
             with pytest.raises(TranslatorError) as caught:
                 lookup(generator)
             assert f"'{generator.value}'" in caught.value.message
@@ -1287,10 +1288,6 @@ class TestTheTables:
         )
 
 
-#: Where the composed base files the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
-
 def _translated(document: Dict[str, Any]) -> Any:
     """Translate one request the way a run does, twin and economic context included.
 
@@ -1304,7 +1301,7 @@ def _translated(document: Dict[str, Any]) -> Any:
     whitelist = Whitelist.load()
     request = Request.parse(document)
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def _oil_house(*measure_ids: str) -> Dict[str, Any]:
@@ -1522,9 +1519,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
             assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
             if equipment.measure_id is not None:
                 assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
-            if equipment.part_of is not None:
-                assert MeasureRegistry.function_for(equipment.part_of) is not None, equipment
-                assert equipment.part_of in TwinEquipment.PART_OF_NOTES, equipment
+        for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
+            assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
 
 def _battery_house(existing: bool, measure: bool) -> Dict[str, Any]:
@@ -1555,7 +1551,7 @@ class TestTheControllerIsPartOfTheBattery:
         """Kept or installed, it is declared costless to the engine and to the mapping report."""
         translated = _translated(_battery_house(existing, measure))
         controller = _controller(translated)
-        note = TwinEquipment.PART_OF_NOTES["battery_system"]
+        note = EnergyManagement.BATTERY.note
         assert translated.economic_context.costless_subjects == {
             controller: CostlessPart(reason=note, lifetime_of_asset_class=ComponentType.BATTERY)
         }
@@ -1672,13 +1668,16 @@ class TestEveryMeasureHasASubject:
 
     @staticmethod
     def _priced_subjects(translated: Any) -> Dict[str, str]:
-        """Every subject the engine will price for this translation, and what prices it."""
+        """Every subject the engine will price for this translation, and what prices it.
+
+        A component counts under the subject it is filed under, which for an air conditioner is not its own name.
+        """
+        overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
-        for name, class_name, config in RealizedTwin.of(translated.model).components:
-            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
-            facts = extractor(config) if extractor is not None else None
-            if facts is not None and not facts.is_not_installed():
-                priced[name] = facts.asset_class.name
+        twin = RealizedTwin.of(translated.model)
+        for name, _, _ in twin.components:
+            if (facts := twin.facts_of_component(name)) is not None:
+                priced[(overrides[name].subject if name in overrides else None) or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale

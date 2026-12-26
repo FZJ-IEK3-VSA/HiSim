@@ -18,7 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
@@ -80,6 +80,9 @@ class StageMapping:
         notes: Subject -> the sentence its ``by_subject`` row of the plan carries as ``note``.
         reference_notes: The same for the rows of the reference, which is stage 0.
         catalogue: The translator's measure tables, which every stage states alike.
+        records: Per stage, its own record, with the subjects under their names in the plan. A quote is placed with
+            the record of its stage, since the merged fields describe the plan as a whole. Example: the measure for
+            surplus solar power buys an energy manager in stage 1 and nothing in stage 2, which installs a battery.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
@@ -92,6 +95,7 @@ class StageMapping:
     notes: Dict[str, str]
     reference_notes: Dict[str, str]
     catalogue: StageCatalogue
+    records: List[EconomicsStageRecord]
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
 
@@ -396,6 +400,7 @@ class StagedCli:
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
         not_simulated: List[Tuple[str, ...]] = []
+        records: List[EconomicsStageRecord] = []
         catalogue: Optional[StageCatalogue] = None
         for index, directory in enumerate(directories):
             record = cls.read_record(directory, index, spelled[index])
@@ -423,18 +428,20 @@ class StagedCli:
                 raise StagedEvaluationError(
                     message, [{"path": "stages", "code": cls.STAGE_CATALOGUE_MISMATCH_CODE, "message": message}]
                 )
-            measures.update(record.subjects)
+            records.append(record)
+            paid_earlier = cls.subjects_paid_earlier(record, measures, costless)
+            measures.update({subject: measure_id for subject, measure_id in record.subjects.items() if subject not in paid_earlier})
             for subject in record.unpriced_subjects:
                 if subject not in unpriced:
                     unpriced.append(subject)
             for subject in record.costless_subjects:
-                if subject not in costless:
+                if subject not in costless and subject not in paid_earlier:
                     costless.append(subject)
             not_simulated.append(record.energy_effect_not_simulated)
             # The note is the one of the last stage that has the subject. A new heat pump takes the name of the old one it
             # replaces, so a stage that creates a subject without a note takes the earlier stage's away.
-            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects}
-            notes.update(record.subject_notes)
+            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects or subject in paid_earlier}
+            notes.update({subject: note for subject, note in record.subject_notes.items() if subject not in paid_earlier})
             notes_by_stage.append(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
@@ -448,7 +455,27 @@ class StagedCli:
             catalogue=catalogue,
             replaces=replaces,
             energy_effect_not_simulated=not_simulated,
+            records=records,
         )
+
+    @staticmethod
+    def subjects_paid_earlier(record: EconomicsStageRecord, measures: Mapping[str, Optional[str]], costless: Sequence[str]) -> Set[str]:
+        """Return the subjects a stage calls costless although an earlier stage of the plan paid for them.
+
+        Their rows hold the earlier purchase, so they keep its measure and its note. Example: stage 1 buys an energy manager for
+        the use of surplus solar power, and stage 2 installs a battery that would have brought one. The energy manager stays the
+        purchase of stage 1, and the measure gets no second row that says nothing was bought.
+
+        Args:
+            record: The stage's record.
+            measures: Subject -> measure, merged from the stages before.
+            costless: The costless subjects of the stages before.
+        """
+        paid = {subject: measure_id for subject, measure_id in measures.items() if measure_id is not None and subject not in costless}
+        return {
+            subject for subject in record.costless_subjects
+            if subject in paid or (record.subjects.get(subject) == subject and subject in paid.values())
+        }
 
     @classmethod
     def mapping_report_path(cls, directory: str) -> Optional[str]:
@@ -742,8 +769,10 @@ class StagedCli:
 
         Each quote must name a stage of the plan and a catalogue measure that costs something, that the stage carries
         out (`carried_out_by_stage`) and whose main subject the stage pays for rather than carries over; every fault is
-        a problem row (exit 2), reported together. The main subject is resolved by the measure's `MainSubjectRule` from
-        the stages' measure tables, over the subjects the translator assigned to the measure in that stage.
+        a problem row (exit 2), reported together. A measure can cost something in one house and nothing in another:
+        one whose every subject the stage's record calls costless is refused like one that never costs anything. The main
+        subject is resolved by the measure's `MainSubjectRule` from the stages' measure tables, over the subjects the
+        translator assigned to the measure in that stage.
 
         Args:
             parsed: The parsed parameter block.
@@ -770,13 +799,26 @@ class StagedCli:
             entry_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}[{quote.position}]"
             if any(problem.path.startswith(entry_path) for problem in problems):
                 continue
+            record = mapping.records[quote.stage]
             subjects: Dict[str, Optional[ComponentType]] = {
                 facts.subject: facts.facts.asset_class
                 for facts in stages[quote.stage].inputs.cost_facts
-                if mapping.measure_ids.get(facts.subject) == quote.measure_id
+                if record.subjects.get(facts.subject) == quote.measure_id
             }
-            if mapping.measure_ids.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
-                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in any stage
+            if record.subjects.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
+                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in the stage
+            if subjects and set(subjects) <= set(record.costless_subjects):
+                code_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}.{ParameterKeys.OVERRIDE_MEASURE_ID}"
+                reasons = "; ".join(record.subject_notes[subject] for subject in sorted(subjects) if subject in record.subject_notes)
+                problems.append(
+                    ParameterProblem(
+                        path=f"{entry_path}.{ParameterKeys.OVERRIDE_MEASURE_ID}",
+                        code=ParameterProblemCodes.COSTLESS.format(path=code_path),
+                        message=f"{quote.measure_id!r} costs nothing in stage {quote.stage}, so there is no price a quote could "
+                        f"replace ({reasons}).",
+                    )
+                )
+                continue
             rule: Optional[MainSubjectRule] = catalogue.main_subjects.get(quote.measure_id)
             if rule is None:
                 raise MainSubjectRule.undeclared(quote.measure_id, quote.stage)

@@ -15,7 +15,7 @@ python -m hisim.renovisor validate     request.yaml
 python -m hisim.renovisor capabilities --out capabilities.json [--measures measures.yaml]
 python -m hisim.renovisor variants     --out refurbishment_variants.json
 python -m hisim.renovisor map          [--out translation_map.html]
-python -m hisim.renovisor verify       --out DIR [--base-files DIR]
+python -m hisim.renovisor verify       --out DIR
 ```
 
 `run` is what the backend calls; `--period` defaults to `full_year`, and the two short periods
@@ -44,7 +44,9 @@ Some refusals depend on two values together; the document does not announce them
 problems: a W55 SCOP or rated output above the W35 one beside it, on the building's generator or a planned one
 (`heating.scop.w55_above_w35`, `heating.power.w55_above_w35`), and a room set point not
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating
-returns at 28 °C, so 28 °C is refused beside it and 27 °C passes; every radiator returns warmer). A condition's term
+returns at 28 °C, so 28 °C is refused beside it and 27 °C passes; every radiator returns warmer). The size and the
+efficiency of an air conditioner's cooling point are refused only at the point nearest 35 °C (`range.exceeded`, below), which
+depends on the temperatures of all its points. A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
 relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
 absence: the emitter measure alone in a house that already heats directly with electricity is refused
@@ -124,10 +126,9 @@ Nothing is written outside `--out` except the cache directories (`--cache-dir`, 
 list in `HISIM_CACHE_DIRECTORIES`, which every HiSim run reads; `--cache-dir` outranks it), which are
 shared state rather than output. Without `--cache-dir` and `HISIM_CACHE_DIRECTORIES` a checkout uses
 `.hisim-cache` at its root; an installed HiSim has no such default and refuses the run. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
-with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. `run` and
-`translate` also take `--base-files`, the directory of the base energy-system files to translate
-against; it defaults to `energy_systems/`. The base files import assemblies from the library
-`energy_systems/assemblies/` of the checkout; an installed HiSim names the library in `HISIM_ASSEMBLY_PATH`.
+with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. The house is put together from a
+site template of `hisim/renovisor/sites/` and assemblies of the library `energy_systems/assemblies/`
+of the checkout; an installed HiSim names the library in `HISIM_ASSEMBLY_PATH`.
 
 **The job directory is disposable.** `--out` is the calculation's result directory, and it holds
 nothing a later calculation needs: every cache entry -- weather series, occupancy profiles, solar
@@ -233,7 +234,7 @@ package and baseline configure every component as the v1 translator did, but for
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
 type's — and the mapping report says so with the value used. `none` is a statement: no array, the
-plain meter, the base file without a collector (`used`), or a value that selects nothing
+plain meter, the house without a collector (`used`), or a value that selects nothing
 (`approximated`).
 
 **Inputs the contract lacks.** Nine of the thirteen inputs of spec §5 that the v1 request carried have no
@@ -328,7 +329,7 @@ U-value is stated, and the `retrofit_status` line names both numbers.
 
 The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
 (IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
-Aachen -7 °C of the base file's config block is removed, so the building, the heating curve and every
+Aachen -7 °C of the site template's config block is removed, so the building, the heating curve and every
 generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
 line names.
 
@@ -338,7 +339,7 @@ Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
 `climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
-refused (`location.country.unsupported`) until HiSim simulates closed shutters and air conditioning in its summer
+refused (`location.country.unsupported`) until HiSim simulates closed roller shutters in its summer
 (`SemanticChecks.NOT_SERVED_YET`).
 
 Spanish houses are TABULA's Mediterranean ones (`ES.ME.…`), wherever in Spain the dwelling stands: the
@@ -438,7 +439,7 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
 - `result.json` names in `component_addresses` where every component of an imported assembly belongs: for
   `pv-azimuth_180_tilt_30-PVSystem` the import `pv`, its instance `azimuth_180_tilt_30`, the member `PVSystem` and the assembly `pv/array`.
-  A component of the base file itself, `Building` for example, is not in it.
+  A component of the site template itself, `Building` for example, is not in it.
 - `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
   `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
   figure was extrapolated), `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
@@ -605,7 +606,30 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   report states the area under `house.building.basement.<measure>_area_in_m2`, as `approximated`.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
-  size the PV and the collector (above), the air conditioner is listed as a whole, since no base file has one yet.
+  size the PV and the collector (above), the cooling points the air conditioner (below).
+- **Air conditioner** (`air_conditioners`): simulated as one unit that cools the whole house, outside the heating season
+  only, to the cooling set point of `temperature_setpoints`. Every cooling point is simulated: between two points the capacity
+  and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
+  3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
+  the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
+  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`; so are points
+  with an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at 25 °C), which is lowered to it. No
+  request states the smallest power at which the unit runs without stopping. It is that of a common split unit of the nearest
+  size, for example 1300 W of 3500 W, and for every larger unit the share of 7.1 kW, 32 %. A multi-split or VRF system counts as one outdoor unit. A unit without
+  cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
+  house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
+  7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
+  built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
+  already for the house before it. The price is that of the
+  simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
+  type is a split unit in both. A
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
+  simulated. The occupants of a house with a
+  simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
+  The cooling point nearest 35 °C is refused
+  (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
+  that. A cooling point at any temperature is refused when its efficiency, converted to 35 °C, is below 1. Two points of one mode at the same temperature are refused (`inventory.contradiction`), in the house and in the plan. Every cooling point has to be rated at 15 to 55 °C outdoors, and the cooling set point has to lie between 16 and
+  35 °C, both limits included (`range.exceeded`), whatever the type of the unit.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 
@@ -706,7 +730,8 @@ generator for `heating_system`); the measure's other subjects there (the buffer)
 and keep their lifetimes and their later replacements at database prices. Grants on eligible cost
 follow the quote, lump sums do not. A quote is booked exactly as stated in its stage's year, never
 escalated, whatever year the stage starts in. A stage the plan does not have, a measure the stage does not carry out,
-`temperature_setpoints` (it costs nothing) and a second quote for one measure of one stage are
+`temperature_setpoints` (it costs nothing), a measure that buys nothing in the house of that stage (the use of surplus
+solar power beside a battery, which brings the energy manager) and a second quote for one measure of one stage are
 refused by name (`parameters.investment_overrides.*`, exit 2). The result echoes the quotes and
 marks each `by_subject` row's `investment_origin` (`reader_quote`, `included_in_reader_quote`,
 `request`, `cost_database`) with its `investment_source`. Every `subsidies[]` row carries
@@ -866,7 +891,7 @@ investment enters it, so it is stated when `unpriced_investment` withholds the o
 A measure priced in the economics only -- one with no HiSim target (`hisim/renovisor/economics_only.py`) --
 states its energy effect, and there is no default: `none` for a measure that changes no energy use (a
 facade render, a consumer unit, an assessment), `not_simulated` for one that does without HiSim
-simulating it (hydraulic balancing lowers the use, an air conditioner raises it). The second kind is priced
+simulating it (hydraulic balancing lowers the use, an evaporative cooler raises it). The second kind is priced
 like any other while the energy the plan is priced with is simulated without its effect. Its
 `by_subject` rows state `energy_effect_not_simulated: true` (every other row `false`), and the
 top-level `energy_effect_not_simulated` names the measures once, with the JSON Pointers of the
@@ -881,7 +906,12 @@ figure is withheld. The measures come from the mapping report's `energy_effect_n
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
 acted on and the key is `null`.
 
-What such a measure buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
+A measure whose purchase is a component of the simulated house, e.g. a heat pump, is priced as that component
+(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and a quote in the request replaces only its price. A measure on
+the envelope is priced by the area of its element, and every other occurrence without a mark from the request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
+priced at two places, or at none, fails the translation.
+
+What a measure without a mark buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
 `by_subject` row is named by the measure id, and an add-on an option switches on is a row of its own beside it (`roof_covering.reflective_paint`,
 `facade_surface.hydrophobic_coating`, `hygrothermal_assessment.includes_mould_growth`, and
 `other_electricity_generation.wind` / `.hydro`). Each part has an asset class (one per value of the option
@@ -892,8 +922,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   occurrence states, else the element's (window shading), the roof's covering area (over a cold attic the
   ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
-  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
-  its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an evaporative cooler by
+  the capacity of its cooling point nearest 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed beyond those the
   household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
   none, and the row's note says so), or one flat job (an assessment);
@@ -902,7 +932,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
   `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
   a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
-  states; where it states none, those of the new part, which the mapping report calls `approximated`. A new
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A simulated air conditioner
+  the house has is entered as the unit that was simulated instead: a split unit sized for the house where nothing is stated. A new
   addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
   balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
   `economic_inputs.json`).
@@ -1013,9 +1044,10 @@ someone writing the sentence users will read.
 ## What the MVP does not do
 
 Every household is simulated as the precomputed `CHR01 Couple both at Work` profile, because the
-image ships no LoadProfileGenerator (decision D-C). The base files are the composed
-files in `energy_systems/`, so a night setback, an air conditioner,
-an energy management system without a battery, a solar thermal collector on a third generator
-and an electric vehicle are all `not_implemented_yet` until that base-file work is done. Every
+image ships no LoadProfileGenerator (decision D-C). The composer
+(`hisim/renovisor/composer.py`) builds no night setback,
+and no electric vehicle, and a heat pump is all its energy manager can shift, so
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
+no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
 one of those is an entry in the list with a note, and the capability document announces them
 before a request is ever submitted.

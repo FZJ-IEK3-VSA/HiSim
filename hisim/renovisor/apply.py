@@ -48,7 +48,9 @@ from hisim.renovisor.constants import (
     OpeningUValues,
     Placement,
 )
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
@@ -60,7 +62,6 @@ from hisim.renovisor.request import (
     Material,
     Measure,
     Request,
-    SemanticChecks,
     _as_float,
     emitter_type_written_by_plan,
 )
@@ -81,6 +82,7 @@ from hisim.renovisor.apply_types import (
     HousePaths,
     MeasureLine,
     OptionLine,
+    RoomSetPoint,
     SelectsNothing,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
@@ -308,8 +310,8 @@ class MeasureContext:
 
         A measure that records no target fails the build unless the list carries it at measure
         level (:func:`_resolve`), so that a forgotten target cannot drop a measure silently. Some
-        occurrences change no target by design: a ``temperature_setpoints`` entry without a heating
-        setpoint keeps the setpoint by the catalogue's own rule, and a hot-water type the house
+        occurrences change no target by design: a ``temperature_setpoints`` entry without a
+        setpoint keeps those in place by the catalogue's own rule, and a hot-water type the house
         block has no supply value for has its option line narrowed by the list. Their functions
         call this instead of naming a target they did not write; the option lines say why.
         """
@@ -829,7 +831,7 @@ class MeasureRegistry:
         generator = context.option("type_of_system")
         context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
         context.record("type_of_system", ReportStatus.USED)
-        context.target("the base file selected by heating.type_of_system")
+        context.target("the starting energy system selected by heating.type_of_system")
         if context.stage_zero:
             for name, path in cls.STAGE_ZERO_HEATING.items():
                 if context.option(name) is not None:
@@ -939,7 +941,7 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_control_system(cls, context: MeasureContext) -> None:
-        """Record the heating control in the house; the recorded base files have no night-setback group.
+        """Record the heating control in the house; the composed houses have no night setback.
 
         A type the house block has no word for (``energy_management_system``) is not written. The measure is
         economics-only, whose handler reports the type.
@@ -1289,44 +1291,22 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_setpoints(cls, context: MeasureContext) -> None:
-        """Change the heating setpoint on the house's room thermostat.
+        """Change the heating and the cooling setpoint of the house's room thermostat, each when the measure states it.
 
-        The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
-        is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
-        the catalogue says: nothing is written, no target is named, and the option is reported
-        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave it out
-        as well: the ``RoomThermostat``'s own then stands, which the translator reports ``defaulted``.
+        A plan that leaves a setpoint unset keeps the one in place, as the catalogue says: the option is reported
+        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave one out as well: the
+        thermostat's own then stands, which the translator reports.
         """
-        _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        setpoint = context.option(option)
-        if setpoint is None and not context.stage_zero:
-            kept_in_celsius = context.effects.read(HousePaths.SET_HEATING_TEMPERATURE)
-            note = cls.SETPOINT_KEPT_NOTE.format(kept=kept_in_celsius) if kept_in_celsius is not None else cls.SETPOINT_UNSTATED_NOTE
-            context.record(option, ReportStatus.DEFAULTED, note)
+        stated = [point for point in RoomSetPoint if context.option(point.option) is not None]
+        for point in RoomSetPoint:
+            if point in stated:
+                context.effects.set(point.house_path, context.option(point.option))
+                context.record(point.option, ReportStatus.USED)
+            elif not context.stage_zero:
+                context.record(point.option, ReportStatus.DEFAULTED, point.kept_note(context.effects.read(point.house_path)))
+        context.target(*(f"RoomThermostat.config.{point.field_name}" for point in (list(RoomSetPoint) if context.stage_zero else stated)))
+        if not stated:
             context.declare_no_target()
-            return
-        if setpoint is not None:
-            context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
-            context.record(option, ReportStatus.USED)
-        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_ROOM_SET_TEMPERATURE))
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
-    SETPOINT_KEPT_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, "
-        "the house's {kept} °C"
-    )
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset on a
-    #: building that states none either.
-    SETPOINT_UNSTATED_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, and the "
-        "building states none, so the thermostat's own stands"
-    )
-
-    @classmethod
-    def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
-        """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
-        context.effects.set("occupancy.pv_self_consumption_optimised", True)
 
     #: The target an economics-only measure's line names, which the translator's economics-only leaves name too.
     ECONOMICS_TARGET: ClassVar[str] = EconomicsOnly.TARGET
@@ -1353,9 +1333,9 @@ MeasureRegistry.BY_ID = EconomicsOnly.bind({
     "photovoltaic_system": MeasureRegistry.photovoltaic_system,
     "battery_system": MeasureRegistry.battery_system,
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
+    "air_conditioners": AirConditioning.apply,
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
-    "optimize_behaviour_for_self_consumption_of_pv":
-        MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
+    EnergyManagement.MEASURE: EnergyManagement.apply,
 })
 
 

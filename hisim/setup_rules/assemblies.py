@@ -76,6 +76,7 @@ class LibraryChecker:
             ParameterType.INT: 1,
             ParameterType.BOOL: True,
             ParameterType.STRING: "text",
+            ParameterType.RECORDS: [{}],
         }
     )
 
@@ -1086,17 +1087,18 @@ class CircuitEndsMatch(ImportRule):
 
 
 class OneProviderPerCarrier(ImportRule):
-    """What it checks: every carrier a port provides has exactly one provider, a fuel's provider has a bound consumer, and a required carrier need finds a provider.
+    """What it checks: each provided carrier has one provider, a fuel's provider has a consumer, one fuel meter counts one fuel, and a required need finds a provider.
 
     Why: one site has one supply per carrier, which the meters and the energy balance assume; a provider without a
-    consumer is an idle connection, and a required need without a provider would leave its consuming outputs
-    unmetered. A district or a plant with two grid connections is refused by this rule; today no setup has two.
+    consumer is an idle connection, a meter counts with the heating value of one fuel, and a required need without a
+    provider would leave its consuming outputs unmetered. A district or a plant with two grid connections is refused
+    by this rule; today no setup has two.
 
     Example of a fault: ``EF-7L at import 'grid2', house.energy_system.yaml:15: electricity has 2 providers,
     grid.electricity, grid2.electricity; a system has exactly one provider per carrier.``.
 
-    How to fix: import one provider per carrier, add a consumer for a fuel's provider or remove it, and add a
-    provider for a required carrier need.
+    How to fix: import one provider per carrier, add a consumer for a fuel's provider or remove it, give each fuel a
+    meter of its own, and add a provider for a required carrier need.
     """
 
     CODE = "EF-7L"

@@ -164,7 +164,6 @@ class ParameterFileName:
             (
                 "COMPUTE_KPIS",
                 "WRITE_KPIS_TO_JSON",
-                "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER",
             ),
         ),
         ("costs", ("COMPUTE_OPEX", "COMPUTE_CAPEX")),

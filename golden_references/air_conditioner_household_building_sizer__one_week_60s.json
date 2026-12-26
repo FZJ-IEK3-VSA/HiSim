@@ -1,133 +1,148 @@
 {
-  "BUI1.Air Conditioner.CAPEX - CO2 Footprint (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.CAPEX - CO2 Footprint (AirConditioner)": {
     "building": "BUI1",
     "name": "CAPEX - CO2 Footprint",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "kg",
     "value": 100.0
   },
-  "BUI1.Air Conditioner.CAPEX - Investment cost (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.CAPEX - Investment cost (AirConditioner)": {
     "building": "BUI1",
     "name": "CAPEX - Investment cost",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "EUR",
     "value": 1500.0
   },
-  "BUI1.Air Conditioner.Electrical energy consumption (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.Electrical energy consumption (AirConditioner)": {
     "building": "BUI1",
     "name": "Electrical energy consumption",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
     "value": 0.0
   },
-  "BUI1.Air Conditioner.OPEX - CO2 Footprint (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.OPEX - CO2 Footprint (AirConditioner)": {
     "building": "BUI1",
     "name": "OPEX - CO2 Footprint",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "kg",
     "value": 0.0
   },
-  "BUI1.Air Conditioner.OPEX - Electricity costs (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.OPEX - Electricity costs (AirConditioner)": {
     "building": "BUI1",
     "name": "OPEX - Electricity costs",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "EUR",
     "value": 0.0
   },
-  "BUI1.Air Conditioner.OPEX - Maintenance costs (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.OPEX - Maintenance costs (AirConditioner)": {
     "building": "BUI1",
     "name": "OPEX - Maintenance costs",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "EUR",
     "value": 0.0
   },
-  "BUI1.Air Conditioner.Thermal energy delivered - cooling (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.Thermal energy delivered - cooling (AirConditioner)": {
     "building": "BUI1",
     "name": "Thermal energy delivered - cooling",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
     "value": 0.0
   },
-  "BUI1.Air Conditioner.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.Thermal energy delivered - heating (AirConditioner)": {
+    "building": "BUI1",
+    "name": "Thermal energy delivered - heating",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "AirConditioner",
+      "name": "AirConditioner",
+      "path": []
+    },
+    "tag": "Air Conditioner",
+    "unit": "kWh",
+    "value": 0.0
+  },
+  "BUI1.Air Conditioner.Total CO2 Footprint (CAPEX for simulated period + OPEX) (AirConditioner)": {
     "building": "BUI1",
     "name": "Total CO2 Footprint (CAPEX for simulated period + OPEX)",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",
     "unit": "kg",
     "value": 0.12785388127853883
   },
-  "BUI1.Air Conditioner.Total Costs (CAPEX for simulated period + OPEX energy and maintenance) (SimpleAirConditioner)": {
+  "BUI1.Air Conditioner.Total Costs (CAPEX for simulated period + OPEX energy and maintenance) (AirConditioner)": {
     "building": "BUI1",
     "name": "Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "SimpleAirConditioner",
-      "name": "SimpleAirConditioner",
+      "member": "AirConditioner",
+      "name": "AirConditioner",
       "path": []
     },
     "tag": "Air Conditioner",

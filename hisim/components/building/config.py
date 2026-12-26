@@ -82,6 +82,10 @@ class BuildingConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.building.Building"
 
+    #: How far above the heating set temperature the occupants stop airing in the heating season, in K. Assumed. At the
+    #: set temperature itself the heating would replace what the windows let out.
+    AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
+
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as
     #: a ClassVar so that the field declaration reads as one line.
@@ -105,7 +109,8 @@ class BuildingConfig(ConfigBase):
     initial_internal_temperature_in_celsius: float = 22.0
     #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
     #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. 22 °C is the default initial temperature, an estimate.
+    #: whole step. In the heating season they stop at least 1 K above the heating set temperature. 22 °C is the
+    #: default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
@@ -123,18 +128,24 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
-    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
-    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
-    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
-    #: the room for hours, and the cooling would depend on the length of the timestep.
+    #: Whether the occupants open the windows when the room is too warm and the outside is cooler, on every day of the
+    #: year. Off, they never do. In a house with a cooling device they leave the windows shut on the days it may cool,
+    #: outside the heating season. Side by side, the device would hold the room at the temperature above which the
+    #: windows open, so one short step above it would air the room for hours, and the cooling would depend on the length
+    #: of the timestep.
     enable_opening_windows: bool = False
+    #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
+    #: system with ``cooling_enabled``, a reversible air conditioner or heat pump. The connection does not tell, since a
+    #: heat distribution system has the same one with and without cooling. A device that cools with this off and
+    #: ``enable_opening_windows`` on stops the run. An air conditioner beside the heating needs no statement.
+    heating_device_also_cools: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
     #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
     #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
     #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
-    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
-    #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
+    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), the
+    #: windows beside a cooling device and heating-season comfort KPIs still follow ``HeatingSeason``.
     both_set_points_every_step: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
@@ -170,8 +181,8 @@ class BuildingConfig(ConfigBase):
         """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
-        comparison false and silently disable airing, so it is refused at configuration construction.
+        outdoors says so in its own configuration. A non-finite closing temperature would silently keep the windows
+        shut or give a meaningless open share, so it is refused at configuration construction.
 
         Raises:
             ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a
@@ -194,6 +205,22 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
                 f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
+
+    def aired_temperature_in_celsius(self, is_heating_season: bool, set_heating_temperature_in_celsius: float) -> float:
+        """Return the room air temperature the occupants air down to in this step, in °C.
+
+        It is the configured closing temperature, and in the heating season at least
+        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the heating set temperature, so that airing never makes the heating
+        run. For example, with a 22 °C closing temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in
+        one heated to 24 °C.
+
+        Args:
+            is_heating_season: Whether this day belongs to the heating season.
+            set_heating_temperature_in_celsius: The effective heating set temperature of this step, in °C.
+        """
+        if not is_heating_season:
+            return self.window_closing_temperature_in_celsius
+        return max(self.window_closing_temperature_in_celsius, set_heating_temperature_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:

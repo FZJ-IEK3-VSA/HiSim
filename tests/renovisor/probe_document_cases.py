@@ -10,7 +10,7 @@ nobody can send, which is a promise no run can keep.
 **T-CAP** is the tally: the document's measure-level counts, computed from the probes rather
 than declared, compared against the frontend side's §4.2 table adjusted for decision D-D. D-D
 moves five measures the spec counted as implemented onto the list, because the recorded twins
-have no night-setback group, no air conditioner and no energy management system without a
+had no night-setback group, no air conditioner and no energy management system without a
 battery.
 """
 
@@ -34,7 +34,7 @@ from hisim.renovisor.capabilities import (
     unlisted_lines,
 )
 from hisim.renovisor.costs import CostField
-from hisim.renovisor.economics_only import EconomicsOnly
+
 from hisim.renovisor.kpis import KpiField
 from hisim.renovisor.request import (
     CatalogueTable,
@@ -89,6 +89,8 @@ from hisim.renovisor.vocabulary import Provenance, ReportStatus
 #: since their effect is not simulated (20 / 19 / 11 became 20 / 21 / 9).
 #: The dehumidifiers and the air conditioners got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 21 / 9 became 20 / 23 / 7).
+#: The air conditioners are simulated since, and stay `approximated`: an evaporative cooler is only priced, and a unit with
+#: several indoor units is simulated as one.
 #: Hydraulic balancing, LED lighting and the small wind and hydro generators got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 23 / 7 became 20 / 26 / 4).
 #: The removal of a chimney got Irish cost rows and is `approximated`,
@@ -191,17 +193,11 @@ class TestTheDocumentProbes:
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
-        """Since schema version 2 a list of records is an option value: the PV faces and the cooling points are used, the heating points listed."""
+        """Since schema version 2 a list of records is an option value: the PV faces are used."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
         assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
-        for name, status, note in (
-            ("cooling_rating_points", ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE),
-            ("heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET, "Not simulated; the price is per kW of cooling."),
-        ):
-            option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
-            assert option == {"name": name, "status": status.value, "access_level": "advanced", "required": False, "note": note}, name
 
     @pytest.mark.renovisor_probes
     def test_a_material_option_entry_has_exactly_its_name_status_and_note(
@@ -424,7 +420,6 @@ class TestTheDocumentProbes:
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         heat_pump = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump"]}]
-        oil = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_oil_heating"]}]
         electric = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_heating"]}]
 
         # The design flow temperature is listed for every generator, each for its own reason (owner decisions
@@ -448,10 +443,10 @@ class TestTheDocumentProbes:
         assert all("no water circuit" in item["note"] for item in flow["conditions"][4:])
         assert not any("boilers" in item["note"] for item in flow["conditions"])
         solar = measures["solar_thermal_system"]
-        assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
+        assert "conditions" not in solar, "a collector is simulated beside every heat generator"
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
         dhw_only = next(value for value in supplies["values"] if value["value"] == "dhw_only")
-        assert [(item["when"], item["status"]) for item in dhw_only["conditions"]] == [(oil, "not_implemented_yet")]
+        assert "conditions" not in dhw_only
         assert "conditions" not in supplies
         # A hot-water heat pump beside a heat pump is the space-heating one, on the building and in a plan.
         hot_water = {item["value"]: item for item in fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]["values"]}
@@ -538,7 +533,7 @@ class TestTheDocumentProbes:
                     ]
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
-        # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
+        # The hot-water heat pump beside a heat pump
         # (the field's value and the option's value) and the three wet emitters beside electric heating,
         # plus the flow temperature on each of the three heat pumps, on district heating and on direct
         # electric heating, each listed for another reason than on a boiler (owner decisions 2026-12-05
@@ -562,7 +557,8 @@ class TestTheDocumentProbes:
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
         # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
         # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 16 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 213
+        # The use of surplus solar power beside each of the three heat pumps ends the sum.
+        assert len(found) == 14 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 + 3 == 214
 
     @pytest.mark.renovisor_probes
     def test_a_rating_is_announced_per_generator_on_the_building_and_in_a_plan(self, document: CapabilityDocument) -> None:

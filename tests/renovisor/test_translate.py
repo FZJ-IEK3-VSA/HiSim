@@ -1,19 +1,18 @@
 """T-XLATE and T-DET: the file the translator writes, and that it writes the same one twice.
 
 For every heat generator the dumped file loads back through ``load_energy_system``, the
-generator entry is the base file's, and the diff against the base file carries nothing the rule
-forbids.
+generator entry is the composed house's, and the diff against the house before the request carries
+nothing the rule forbids.
 Every target of §3 of the contract receives its value, asserted on the model rather than on the
 text. The report accounts for every leaf of the request exactly once. And two runs of the same
 request produce identical bytes, whatever order the request's keys arrived in.
 
-The base files are the composed households of ``energy_systems/``, and what a house does not have
+What a house does not have
 is left out of its file: without photovoltaics the import ``pv``, without a battery the imports
 ``battery`` and ``control``, whose energy manager would otherwise run a battery nobody owns.
 """
 
 import copy
-from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
@@ -24,8 +23,10 @@ from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply_types import RoomSetPoint
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
+from hisim.renovisor.composer import GeneratorBlueprints
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicsStageRecords, RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
@@ -33,11 +34,9 @@ from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.report import MappingReport, ReportError
 from hisim.renovisor.request import Request, RequestError, SemanticChecks
 
-from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
+from hisim.renovisor.translate import Targets, TranslatedSystem, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import Whitelist
-
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 
 def translate(document: Mapping[str, Any]) -> TranslatedSystem:
@@ -45,7 +44,7 @@ def translate(document: Mapping[str, Any]) -> TranslatedSystem:
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def baseline(inventory: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
@@ -106,8 +105,8 @@ class TestEveryGenerator:
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
         assert load_energy_system(system.yaml_text) is not None
-        assert system.base_file_name == BaseFiles.select(generator, with_solar_thermal=False)
-        assert _entry(system, BaseFiles.generator_component(system.base_file_name)) is not None
+        assert system.base_file_name == GeneratorBlueprints.of(generator).site_shape.file_name
+        assert _entry(system, system.names.generator) is not None
 
     @pytest.mark.parametrize("generator", list(HeatGenerator))
     def test_the_file_carries_no_placeholder_and_changes_nothing_forbidden(
@@ -134,7 +133,7 @@ class TestEveryGenerator:
         """One config override turns the gas twin's condensing boiler into a conventional one."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
-        config = config_of(system, BaseFiles.generator_component(system.base_file_name))
+        config = config_of(system, system.names.generator)
         assert config.get(Targets.BOILER_TYPE) == boiler_type
 
     @pytest.mark.parametrize("generator", HeatGenerator.boilers())
@@ -146,7 +145,7 @@ class TestEveryGenerator:
         """
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
-        entry = _entry(system, BaseFiles.generator_component(system.base_file_name))
+        entry = _entry(system, system.names.generator)
         preset = getattr(GenericBoilerConfig, f"preset_{entry.preset}")("Boiler")
         boiler_type = BoilerType(dict(entry.config).get(Targets.BOILER_TYPE, preset.boiler_type.value))
         assert SemanticChecks.BOILER_FUEL_AND_TYPE[generator] == (preset.energy_carrier, boiler_type)
@@ -166,20 +165,6 @@ class TestEveryGenerator:
 
         has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
         assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
-
-    def test_a_solar_thermal_house_runs_the_twin_that_wires_a_collector(self) -> None:
-        """Only gas and the heat pump have one, which is why the others are on the list."""
-        system = translate(
-            baseline(
-                {
-                    "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
-                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
-                }
-            )
-        )
-
-        assert "solar_thermal" in system.base_file_name
-        assert _entry(system, Targets.SOLAR_THERMAL) is not None
 
 
 @pytest.mark.base
@@ -262,9 +247,8 @@ class TestEveryTargetReceivesItsValue:
         """An absent area keeps the archetype's own, scaled to the conditioned floor area."""
         system = translate(baseline({"building_config.envelope_details.facade": {"u_value_in_watt_per_m2_per_kelvin": 1.1, "area_in_m2": 173}}))
 
-        config = config_of(system, Targets.BUILDING)
-        assert config["facade_area_in_m2"] == 173
-        assert "roof_area_in_m2" not in config
+        assert config_of(system, Targets.BUILDING)["facade_area_in_m2"] == 173
+        assert "roof_area_in_m2" not in config_of(system, Targets.BUILDING)
 
     def test_the_emitters_reach_the_heat_distribution_controller(self) -> None:
         """The request's word becomes the HiSim member's name, which the controller reads."""
@@ -276,8 +260,8 @@ class TestEveryTargetReceivesItsValue:
         """The room thermostat owns the set point and contributes it as a sizing fact; the building has no such field."""
         system = translate(baseline({"already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius": 23}))
 
-        assert config_of(system, Targets.ROOM_THERMOSTAT)[Targets.SET_HEATING_TEMPERATURE] == 23
-        assert Targets.SET_HEATING_TEMPERATURE not in config_of(system, Targets.BUILDING)
+        assert config_of(system, Targets.ROOM_THERMOSTAT)[RoomSetPoint.HEATING.field_name] == 23
+        assert RoomSetPoint.HEATING.field_name not in config_of(system, Targets.BUILDING)
 
     def test_a_kept_heat_pumps_rated_scop_reaches_the_machine(self) -> None:
         """hisim-component-physics-4g9.15: both ratings land on the heat pump config, which calibrates its COP law."""
@@ -292,7 +276,7 @@ class TestEveryTargetReceivesItsValue:
                 }
             )
         )
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
         config = config_of(system, component)
 
         assert config[Targets.STANDARDIZED_SCOP_W35] == 4.6
@@ -305,7 +289,7 @@ class TestEveryTargetReceivesItsValue:
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "scop_en14825_w55": 3.4}})
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
         system = translate(document)
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component).get(Targets.STANDARDIZED_SCOP_W55) is None
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w55")
@@ -341,7 +325,7 @@ class TestEveryTargetReceivesItsValue:
                 }
             )
         )
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)[Targets.STANDARDIZED_SCOP_W35] == 5.0
         for request_key in ("scop_en14825_w35", "scop_en14825_w55"):
@@ -470,7 +454,7 @@ class TestAStatedSizeReachesTheComponent:
         line = system.report.line("home_inventory.already_performed_measures.heating_system.power_in_watt")
         assert line is not None and (line.status, line.value) == (ReportStatus.NOT_IMPLEMENTED_YET, 8000)
         assert "Not read for a heat pump" in (line.note or "")
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
         assert "set_thermal_output_power_in_watt" not in config_of(system, component)
 
 
@@ -488,7 +472,7 @@ class TestTheGeneratorRatings:
     def test_a_heat_pumps_w55_output_is_its_rated_output(self) -> None:
         """The fiche's W55 output pins set_thermal_output_power_in_watt; the line says at which temperatures."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 12000}}))
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 12000
         line = self.line(system, "power_w55_in_watt")
@@ -508,7 +492,7 @@ class TestTheGeneratorRatings:
                 }
             )
         )
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 12000
         line = self.line(system, "power_w35_in_watt")
@@ -518,7 +502,7 @@ class TestTheGeneratorRatings:
     def test_a_w35_output_alone_is_written(self) -> None:
         """A low-temperature unit declares W35 only, which is then its rated output."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 14000}}))
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 14000
 
@@ -540,7 +524,7 @@ class TestTheGeneratorRatings:
     def test_power_in_watt_pins_the_generators_rated_power(self, generator: str, field_name: str, status: ReportStatus) -> None:
         """A boiler's field is its burner power, so its line is approximated; the substation and the heater take the output."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": generator, "power_in_watt": 15000}}))
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)[field_name] == 15000
         line = self.line(system, "power_in_watt")
@@ -572,7 +556,7 @@ class TestTheGeneratorRatings:
     def test_a_heat_pumps_backup_heater_keeps_or_removes_its_rod(self, backup: bool, rod: Optional[float]) -> None:
         """A false value sets the rod to 0 W and names the field; true keeps the twin's rod, which its sizing law sizes, and names none."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": backup}}))
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component).get(Targets.HEATING_ROD_POWER) == rod
         line = self.line(system, "electric_backup_heater")
@@ -592,7 +576,7 @@ class TestTheGeneratorRatings:
             {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 11000, "scop_en14825_w55": 3.6}}
         ]
         system = translate(document)
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         config = config_of(system, component)
         assert (config["set_thermal_output_power_in_watt"], config[Targets.STANDARDIZED_SCOP_W55]) == (11000, 3.6)
@@ -607,7 +591,7 @@ class TestTheGeneratorRatings:
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating", "power_in_watt": 24000}})
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "condensing_oil_heating"}}]
         system = translate(document)
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert "maximal_thermal_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
@@ -647,7 +631,7 @@ class TestTheGeneratorRatings:
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating", "power_in_watt": 24000}})
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_in_watt": 9000}}]
         system = translate(document)
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert "set_thermal_output_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
@@ -664,7 +648,7 @@ class TestTheGeneratorRatings:
             {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 9000, "power_w55_in_watt": 2000}}
         ]
         system = translate(document)
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
 
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 2000
         options = {row["name"]: row for row in system.report.measures()[0]["options"]}
@@ -707,7 +691,7 @@ class TestTheGeneratorRatings:
         stated_null = translate(document)
 
         line = self.line(stated_null, "power_w55_in_watt")
-        component = BaseFiles.generator_component(stated_null.base_file_name)
+        component = stated_null.names.generator
         realized = next(config for name, _class, config in RealizedTwin.of(stated_null.model).components if name == component)
         assert (line.status, line.target) == (ReportStatus.DEFAULTED, "imports.heating.parameters.thermal_power_in_watt")
         assert line.value == pytest.approx(realized.set_thermal_output_power_in_watt) and line.value > 0
@@ -796,7 +780,7 @@ class TestTheGeneratorRatings:
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
         assert not [edit for edit in system.edits if edit.source.startswith("heating_system.")]
-        component = BaseFiles.generator_component(system.base_file_name)
+        component = system.names.generator
         config = config_of(system, component)
         assert not set(config) & {*Targets.RATED_POWER_BY_CLASS.values(), Targets.HEATING_ROD_POWER}
         assert Targets.STORAGE_VOLUME not in config_of(system, Targets.BUFFER_STORAGE)
@@ -1480,7 +1464,7 @@ class TestTheBoilersInstallationYear:
         """The mockup's gas boiler of 1995, kept, takes the 1990s row; the line stays the economics stage's."""
         system = translate(baseline({"already_performed_measures.heating_system.installation_year": 1995}))
 
-        config = config_of(system, BaseFiles.generator_component(system.base_file_name))
+        config = config_of(system, system.names.generator)
         assert config[Targets.INSTALLATION_YEAR] == 1995
         line = system.report.line(self.PATH)
         assert line is not None and line.status is ReportStatus.USED
@@ -1502,8 +1486,8 @@ class TestTheBoilersInstallationYear:
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating"}}]
         system = translate(document)
 
-        assert system.base_file_name == BaseFiles.select(HeatGenerator.CONDENSING_GAS_HEATING, with_solar_thermal=False)
-        component = BaseFiles.generator_component(system.base_file_name)
+        assert system.model.imports["heating"].assembly == "heating/gas_condensing_boiler"
+        component = system.names.generator
         assert _entry(system, component) is not None  # the boiler is there
         assert Targets.INSTALLATION_YEAR not in config_of(system, component)
 
@@ -1516,7 +1500,7 @@ class TestBiomass:
         """biomass_heating keeps the pellet twin, and its note says what that means for cost and CO2."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": "biomass_heating"}))
 
-        assert system.base_file_name == BaseFiles.select(HeatGenerator.PELLET_HEATING, with_solar_thermal=False)
+        assert system.model.imports["heating"].assembly == "heating/pellet_boiler"
         line = system.report.line("home_inventory.already_performed_measures.heating_system.type_of_system")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert line.note is not None and "priced and their CO2 counted as wood pellets" in line.note
@@ -1530,7 +1514,7 @@ class TestElectricHeating:
         """The electric-heating twin runs, and the generator's line names what it does not model."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": "electric_heating"}))
 
-        assert system.base_file_name == BaseFiles.select(HeatGenerator.ELECTRIC_HEATING, with_solar_thermal=False)
+        assert system.model.imports["heating"].assembly == "heating/electric_resistive"
         line = system.report.line("home_inventory.already_performed_measures.heating_system.type_of_system")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert line.note == "direct-acting electric heating at the all-day rate; night-storage heaters are not modelled"
@@ -1544,7 +1528,7 @@ class TestHydrogenHeating:
         """The hydrogen-boiler twin runs as asked, so the line stays used and carries the assumption."""
         system = translate(baseline({"already_performed_measures.heating_system.type_of_system": "hydrogen_heating"}))
 
-        assert system.base_file_name == BaseFiles.select(HeatGenerator.HYDROGEN_HEATING, with_solar_thermal=False)
+        assert system.model.imports["heating"].assembly == "heating/hydrogen_boiler"
         line = system.report.line("home_inventory.already_performed_measures.heating_system.type_of_system")
         assert line is not None and line.status is ReportStatus.USED
         assert line.note == "green hydrogen assumed: 0 kg CO2 per kWh"
@@ -1830,8 +1814,8 @@ class TestTheReportAccountsForTheRequest:
         assert line is not None
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
-            "Every household is simulated as a working couple (CHR01) until the "
-            "LoadProfileGenerator is in the image."
+            "Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image. Only the size of an air "
+            "conditioner without a cooling point follows the stated number of residents, who warm the house it is sized for."
         )
 
     def test_the_report_names_the_twin_and_the_file(self) -> None:

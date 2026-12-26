@@ -1,0 +1,77 @@
+# The part of a house that does not depend on its heat generator: a water heating circuit fed by the generator itself, as
+# with district heating. hydronic_buffer.site.yaml says how the file is used.
+
+schema_version: 6
+name: renovisor_site_hydronic_direct
+setup_kind: residential
+description: House with a water heating circuit and no buffer storage.
+
+components:
+  Building:
+    order: 1
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+      enable_opening_windows: true
+    inputs:
+      - Weather
+      - RoomThermostat
+      - HeatDistributionSystem
+      - {$port: cooling}
+      - Household
+      - HeatingCurveController
+    ports:
+      cooling: {partner: AirConditioner, optional: true}   # the heat an air conditioner takes out of the rooms
+    observes: [{flow: HEAT_TO_BUILDING}]                 # heat devices release into the heated zone, by EnergyPort
+    optional-bind: {cooling: cooling}                    # left out of a house without an air conditioner, like the port
+  RoomThermostat:
+    order: 2
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    inputs:
+      - {$port: temperature_modifier}
+    ports:
+      temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
+    optional-bind: {temperature_modifier: control}
+  Household:
+    order: 3
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_COMPUTED_PROFILE
+  Weather:
+    order: 4
+    class: hisim.components.weather.Weather
+    config:
+      location: Aachen
+      source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
+      data_source: DWD_TRY
+      heating_reference_temperature_in_celsius: -7.0
+  HeatDistributionController:
+    order: 5
+    class: hisim.components.heat_distribution_system.HeatDistributionController
+    preset: building_derived
+    inputs:
+      - HeatDistributionSystem
+      - HeatingCurveController
+      - Building
+  HeatingCurveController:
+    order: 6
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: building_derived
+    inputs:
+      - Weather
+      - RoomThermostat
+  HeatDistributionSystem:
+    order: 7
+    class: hisim.components.heat_distribution_system.HeatDistribution
+    preset: building_derived
+    config:
+      position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX   # the site states it until stage D (D25)
+    inputs:
+      - HeatDistributionController
+      - Building
+      - {$port: space_heating}
+    ports:
+      space_heating: {circuit: space_heating}               # pump and return leg are the distribution's, no storage

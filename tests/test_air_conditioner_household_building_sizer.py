@@ -1,4 +1,4 @@
-"""Tests for the simple air-conditioner household building-sizer composed energy system.
+"""Tests for the air-conditioner household building-sizer composed energy system.
 
 Covers four concerns:
 
@@ -6,10 +6,10 @@ Covers four concerns:
     ``HeatingByResidents`` and ``HeatingByDevices`` inputs are left unconnected
     (no occupancy component) still simulates correctly with zero internal heat
     gains: the two inputs are optional.
-2.  That ``energy_systems/simple_air_conditioner_household_building_sizer.composed.energy_system.yaml``
+2.  That ``energy_systems/air_conditioner_household_building_sizer.composed.energy_system.yaml``
     builds the expected eight-component graph (Building, RoomThermostat, Household, Weather,
-    HeatingCurveController, SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter) with the
-    AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt connections, the residents' heat gains
+    HeatingCurveController, AirConditioner, AirConditionerController, ElectricityMeter) with the
+    AC → Building HeatRemovedByAirConditionerInWatt connection, the residents' heat gains
     and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
 3.  That the expanded composed energy system declares the same eight
     components and expected presets, and its building and cooling assembly wire together.
@@ -28,17 +28,18 @@ from hisim import component as cp
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building
 from hisim.components import weather
+from hisim.components.air_conditioner import (
+    AirConditioner,
+    AirConditionerConfig,
+    AirConditionerController,
+    AirConditionerControllerConfig,
+    AirConditionerRatingPoint,
+)
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.lpg_household import LpgHousehold
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.config import SizingContext
-from hisim.components.simple_air_conditioner import (
-    SimpleAirConditioner,
-    SimpleAirConditionerConfig,
-    SimpleAirConditionerController,
-    SimpleAirConditionerControllerConfig,
-)
 from hisim.energy_system import EnergySystemEmitter, load_energy_system
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -57,7 +58,7 @@ from tests.functions_for_testing import (
 # Path to the canonical composed energy-system file, resolved relative to the
 # repository root so the tests work regardless of the working directory.
 _ENERGY_SYSTEM_YAML: Path = Path(__file__).resolve().parent.parent / "energy_systems" / (
-    "simple_air_conditioner_household_building_sizer.composed.energy_system.yaml"
+    "air_conditioner_household_building_sizer.composed.energy_system.yaml"
 )
 
 
@@ -147,9 +148,8 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     Uses :func:`build_energy_system` to build the canonical composed energy system
     with a short one-day simulation, then verifies:
     - exactly eight components (Building, RoomThermostat, Household, Weather, HeatingCurveController,
-      SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter);
-    - the AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt
-      connections are set;
+      AirConditioner, AirConditionerController, ElectricityMeter);
+    - the AC → Building HeatRemovedByAirConditionerInWatt connection is set;
     - ``prepare_calculation`` and ``connect_all_components`` succeed (all
       mandatory inputs resolve), the meter reads the residents' and the air conditioner's
       electricity, and the building's two heat-gain inputs read the residents.
@@ -172,12 +172,12 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
         assert weather.Weather in component_types
         assert HeatingCurveController in component_types
         assert RoomThermostat in component_types
-        assert SimpleAirConditioner in component_types
-        assert SimpleAirConditionerController in component_types
+        assert AirConditioner in component_types
+        assert AirConditionerController in component_types
         assert ElectricityMeter in component_types
         assert len(my_sim.wrapped_components) == 8
 
-        # ---- Verify the AC → Building ThermalPowerDelivered & cooling connections --
+        # ---- Verify the AC → Building cooling connection --
         my_building = next(
             wrapped.my_component
             for wrapped in my_sim.wrapped_components
@@ -186,17 +186,14 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
         my_air_conditioner = next(
             wrapped.my_component
             for wrapped in my_sim.wrapped_components
-            if isinstance(wrapped.my_component, SimpleAirConditioner)
+            if isinstance(wrapped.my_component, AirConditioner)
         )
         my_meter = next(
             wrapped.my_component
             for wrapped in my_sim.wrapped_components
             if isinstance(wrapped.my_component, ElectricityMeter)
         )
-        thermal_power_input = my_building.thermal_power_delivered_channel
-        assert thermal_power_input.src_object_name == my_air_conditioner.component_name
-        assert thermal_power_input.src_field_name == my_air_conditioner.ThermalPowerDelivered
-        cooling_input = my_building.heat_removed_by_cooling_channel
+        cooling_input = my_building.heat_removed_by_air_conditioner_channel
         assert cooling_input.src_object_name == my_air_conditioner.component_name
         assert cooling_input.src_field_name == my_air_conditioner.HeatDrawnForCoolingInWatt
 
@@ -228,7 +225,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     # The electricity meter reads both the residents' and the air conditioner's electricity.
     meter_sources = {(cinput.src_object_name, cinput.src_field_name) for cinput in my_meter.inputs}
     assert ("Household", LpgHousehold.ElectricalPowerConsumption) in meter_sources
-    assert (my_air_conditioner.component_name, SimpleAirConditioner.ElectricalPowerConsumption) in meter_sources
+    assert (my_air_conditioner.component_name, AirConditioner.ElectricalPowerConsumption) in meter_sources
 
 
 # ==============================================================================
@@ -250,13 +247,13 @@ def test_recorded_twin_structure() -> None:
         "hisim.components.weather.Weather",
         "hisim.components.heating_curve.HeatingCurveController",
         "hisim.components.room_thermostat.RoomThermostat",
-        "hisim.components.simple_air_conditioner.SimpleAirConditioner",
-        "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
+        "hisim.components.air_conditioner.AirConditioner",
+        "hisim.components.air_conditioner.AirConditionerController",
         "hisim.components.electricity_meter.ElectricityMeter",
     }
     assert len(components) == 8
     # The building reads the air conditioner, residents' heat gains and heating season.
-    assert "cooling-SimpleAirConditioner" in components["Building"]["inputs"]
+    assert "cooling-AirConditioner" in components["Building"]["inputs"]
     assert "Household" in components["Building"]["inputs"]
     assert "HeatingCurveController" in components["Building"]["inputs"]
 
@@ -264,25 +261,17 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # SimpleAirConditioner config sanity: the preset states every number of the sourced Carnot law, so the expanded
-    # entry carries the preset name and no override at all.
-    assert components["cooling-SimpleAirConditioner"]["preset"] == "standard"
-    assert "config" not in components["cooling-SimpleAirConditioner"]
-    built = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-    assert built.nominal_cooling_power_w == 2000.0
-    assert built.eta_carnot == pytest.approx(3.75 * 30.0 / 288.15, rel=1e-12)
-    assert built.evaporator_approach_in_kelvin == 12.0
-    assert built.condenser_approach_in_kelvin == 10.0
-    assert built.minimal_refrigerant_lift_in_kelvin == 10.0
-    assert not hasattr(built, "temperature_epsilon_k")
+    # The assembly's defaults are those of the two presets, so the expanded entries carry the preset names and no override.
+    assert components["cooling-AirConditioner"]["preset"] == "cooling_only_split"
+    assert "config" not in components["cooling-AirConditioner"]
+    built = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
+    assert built.cooling_points == [AirConditionerRatingPoint(35.0, 2000.0, 3.75)] and not built.heating_points
+    assert built.minimum_power_share == 0.65
+    assert built.cooling_quality_grades() == pytest.approx([3.75 * 30.0 / 288.15], rel=1e-12)
 
-    # Controller config sanity: its preset states both numbers too, so the expanded entry carries the
-    # preset name and no override, exactly as the machine's block does.
-    assert components["cooling-SimpleAirConditionerController"]["preset"] == "standard"
-    assert "config" not in components["cooling-SimpleAirConditionerController"]
-    built_controller = SimpleAirConditionerControllerConfig.preset_standard("SimpleAirConditionerController")
-    assert built_controller.setpoint_temperature_c == 24.0
-    assert built_controller.deadband_k == 0.5
+    assert components["cooling-AirConditionerController"]["preset"] == "standard"
+    assert "config" not in components["cooling-AirConditionerController"]
+    assert AirConditionerControllerConfig.preset_standard("AirConditionerController").hysteresis_in_kelvin == 1.0
 
 
 @pytest.mark.system_setups

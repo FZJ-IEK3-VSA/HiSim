@@ -462,8 +462,9 @@ class ComfortGrades:
       alone made 331 and 729 (decision of 2026-09-23, after the controller fix hisim-q1rm).
     * ``comfort.cooling`` and ``summer_heat_protection`` grade the same quantity, the degree-hours
       above 26 °C (DIN 4108-2, summer climate region B), on the same scale: :attr:`SUMMER` *is*
-      :attr:`SUMMER_HEAT_PROTECTION`, so the two grades agree by construction. No RenoVisor house
-      has active cooling, so this is summer overheating of the free-floating building. Its last
+      :attr:`SUMMER_HEAT_PROTECTION`, so the two grades agree by construction. In a house
+      without an air conditioner it is the overheating of the building alone, whose occupants open the windows; in one
+      with an air conditioner it is what the unit and, in the heating season, the open windows leave over. Its last
       limit is 1200 K·h/a, DIN 4108-2's requirement for homes: 1 means "would fail it".
 
     A value on a limit takes the better grade. Every limit here is HiSim's proposal, chosen with

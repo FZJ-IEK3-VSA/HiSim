@@ -1,7 +1,8 @@
 """The cost subject of every economics-only measure: what is bought, how much of it, and whether it is ever bought again.
 
-An economics-only measure (:mod:`hisim.renovisor.economics_only`) writes no simulation component, so the lifecycle
-economics is the only place it appears. This module turns each such measure the package acts on into cost subjects
+An economics-only measure (:mod:`hisim.renovisor.economics_only`) has no component in the simulated house that stands for its
+purchase, so its price is read from the request. A measure that has one is marked (:mod:`hisim.renovisor.simulated_purchases`)
+and priced as that component, never here. This module turns each such measure the package acts on into cost subjects
 the engine prices (`SubjectCostFacts`, the subject named by the measure id), and the building parts it renews into
 entries of the existing-asset register. A part the house has and the stage does not renew is a subject too, named
 ``existing_<subject>``: it costs nothing in year 0 and is renewed like for like at the end of its life.
@@ -47,12 +48,14 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
+from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.oil_tank import OilTankRemoval
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, InventorySchema, Measure, Request
+from hisim.renovisor.simulated_purchases import PurchasePlace, SimulatedPurchases
 from hisim.renovisor.vocabulary import RoofShape, ThermalElement
 from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist
 
@@ -65,7 +68,8 @@ class SizeBasis(str, Enum):
     window area. ``ROOF_COVERING_AREA`` -- the roof element's area, divided by the cosine of the roof pitch when that
     element is the ceiling under an unheated attic. ``FLOOR_AREA`` -- the conditioned floor area, in m2.
     ``PERIMETER_AREA`` -- the exposed edge of the ground floor times the height of the insulated strip, in m2. ``CAPACITY`` --
-    a rated power the occurrence states, in kW. ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
+    a rated power the occurrence states, in kW. ``COOLING_CAPACITY`` -- the capacity of the cooling point nearest 35 °C, in kW,
+    of an evaporative cooler. ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
     chimney. ``CARS_CHARGED_AT_HOME`` -- one unit per electric car the occurrence charges at home beyond those the household
     already charges there. ``FLAT`` -- one job, priced as a whole: an assessment.
     """
@@ -76,6 +80,7 @@ class SizeBasis(str, Enum):
     FLOOR_AREA = "floor_area"
     PERIMETER_AREA = "perimeter_area"
     CAPACITY = "capacity"
+    COOLING_CAPACITY = "cooling_capacity"
     ONE_UNIT = "one_unit"
     CARS_CHARGED_AT_HOME = "cars_charged_at_home"
     FLAT = "flat"
@@ -113,16 +118,18 @@ class ClassChoice:
     Args:
         option: The option that chooses the class, or None for a part of one class.
         by_value: Option value -> asset class; empty when *option* is None.
-        default: The class when nothing states a value, or the only class.
+        default: The class when nothing states a value, or the only class. None when *by_value* leaves out values that are
+            simulated: such an occurrence never comes here, and one that does is an error.
     """
 
     option: Optional[str]
     by_value: Mapping[Any, ComponentType]
-    default: ComponentType
+    default: Optional[ComponentType]
 
     def classes(self) -> List[ComponentType]:
         """Return every class the choice can make, the default first; a new one of any of them renews the part."""
-        return [self.default, *(value for value in self.by_value.values() if value is not self.default)]
+        first = [] if self.default is None else [self.default]
+        return [*first, *(value for value in self.by_value.values() if value is not self.default)]
 
 
 @dataclass(frozen=True)
@@ -140,7 +147,7 @@ class CostPart:
         when: The option that must be true, or a positive number, for an occurrence to have the part: a plan then buys
             it, and the house then has it. None for a part every occurrence has.
         element: The element an area basis reads; None for a basis that reads none.
-        option: The option a ``STATED_AREA`` or ``CAPACITY`` basis reads; None otherwise.
+        option: The option a ``STATED_AREA``, ``CAPACITY`` or ``COOLING_CAPACITY`` basis reads; None otherwise.
         is_insulation_layer: Whether the part is a layer of insulation sized in m2, whose embodied CO2 is that of the material
             and the thickness the occurrence states (:meth:`EconomicsOnlyCosts.layer_carbon`) rather than the class's.
     """
@@ -249,6 +256,8 @@ class EconomicsOnlyCosts:
     DEFAULT_CLASS_NOTE: ClassVar[str] = (
         "neither the measure nor the part the house has states {option}, so the part is priced as {asset_class}"
     )
+    #: What the translation refuses with when an occurrence states a value that no part of the table has a class for.
+    NO_CLASS_MESSAGE: ClassVar[str] = "the measure '{measure_id}' states {option} {value!r}, which is neither simulated nor priced from the request"
     #: The note of the type of a part the house has, which the inventory leaves unstated.
     ASSUMED_CLASS_NOTE: ClassVar[str] = "the inventory states no {option} of the part the house has, so it is taken to be {asset_class}{like}"
     #: The note of the size of a part the house has, which the inventory leaves unstated.
@@ -308,12 +317,8 @@ class EconomicsOnlyCosts:
         "inside_manual": ComponentType.SHADING_INSIDE_MANUAL,
         "inside_automatic": ComponentType.SHADING_INSIDE_AUTOMATIC,
     }
-    AIR_CONDITIONERS: ClassVar[Dict[str, ComponentType]] = {
-        "split": ComponentType.AIR_CONDITIONER_SPLIT,
-        "multi_split": ComponentType.AIR_CONDITIONER_MULTI_SPLIT,
-        "vrf": ComponentType.AIR_CONDITIONER_VRF,
-        "evaporative_cooling": ComponentType.EVAPORATIVE_COOLER,
-    }
+    #: The only kind of air conditioner that HiSim does not simulate; every other one is priced as its component.
+    UNSIMULATED_AIR_CONDITIONERS: ClassVar[Dict[str, ComponentType]] = {CoolingUnit.EVAPORATIVE: ComponentType.EVAPORATIVE_COOLER}
     #: An energy management system is HiSim's existing ENERGY_MANAGEMENT_SYSTEM class.
     TEMPERATURE_CONTROLS: ClassVar[Dict[str, ComponentType]] = {
         "traditional_thermostats": ComponentType.TRADITIONAL_THERMOSTATS,
@@ -321,8 +326,8 @@ class EconomicsOnlyCosts:
         "energy_management_system": ComponentType.ENERGY_MANAGEMENT_SYSTEM,
     }
 
-    #: Every economics-only measure -> what it buys. The keys are those of `EconomicsOnly.SPECS` and the insulation of the
-    #: hot-water tank (a test holds them equal), and every option a part reads is one of the spec's ``priced_by``.
+    #: Every measure priced from the request -> what it buys. The keys are those of `EconomicsOnly.SPECS`, the insulation of the
+    #: hot-water tank and the air conditioner (a test holds them equal), and every option a part reads is one of the spec's ``priced_by``.
     COSTS: ClassVar[Dict[str, MeasureCost]] = {
         "facade_surface": MeasureCost((
             CostPart(ClassChoice("finish", FACADE_FINISHES, ComponentType.FACADE_RENDER), SizeBasis.ELEMENT_AREA, Renewal.REGISTER,
@@ -397,15 +402,12 @@ class EconomicsOnlyCosts:
         "low_energy_lighting": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.LOW_ENERGY_LIGHTING), SizeBasis.FLAT, Renewal.REGISTER),)),
         "white_appliances": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.WHITE_APPLIANCES), SizeBasis.FLAT, Renewal.REGISTER),)),
         "air_conditioners": MeasureCost((
-            CostPart(ClassChoice("type_of_system", AIR_CONDITIONERS, ComponentType.AIR_CONDITIONER_SPLIT), SizeBasis.CAPACITY,
-                     Renewal.REGISTER_WHEN_PRESENT, option="cooling_rating_points"),
+            CostPart(ClassChoice(CoolingUnit.TYPE, UNSIMULATED_AIR_CONDITIONERS, None), SizeBasis.COOLING_CAPACITY,
+                     Renewal.REGISTER_WHEN_PRESENT, option=CoolingUnit.COOLING_POINTS),
         )),
         "temperature_control_system": MeasureCost((
             CostPart(ClassChoice("type_of_system", TEMPERATURE_CONTROLS, ComponentType.SMART_HEATING_CONTROLS), SizeBasis.ONE_UNIT, Renewal.NEW),
         )),
-        "optimize_behaviour_for_self_consumption_of_pv": MeasureCost(
-            (), nothing_bought="a change of behaviour, not a purchase: it costs nothing to carry out"
-        ),
         "other_electricity_generation": MeasureCost((
             CostPart(ClassChoice(None, {}, ComponentType.WINDTURBINE), SizeBasis.CAPACITY, Renewal.REGISTER_WHEN_PRESENT,
                      suffix="wind", when="rated_power_wind_in_watt", option="rated_power_wind_in_watt"),
@@ -445,7 +447,13 @@ class EconomicsOnlyCosts:
         SizeBasis.ONE_UNIT: "one unit: the measure states no number of units",
     }
     #: The unit of a size read from an option.
-    STATED_SIZE_UNITS: ClassVar[Dict[SizeBasis, Units]] = {SizeBasis.STATED_AREA: Units.SQUARE_METER, SizeBasis.CAPACITY: Units.KILOWATT}
+    STATED_SIZE_UNITS: ClassVar[Dict[SizeBasis, Units]] = {
+        SizeBasis.STATED_AREA: Units.SQUARE_METER, SizeBasis.CAPACITY: Units.KILOWATT, SizeBasis.COOLING_CAPACITY: Units.KILOWATT,
+    }
+    #: What a rated power the request states is, for the record of where the size comes from.
+    POWER_DETAILS: ClassVar[Dict[SizeBasis, str]] = {
+        SizeBasis.CAPACITY: "the rated power in kW", SizeBasis.COOLING_CAPACITY: "the capacity of the cooling point nearest 35 °C in kW",
+    }
     WATT_PER_KILOWATT: ClassVar[float] = 1000.0
     #: The options an insulation layer's embodied CO2 is computed from.
     MATERIAL_OPTION: ClassVar[str] = "material"
@@ -455,7 +463,7 @@ class EconomicsOnlyCosts:
         SizeBasis.ELEMENT_AREA, SizeBasis.STATED_AREA, SizeBasis.ROOF_COVERING_AREA, SizeBasis.FLOOR_AREA, SizeBasis.PERIMETER_AREA,
     )
 
-    def __init__(  # pylint: disable=too-many-arguments  # one stage's four inputs and the two data files, which a test replaces
+    def __init__(  # pylint: disable=too-many-arguments  # one stage's five inputs and the two data files, which a test replaces
         self,
         request: Request,
         applied: Any,
@@ -463,6 +471,8 @@ class EconomicsOnlyCosts:
         floor_area_in_m2: Optional[float],
         database: Optional[CostDatabase] = None,
         whitelist: Optional[Whitelist] = None,
+        simulated: SimulatedPurchases = SimulatedPurchases(),
+        simulated_before: SimulatedPurchases = SimulatedPurchases(),
     ) -> None:
         """Bind the stage's request, its applied package and the areas of the building it simulates.
 
@@ -475,17 +485,22 @@ class EconomicsOnlyCosts:
                 every RenoVisor calculation is priced against, when omitted.
             whitelist: The list *applied* was made with; the committed one when omitted. The part the house has of a
                 measure it lists stays out of the economics, as the measure does.
+            simulated: The marks of the package: its occurrences that are priced from a component, and not here.
+            simulated_before: The marks of what the building has already, likewise.
         """
         self._request = request
         self._applied = applied
         self._envelope = envelope
         self._floor_area_in_m2 = floor_area_in_m2
+        self._simulated = simulated
+        self._simulated_before = simulated_before
         self._country = request.country.value
         self._database = database if database is not None else UnknownAge.database()
         self._listed = self.listed_measures(whitelist if whitelist is not None else Whitelist.load())
         acted_on = {line.id for line in applied.measures if line.status in MappingReport.ACTED_ON_STATUSES}
         self._occurrences = [
-            measure for measure in applied.occurrences if measure.id in self.COSTS and measure.id in acted_on and not measure.stage_zero
+            measure for measure in applied.occurrences
+            if measure.id in self.COSTS and measure.id in acted_on and not measure.stage_zero and measure.id not in simulated.measures()
         ]
 
     @staticmethod
@@ -524,9 +539,9 @@ class EconomicsOnlyCosts:
         return leaves
 
     def build(self, result: Any) -> Tuple[List[SubjectCostFacts], List[ExistingAsset]]:
-        """Return the subjects and register entries of the economics-only measures and of the parts they leave alone.
+        """Return the subjects and register entries of the measures without a component, and of the parts they leave alone.
 
-        Two groups: every part a measure of the stage buys, and every part the house has that no measure of the stage
+        Two groups: every part an unmarked measure of the stage buys, and every part the house has that no measure of the stage
         renews (:meth:`_existing_parts`). Each subject is recorded on *result*: the subject map, the unpriced and
         costless subjects, the notes, the subjects of the comparison a bought part replaces, and an approximated line for
         every default the subject takes (a class or a size nothing states, a mid-life year). A plan that leaves
@@ -557,11 +572,11 @@ class EconomicsOnlyCosts:
 
     def _declare_without_parts(self, measure_id: str, cost: MeasureCost, result: Any) -> None:
         """Give a measure none of whose parts applies its subject: costless when that means nothing is bought."""
-        result.subjects[measure_id] = measure_id
         if cost.nothing_bought is not None:
-            result.costless_subjects.append(measure_id)
-            result.subject_notes[measure_id] = cost.nothing_bought
+            result.declare_nothing_bought(measure_id, cost.nothing_bought)
             return
+        result.purchase_places.add(measure_id, PurchasePlace.REQUEST)
+        result.subjects[measure_id] = measure_id
         result.unpriced_subjects.append(measure_id)
         result.subject_notes[measure_id] = self.UNSTATED_PARTS_NOTE.format(options=", ".join(str(part.when) for part in cost.parts))
 
@@ -594,7 +609,8 @@ class EconomicsOnlyCosts:
 
         The register holds the part as kept, so the engine charges nothing in year 0 and renews it like for like at the
         end of its service life. This is what the comparison without renovation pays for a roof that wears out, and what
-        a plan pays until the stage that replaces the roof. A part without a cost row is unpriced, as a bought one is. A
+        a plan pays until the stage that replaces the roof. A part that a simulated unit replaces, e.g. the evaporative cooler
+        a split unit takes the place of, gets only its register entry, bound to that unit's subject. A part without a cost row is unpriced, as a bought one is. A
         measure ``not_implemented_yet.yaml`` lists leaves its part out, as does an element the house does not have.
 
         Args:
@@ -611,15 +627,20 @@ class EconomicsOnlyCosts:
                 house = None if measure_id in self._listed or part.subject(measure_id) in bought else self._house_occurrence(measure_id, part)
                 if house is None or (part.element is not None and self._envelope.area_of(part.element) is None):
                     continue
+                successor = self._simulated.facts_of(measure_id)
+                if successor is not None:
+                    replaced = self._replaced_asset(house, part, successor, [], result)
+                    assets.extend([] if replaced is None else [replaced])
+                    continue
                 subject = part.existing_subject(measure_id)
                 asset_class = self._chosen_class(house, part, result)
                 sized = self._size(house, part)
-                if part.size is SizeBasis.STATED_AREA and self.stated_size(house.options, part) is None:
-                    self._assume_size(house, part, sized.size, sized.size_unit, "", result)
+                if part.size is SizeBasis.STATED_AREA and self._stated_size(house, part) is None:
+                    self.assume_size(house, str(part.option), sized.size, sized.size_unit, "", result)
                 facts = self._facts(part, asset_class, sized, None, house)
                 self._record(subject, None, facts, [self.EXISTING_PART_NOTE, cost.scope, *sized.unpriced_because, *sized.remarks], result)
                 subjects.append(SubjectCostFacts(subject=subject, facts=facts))
-                assets.append(self._asset(house, facts, subject, [], result))
+                assets.append(self.register_entry(house, facts, subject, [], result))
         return subjects, assets
 
     def _facts(
@@ -708,6 +729,8 @@ class EconomicsOnlyCosts:
     def _record(subject: str, measure_id: Optional[str], facts: ComponentCostFacts, notes: List[Optional[str]], result: Any) -> None:
         """Enter one subject on *result*: its measure (None for a part of the house), its unpriced flag and its note."""
         result.subjects[subject] = measure_id
+        if measure_id is not None:
+            result.purchase_places.add(measure_id, PurchasePlace.REQUEST)
         if facts.price_is_unknown:
             result.unpriced_subjects.append(subject)
         stated = [text for text in notes if text]
@@ -715,14 +738,14 @@ class EconomicsOnlyCosts:
             result.subject_notes[subject] = "; ".join(stated)
 
     def _house_occurrence(self, measure_id: str, part: CostPart) -> Optional[Measure]:
-        """Return the house's own occurrence of a part a measure may renew, or None when the house does not have it.
+        """Return the house's own occurrence of a part a measure may renew, or None when the house does not have it or simulates it.
 
         A ``REGISTER`` part is always there, with whatever the inventory states of it; a ``REGISTER_WHEN_PRESENT`` part
         only when the inventory states it, and one with a ``when`` option only when that very option is stated. Example:
         an inventory with ``other_electricity_generation: {rated_power_wind_in_watt: 3000}`` gives the wind part and not
         the hydro part.
         """
-        if part.renewal not in self.COUNTERPART_RULES:
+        if part.renewal not in self.COUNTERPART_RULES or measure_id in self._simulated_before.measures():
             return None
         stated = self._stated_in_house(measure_id)
         if stated is None:
@@ -764,13 +787,20 @@ class EconomicsOnlyCosts:
         """Return the class of one part of an occurrence: its own choice, else the house's, else the default.
 
         The default is recorded as an approximated line at the option's request path.
+
+        Raises:
+            TranslatorError: If nothing states a value the choice has a class for, and it has no default.
         """
         choice = part.choice
         if choice.option is None:
+            assert choice.default is not None, f"{occurrence.id}: a part of one class names it"
             return choice.default
         for options in (occurrence.options, self._stated_in_house(occurrence.id) or {}):
             if options.get(choice.option) in choice.by_value:
                 return choice.by_value[options[choice.option]]
+        if choice.default is None:
+            value = occurrence.options.get(choice.option)
+            raise TranslatorError(self.NO_CLASS_MESSAGE.format(measure_id=occurrence.id, option=choice.option, value=value))
         name = choice.default.name
         note = (
             self.ASSUMED_CLASS_NOTE.format(option=choice.option, asset_class=name, like="") if occurrence.stage_zero
@@ -801,15 +831,19 @@ class EconomicsOnlyCosts:
             if self._floor_area_in_m2 is None:
                 raise TranslatorError(f"the measure '{occurrence.id}' is sized by the conditioned floor area, which the Building does not carry")
             return SizedPart(self._floor_area_in_m2, Units.SQUARE_METER, 1, RequestCostOrigins.request_field(InventoryPaths.CONDITIONED_FLOOR_AREA))
-        stated = self.stated_size(occurrence.options, part)
+        stated = self._stated_size(occurrence, part)
         if stated is not None:
             path = self._option_path(occurrence, str(part.option))
-            statement = RequestCostOrigins.request_field(path, "the rated power in kW") if basis is SizeBasis.CAPACITY else RequestCostOrigins.request_field(path)
-            return SizedPart(stated, self.STATED_SIZE_UNITS[basis], 1, statement)
-        if basis is SizeBasis.CAPACITY:
-            unsized = RequestCostOrigins.translator_computation("one unit of unstated power")
-            return SizedPart(1.0, Units.ANY, 1, unsized, unpriced_because=[self.UNSIZED_NOTE.format(what=str(part.option))])
-        return self._element_size(occurrence.id, part)
+            return SizedPart(stated, self.STATED_SIZE_UNITS[basis], 1, RequestCostOrigins.request_field(path, self.POWER_DETAILS.get(basis)))
+        return self._unsized(part) if basis in self.POWER_DETAILS else self._element_size(occurrence.id, part)
+
+    def _unsized(self, part: CostPart) -> SizedPart:
+        """Return one unpriced unit for a part whose rated power the request leaves unstated.
+
+        It is booked in the unit its class is priced by, 1 kW, because the cost engine stops at a size in another unit.
+        """
+        unsized = RequestCostOrigins.translator_computation("one unit of unstated power")
+        return SizedPart(1.0, self.STATED_SIZE_UNITS[part.size], 1, unsized, unpriced_because=[self.UNSIZED_NOTE.format(what=str(part.option))])
 
     def _element_size(self, measure_id: str, part: CostPart) -> SizedPart:
         """Return a part's size in m2 from the area of its envelope element: the element, the roof covering or the perimeter strip."""
@@ -877,9 +911,9 @@ class EconomicsOnlyCosts:
         """Return the register entry of the part the house has, which a new part replaces, or None.
 
         The entry is of the class and the size the inventory states; what it leaves unstated is taken from the new part,
-        with an approximated line. Example: a 2.5 kW split unit of the house is registered with 2.5 kW when a 7 kW one
-        replaces it. A counterpart whose class has no cost row stays out: the engine could not price its removal, and
-        *remarks* says so.
+        with an approximated line.
+        Example: a 2.5 kW evaporative cooler of the house is registered with 2.5 kW when a 7 kW split unit replaces it. A
+        counterpart whose class has no cost row stays out: the engine could not price its removal, and *remarks* says so.
 
         Args:
             house: The house's own occurrence.
@@ -900,20 +934,21 @@ class EconomicsOnlyCosts:
         if not self._database.has_device_entry(asset_class, self._country):
             remarks.append(self.UNREGISTERED_NOTE.format(asset_class=asset_class.name, country=self._country))
             return None
-        size = self.stated_size(house.options, part)
+        size = self._stated_size(house, part)
         if size is None:
             size = new.size
             if part.size in self.STATED_SIZE_UNITS:
-                self._assume_size(house, part, size, new.size_unit, self.LIKE_THE_NEW_PART, result)
+                self.assume_size(house, str(part.option), size, new.size_unit, self.LIKE_THE_NEW_PART, result)
         old = replace(new, asset_class=asset_class, size=size)
-        return self._asset(house, old, part.subject(house.id), choice.classes(), result)
+        replaced_by = choice.classes() if new.asset_class in choice.classes() else [new.asset_class]
+        return self.register_entry(house, old, part.subject(house.id), replaced_by, result)
 
-    def _assume_size(self, house: Measure, part: CostPart, size: float, size_unit: Units, like: str, result: Any) -> None:
+    def assume_size(self, house: Measure, option: str, size: float, size_unit: Units, like: str, result: Any) -> None:
         """Record the approximated line of a size the inventory leaves unstated, at the option's inventory path."""
-        note = self.ASSUMED_SIZE_NOTE.format(option=part.option, size=size, unit=size_unit.value, like=like)
-        result.approximations.append((self._option_path(house, str(part.option)), size, note))
+        note = self.ASSUMED_SIZE_NOTE.format(option=option, size=size, unit=size_unit.value, like=like)
+        result.approximations.append((self._option_path(house, option), size, note))
 
-    def _asset(
+    def register_entry(
         self, house: Measure, old: ComponentCostFacts, subject: str, replaced_by: List[ComponentType], result: Any
     ) -> ExistingAsset:
         """Return the register entry of a part the house has, dated by the inventory or else at mid-life.
@@ -942,27 +977,26 @@ class EconomicsOnlyCosts:
             installation_year_origin=origin, installation_year_request_pointer=pointer, subject=subject,
         )
 
-    @classmethod
-    def stated_size(cls, options: Mapping[str, Any], part: CostPart) -> Optional[float]:
+    def _stated_size(self, occurrence: Measure, part: CostPart) -> Optional[float]:
         """Return the size an occurrence states for a part: an area in m2 or a rated power in kW, or None.
 
         Example: ``{"area_in_m2": 12.5}`` gives 12.5 for a window shading, and ``{"rated_power_wind_in_watt": 3000}`` gives
         3.0 for a wind turbine. A part whose basis reads no option gives None.
 
         Args:
-            options: The occurrence's options.
+            occurrence: The planned occurrence or the house's own.
             part: The part.
 
         Returns:
             The size in the unit of :attr:`STATED_SIZE_UNITS`, or None when nothing states one.
         """
-        if part.size not in cls.STATED_SIZE_UNITS:
+        if part.size not in self.STATED_SIZE_UNITS:
             return None
-        value = options.get(str(part.option))
+        value = occurrence.options.get(str(part.option))
         if part.size is SizeBasis.STATED_AREA:
             return positive_number(value)
-        watts = cls.largest_capacity_in_watt(value) if isinstance(value, list) else positive_number(value)
-        return None if watts is None else watts / cls.WATT_PER_KILOWATT
+        watts = CoolingUnit.stated_capacity_in_watt(occurrence.options) if part.size is SizeBasis.COOLING_CAPACITY else positive_number(value)
+        return None if watts is None else watts / self.WATT_PER_KILOWATT
 
     @classmethod
     def applies(cls, measure: Measure, part: CostPart, existing: Optional[Mapping[str, Any]]) -> bool:
@@ -1025,19 +1059,3 @@ class EconomicsOnlyCosts:
             1 for car in cars
             if isinstance(car, Mapping) and car.get("drivetrain") == cls.ELECTRIC_DRIVETRAIN and car.get("charging_location") in cls.HOME_CHARGING
         )
-
-    @staticmethod
-    def largest_capacity_in_watt(points: Any) -> Optional[float]:
-        """Return the largest ``capacity_in_watt`` of a list of rating points, or None when none states one.
-
-        Example: points of 3500 W at 35 °C and 4100 W at 20 °C give 4100.0.
-
-        Args:
-            points: The ``cooling_rating_points`` option.
-
-        Returns:
-            The capacity in watts, or None.
-        """
-        capacities = [positive_number(point.get("capacity_in_watt")) for point in points if isinstance(point, Mapping)] if isinstance(points, list) else []
-        stated = [capacity for capacity in capacities if capacity is not None]
-        return max(stated) if stated else None

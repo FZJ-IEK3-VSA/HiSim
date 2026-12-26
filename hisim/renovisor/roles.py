@@ -96,6 +96,7 @@ class WriteRole(str, Enum):
     SITE_BUILDING_DOOR_AREA = "site.Building.door_area_in_m2"
 
     SITE_ROOM_SET_TEMPERATURE = "site.RoomThermostat.set_heating_temperature_in_celsius"
+    SITE_ROOM_COOLING_SET_TEMPERATURE = "site.RoomThermostat.set_cooling_temperature_in_celsius"
     SITE_EMITTER_HEATING_SYSTEM = "site.HeatDistributionController.heating_system"
     SITE_EMITTER_DESIGN_LOAD = "site.HeatDistributionController.emitter_design_load_in_watt"
     SITE_EMITTER_DESIGN_SUPPLY_CLASS = "site.HeatDistributionController.emitter_design_supply_class"
@@ -123,12 +124,17 @@ class WriteRole(str, Enum):
     PV_TILT = "pv.tilt"
 
     BATTERY_PRESENT = "battery.present"
+    ENERGY_MANAGER_PRESENT = "energy_manager.present"
     BATTERY_CAPACITY = "battery.capacity_in_kwh"
     BATTERY_POWER = "battery.power_in_watt"
 
     SOLAR_AREA = "solar.area_m2"
     SOLAR_AZIMUTH = "solar.azimuth"
     SOLAR_TILT = "solar.tilt"
+
+    COOLING_POINTS = "cooling.cooling_points"
+    COOLING_MINIMUM_POWER_SHARE = "cooling.minimum_power_share"
+    COOLING_TYPE = "cooling.air_conditioner_type"
 
     @classmethod
     def element_u_value(cls, element: ThermalElement) -> "WriteRole":
@@ -187,26 +193,8 @@ class SystemNames:
         pv: Component name of the photovoltaic array.
         battery: Component name of the home battery.
         solar_thermal: Component name of the solar-thermal collector.
+        cooling: Component name of the air conditioner.
     """
-
-    #: What a base file's name ends with after its stem.
-    SUFFIX: ClassVar[str] = ".energy_system.yaml"
-
-    #: Composed base stem -> expanded member address of its heat generator.
-    COMPOSED_GENERATOR_BY_STEM: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {
-            "household_gas_building_sizer.composed": "heating-Boiler",
-            "household_gas_solar_thermal_building_sizer.composed": "heating-Boiler",
-            "household_oil_building_sizer.composed": "heating-Boiler",
-            "household_pellets_building_sizer.composed": "heating-Boiler",
-            "household_wood_chips_building_sizer.composed": "heating-Boiler",
-            "household_hydrogen_boiler_building_sizer.composed": "heating-Boiler",
-            "household_heatpump_building_sizer.composed": "heating-HeatPump",
-            "household_heatpump_solar_thermal_building_sizer.composed": "heating-HeatPump",
-            "household_electric_heating_building_sizer.composed": "heating-Heater",
-            "household_district_heating_building_sizer.composed": "heating-Generator",
-        }
-    )
 
     building: str = "Building"
     room_thermostat: str = "RoomThermostat"
@@ -220,15 +208,11 @@ class SystemNames:
     pv: str = "pv-pv_system-PVSystem"
     battery: str = "battery-battery-Battery"
     solar_thermal: str = "solar-Collector"
+    cooling: str = "cooling-AirConditioner"
 
-    @classmethod
-    def for_composed(cls, base_file_name: str) -> "SystemNames":
-        """Return the component addresses of one base file, which differ only in the heat generator.
-
-        Raises:
-            KeyError: When no generator is stated for the file.
-        """
-        return cls(generator=cls.COMPOSED_GENERATOR_BY_STEM[base_file_name.removesuffix(cls.SUFFIX)])
+    def with_generator(self, generator: str) -> "SystemNames":
+        """Return a copy of these names with a different heat-generator component name."""
+        return replace(self, generator=generator)
 
     def constructor_target(self, component: str, constructor: str, argument: str) -> str:
         """Return the ``Component.constructor.name.argument`` report target string."""
@@ -236,7 +220,7 @@ class SystemNames:
 
 
 class ComposedNames:
-    """The component addresses all composed base files share, for uses that do not depend on the heat generator."""
+    """The component addresses all composed houses share, for uses that do not depend on the heat generator."""
 
     #: The addresses, with the heat pump as the generator until a base file is chosen.
     SHARED: ClassVar[SystemNames] = SystemNames()
@@ -329,7 +313,8 @@ class ComposedRoleTable:
     PRESENCE_IMPORTS: ClassVar[Mapping[WriteRole, Tuple[str, Tuple[str, ...], str, str]]] = MappingProxyType(
         {
             WriteRole.PV_PRESENT: ("pv", ("pv",), "present", "absent"),
-            WriteRole.BATTERY_PRESENT: ("battery", ("battery", "control"), "present", "absent"),
+            WriteRole.BATTERY_PRESENT: ("battery", ("battery",), "present", "absent"),
+            WriteRole.ENERGY_MANAGER_PRESENT: ("control", ("control",), "present", "absent"),
         }
     )
 
@@ -355,6 +340,9 @@ class ComposedRoleTable:
             WriteRole.SOLAR_AREA: ImportParamTarget("solar", "area_in_m2"),
             WriteRole.SOLAR_AZIMUTH: ImportParamTarget("solar", "azimuth_in_degree"),
             WriteRole.SOLAR_TILT: ImportParamTarget("solar", "tilt_in_degree"),
+            WriteRole.COOLING_POINTS: ImportParamTarget("cooling", "cooling_points"),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ImportParamTarget("cooling", "minimum_power_share"),
+            WriteRole.COOLING_TYPE: ImportParamTarget("cooling", "air_conditioner_type"),
         }
     )
 
@@ -373,6 +361,7 @@ class ComposedRoleTable:
             WriteRole.SITE_BUILDING_WINDOW_AREA: FieldTarget(names.building, "window_area_in_m2"),
             WriteRole.SITE_BUILDING_DOOR_AREA: FieldTarget(names.building, "door_area_in_m2"),
             WriteRole.SITE_ROOM_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_heating_temperature_in_celsius"),
+            WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE: FieldTarget(names.room_thermostat, "set_cooling_temperature_in_celsius"),
             WriteRole.SITE_EMITTER_HEATING_SYSTEM: FieldTarget(names.heat_distribution_controller, "heating_system"),
             WriteRole.SITE_EMITTER_DESIGN_LOAD: FieldTarget(names.heat_distribution_controller, "emitter_design_load_in_watt"),
             WriteRole.SITE_EMITTER_DESIGN_SUPPLY_CLASS: FieldTarget(
@@ -482,16 +471,20 @@ class RoleWriter:
 
     Args:
         editor: Mutable working copy of the base energy-system document.
-        base_file_name: File name of the base document, used in error messages.
+        names: The address of each device's component, which the table of targets is built from.
         edits: Mutable edit log appended on every write, swap, or selection.
     """
 
-    def __init__(self, editor: SystemEditor, base_file_name: str, edits: List[Edit]) -> None:
-        """Store the editor and the edit log, and build the table of targets of the base file."""
+    def __init__(
+        self,
+        editor: SystemEditor,
+        names: SystemNames,
+        edits: List[Edit],
+    ) -> None:
+        """Store the editor, the edit log and the table of targets."""
         self._editor = editor
-        self._base_file_name = base_file_name
         self._edits = edits
-        self._table = ComposedRoleTable(SystemNames.for_composed(base_file_name))
+        self._table = ComposedRoleTable(names)
         self._writes: Dict[str, WriteProvenance] = {}
 
     def provenance(self) -> Tuple[WriteProvenance, ...]:
@@ -614,14 +607,14 @@ class RoleWriter:
             The mapping-report target string of the written field.
 
         Raises:
-            TranslateError: When the base file lacks the component promised for *role*.
+            TranslateError: When the energy system lacks the component promised for *role*.
         """
         source = f"heating_system.{option}"
         if not self.write(role, value, source=source, note=note, provenance=provenance):
             target_name = self.target_of(role)
             raise TranslateError(
-                f"the base file {self._base_file_name} has no target {target_name} for {source}",
-                "GeneratorRatings.line promises the component for this generator; give the base file one or change the line",
+                f"the energy system with the generator {self.names.generator} has no target {target_name} for {source}",
+                "GeneratorRatings.line promises the component for this generator; give its blueprint one or change the line",
             )
         return self.target_of(role)
 
@@ -723,7 +716,6 @@ class Targets:
     BATTERY: ClassVar[str] = ComposedNames.SHARED.battery
 
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
     TILT: ClassVar[str] = "tilt"

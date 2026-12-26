@@ -28,8 +28,6 @@ from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
 from hisim.renovisor.simulation import SimulationParameters
 from hisim.simulator import ProgressEvent, SimulationProgress
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
 
 class SilentRunner:
     """A simulation that does nothing, so the output collection can be tested in milliseconds."""
@@ -102,7 +100,6 @@ def calculation(request: Path, out: Path, runner: Any = None) -> Calculation:
     return Calculation(
         request_path=request,
         output_directory=out,
-        base_files_directory=BASE_FILES,
         simulation_runner=runner or SilentRunner(),
     )
 
@@ -210,7 +207,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=out,
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )
@@ -247,7 +243,6 @@ class TestProgress:
         run = Calculation(
             request_path=request,
             output_directory=tmp_path / "out",
-            base_files_directory=BASE_FILES,
             simulation_runner=LoopReportingRunner(progress),
             progress=progress,
         )

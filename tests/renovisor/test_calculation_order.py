@@ -44,7 +44,6 @@ from hisim.renovisor.simulation import Period
 pytestmark = pytest.mark.system_setups
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-BASE_FILES = REPOSITORY_ROOT / "energy_systems"
 PLAIN_PARAMETERS = REPOSITORY_ROOT / "simulation_parameters" / "one_day_15min_plain.simulation.yaml"
 PLAIN_SYSTEMS = (
     REPOSITORY_ROOT / "energy_systems" / "simple_system_setup_one.energy_system.yaml",
@@ -200,7 +199,6 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
                 request_path=request_path,
                 output_directory=directory,
                 period=Period.ONE_DAY_15MIN,
-                base_files_directory=BASE_FILES,
                 cache_directory=cache,
             ).run()
             assert code == ExitCode.FINISHED, f"{label}/{name} exited {code!r}: {sorted(path.name for path in directory.iterdir())}"

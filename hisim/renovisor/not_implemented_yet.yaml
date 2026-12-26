@@ -122,9 +122,12 @@
   deliberate: A past assessment carries neither a cost nor an energy flow.
 
 # The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
-# control as an addition, so the kind in place is not read.
+# control as an addition. The kind in place is read for one thing: an energy management system spares the measure
+# optimize_behaviour_for_self_consumption_of_pv the purchase of one.
 - path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
-  note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
+  note: >-
+    The heating control in place is not simulated and not priced; the simulated energy system carries its own. An energy
+    management system in place saves the purchase of one for the use of surplus solar power.
   tracked: hisim-renovisor-translator-epc.4
 
 # The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The
@@ -215,7 +218,9 @@
 # Decision D-C (challenges.md): the image ships the precomputed CHR01 couple; hisim-renovisor-translator-epc.6 puts the
 # LoadProfileGenerator in it and takes residents, appliances and cars off this list.
 - path: home_inventory.occupancy_config.residents_count
-  note: Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image.
+  note: >-
+    Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image. Only the size of an air
+    conditioner without a cooling point follows the stated number of residents, who warm the house it is sized for.
   tracked: hisim-renovisor-translator-epc.6
 
 - path: home_inventory.occupancy_config.residents_type
@@ -363,7 +368,7 @@
   deliberate: The catalogue states the two rated outputs for the heat pump kinds only; every other generator states
     power_in_watt, which is read.
 
-# The district-heating and electric-heating twins carry no space-heating buffer (translate.py BaseFiles).
+# A house with district or electric heating has no space-heating buffer (composer.py, GeneratorBlueprints).
 - measure: heating_system.storage_volume_in_liter
   when: heating.type_of_system in [district_heating, electric_heating]
   note: No space-heating buffer store beside district heating or direct electric heating in HiSim yet; the
@@ -530,11 +535,6 @@
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
-- measure: solar_thermal_system
-  when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
-  note: No recorded solar-thermal wiring for this generator; the collector is left out.
-  tracked: hisim-component-physics-4g9.7
-
 # The house path's twin, for the measure's own option (hisim-l56w).
 - measure: solar_thermal_system.supplies=dhw_and_space_heating
   note: The collector is wired to the hot-water storage only; modelled as dhw_only.
@@ -643,12 +643,9 @@
 # --- Ventilation, controls, appliances, behaviour
 
 - measure: optimize_behaviour_for_self_consumption_of_pv
-  note: No EMS-without-battery option in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.3
-
-- measure: temperature_setpoints.cooling_setpoint_in_celsius
-  note: No cooling in the recorded base files; the cooling setpoint is recorded only.
-  tracked: hisim-route-e-physics-options-2f38
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: A heat pump is all the energy manager can shift, so a house without one is simulated and priced without the measure.
+  tracked: hisim-controllable-lpg-devices-e8e9
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
@@ -662,22 +659,23 @@
   note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
-# dehumidifier, air_conditioners: priced and not simulated.
+# dehumidifier: priced and not simulated.
 - path: home_inventory.already_performed_measures.dehumidifier.type_of_system
   note: Not simulated and not priced; a planned dehumidifier is priced as an addition.
   tracked: hisim-route-e-new-measures-0a81
 
+# air_conditioners: simulated, except an evaporative cooler, which is priced only.
 - measure: air_conditioners.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: air_conditioners.installation_year
-  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  note: The simulation reads no year. The costs read the year of what the house has, to date its renewal, and not the planned year.
   tracked: hisim-9mma
 
 - measure: air_conditioners.heating_rating_points
-  note: Not simulated; the price is per kW of cooling.
-  tracked: hisim-renovisor-translator-epc.5
+  note: HiSim simulates no heating with an air conditioner; the price is per kW of cooling.
+  tracked: hisim-air-conditioner-heats-rooms-q4w8
 
 # ventilation_system, diy_sealing_of_air_leaks: priced and not simulated.
 - measure: ventilation_system.condition

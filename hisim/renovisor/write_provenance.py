@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
+from hisim.renovisor.apply_types import RoomSetPoint
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.pv_arrays import PvArray
 from hisim.renovisor.request import InventorySchema
@@ -123,26 +124,15 @@ def occupancy_constructor(stated: StatedLookup, profile_name: str) -> Dict[str, 
 
 
 def room_setpoint(
-    stated: StatedLookup,
-    inventory_path: str,
-    planned_options: Optional[Mapping[str, Any]],
+    stated: StatedLookup, inventory_path: str, planned_options: Optional[Mapping[str, Any]], point: RoomSetPoint
 ) -> ProvenanceSpec:
-    """Build provenance for ``RoomThermostat.set_heating_temperature_in_celsius``."""
-    sources, from_plan = _with_planned(
-        stated, inventory_path, "temperature_setpoints", "heating_setpoint_in_celsius", planned_options
-    )
+    """Build provenance for a set point of the ``RoomThermostat``."""
+    sources, from_plan = _with_planned(stated, inventory_path, "temperature_setpoints", point.option, planned_options)
+    inventory = f"the building inventory {point.value} setpoint"
     if from_plan:
-        return ProvenanceSpec(
-            WriteOrigin.REQUEST_DIRECT,
-            sources,
-            "Copied directly from the planned temperature_setpoints measure"
-            f"{_overriding(sources[inventory_path], 'the building inventory heating setpoint')}.",
-        )
-    return ProvenanceSpec(
-        WriteOrigin.REQUEST_DIRECT,
-        sources,
-        "Copied directly from the building inventory heating setpoint.",
-    )
+        overriding = _overriding(sources[inventory_path], inventory)
+        return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from the planned temperature_setpoints measure{overriding}.")
+    return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, sources, f"Copied directly from {inventory}.")
 
 
 def element_u_value(
@@ -578,14 +568,14 @@ def tank_insulation(stated: StatedLookup, key: str, planned: bool) -> Provenance
 def battery_present(
     stated: StatedLookup, key: str, planned_options: Optional[Mapping[str, Any]], present: bool
 ) -> ProvenanceSpec:
-    """Build provenance for ``imports.battery``, with which the energy manager comes and goes."""
+    """Build provenance for the presence of the battery."""
     sources: Dict[str, Any] = {key: stated(key)}
     if planned_options is not None:
         sources[f"{_measure_path('battery_system')}.options"] = dict(planned_options)
     rule = (
-        "Kept the battery and control imports because the house has a battery."
+        "The energy system has a battery because the house has one already or the package installs one."
         if present
-        else "Dropped the battery and control imports because the house has no battery."
+        else "The battery is left out because the house has none and the package installs none."
     )
     return ProvenanceSpec(WriteOrigin.TRANSLATOR_CHOICE, sources, rule)
 

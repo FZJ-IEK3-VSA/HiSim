@@ -5,14 +5,13 @@ are read from its component, never from the occurrence.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.components.air_conditioner import AirConditionerConfig
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
-from hisim.subcomponents.refrigerant_cycle import RefrigerantCycle
 
 
 @dataclass(frozen=True)
@@ -50,6 +49,8 @@ class CoolingUnit:
     #: The efficiencies at 35 °C a request can state. Above the upper one the unit would beat the Carnot process.
     MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 1.0
     MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 9.5
+    #: The share by which :meth:`greatest_efficiency` stays below the limit of the component, which refuses a value above it by a rounding error.
+    ROUNDING_MARGIN: ClassVar[float] = 1e-12
 
     #: The usual sizes of a single unit in the manufacturers' lists, and the step a load above the largest is rounded up to:
     #: a larger house gets several units, whose sum is simulated as one.
@@ -223,12 +224,9 @@ class CoolingUnit:
             outdoor_temperature_in_celsius: The outdoor temperature of the point.
         """
         unit = cls._default_config()
-        return RefrigerantCycle.energy_efficiency_ratio(
-            indoor_air_temperature_in_celsius=unit.RATING_INDOOR_AIR_TEMPERATURE_FOR_COOLING_IN_CELSIUS,
-            outdoor_air_temperature_in_celsius=float(outdoor_temperature_in_celsius),
-            eta_carnot=1.0,
-            **unit.carnot_parameters(),
-        )
+        point = AirConditionerRatingPoint(float(outdoor_temperature_in_celsius), unit.nominal_cooling_power_in_watt, 1.0)
+        (share_of_the_loss_free_cycle,) = replace(unit, cooling_points=[point]).cooling_quality_grades()
+        return (1.0 - cls.ROUNDING_MARGIN) / share_of_the_loss_free_cycle
 
     #: The smallest unit a request can state.
     SMALLEST_SIMULATED_IN_WATT: ClassVar[float] = 500.0

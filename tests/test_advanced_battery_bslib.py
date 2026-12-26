@@ -275,8 +275,8 @@ class TestTheChargingLimits:
         """Catches limits that depend on an earlier pass of the step or on the set point of the pass.
 
         The iteration-safety test: save, run passes with other set points, restore and run with set point X; every
-        output must equal that of a fresh save followed by one pass with X. The state of charge stays away from full,
-        where bslib's own recharge hysteresis changes from pass to pass.
+        output must equal that of a fresh save followed by one pass with X. Both ``BatteryState`` and bslib's
+        internal ``_threshold`` flag are restored on ``i_restore_state``.
         """
 
         def outputs_after(earlier_set_points_in_watt: List[float]) -> List[float]:
@@ -293,6 +293,69 @@ class TestTheChargingLimits:
             return list(stsv.values)
 
         assert outputs_after([4000.0, -3000.0, 50.0]) == outputs_after([])
+
+    @pytest.mark.base
+    def test_set_recharging_is_blocked_updates_bslib_threshold_flag(self) -> None:
+        """Catches an adapter setter that fails to write bslib's internal ``_threshold`` flag."""
+        battery = battery_with_set_point_input()[0]
+        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, True)
+        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
+        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, False)
+        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+
+    @pytest.mark.base
+    def test_restore_state_resets_bslib_hysteresis_flag_when_a_pass_triggers_it(self) -> None:
+        """Catches ``ACBatMod._threshold`` leaking from an earlier pass into the next pass of the same step.
+
+        With a positive stationary charging deviation (``_P_AC2BAT_DEV > 0``), an aggressive earlier pass can end with
+        ``soc > 1`` and set bslib's internal ``_threshold`` to ``True``. Calling ``i_restore_state`` must restore both
+        ``BatteryState.recharging_is_blocked`` and ``ACBatMod._threshold`` so the next pass matches a fresh save bit
+        for bit instead of being blocked above the recharge threshold.
+        """
+
+        def run_with_positive_deviation(earlier_set_points_in_watt: List[float]) -> Tuple[List[float], bool]:
+            battery, set_point, stsv = battery_with_set_point_input()
+            # Simulate a future bslib system with a positive stationary charging deviation that can push soc > 1.
+            battery.ac_coupled_battery_object._P_AC2BAT_DEV = 500.0  # pylint: disable=protected-access  # testing bslib internal flag
+            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.995, recharging_is_blocked=False)
+            battery.i_save_state()
+            for set_point_in_watt in earlier_set_points_in_watt:
+                stsv.values[set_point.global_index] = set_point_in_watt
+                battery.i_restore_state()
+                battery.i_simulate(0, stsv, False)
+                assert battery.state.recharging_is_blocked is True
+                assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
+            stsv.values[set_point.global_index] = 500.0
+            battery.i_restore_state()
+            assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+            battery.i_simulate(0, stsv, False)
+            return list(stsv.values), battery.state.recharging_is_blocked
+
+        outputs_after_trigger, blocked_after_trigger = run_with_positive_deviation([4000.0])
+        fresh_outputs, fresh_blocked = run_with_positive_deviation([])
+        assert outputs_after_trigger == fresh_outputs
+        assert blocked_after_trigger == fresh_blocked
+
+    @pytest.mark.base
+    def test_simulate_syncs_recharging_is_blocked_from_state_and_clears_at_threshold(self) -> None:
+        """Catches ``i_simulate`` ignoring ``BatteryState.recharging_is_blocked`` when called without ``i_restore_state``.
+
+        When ``recharging_is_blocked`` is ``True`` at ``soc = 0.99`` (above the 0.98 threshold), bslib blocks charging
+        and keeps the flag set; at ``soc = 0.98`` (at the threshold), bslib clears the flag on the step.
+        """
+        battery, set_point, stsv = battery_with_set_point_input()
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.99, recharging_is_blocked=True)
+        stsv.values[set_point.global_index] = 1000.0
+        battery.i_simulate(0, stsv, False)
+        assert stsv.values[battery.maximum_charging_power_channel.global_index] == 0.0
+        assert stsv.values[battery.dc_battery_power_channel.global_index] == 0.0
+        assert battery.state.recharging_is_blocked is True
+
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.98, recharging_is_blocked=True)
+        stsv.values[set_point.global_index] = 0.0
+        battery.i_simulate(1, stsv, False)
+        assert battery.state.recharging_is_blocked is False
 
 
 def battery_with_set_point_input(

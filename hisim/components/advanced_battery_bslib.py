@@ -473,8 +473,11 @@ class Battery(PhysicsComponent):
         self.previous_state = self.state.clone()
 
     def i_restore_state(self) -> None:
-        """Restores the state."""
+        """Restores the state, including bslib's internal recharge-hysteresis flag."""
         self.state = self.previous_state.clone()
+        BslibChargingParameters.set_recharging_is_blocked(
+            self.ac_coupled_battery_object, self.state.recharging_is_blocked
+        )
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublechecks."""
@@ -510,6 +513,11 @@ class Battery(PhysicsComponent):
             - self.largest_discharging_power_in_watt(
                 self.discharging_parameters, state_of_charge=state_of_charge, seconds_per_timestep=time_increment_in_seconds
             ),
+        )
+
+        # Sync bslib's internal recharge-hysteresis flag from BatteryState so simulate depends only on (state, inputs).
+        BslibChargingParameters.set_recharging_is_blocked(
+            self.ac_coupled_battery_object, self.state.recharging_is_blocked
         )
 
         # Simulate on timestep.
@@ -865,15 +873,19 @@ class Battery(PhysicsComponent):
 class BatteryState:
     """The battery's state from one step to the next: its state of charge and its recharge hysteresis.
 
-    ``i_simulate`` starts from the saved state and writes the state the step ends with; ``i_save_state`` makes the
-    converged pass's state the next step's start.
+    ``i_simulate`` starts from the saved state (synchronizing bslib's internal ``_threshold`` flag from
+    ``recharging_is_blocked``) and writes the state the step ends with; ``i_save_state`` makes the converged pass's
+    state the next step's start, and ``i_restore_state`` restores both this record and bslib's ``_threshold``.
     """
 
     #: State of charge of the battery, dimensionless between 0 and 1. No default: the battery states its start value
     #: once, as :attr:`Battery.INITIAL_STATE_OF_CHARGE`.
     state_of_charge: float
-    #: Whether bslib's recharge hysteresis blocks charging: set only when a step ended above a state of charge of 1,
-    #: cleared below the threshold (see :meth:`BslibChargingParameters.recharging_is_blocked`).
+    #: Mirror of bslib's internal recharge-hysteresis flag (``ACBatMod._threshold``). bslib sets it only when a step
+    #: ends strictly above a state of charge of 1 and clears it once the state of charge reaches or falls below the
+    #: recharge threshold; none of bslib 0.7's AC systems (``SG1``, ``S2``) ever pass 1, so it stays ``False`` for
+    #: them, while saving and restoring it here prevents a future system with a positive stationary charging deviation
+    #: from leaking the flag across passes (see :meth:`BslibChargingParameters.recharging_is_blocked`).
     recharging_is_blocked: bool = False
 
     def clone(self) -> "BatteryState":

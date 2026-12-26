@@ -156,7 +156,9 @@ class BslibChargingParameters:
     #: The smallest AC power the converter charges with, in W; bslib charges nothing at or below it.
     minimum_charging_power_in_watt: float
     #: The state of charge, dimensionless between 0 and 1, the battery must fall below before it charges again once
-    #: bslib's recharge hysteresis has been set, which happens only when the state of charge passes 1 (see
+    #: bslib's recharge hysteresis (``_threshold``) has been set. bslib sets ``_threshold`` only when a step ends with
+    #: a state of charge strictly above 1, which none of bslib 0.7's AC systems (``SG1``, ``S2``) ever reach; only a
+    #: system with a positive stationary charging deviation (``_P_AC2BAT_DEV > 0``) could trigger it (see
     #: :meth:`recharging_is_blocked`).
     recharge_threshold_state_of_charge: float
 
@@ -231,21 +233,39 @@ class BslibChargingParameters:
 
     @staticmethod
     def recharging_is_blocked(battery: bsl.ACBatMod) -> bool:
-        """Return whether a bslib battery waits, after its last simulated step, to fall below its recharge threshold.
+        """Return whether a bslib battery's internal recharge-hysteresis flag is set after its last simulated step.
 
-        bslib sets this flag only when a step ends with a state of charge above 1, and clears it when the state of
-        charge falls below the recharge threshold; while it is set, the battery does not charge. The battery never
-        passes 1: bslib caps the AC power at what fills the battery (``avoid_overcharging``), and the minimum charging
-        power stops it at about 0.99985 (SG1, 60 s steps). So for SG1 and S2 the flag stays False, and the battery
-        reads it only as a defensive half of the adapter, in case a bslib system or version sets it.
+        bslib stores the flag as ``ACBatMod._threshold``, sets it only when a step ends with ``soc > 1``, and clears
+        it once ``soc <= _SOC_THRESHOLD``; while it is set, charging is blocked at ``soc >= _SOC_THRESHOLD``. None of
+        bslib 0.7's AC systems (``SG1`` with ``_P_AC2BAT_DEV = 0 W``, ``S2`` with ``-1.5 W``) can pass ``soc = 1``
+        from a valid state because ``avoid_overcharging`` caps AC power at the remaining capacity, non-positive
+        charging deviation never raises it, and inverter and cell losses keep the end-of-step state of charge below 1
+        (so ``_threshold`` stays ``False`` throughout). Only a future system with a positive charging deviation
+        (``_P_AC2BAT_DEV > 0``) could push a step past 1 and set the flag; pairing this reader with
+        :meth:`set_recharging_is_blocked` keeps ``_threshold`` inside ``BatteryState`` across save/restore.
 
         Args:
             battery: The bslib battery model, after a call of its ``simulate``.
 
         Returns:
-            Whether the recharge hysteresis blocks charging.
+            Whether the recharge hysteresis blocks charging at ``soc >= _SOC_THRESHOLD``.
         """
         return bool(battery._threshold)  # pylint: disable=protected-access  # bslib has no accessor
+
+    @staticmethod
+    def set_recharging_is_blocked(battery: bsl.ACBatMod, blocked: bool) -> None:
+        """Write the saved recharge-hysteresis flag back into bslib's ``ACBatMod._threshold``.
+
+        ``ACBatMod._threshold`` lives on the bslib instance and is mutated by ``simulate``. Writing the saved flag
+        from ``BatteryState`` back on restore and before each ``simulate`` call prevents a system that sets
+        ``_threshold`` mid-step (for example one with a positive stationary charging deviation) from leaking that flag
+        across convergence passes of the same time step.
+
+        Args:
+            battery: The bslib battery model whose internal flag is synchronized.
+            blocked: Whether recharge hysteresis blocks charging at the start of the step.
+        """
+        battery._threshold = bool(blocked)  # pylint: disable=protected-access  # bslib has no accessor
 
 
 @dataclass(frozen=True)

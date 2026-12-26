@@ -226,8 +226,8 @@ def _in_mode(controller: generic_heat_pump.GenericHeatPumpController, mode: Mode
 def test_the_controller_switches_in_the_step_in_which_the_building_leaves_the_band_and_only_once() -> None:
     """Heated from 18 to 19 °C: it starts in the step that would end at 17.9 °C and holds that while the heat warms the building.
 
-    The numbers are invented. The first pass goes on in the mode of the step before without reading anything. Catches a controller that takes its decision
-    back within the step, and one that switches a step late.
+    The numbers are invented. The first pass goes on in the mode of the step before without reading anything. Catches a
+    controller that takes its decision back within the step, and one that switches a step late.
     """
     controller, stsv = _given_wired_controller(mode=1)
     assert _signals_of_step(controller, stsv, 0, [(0.0, 0.0), (18.2, 0.0), (18.2, 0.0)]) == [0.0, 0.0, 0.0]

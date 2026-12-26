@@ -827,10 +827,11 @@ class GenericHeatPumpControllerState(NamedTuple):
 class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControllerState], cp.L1ControllerComponent):
     """Switches the generic heat pump by the temperature of the building's thermal mass: to heating, off and, in mode 2, to cooling.
 
-    In mode 2 the electricity balance also shifts the band for heating. The controller decides on the temperature of the current step. The first pass of a step goes on in the mode of the step
-    before. The next pass shows the temperature this leads to: if it lies outside the band, the controller switches, and stays
-    with that for the rest of the step. For example, the heat pump of a house is off and starts below 18 °C. The house would
-    end the step at 17.9 °C, so the heat pump is switched on in this step.
+    In mode 2 the electricity balance also shifts the band for heating. The controller decides on the temperature of the
+    current step. The first pass of a step goes on in the mode of the step before. The next pass shows the temperature this
+    leads to: if it lies outside the band, the controller switches, and stays with that for the rest of the step. For
+    example, the heat pump of a house is off and starts below 18 °C. The house would end the step at 17.9 °C, so the heat
+    pump is switched on in this step.
 
     Switching at most once per step makes the result independent of how the passes start. Otherwise the heat of a running heat
     pump would take the temperature back into the band, the next pass would switch it off again, and the passes would swing.

@@ -158,26 +158,6 @@ class BuildingModelParameters:
                 scaled_conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
             )
 
-    @property
-    def u_value_wall(self) -> float:
-        """Actual U-value of the wall element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Wall_1"].values[0])
-
-    @property
-    def u_value_window(self) -> float:
-        """Actual U-value of the window element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Window_1"].values[0])
-
-    @property
-    def u_value_door(self) -> float:
-        """Actual U-value of the door element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Door_1"].values[0])
-
-    @property
-    def u_value_roof(self) -> float:
-        """Actual U-value of the roof element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Roof_1"].values[0])
-
     def element_values(self) -> Dict[str, "BuildingModelParameters.ElementValues"]:
         """Return what the building uses for each envelope element, by element name.
 

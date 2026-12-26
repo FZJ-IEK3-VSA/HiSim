@@ -10,12 +10,10 @@ looks the finished series up. What is left here is the component around that ser
 system and the Building take their part of the series in the preparation phase too, not from this component.
 """
 
-from typing import Any, ClassVar, FrozenSet, List, Optional
-
-import pandas as pd
+from typing import Any, ClassVar, FrozenSet, Optional
 
 from hisim import loadtypes as lt, log, utils
-from hisim.component import CapexCostDataClass, ComponentOutput, DataSourceComponent, OpexCostDataClass, SingleTimeStepValues
+from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
@@ -333,21 +331,6 @@ class Weather(DataSourceComponent):
     def calc_sun_position2(self, hoy: Any) -> Any:
         """Calculates the sun position."""
         return self.year_series.altitude_in_degrees[hoy], self.year_series.azimuth_in_degrees[hoy]
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(config: WeatherConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
 
 # The public name of this class is the package, not the submodule. ``get_full_classname`` derives a

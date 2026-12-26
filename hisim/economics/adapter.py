@@ -1,7 +1,6 @@
 """Compatibility adapter: reads cost facts and meter flows from components by class name.
 
-The engine never calls the legacy `get_cost_capex`/`get_cost_opex` methods, because they write back into the
-component's config. Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
+Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
 class-name tables here, so `hisim.economics` imports no component module. `bridge.py` is the only
 caller; an entry becomes dead once its component implements the hook. Energy stays in kWh for every
 carrier; fuels quoted per ton or liter are converted on the price side (`database.get_energy_price`).
@@ -169,8 +168,7 @@ class FactsExtractors:
         "HeatDistribution": _hds_facts,
         # The two vessels are two asset classes, priced alike, because the existing-asset register
         # matches by class: a RenoVisor heating_system measure replaces the buffer and keeps the
-        # hot-water cylinder, and with one class the register could not say which was kept. The
-        # components' own legacy capex path keeps THERMAL_ENERGY_STORAGE.
+        # hot-water cylinder, and with one class the register could not say which was kept.
         "SimpleHotWaterStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.SPACE_HEATING_STORAGE,
             size=concrete(config.volume_heating_water_storage_in_liter),

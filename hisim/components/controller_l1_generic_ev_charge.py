@@ -9,11 +9,8 @@ from dataclasses_json import dataclass_json
 from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import component as cp, loadtypes as lt, log
-from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.economics.facts import CostRelevance
-from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -572,52 +569,6 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         elif self.charging_location == 2:
             lines.append("At Work")
         return lines
-
-    @staticmethod
-    def get_cost_capex(
-        config: ChargingStationConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-
-        component_type = ComponentType.CAR_BATTERY
-        kpi_tag = KpiTagEnumClass.CAR_BATTERY
-        unit = Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs snd write total energy consumption to component-config.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-
-        elecricity_consumption is calculated for generic_car already
-        """
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.CAR_BATTERY,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

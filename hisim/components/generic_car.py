@@ -13,13 +13,9 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
-from hisim.component import CapexCostDataClass, OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -283,68 +279,6 @@ class Car(cp.PhysicsComponent):
             )  # conversion meter to kilometer
             stsv.set_output_value(self.fuel_consumption, liters_used)
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs."""
-        co2_per_simulated_period_in_kg = None
-        consumption_in_kwh: float
-        consumption_in_liter: float
-        energy_costs_in_euro = 0.0
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if (
-                    output.field_name == self.FuelConsumption
-                    and output.unit == lt.Units.LITER
-                    and output.load_type == lt.LoadTypes.DIESEL
-                ):
-                    consumption_in_liter = round(sum(postprocessing_results.iloc[:, index]), 1)
-                    # heating value: https://nachhaltigmobil.schule/leistung-energie-verbrauch/#:~:text=Benzin%20hat%20einen%20Heizwert%20von,9%2C8%20kWh%20pro%20Liter.
-                    heating_value_of_diesel_in_kwh_per_liter = 9.8
-                    consumption_in_kwh = heating_value_of_diesel_in_kwh_per_liter * consumption_in_liter
-
-                    emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                        self.my_simulation_parameters.year, self.my_simulation_parameters.country
-                    )
-                    co2_per_unit = emissions_and_cost_factors.diesel_footprint_in_kg_per_l
-                    euro_per_unit = emissions_and_cost_factors.diesel_costs_in_euro_per_l
-
-                    energy_costs_in_euro = consumption_in_liter * euro_per_unit
-                    co2_per_simulated_period_in_kg = consumption_in_liter * co2_per_unit
-
-                elif (
-                    output.field_name == self.ElectricityOutput
-                    and output.unit == lt.Units.WATT
-                    and output.load_type == lt.LoadTypes.ELECTRICITY
-                ):
-                    consumption_in_kwh = round(
-                        KpiHelperClass.compute_total_energy_from_power_timeseries(
-                            power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                        ),
-                        1,
-                    )
-                    consumption_in_liter = 0
-                    # No electricity costs for components except for Electricity Meter, because part of electricity consumption is feed by PV
-                    energy_costs_in_euro = 0
-                    co2_per_simulated_period_in_kg = 0.0
-
-        if co2_per_simulated_period_in_kg is None:
-            raise ValueError("Could not calculate OPEX for Car component.")
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=energy_costs_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=consumption_in_kwh,
-            loadtype=self.config.fuel,
-            kpi_tag=KpiTagEnumClass.CAR,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -407,28 +341,6 @@ class Car(cp.PhysicsComponent):
                 break
 
         return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(config: CarConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # set variables
-        component_type = ComponentType.CAR
-        kpi_tag = KpiTagEnumClass.CAR
-        unit = Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
 
     def write_to_report(self) -> List[str]:
         """Writes Car values to report."""

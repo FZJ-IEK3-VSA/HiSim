@@ -19,7 +19,7 @@ from typing import ClassVar
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.components.configuration import PhysicsConfig
 from hisim.economics import catalog_entries, database as database_module, sources
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
@@ -726,8 +726,6 @@ class TestDieselPrices:
         assert price_in_euro_per_liter == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
         assert shipped.notes is not None
         assert "1.289 EUR/l (published as 128.9 ct/l)" in shipped.notes
-        legacy = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2018, "DE")
-        assert legacy.diesel_costs_in_euro_per_l == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
 
         inspected_count = 0
         for country, entries in database.energy_prices.items():

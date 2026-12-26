@@ -176,31 +176,6 @@ def test_the_near_surface_brine_preset_pins_neither_a_power_nor_a_temperature() 
 
 
 @pytest.mark.base
-def test_the_configured_maintenance_rate_reaches_the_simulated_period() -> None:
-    """Catches the configured annual upkeep never being booked anywhere.
-
-    Every configuration of this component carries a 10 EUR/a maintenance rate, and
-    ``get_cost_opex`` books maintenance through ``Component.calc_maintenance_cost``, which reads
-    ``maintenance_cost_per_simulated_period_in_euro`` off the capital cost data. While
-    ``get_cost_capex`` left both maintenance fields at their zero defaults, that configured rate
-    reached nothing at all: the opex table showed no upkeep for a heat source that has one.
-
-    Over a full simulated year the per-period figure is the annual rate itself; the annual rate
-    is reported unchanged beside it.
-    """
-    config = simple_heat_source.SimpleHeatSourceConfig.preset_constant_thermal_power("HeatSourceConstPower")
-    assert config.maintenance_costs_in_euro_per_year == 10
-
-    capex = simple_heat_source.SimpleHeatSource.get_cost_capex(
-        config=config,
-        simulation_parameters=SimulationParameters.full_year(year=2021, seconds_per_timestep=3600),
-    )
-
-    assert capex.maintenance_costs_in_euro_per_year == 10
-    assert capex.maintenance_cost_per_simulated_period_in_euro == pytest.approx(10.0)
-
-
-@pytest.mark.base
 @pytest.mark.parametrize("pumps", [True, False])
 def test_the_brine_loop_states_its_pumping_flag_and_a_nominal_flow_needs_the_pump(pumps: bool) -> None:
     """Catches a brine loop whose pumping flag is not the configuration's, or a source that runs its own flow unpumped.

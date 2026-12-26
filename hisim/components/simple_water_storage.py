@@ -13,7 +13,7 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
-from hisim.component import CapexCostDataClass, ComponentInput, ComponentOutput, OpexCostDataClass, SingleTimeStepValues
+from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import (
@@ -34,7 +34,6 @@ from hisim.config import (
 )
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -2190,53 +2189,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
                 self.factor_for_water_input_portion,
             ) = self.calculate_mixing_factor_for_water_temperature_outputs()
 
-    @staticmethod
-    def get_cost_capex(
-        config: SimpleHotWaterStorageConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime.
-
-        This legacy capex path prices the buffer as ``THERMAL_ENERGY_STORAGE``, while the
-        lifecycle cost engine's adapter (``hisim/economics/adapter.py``) declares it
-        ``SPACE_HEATING_STORAGE``, a class of its own so the existing-asset register can tell the
-        buffer from the hot-water cylinder (renovisorissues #48). The two classes are priced alike;
-        this path and the report goldens keep the old class so that no golden moves.
-        """
-        kpi_tag = KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING
-        component_type = lt.ComponentType.THERMAL_ENERGY_STORAGE
-        unit = lt.Units.LITER
-        size_of_energy_system = concrete(config.volume_heating_water_storage_in_liter)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for hot water storage."""
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -3324,52 +3276,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
             self.hot_water_mass_flow_rate_from_storage_in_kg_per_second_channel,
             tank_step.hot_water_mass_flow_in_kg_per_second,
         )
-
-    @staticmethod
-    def get_cost_capex(
-        config: SimpleDHWStorageConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime.
-
-        This legacy capex path prices the cylinder as ``THERMAL_ENERGY_STORAGE``, while the
-        lifecycle cost engine's adapter (``hisim/economics/adapter.py``) declares it
-        ``DOMESTIC_HOT_WATER_STORAGE``, a class of its own so the existing-asset register can tell
-        the cylinder from the space-heating buffer (renovisorissues #48). The two classes are priced
-        alike; this path and the report goldens keep the old class so that no golden moves.
-        """
-        kpi_tag = KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER
-        component_type = lt.ComponentType.THERMAL_ENERGY_STORAGE
-        unit = lt.Units.LITER
-        size_of_energy_system = concrete(config.volume_heating_water_storage_in_liter)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for hot water storage."""
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

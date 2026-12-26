@@ -3,7 +3,7 @@
 The only place where `hisim.economics` meets the rest of HiSim. Opt-in via
 `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`, it walks a finished simulation's components, outputs and results
 frame, builds `EvaluationInputs`, merges the setup's `EconomicContext`, evaluates every applicable perspective and
-writes the export set. It decides no economics and never calls the legacy cost methods. `economic_inputs.json` is
+writes the export set. It decides no economics. `economic_inputs.json` is
 written first, so it stays a faithful extract of the simulation.
 
 A run that asked for lifecycle costs fails rather than degrading: an unresolvable subject

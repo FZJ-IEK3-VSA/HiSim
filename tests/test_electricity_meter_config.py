@@ -23,8 +23,8 @@ _OPTIONAL_FIELDS: tuple[str, ...] = (
 def _assert_all_optional_fields_are_none(config: ElectricityMeterConfig) -> None:
     """Assert every Optional cost/emission field on ``config`` is ``None``.
 
-    These are deliberately left unset by the preset because capex and device
-    emissions are computed later in ``get_cost_capex``.
+    These are deliberately left unset by the preset because the cost
+    engine takes a price a configuration does not state from its database.
     """
     for field_name in _OPTIONAL_FIELDS:
         assert getattr(config, field_name) is None, (

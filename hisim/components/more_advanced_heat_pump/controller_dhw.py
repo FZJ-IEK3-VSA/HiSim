@@ -16,7 +16,7 @@ from typing import List, NamedTuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, OpexCostDataClass, SingleTimeStepValues
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
@@ -687,22 +687,6 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         """
         self.publish(stsv=stsv, state=state)
         self.dhw_part_load.publish_held(stsv)
-
-    @staticmethod
-    def get_cost_capex(
-        config: MoreAdvancedHeatPumpHPLibControllerDHWConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self, all_outputs: List, postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:  # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""

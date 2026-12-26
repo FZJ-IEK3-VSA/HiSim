@@ -345,36 +345,6 @@ def test_a_pinned_carrier_survives_a_context_that_names_another() -> None:
     assert resolved.gas_loadtype is lt.LoadTypes.GREEN_HYDROGEN
 
 
-@pytest.mark.base
-def test_the_opex_record_reports_the_gas_the_meter_actually_measured() -> None:
-    """Catches the meter's operational-cost record going back to reporting a constant zero.
-
-    ``get_cost_opex`` computes the metered kilowatt hours into a local and used to hand a
-    configuration field on to the record instead, which nothing ever wrote the running total
-    into -- so the operational-costs table showed ``0.0`` kWh for a meter whose own costs and
-    emissions on the same row were computed from the real sum. The consumption on the record
-    has to be that same sum.
-    """
-    import pandas as pd
-
-    from hisim.components.gas_meter import GasMeter
-
-    meter = GasMeter(
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
-        config=gas_meter.GasMeterConfig.preset_standard("GasMeter").resolve(
-            SizingContext(energy_carrier=lt.LoadTypes.GAS)
-        ),
-    )
-    outputs = [meter.gas_from_grid_channel]
-    # One column per output, in watt hours: 4 000 Wh in every one of the day's 96 steps.
-    results = pd.DataFrame({0: [4_000.0] * 96})
-
-    opex = meter.get_cost_opex(all_outputs=outputs, postprocessing_results=results)
-
-    assert opex.total_consumption_in_kwh == pytest.approx(384.0)
-    assert opex.opex_energy_cost_in_euro > 0.0
-
-
 class MassFlowFixtures:
     """A hydrogen meter fed by a boiler's energy per step in Wh, a CHP's and an electrolyzer's mass flow in kg/s.
 

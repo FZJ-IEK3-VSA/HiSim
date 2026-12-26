@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 
 from hisim import hydronics, loadtypes as lt, simulator as sim
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig, DistrictHeatingController, DistrictHeatingControllerConfig, HeatingMode
 from hisim.config import SizingContext
 from hisim.energy_port import LoopQuantity
@@ -314,7 +313,7 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
 
 
 @pytest.mark.base
-def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
+def test_get_component_kpi_entries_rounds_the_total_heat_once_not_each_part() -> None:
     """Catches district heating summing two rounded parts instead of rounding the total once.
 
     76.531 kWh of space heat and 10.635 kWh of hot water total 87.166 kWh: rounding each part first gave
@@ -338,11 +337,13 @@ def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
     data[output_index(DistrictHeating.ThermalOutputShPower)] = [38000.0, 38531.0]
     data[output_index(DistrictHeating.ThermalOutputDhwPower)] = [10000.0, 635.0]
 
-    opex = district_heating.get_cost_opex(all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data))
+    entries = {
+        entry.name: entry.value
+        for entry in district_heating.get_component_kpi_entries(
+            all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data)
+        )
+    }
 
-    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
-    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
-    assert opex.total_consumption_in_kwh == pytest.approx(87.2)
-    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
-    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.district_heating_footprint_in_kg_per_kwh)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.district_heating_costs_in_euro_per_kwh)
+    assert entries["Energy consumption for space heating"] == pytest.approx(76.5)
+    assert entries["Energy consumption for domestic hot water"] == pytest.approx(10.6)
+    assert entries["Total energy consumption"] == pytest.approx(87.2)

@@ -608,7 +608,7 @@ class ComponentType(str, enum.Enum):
     # existing-asset register matches by asset class: the space-heating buffer goes with the heat
     # generator, the domestic-hot-water cylinder with the hot-water supply, and a measure that
     # replaces one must not look like it replaced the other. THERMAL_ENERGY_STORAGE stays for
-    # the legacy CAPEX path and for any vessel that is neither.
+    # any vessel that is neither.
     SPACE_HEATING_STORAGE = "SpaceHeatingStorage"
     DOMESTIC_HOT_WATER_STORAGE = "DomesticHotWaterStorage"
     HEATERS: ClassVar = [HEAT_PUMP, GAS_HEATER]

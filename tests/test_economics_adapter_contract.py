@@ -103,7 +103,7 @@ class AdapterContractScan:
         # it, but the sweep resolves the whole configuration, so the field needs a value.
         "GasMeterConfig.gas_loadtype": LoadTypes.GAS,
         # What a fuel meter copies from a conventional oil boiler beside it: the carrier and the
-        # two constants its legacy OPEX report converts kilowatt hours with. The extractor reads
+        # heating value and density of the fuel. The extractor reads
         # none of them, but the sweep resolves the whole configuration.
         "FuelMeterConfig.fuel_loadtype": LoadTypes.OIL,
         "FuelMeterConfig.heating_value_of_fuel_in_kwh_per_liter": 9.821666666666667,

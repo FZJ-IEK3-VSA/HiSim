@@ -420,21 +420,25 @@ class StagedResult:
             return self.stage_by_entry[position]
         return None
 
+    def stage_starts_within_horizon(self, index: int) -> bool:
+        """Return whether stage `index` starts within the observation period (`from_year <= T`)."""
+        return index >= len(self.stages) or self.stages[index].from_year <= self.plan.parameters.observation_period_in_years
+
     def stage_of_subject(self, subject: str) -> Optional[int]:
-        """Return the index of the last stage that paid for one cost subject, or None when none did.
+        """Return the index of the last stage within the horizon that paid for one cost subject, or None when none did.
 
         The document stamps this on every `by_subject` row; a baseline subject never re-bought (a boiler kept
-        throughout) belongs to no stage.
+        throughout) belongs to no stage, and a stage starting after the horizon pays for nothing.
 
         Args:
             subject: The timeline subject name.
 
         Returns:
-            The index of the last stage that charged the subject, or None.
+            The index of the last stage within the horizon that charged the subject, or None.
         """
         found: Optional[int] = None
         for index, charged in enumerate(self.charged_subjects_by_stage):
-            if subject in charged:
+            if self.stage_starts_within_horizon(index) and subject in charged:
                 found = index
         return found
 
@@ -474,7 +478,7 @@ class StagedResult:
         if charged is not None:
             return charged
         for index in range(len(self.stages) - 1, -1, -1):
-            if any(facts.subject == subject for facts in self.stages[index].inputs.cost_facts):
+            if self.stage_starts_within_horizon(index) and any(facts.subject == subject for facts in self.stages[index].inputs.cost_facts):
                 return index
         return None
 
@@ -547,9 +551,9 @@ class StagedResult:
         stage = self.stage_of_subject(subject)
         if stage is not None and subject in self.lives_by_stage[stage]:
             return self.lives_by_stage[stage][subject]
-        for lives in reversed(self.lives_by_stage):
-            if subject in lives:
-                return lives[subject]
+        for index in range(len(self.lives_by_stage) - 1, -1, -1):
+            if self.stage_starts_within_horizon(index) and subject in self.lives_by_stage[index]:
+                return self.lives_by_stage[index][subject]
         return None
 
 
@@ -2214,10 +2218,8 @@ class StagedEvaluator:
         # physical context comes from the state the house is in then.
         year_one = per_stage[active[1]] if horizon >= 1 else per_stage[0]
         last = per_stage[active[horizon]]
-        facts_by_subject = {}
-        for stage in stages:
-            for subject_facts in stage.inputs.cost_facts:
-                facts_by_subject[subject_facts.subject] = subject_facts.facts
+        in_period = [(stage, result) for stage, result in zip(stages, per_stage, strict=True) if stage.from_year <= horizon]
+        facts_by_subject = {item.subject: item.facts for stage, _ in in_period for item in stage.inputs.cost_facts}
         co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
         aggregation = aggregate_timeline(
@@ -2228,9 +2230,7 @@ class StagedEvaluator:
             parameters=parameters,
             annual_heat_demand_in_kwh=equivalent_heat,
         )
-        anyway_credits: Dict[str, AnywayCredit] = {}
-        for result in per_stage:
-            anyway_credits.update(result.anyway_credits)
+        anyway_credits: Dict[str, AnywayCredit] = {key: value for _, result in in_period for key, value in result.anyway_credits.items()}
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=per_stage[0].parameters,
@@ -2246,14 +2246,12 @@ class StagedEvaluator:
             levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
             timeline=timeline,
             lifecycle_co2_result=co2,
-            subsidy_decisions=[decision for result in per_stage for decision in result.subsidy_decisions],
-            # Each stage writes off what *it* tears out, and an asset an earlier stage removed is
-            # no longer in the later stages' registers (see `_staged_inputs`), so summing counts
-            # every written-off book value exactly once.
-            sunk_cost_written_off_in_euro=UncertainValue.sum(
-                result.sunk_cost_written_off_in_euro for result in per_stage
-            ),
-            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids(per_stage),
+            subsidy_decisions=[decision for _, result in in_period for decision in result.subsidy_decisions],
+            # Each stage starting within the observation period writes off what *it* tears out,
+            # and an asset an earlier stage removed is no longer in the later stages' registers
+            # (see `_staged_inputs`), so summing counts every written-off book value exactly once.
+            sunk_cost_written_off_in_euro=UncertainValue.sum(result.sunk_cost_written_off_in_euro for _, result in in_period),
+            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids([result for _, result in in_period]),
             delivered_heat_provenance_ids=PlanSideFigures.delivered_heat_ids(per_stage, active, horizon) if equivalent_heat else [],
             ledger=ledger,
             source_resolver=per_stage[0].source_resolver,

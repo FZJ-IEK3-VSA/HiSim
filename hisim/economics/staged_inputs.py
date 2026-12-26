@@ -65,12 +65,17 @@ class PlanAttribution:
     def decisions(result: StagedResult, evaluation: LifecycleCostResult, staged: bool) -> List[Tuple[Optional[int], SubsidyDecision]]:
         """Return every subsidy decision of an evaluation, with the stage that made it.
 
-        The plan's decisions are its stages' decisions in stage order, so they are read stage by stage. The reference's
-        decisions carry no stage.
+        The plan's decisions are those of the stages starting within the observation period, in stage order. The
+        reference's decisions carry no stage.
         """
         if not staged:
             return [(None, decision) for decision in evaluation.subsidy_decisions]
-        return [(index, decision) for index, stage_result in enumerate(result.per_stage) for decision in stage_result.subsidy_decisions]
+        return [
+            (index, decision)
+            for index, stage_result in enumerate(result.per_stage)
+            if result.stage_starts_within_horizon(index)
+            for decision in stage_result.subsidy_decisions
+        ]
 
 
 class InputListError(ValueError):

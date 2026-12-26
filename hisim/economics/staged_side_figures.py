@@ -117,11 +117,13 @@ class PlanSideFigures:
             by_year.append(series[year] if year < len(series) else 0.0)
         by_carrier: Dict[str, float] = {}
         operational_ids: Dict[str, Tuple[int, ...]] = {}
+        factors: Dict[str, float] = {}
         for index, result in enumerate(per_stage):
             years_active = sum(1 for year in range(1, horizon + 1) if active[year] == index)
             if years_active == 0 or horizon == 0:
                 continue
             co2 = result.lifecycle_co2_result
+            factors.update(co2.emission_factor_by_carrier_in_kg_per_kwh)
             for carrier, mass in co2.operational_co2_by_carrier_in_kg.items():
                 by_carrier[carrier] = by_carrier.get(carrier, 0.0) + mass * years_active / horizon
                 operational_ids[carrier] = ProvenanceLedger.union_of_ids(
@@ -129,10 +131,8 @@ class PlanSideFigures:
                 )
         embodied_by_subject: Dict[str, float] = {}
         embodied_ids: Dict[str, Tuple[int, ...]] = {}
-        factors: Dict[str, float] = {}
         for index, result in enumerate(per_stage):
             co2 = result.lifecycle_co2_result
-            factors.update(co2.emission_factor_by_carrier_in_kg_per_kwh)
             counts = cls.installations(result, index, from_years[index], charged_by_stage[index], years.installed)
             for subject, count in counts.items():
                 if count == 0:

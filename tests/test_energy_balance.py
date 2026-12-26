@@ -1679,7 +1679,7 @@ def test_links_are_coloured_by_carrier_and_every_carrier_has_a_colour() -> None:
 
 
 @pytest.mark.base
-def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path) -> None:
+def test_the_report_pins_its_schema_and_every_loop_statistic_key(tmp_path: Path) -> None:
     """A hand-built loop reports all thirteen keys, the weighted numbers and the hours above its 35 °C limit.
 
     Two flowing steps lie above the limit and one below it, so a reversed comparison would report 0.25 h, not 0.5 h.

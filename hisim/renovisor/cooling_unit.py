@@ -320,11 +320,12 @@ class CoolingUnit:
         nominal = cls.nominal_point(options)
         refused = []
         for place, point in enumerate(points):
-            if point is nominal and 0 < point[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
+            gives_the_size = point is nominal
+            if gives_the_size and 0 < point[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
                 refused.append((f"[{place}].{cls.CAPACITY}", cls.TOO_SMALL))
             if not BoundsTable.COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS.holds(point[cls.OUTDOOR_TEMPERATURE]):
                 continue
             rated = cls.rated_efficiency(point)
-            if rated < cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO or (point is nominal and rated > cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO):
+            if rated < cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO or (gives_the_size and rated > cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO):
                 refused.append((f"[{place}].{cls.EFFICIENCY}", cls.IMPOSSIBLE))
         return refused

@@ -8,16 +8,10 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt, log, utils
-from hisim.components.air_conditioner import (
-    AirConditioner,
-    AirConditionerConfig,
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerRatingPoint,
-    RatingCurve,
-)
-from hisim.config import ComponentID
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
+from hisim.config import ComponentID, SizingContext
 from hisim.economics.adapter import FactsExtractors
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, SplitUnitSize, SplitUnitSizes
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 
@@ -26,12 +20,14 @@ class Units:
 
     @staticmethod
     def with_points(**fields: Any) -> AirConditionerConfig:
-        """Return a 2 kW unit with an EER of 3.75 at 35 °C and a minimum share of 0.65, with the given fields replaced."""
+        """Return a 2 kW unit with an EER of 3.75 at 35 °C at every power and a minimum share of 0.65, with the given fields replaced."""
         return AirConditionerConfig(
             **{
                 "component_id": ComponentID(name="AirConditioner"),
                 "cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 3.75)],
                 "minimum_power_share": 0.65,
+                "cooling_efficiency_ratio_at_minimum_power": 1.0,
+                "heating_efficiency_ratio_at_minimum_power": 1.0,
                 **fields,
             }
         )
@@ -73,10 +69,63 @@ def test_a_value_is_interpolated_between_its_points_and_constant_beyond(outdoor_
 def test_a_curve_reads_the_capacity_and_the_quality_grade_of_its_points() -> None:
     """Halfway between two points both lie halfway, and a direction without points has a capacity of 0 W."""
     points = [AirConditionerRatingPoint(23.0, 4200.0, 5.0), AirConditionerRatingPoint(35.0, 3500.0, 4.0)]
-    curve = RatingCurve.through(points, [0.4, 0.5])
-    assert [curve.quality_grade_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([0.4, 0.45, 0.5])
+    curve = RatingCurve.through(points, [0.4, 0.5], minimum_power_share=0.5, efficiency_ratio_at_minimum_power=1.4)
+    assert [curve.quality_grade_at(outdoor, 1.0) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([0.4, 0.45, 0.5])
     assert [curve.capacity_in_watt_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([4200.0, 3850.0, 3500.0])
-    assert RatingCurve.through([], []).capacity_in_watt_at(20.0) == 0.0
+    without_points = RatingCurve.through([], [], minimum_power_share=0.5, efficiency_ratio_at_minimum_power=1.4)
+    assert without_points.capacity_in_watt_at(20.0) == 0.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("power_share", "expected"), [(1.0, 1.0), (0.75, 1.2), (0.5, 1.4), (0.2, 1.4)])
+def test_the_efficiency_rises_in_a_straight_line_to_the_minimum_power(power_share: float, expected: float) -> None:
+    """A minimum share of 0.5 with a ratio of 1.4. Below it the unit runs at the minimum for a part of the time, so nothing changes."""
+    assert RatingCurve.part_load_factor(power_share, 0.5, 1.4) == pytest.approx(expected)
+    assert RatingCurve.part_load_factor(power_share, 1.0, 1.4) == 1.0  # a unit that cannot modulate
+
+
+@pytest.mark.base
+def test_a_point_measured_at_part_load_holds_at_its_own_power() -> None:
+    """A grade of 0.6 at half power is 0.6 there and 0.6 / 1.4 at full power; a grade never passes that of a loss-free cycle.
+
+    Catches the efficiency of a data sheet at part load being used at full power.
+    """
+    curve = RatingCurve.through([AirConditionerRatingPoint(25.0, 2500.0, 8.0, 0.5)], [0.6], minimum_power_share=0.5, efficiency_ratio_at_minimum_power=1.4)
+    assert [curve.quality_grade_at(25.0, share) for share in (0.5, 1.0)] == pytest.approx([0.6, 0.6 / 1.4])
+    steep = RatingCurve.through([AirConditionerRatingPoint(25.0, 2500.0, 8.0)], [0.6], minimum_power_share=0.5, efficiency_ratio_at_minimum_power=1.9)
+    assert steep.quality_grade_at(25.0, 0.5) == 1.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
+def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
+    """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""
+    config = AirConditionerConfig(
+        ComponentID("AirConditioner"),
+        cooling_points=[
+            AirConditionerRatingPoint(
+                35.0, size.nominal_cooling_power_in_watt, size.nominal_cooling_power_in_watt / size.nominal_electrical_power_for_cooling_in_watt
+            )
+        ],
+        heating_points=[
+            AirConditionerRatingPoint(
+                7.0, size.nominal_heating_power_in_watt, size.nominal_heating_power_in_watt / size.nominal_electrical_power_for_heating_in_watt
+            )
+        ],
+    ).resolve(SizingContext())
+    share = size.minimum_power_share
+    cooling = [Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-signal) for signal in (1.0, share)]
+    assert [values[AirConditioner.ElectricalPowerConsumption] for values in cooling] == pytest.approx(
+        [size.nominal_electrical_power_for_cooling_in_watt, size.minimum_electrical_power_for_cooling_in_watt]
+    )
+    # the smallest share is that of cooling, so only the efficiency can be compared while heating
+    heating = [Units.step(config, TemperatureOutside=7.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=signal) for signal in (1.0, share)]
+    assert [values[AirConditioner.Efficiency] for values in heating] == pytest.approx(
+        [
+            size.nominal_heating_power_in_watt / size.nominal_electrical_power_for_heating_in_watt,
+            size.minimum_heating_power_in_watt / size.minimum_electrical_power_for_heating_in_watt,
+        ]
+    )
 
 
 @pytest.mark.base
@@ -96,11 +145,35 @@ def test_the_unit_that_only_cools_matches_the_data_sheet_it_is_taken_from() -> N
     Source: Daikin Europe, "FTXP-N + RXP-N Product flyer" ECPEN23-046 (01/2023), FTXP20N + RXP20N: 2.00 kW nominal cooling
     capacity, 0.530 kW nominal cooling power input. Catches a changed point, approach or law that no longer gives the unit.
     """
-    config = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
+    config = AirConditionerConfig.preset_cooling_only_split("AirConditioner").resolve(SizingContext())
     assert (config.evaporator_approach_in_kelvin, config.condenser_approach_in_kelvin, config.minimal_refrigerant_lift_in_kelvin) == (12.0, 10.0, 10.0)
     values = Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-1.0)
     assert values[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(2000.0)
     assert values[AirConditioner.ElectricalPowerConsumption] == pytest.approx(530.0, rel=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("cooling_points", "expected"),
+    [
+        ([AirConditionerRatingPoint(35.0, 2000.0, 3.75)], 1300.0 / 2000.0),
+        ([AirConditionerRatingPoint(35.0, 3500.0, 3.27)], 1300.0 / 3500.0),
+        # the size is the capacity nearest 35 °C, not the greatest one
+        ([AirConditionerRatingPoint(25.0, 5000.0, 5.0), AirConditionerRatingPoint(35.0, 3500.0, 3.27)], 1300.0 / 3500.0),
+    ],
+)
+def test_the_smallest_power_follows_from_the_size_when_none_is_stated(cooling_points: List[AirConditionerRatingPoint], expected: float) -> None:
+    """A configuration with cooling points only, and the preset with other points, both take the share of a unit of that size.
+
+    Catches a 3.5 kW unit that keeps the 65 % of the preset's 2 kW unit. A stated share stays.
+    """
+    configs = [
+        AirConditionerConfig(ComponentID("AirConditioner"), cooling_points=cooling_points),
+        dataclasses.replace(AirConditionerConfig.preset_cooling_only_split("AirConditioner"), cooling_points=cooling_points),
+    ]
+    assert [config.resolve(SizingContext()).minimum_power_share for config in configs] == [pytest.approx(expected)] * 2
+    stated = AirConditionerConfig(ComponentID("AirConditioner"), cooling_points=cooling_points, minimum_power_share=0.5)
+    assert stated.resolve(SizingContext()).minimum_power_share == 0.5
 
 
 @pytest.mark.base
@@ -151,14 +224,22 @@ def test_more_than_full_power_is_refused(signal: float) -> None:
 @pytest.mark.parametrize("signal", [-0.65, 0.65])
 @pytest.mark.parametrize("ratio", [0.4, 1.0])
 def test_heat_and_electricity_follow_the_power_share_and_the_part_of_the_step(signal: float, ratio: float) -> None:
-    """The heat is the capacity times share and ratio, and the efficiency stays that of full power."""
-    config = AirConditionerConfig.for_device("AirConditioner", "Daikin", "FTXZ35N/RXZ35N")
+    """The heat is the capacity times share and ratio; the part of the step does not change the efficiency, the share does.
+
+    At 0.65 of its power a unit with a minimum share of 0.3 and a ratio of 1.4 is 1.2 times as efficient as at full power.
+    """
+    config = dataclasses.replace(
+        AirConditionerConfig.for_device("AirConditioner", "Daikin", "FTXZ35N/RXZ35N"),
+        minimum_power_share=0.3,
+        cooling_efficiency_ratio_at_minimum_power=1.4,
+        heating_efficiency_ratio_at_minimum_power=1.4,
+    )
     conditions = {"TemperatureOutside": 10.0, "TemperatureIndoorAir": 24.0}
     full = Units.step(config, ModulatingPowerSignal=signal / abs(signal), **conditions)
     part = Units.step(config, ModulatingPowerSignal=signal, RequestedPartLoadRatio=ratio, **conditions)
-    for name in (AirConditioner.ThermalPowerDelivered, AirConditioner.ElectricalPowerConsumption):
-        assert part[name] == pytest.approx(full[name] * 0.65 * ratio)
-    assert part[AirConditioner.Efficiency] == full[AirConditioner.Efficiency]
+    assert part[AirConditioner.ThermalPowerDelivered] == pytest.approx(full[AirConditioner.ThermalPowerDelivered] * 0.65 * ratio)
+    assert part[AirConditioner.ElectricalPowerConsumption] == pytest.approx(full[AirConditioner.ElectricalPowerConsumption] * 0.65 * ratio / 1.2)
+    assert part[AirConditioner.Efficiency] == pytest.approx(1.2 * full[AirConditioner.Efficiency])
     assert part[AirConditioner.ActualPartLoadRatio] == ratio
 
 
@@ -196,7 +277,7 @@ def test_a_unit_without_heating_points_cannot_heat() -> None:
 )
 def test_a_unit_without_a_stated_minimum_takes_that_of_the_nearest_size(nominal_cooling_power_in_watt: float, expected: float) -> None:
     """Between two sizes equally near the smaller counts, and beyond the table its ends."""
-    assert AirConditionerConfig.minimum_power_share_of_size(nominal_cooling_power_in_watt) == pytest.approx(expected)
+    assert SplitUnitSizes.nearest_to(nominal_cooling_power_in_watt).minimum_power_share == pytest.approx(expected)
 
 
 @pytest.mark.base
@@ -207,6 +288,10 @@ def test_a_unit_without_a_stated_minimum_takes_that_of_the_nearest_size(nominal_
         ({"minimum_power_share": 0.0}, "minimum power share"),
         ({"minimum_power_share": 1.1}, "minimum power share"),
         ({"minimum_power_share": float("nan")}, "minimum power share"),
+        ({"cooling_efficiency_ratio_at_minimum_power": 0.0}, "cooling efficiency ratio"),
+        ({"heating_efficiency_ratio_at_minimum_power": float("nan")}, "heating efficiency ratio"),
+        ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 3.0, 1.1)]}, "power share of a cooling point"),
+        ({"heating_points": [AirConditionerRatingPoint(7.0, 2000.0, 3.0, 0.0)]}, "power share of a heating point"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 3.0), AirConditionerRatingPoint(30.0, 2100.0, 3.5)]}, "rising order"),
         ({"heating_points": [AirConditionerRatingPoint(float("nan"), 2000.0, 3.0)]}, "finite outdoor temperatures"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 0.0, 3.0)]}, "finite and positive"),

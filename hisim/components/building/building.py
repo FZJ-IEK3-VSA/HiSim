@@ -18,6 +18,7 @@ from hisim.components.building.config import BuildingConfig
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.building.rc_network import BuildingRcNetwork
+from hisim.components.building.state import BuildingState
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
@@ -83,57 +84,6 @@ class HeatingSeasonComfort(NamedTuple):
     minimal_air_temperature_in_celsius: Optional[float]
     #: The 5th percentile of the air temperature over the heating-season steps, in °C; None without such a step.
     fifth_percentile_air_temperature_in_celsius: Optional[float]
-
-
-class BuildingState:
-    """BuildingState class."""
-
-    def __init__(
-        self,
-        *,
-        thermal_mass_temperature_in_celsius: float,
-        thermal_capacitance_in_joule_per_kelvin: float,
-        indoor_air_temperature_in_celsius: float,
-        windows_are_open: bool = False,
-    ) -> None:
-        """Construct all the neccessary attributes for the BuildingState object.
-
-        The two temperatures and the windows are the values the state carries from one step into the next. At the start
-        of a step they are the values the previous step ended at (on the first step the configured initial temperature
-        and shut windows); ``Building.i_simulate`` replaces them with this step's values, which the next step then
-        starts from.
-
-        Args:
-            thermal_mass_temperature_in_celsius: The thermal mass temperature the state carries into the next step,
-                in °C.
-            thermal_capacitance_in_joule_per_kelvin: The thermal mass's heat capacity, in J/K.
-            indoor_air_temperature_in_celsius: The indoor air temperature the state carries into the next step, in °C.
-            windows_are_open: Whether the occupants leave the windows open into the next step.
-        """
-        # this is labeled as t_m in the paper [1] (** Check header)
-        self.thermal_mass_temperature_in_celsius: float = thermal_mass_temperature_in_celsius
-        self.indoor_air_temperature_in_celsius: float = indoor_air_temperature_in_celsius
-        self.windows_are_open: bool = windows_are_open
-
-        # this is labeled as c_m in the paper [1] (** Check header)
-        self.thermal_capacitance_in_joule_per_kelvin: float = thermal_capacitance_in_joule_per_kelvin
-
-    def calc_stored_thermal_power_in_watt(
-        self,
-    ) -> float:
-        """Calculate the thermal power stored by the thermal mass per second."""
-        return (self.thermal_mass_temperature_in_celsius * self.thermal_capacitance_in_joule_per_kelvin) / 3600
-
-    def self_copy(
-        self,
-    ) -> "BuildingState":
-        """Copy the Building State."""
-        return BuildingState(
-            thermal_mass_temperature_in_celsius=self.thermal_mass_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.thermal_capacitance_in_joule_per_kelvin,
-            indoor_air_temperature_in_celsius=self.indoor_air_temperature_in_celsius,
-            windows_are_open=self.windows_are_open,
-        )
 
 
 class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, BuildingAirConditionerPorts):
@@ -700,7 +650,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
-        self.add_air_conditioner_outputs()
 
         # =================================================================================================================================
         # Add and get default connections
@@ -1053,7 +1002,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
         air_temperature_with_shut_windows_in_celsius = step_result[2]
-        air_temperature_with_open_windows_in_celsius: Optional[float] = None  # None in a step without airing
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1065,7 +1013,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         # The decision reads the state the step starts from and signals, never this pass's heat flows, so no device flips it
         # by reacting to the room. The share follows this pass's heat flows; it is continuous in them, so the passes settle.
-        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
+        aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(
+            is_heating_season, self.state.heated_up_to_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
+        )
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
             a_device_may_cool=not is_heating_season and (self.has_air_conditioner() or self.buildingconfig.heating_device_also_cools),
@@ -1244,12 +1194,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
-        )
-        self.publish_what_the_air_does_without_air_conditioner(
-            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
-            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
-            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
-            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================

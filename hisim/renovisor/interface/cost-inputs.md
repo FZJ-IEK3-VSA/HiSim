@@ -653,7 +653,9 @@ HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_sys
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
 `white_appliances`, `temperature_control_system`,
 `other_electricity_generation`, `external_foundation_insulation`.
-`optimize_behaviour_for_self_consumption_of_pv` is simulated in a house with a heat pump only. For three the options decide: `roof_covering` changes it with
+`optimize_behaviour_for_self_consumption_of_pv` is simulated in a house with a heat pump only, and
+`temperature_control_system` only as an `energy_management_system` in a house with a heat pump and
+photovoltaics, where the flag does not name it. For three the options decide: `roof_covering` changes it with
 reflective paint, `air_conditioners` is not simulated as an evaporative cooler, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.

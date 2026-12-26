@@ -15,7 +15,7 @@ import ast
 import dataclasses
 import inspect
 import math
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Type
 
 import pytest
 from dataclasses_json.undefined import UndefinedParameterError
@@ -32,7 +32,6 @@ from hisim.components.building.description import (
     ElementOrigin,
     Range,
     Ranges,
-    check_and_store_azimuth,
     checking_written_values,
     refuse_written_values_of_the_wrong_type,
     require_a_number,
@@ -273,55 +272,32 @@ def test_a_window_number_outside_its_range_is_refused(field_name: str, value: fl
 
 
 @pytest.mark.base
-def test_a_horizontal_window_has_no_azimuth() -> None:
-    """Fails if a horizontal window is refused without an azimuth, or accepted with one."""
-    horizontal = dataclasses.replace(SOUTH_WINDOW, tilt_angle_in_degrees=0.0, azimuth_angle_in_degrees=None)
-    assert horizontal.azimuth_angle_in_degrees is None
-    with pytest.raises(ValueError, match=r"WindowDescription\.azimuth_angle_in_degrees must be None for a horizontal window"):
-        dataclasses.replace(SOUTH_WINDOW, tilt_angle_in_degrees=0.0, azimuth_angle_in_degrees=180.0)
-
-
-@pytest.mark.base
-def test_a_tilted_window_needs_an_azimuth() -> None:
-    """Fails if a tilted window passes without an azimuth."""
-    with pytest.raises(TypeError, match=r"WindowDescription\.azimuth_angle_in_degrees must be a number, not None"):
-        dataclasses.replace(SOUTH_WINDOW, azimuth_angle_in_degrees=None)
-
-
-@dataclasses.dataclass(frozen=True)
-class Owner:
-    """A plane with the two fields the azimuth's check reads."""
-
-    #: The tilt against the horizontal, in degrees.
-    tilt_angle_in_degrees: float
-    #: The azimuth as a test states it.
-    azimuth_angle_in_degrees: Any
-
-
-@pytest.mark.base
+@pytest.mark.parametrize("plane", [SOUTH_WINDOW, SOUTH_WALL])
 @pytest.mark.parametrize(("tilt", "azimuth"), [(0.0, None), (0, None), (45.0, 0.0), (90.0, 359.9), (1e-9, 180)])
-def test_an_azimuth_stated_exactly_when_tilted_passes(tilt: float, azimuth: Any) -> None:
+def test_an_azimuth_stated_exactly_when_tilted_passes(plane: Any, tilt: float, azimuth: Any) -> None:
     """Fails if a horizontal plane without an azimuth, or a tilted one with an azimuth in range, is refused or not stored as a float."""
-    owner = Owner(tilt, azimuth)
-    check_and_store_azimuth(owner, "plane")
-    assert owner.azimuth_angle_in_degrees == azimuth
-    assert azimuth is None or isinstance(owner.azimuth_angle_in_degrees, float)
+    turned = dataclasses.replace(plane, tilt_angle_in_degrees=tilt, azimuth_angle_in_degrees=azimuth)
+    assert turned.azimuth_angle_in_degrees == azimuth
+    assert azimuth is None or isinstance(turned.azimuth_angle_in_degrees, float)
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(("plane", "kind"), [(SOUTH_WINDOW, "window"), (SOUTH_WALL, "surface")])
 @pytest.mark.parametrize(
     ("tilt", "azimuth", "error", "text"),
     [
-        (0.0, 180.0, ValueError, r"^Owner\.azimuth_angle_in_degrees must be None for a horizontal plane \(tilt 0\), not 180\.0$"),
-        (90.0, None, TypeError, r"^Owner\.azimuth_angle_in_degrees must be a number, not None"),
-        (90.0, 360.0, ValueError, r"^Owner\.azimuth_angle_in_degrees must be in \[0, 360\), not 360\.0$"),
-        (90.0, math.nan, ValueError, r"^Owner\.azimuth_angle_in_degrees must be a finite number"),
+        (0.0, 180.0, ValueError, r"must be None for a horizontal {kind} \(tilt 0\), not 180\.0$"),
+        (90.0, None, TypeError, r"must be a number, not None"),
+        (90.0, 360.0, ValueError, r"must be in \[0, 360\), not 360\.0$"),
+        (90.0, math.nan, ValueError, r"must be a finite number"),
     ],
 )
-def test_an_azimuth_on_a_horizontal_plane_or_none_on_a_tilted_one_is_refused(tilt: float, azimuth: Any, error: type, text: str) -> None:
+def test_an_azimuth_on_a_horizontal_plane_or_none_on_a_tilted_one_is_refused(
+    plane: Any, kind: str, tilt: float, azimuth: Any, error: Type[Exception], text: str
+) -> None:
     """Fails if a horizontal plane passes with an azimuth, or a tilted one without a finite azimuth in [0, 360)."""
-    with pytest.raises(error, match=text):
-        check_and_store_azimuth(Owner(tilt, azimuth), "plane")
+    with pytest.raises(error, match=rf"^{type(plane).__name__}\.azimuth_angle_in_degrees {text.replace('{kind}', kind)}"):
+        dataclasses.replace(plane, tilt_angle_in_degrees=tilt, azimuth_angle_in_degrees=azimuth)
 
 
 @pytest.mark.base
@@ -360,17 +336,6 @@ def test_a_surface_absorptance_that_is_no_number_is_refused(value: Any) -> None:
 def test_a_surface_states_its_absorptance_or_none(absorptance: Any) -> None:
     """Fails if a surface is refused with no absorptance of its own or with one in [0, 1] (D13)."""
     assert dataclasses.replace(SOUTH_WALL, solar_absorptance=absorptance).solar_absorptance == absorptance
-
-
-@pytest.mark.base
-def test_a_horizontal_surface_has_no_azimuth_and_a_tilted_one_needs_one() -> None:
-    """Fails if a flat roof is refused without an azimuth or accepted with one, or a wall passes without one."""
-    flat_roof = dataclasses.replace(SOUTH_WALL, tilt_angle_in_degrees=0.0, azimuth_angle_in_degrees=None)
-    assert flat_roof.azimuth_angle_in_degrees is None
-    with pytest.raises(ValueError, match=r"SkyFacingSurfaceDescription\.azimuth_angle_in_degrees must be None for a horizontal surface"):
-        dataclasses.replace(SOUTH_WALL, tilt_angle_in_degrees=0.0)
-    with pytest.raises(TypeError, match=r"SkyFacingSurfaceDescription\.azimuth_angle_in_degrees must be a number, not None"):
-        dataclasses.replace(SOUTH_WALL, azimuth_angle_in_degrees=None)
 
 
 @pytest.mark.base

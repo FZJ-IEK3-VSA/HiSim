@@ -17,7 +17,7 @@ declares. Reading a description from a dictionary (``from_dict``) checks the wri
 import math
 from dataclasses import dataclass, fields, is_dataclass
 from types import MappingProxyType
-from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
+from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, Union, get_args, get_origin, get_type_hints
 
 from dataclasses_json import Undefined, dataclass_json
 
@@ -113,15 +113,14 @@ def check_and_store_as_float(description: object, field_name: str, allowed: Rang
     object.__setattr__(description, field_name, float(value))
 
 
-def check_and_store_azimuth(description: object, plane: str) -> None:
+def check_and_store_azimuth(description: Union["WindowDescription", "SkyFacingSurfaceDescription"], plane: str) -> None:
     """Refuse an azimuth on a horizontal plane and none on a tilted one, and store a stated azimuth as a ``float``.
 
     For example, a ``WindowDescription`` with the tilt 0 and the azimuth 180 raises a ``ValueError`` that names
     ``WindowDescription.azimuth_angle_in_degrees`` and "a horizontal window (tilt 0)".
 
     Args:
-        description: The frozen description whose ``__post_init__`` calls this after it checked the tilt; it has the
-            fields ``tilt_angle_in_degrees`` and ``azimuth_angle_in_degrees``.
+        description: The frozen window or surface whose ``__post_init__`` calls this after it checked the tilt.
         plane: What the plane is, for the message: "window" or "surface".
 
     Raises:
@@ -129,13 +128,12 @@ def check_and_store_azimuth(description: object, plane: str) -> None:
         ValueError: If a horizontal plane states an azimuth, or a tilted plane's azimuth is not finite or outside
             ``Ranges.AZIMUTH_IN_DEGREES``.
     """
-    azimuth_angle_in_degrees = getattr(description, "azimuth_angle_in_degrees")
-    if getattr(description, "tilt_angle_in_degrees") != 0:
+    if description.tilt_angle_in_degrees != 0:
         check_and_store_as_float(description, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
-    elif azimuth_angle_in_degrees is not None:
+    elif description.azimuth_angle_in_degrees is not None:
         raise ValueError(
             f"{type(description).__name__}.azimuth_angle_in_degrees must be None for a horizontal {plane} (tilt 0), "
-            f"not {azimuth_angle_in_degrees!r}"
+            f"not {description.azimuth_angle_in_degrees!r}"
         )
 
 

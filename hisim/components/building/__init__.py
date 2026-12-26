@@ -71,13 +71,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 if TYPE_CHECKING:
     from hisim.components.building.building import Building, BuildingState
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.building.description import (
-        BuildingDescription,
-        ElementDescription,
-        OpaqueElementDescription,
-        SkyFacingSurfaceDescription,
-        WindowDescription,
-    )
+    from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
     from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
     from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window

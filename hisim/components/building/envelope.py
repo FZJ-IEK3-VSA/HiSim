@@ -19,14 +19,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar, Iterable, Mapping
 
-from hisim.components.building.description import (
-    ElementDescription,
-    Range,
-    Ranges,
-    SkyFacingSurfaceDescription,
-    WindowDescription,
-    require_a_number_in_range,
-)
+from hisim.components.building.description import ElementDescription, Range, Ranges, SkyFacingSurfaceDescription, WindowDescription, require_a_number_in_range
 from hisim.components.building.summation import left_associated_float_sum
 
 

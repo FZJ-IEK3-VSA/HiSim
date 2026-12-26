@@ -15,13 +15,7 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
-from hisim.components.building.description import (
-    BuildingDescription,
-    ElementDescription,
-    OpaqueElementDescription,
-    SkyFacingSurfaceDescription,
-    WindowDescription,
-)
+from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError

@@ -1,0 +1,71 @@
+schema_version: 6
+name: simple_air_conditioner_household_building_sizer
+setup_kind: residential
+description: Simple air-conditioner household building-sizer system setup.
+components:
+  Building:
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+    inputs:
+    - Weather
+    - RoomThermostat
+    - Household
+    - HeatingCurveController
+    - AirConditioner
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_PREDEFINED_PROFILE
+  Weather:
+    class: hisim.components.weather.Weather
+    config:
+      location: Aachen
+      source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
+      data_source: DWD_TRY
+      heating_reference_temperature_in_celsius: -7.0
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    config:
+      set_cooling_temperature_in_celsius: 24.0
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+    - Weather
+    - RoomThermostat
+  ElectricityMeter:
+    class: hisim.components.electricity_meter.ElectricityMeter
+    preset: standard
+    inputs:
+    - from: Household.ElectricalPowerConsumption
+      tags:
+      - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+      weight: 999
+    - from: AirConditioner.ElectricalPowerConsumption
+      tags:
+      - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+      weight: 999
+  AirConditioner:
+    class: hisim.components.air_conditioner.AirConditioner
+    config:
+      cooling_points:
+      - outdoor_temperature_in_celsius: 35.0
+        capacity_in_watt: 2000.0
+        efficiency: 3.75
+      minimum_power_share: 0.35
+    inputs:
+    - AirConditionerController
+    - Weather
+    - Building
+  AirConditionerController:
+    class: hisim.components.air_conditioner.AirConditionerController
+    preset: standard
+    inputs:
+    - RoomThermostat
+    - HeatingCurveController
+    - Building
+    - AirConditioner

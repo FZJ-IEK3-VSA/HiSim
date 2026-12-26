@@ -1,0 +1,16 @@
+RESULT {"tree": "base", "case": "ie_none", "s": 60, "cool": 23.9, "el": 4.45, "starts": 364, "forced": 0, "passes": 5.21, "warm05": 6.1, "warm1": 0.2, "Tmax": 25.9, "air": 23.51, "run_h": 12, "wall": 100}
+RESULT {"tree": "base", "case": "ie_none", "s": 900, "cool": 25.0, "el": 4.62, "starts": 26, "forced": 18, "passes": 4.63, "warm05": 6.5, "warm1": 0.2, "Tmax": 25.06, "air": 23.44, "run_h": 12, "wall": 7}
+RESULT {"tree": "base", "case": "ie_one", "s": 60, "cool": 28.2, "el": 6.02, "starts": 483, "forced": 0, "passes": 5.21, "warm05": 8.0, "warm1": 1.4, "Tmax": 25.78, "air": 22.3, "run_h": 8, "wall": 118}
+RESULT {"tree": "base", "case": "ie_one", "s": 900, "cool": 30.6, "el": 6.51, "starts": 35, "forced": 18, "passes": 4.63, "warm05": 8.8, "warm1": 1.8, "Tmax": 25.48, "air": 22.21, "run_h": 9, "wall": 8}
+RESULT {"tree": "base", "case": "nl_eu35", "s": 60, "cool": 346.0, "el": 64.19, "starts": 3374, "forced": 0, "passes": 4.28, "warm05": 73.9, "warm1": 47.2, "Tmax": 28.95, "air": 24.18, "run_h": 99, "wall": 82}
+RESULT {"tree": "base", "case": "nl_eu35", "s": 900, "cool": 347.4, "el": 64.19, "starts": 227, "forced": 20, "passes": 4.03, "warm05": 74.5, "warm1": 47.8, "Tmax": 28.61, "air": 24.17, "run_h": 99, "wall": 7}
+RESULT {"tree": "base", "case": "nl_eu", "s": 60, "cool": 311.1, "el": 47.44, "starts": 2438, "forced": 0, "passes": 4.27, "warm05": 88.0, "warm1": 54.5, "Tmax": 29.79, "air": 25.24, "run_h": 124, "wall": 81}
+RESULT {"tree": "base", "case": "nl_eu", "s": 900, "cool": 312.5, "el": 47.4, "starts": 165, "forced": 20, "passes": 4.02, "warm05": 89.5, "warm1": 55.2, "Tmax": 29.26, "air": 25.24, "run_h": 125, "wall": 7}
+RESULT {"tree": "base", "case": "nl_full", "s": 60, "cool": 346.0, "el": 69.01, "starts": 3374, "forced": 0, "passes": 4.28, "warm05": 73.9, "warm1": 47.2, "Tmax": 28.95, "air": 24.18, "run_h": 99, "wall": 81}
+RESULT {"tree": "base", "case": "nl_full", "s": 900, "cool": 347.4, "el": 69.01, "starts": 227, "forced": 20, "passes": 4.03, "warm05": 74.5, "warm1": 47.8, "Tmax": 28.61, "air": 24.17, "run_h": 99, "wall": 7}
+RESULT {"tree": "base", "case": "nl_none", "s": 60, "cool": 346.0, "el": 73.61, "starts": 3374, "forced": 0, "passes": 4.28, "warm05": 73.9, "warm1": 47.2, "Tmax": 28.95, "air": 24.18, "run_h": 99, "wall": 95}
+RESULT {"tree": "base", "case": "nl_none", "s": 900, "cool": 347.4, "el": 73.61, "starts": 227, "forced": 20, "passes": 4.03, "warm05": 74.5, "warm1": 47.8, "Tmax": 28.61, "air": 24.17, "run_h": 99, "wall": 7}
+RESULT {"tree": "base", "case": "nl_one", "s": 60, "cool": 346.0, "el": 86.26, "starts": 3374, "forced": 0, "passes": 4.28, "warm05": 73.9, "warm1": 47.2, "Tmax": 28.95, "air": 24.18, "run_h": 99, "wall": 96}
+RESULT {"tree": "base", "case": "nl_one", "s": 900, "cool": 347.4, "el": 86.26, "starts": 227, "forced": 20, "passes": 4.03, "warm05": 74.5, "warm1": 47.8, "Tmax": 28.61, "air": 24.17, "run_h": 99, "wall": 7}
+RESULT {"tree": "base", "case": "nl_vrf", "s": 60, "cool": 542.0, "el": 141.57, "starts": 2710, "forced": 0, "passes": 4.27, "warm05": 45.2, "warm1": 17.4, "Tmax": 28.33, "air": 15.06, "run_h": 45, "wall": 82}
+RESULT {"tree": "base", "case": "nl_vrf", "s": 900, "cool": 558.0, "el": 144.86, "starts": 186, "forced": 22, "passes": 4.03, "warm05": 46.5, "warm1": 17.8, "Tmax": 28.0, "air": 15.02, "run_h": 46, "wall": 7}

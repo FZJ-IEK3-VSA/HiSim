@@ -1,0 +1,102 @@
+schema_version: 6
+name: air_conditioned_house
+setup_kind: residential
+description: Air-conditioned household.
+components:
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_PREDEFINED_PROFILE
+  Weather:
+    class: hisim.components.weather.Weather
+    config:
+      location: Seville
+      source_path: ${inputs}/weather/NSRDB/Seville/Seville
+      data_source: NSRDB
+      heating_reference_temperature_in_celsius: 5.7
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    config:
+      set_cooling_temperature_in_celsius: 24.0
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+    - Weather
+    - RoomThermostat
+  PVSystem:
+    class: hisim.components.generic_pv_system.PVSystem
+    config:
+      time: 2021
+      module_name: Hanwha HSL60P6-PA-4-250T [2013]
+      integrate_inverter: true
+      inverter_name: ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_
+      module_database: SANDIA_MODULE_DATABASE
+      inverter_database: SANDIA_INVERTER_DATABASE
+      azimuth: 180.0
+      tilt: 30.0
+      share_of_maximum_pv_potential: 1.0
+      system_loss_in_percent: 14.0
+      load_module_data: false
+      device_co2_footprint_in_kg: 522.8
+      investment_costs_in_euro: 2143.24
+      lifetime_in_years: 25.0
+      maintenance_costs_in_euro_per_year: 21.432399999999998
+      subsidy_as_percentage_of_investment_costs: 0.0
+      power_in_watt: 4000.0
+      installation_location: HEATED_ZONE
+    inputs:
+    - Weather
+  AirConditioner:
+    class: hisim.components.air_conditioner.AirConditioner
+    constructor:
+      for_device:
+        manufacturer: Daikin
+        model_name: FTXZ35N/RXZ35N
+        scale_factor: 0.9242180759702
+    inputs:
+    - AirConditionerControllerConfig
+    - Weather
+    - Building
+    config:
+      minimum_power_share: 0.37
+  Building:
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      building_code: ES.ME.SFH.04.Gen.ReEx.001.003
+      absolute_conditioned_floor_area_in_m2: null
+    inputs:
+    - Weather
+    - RoomThermostat
+    - Household
+    - HeatingCurveController
+    - PVSystem
+    - AirConditioner
+  AirConditionerControllerConfig:
+    class: hisim.components.air_conditioner.AirConditionerController
+    preset: standard
+    inputs:
+    - RoomThermostat
+    - HeatingCurveController
+    - Building
+    - AirConditioner
+  ElectricityMeter:
+    class: hisim.components.electricity_meter.ElectricityMeter
+    preset: standard
+    inputs:
+    - from: AirConditioner.ElectricalPowerConsumption
+      tags:
+      - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+      weight: 999
+    - from: Household.ElectricalPowerConsumption
+      tags:
+      - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+      weight: 999
+    - from: PVSystem.ElectricityOutput
+      component_type: PV
+      tags:
+      - ELECTRICITY_PRODUCTION
+      weight: 999

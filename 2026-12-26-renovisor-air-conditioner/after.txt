@@ -1,0 +1,22 @@
+RESULT {"case": "ie_none", "seconds": 60, "forced_steps": 0, "wall_s": 123, "cooling_kwh": 38.2, "electricity_kwh": 7.24, "starts": 12, "hours_too_warm": 0.3, "hours_running": 29, "mean_power_while_running_w": 1332}
+RESULT {"case": "ie_none", "seconds": 900, "forced_steps": 18, "wall_s": 9, "cooling_kwh": 37.2, "electricity_kwh": 7.03, "starts": 9, "hours_too_warm": 0.0, "hours_running": 43, "mean_power_while_running_w": 871}
+RESULT {"case": "ie_one", "seconds": 60, "forced_steps": 0, "wall_s": 109, "cooling_kwh": 38.2, "electricity_kwh": 8.5, "starts": 12, "hours_too_warm": 0.2, "hours_running": 29, "mean_power_while_running_w": 1336}
+RESULT {"case": "ie_one", "seconds": 900, "forced_steps": 18, "wall_s": 8, "cooling_kwh": 37.3, "electricity_kwh": 8.25, "starts": 9, "hours_too_warm": 0.0, "hours_running": 43, "mean_power_while_running_w": 872}
+RESULT {"case": "nl_eu25at35only", "seconds": 60, "forced_steps": 0, "wall_s": 90, "cooling_kwh": 354.0, "electricity_kwh": 54.2, "starts": 65, "hours_too_warm": 47.1, "hours_running": 196, "mean_power_while_running_w": 1804}
+RESULT {"case": "nl_eu25at35only", "seconds": 900, "forced_steps": 19, "wall_s": 8, "cooling_kwh": 349.8, "electricity_kwh": 53.55, "starts": 37, "hours_too_warm": 45.0, "hours_running": 250, "mean_power_while_running_w": 1402}
+RESULT {"case": "nl_eu25", "seconds": 60, "forced_steps": 0, "wall_s": 91, "cooling_kwh": 354.0, "electricity_kwh": 38.02, "starts": 65, "hours_too_warm": 47.1, "hours_running": 196, "mean_power_while_running_w": 1804}
+RESULT {"case": "nl_eu25", "seconds": 900, "forced_steps": 19, "wall_s": 7, "cooling_kwh": 349.8, "electricity_kwh": 37.73, "starts": 37, "hours_too_warm": 45.0, "hours_running": 250, "mean_power_while_running_w": 1402}
+RESULT {"case": "nl_eu35at35only", "seconds": 60, "forced_steps": 0, "wall_s": 88, "cooling_kwh": 382.2, "electricity_kwh": 72.63, "starts": 70, "hours_too_warm": 19.8, "hours_running": 193, "mean_power_while_running_w": 1983}
+RESULT {"case": "nl_eu35at35only", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 377.1, "electricity_kwh": 71.76, "starts": 38, "hours_too_warm": 16.2, "hours_running": 246, "mean_power_while_running_w": 1531}
+RESULT {"case": "nl_eu35", "seconds": 60, "forced_steps": 0, "wall_s": 89, "cooling_kwh": 382.2, "electricity_kwh": 47.76, "starts": 70, "hours_too_warm": 19.8, "hours_running": 193, "mean_power_while_running_w": 1983}
+RESULT {"case": "nl_eu35", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 377.1, "electricity_kwh": 47.45, "starts": 38, "hours_too_warm": 16.2, "hours_running": 246, "mean_power_while_running_w": 1531}
+RESULT {"case": "nl_full", "seconds": 60, "forced_steps": 0, "wall_s": 89, "cooling_kwh": 391.2, "electricity_kwh": 86.13, "starts": 89, "hours_too_warm": 16.0, "hours_running": 184, "mean_power_while_running_w": 2126}
+RESULT {"case": "nl_full", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 392.3, "electricity_kwh": 85.97, "starts": 43, "hours_too_warm": 11.5, "hours_running": 256, "mean_power_while_running_w": 1530}
+RESULT {"case": "nl_none", "seconds": 60, "forced_steps": 0, "wall_s": 89, "cooling_kwh": 382.2, "electricity_kwh": 83.29, "starts": 70, "hours_too_warm": 19.8, "hours_running": 193, "mean_power_while_running_w": 1983}
+RESULT {"case": "nl_none", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 377.1, "electricity_kwh": 82.29, "starts": 38, "hours_too_warm": 16.2, "hours_running": 246, "mean_power_while_running_w": 1531}
+RESULT {"case": "nl_off", "seconds": 60, "forced_steps": 0, "wall_s": 77}
+RESULT {"case": "nl_off", "seconds": 900, "forced_steps": 19, "wall_s": 7}
+RESULT {"case": "nl_one", "seconds": 60, "forced_steps": 0, "wall_s": 90, "cooling_kwh": 382.2, "electricity_kwh": 97.6, "starts": 70, "hours_too_warm": 19.8, "hours_running": 193, "mean_power_while_running_w": 1983}
+RESULT {"case": "nl_one", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 377.1, "electricity_kwh": 96.43, "starts": 38, "hours_too_warm": 16.2, "hours_running": 246, "mean_power_while_running_w": 1531}
+RESULT {"case": "nl_vrf", "seconds": 60, "forced_steps": 0, "wall_s": 88, "cooling_kwh": 501.8, "electricity_kwh": 138.98, "starts": 207, "hours_too_warm": 28.3, "hours_running": 128, "mean_power_while_running_w": 3928}
+RESULT {"case": "nl_vrf", "seconds": 900, "forced_steps": 20, "wall_s": 7, "cooling_kwh": 604.0, "electricity_kwh": 160.22, "starts": 48, "hours_too_warm": 0.0, "hours_running": 366, "mean_power_while_running_w": 1649}

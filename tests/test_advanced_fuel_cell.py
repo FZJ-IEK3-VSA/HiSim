@@ -391,25 +391,6 @@ def test_chp_kpi_entries_refuse_nan_instead_of_understating() -> None:
         chp.component_kpi_entries(outputs, frame)
 
 
-def _build_config(p_el_max: float = 3_000.0, gas_type: str = "Hydrogen") -> advanced_fuel_cell.CHPConfig:
-    """Build the hydrogen CHP configuration, optionally at another rating or on another fuel.
-
-    Everything else about the machine is held fixed. ``dataclasses.replace`` rather than an assignment, because the
-    rating is validated in ``__post_init__`` and an assignment afterwards would walk past it.
-
-    Args:
-        p_el_max: maximum electrical power in watt, which is also what the investment cost is
-            scaled by.
-        gas_type: the fuel the unit burns, which decides the load type of its input.
-
-    Returns:
-        CHPConfig: the preset configuration at that rating and fuel.
-    """
-    return dataclasses.replace(
-        advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=p_el_max, gas_type=gas_type
-    )
-
-
 @pytest.mark.base
 def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
     """A maximum electrical power of zero or less is refused at construction, by value.
@@ -420,4 +401,4 @@ def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
     """
     for wrong in (0.0, -1.0):
         with pytest.raises(ValueError, match="maximum electrical power"):
-            _build_config(p_el_max=wrong)
+            dataclasses.replace(advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=wrong)

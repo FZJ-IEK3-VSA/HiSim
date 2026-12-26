@@ -1,4 +1,4 @@
-"""Heating meter module to measure district heating consumption, costs and co2 emission."""
+"""Heating meter that measures the consumption of district heating."""
 
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple

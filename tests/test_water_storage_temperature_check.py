@@ -113,7 +113,7 @@ def irish_1950s_gas_house() -> Dict[str, Any]:
 
 @pytest.fixture(name="translated_house", scope="module")
 def fixture_translated_house(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Translate the house once into the recorded gas building-sizer twin."""
+    """Translate the house once into an energy system with a gas boiler."""
     from hisim.renovisor.run import Calculation, ExitCode
 
     directory = tmp_path_factory.mktemp("dhw_timestep")
@@ -123,7 +123,7 @@ def fixture_translated_house(tmp_path_factory: pytest.TempPathFactory) -> Path:
     assert Calculation(request_path=request, output_directory=output).translate_only() == ExitCode.FINISHED
     (energy_system,) = output.glob("renovisor_*.energy_system.yaml")
     assert "IE.N.SFH.04.Gen.ReEx.001.001" in energy_system.read_text(encoding="utf-8")
-    assert "hisim.components.generic_boiler.GenericBoiler" in energy_system.read_text(encoding="utf-8")
+    assert "assembly: heating/gas_conventional_boiler" in energy_system.read_text(encoding="utf-8")
     return energy_system
 
 
@@ -150,8 +150,8 @@ def test_the_gas_house_keeps_its_storages_in_range_for_a_winter_week(
 
     results = built.simulator.results_data_frame
     for column in (
-        "DHWStorage - WaterTemperatureAtStartOfStepInCelsius [Temperature - °C]",
-        "SimpleHotWaterStorage - WaterMeanTemperatureInStorage [Temperature - °C]",
+        "dhw-DHWStorage - WaterTemperatureAtStartOfStepInCelsius [Temperature - °C]",
+        "heating-Buffer - WaterMeanTemperatureInStorage [Temperature - °C]",
     ):
         assert len(results[column]) == 7 * 24 * 3600 // seconds_per_timestep
         assert results[column].between(0.0, 90.0).all(), column

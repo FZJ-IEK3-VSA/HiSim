@@ -287,7 +287,6 @@ class SolarThermalSystemConfig(ConfigBase):
     #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
 
-
     #: Weight of the component, which defines its place in the control hierarchy. Source: an
     #: implementation convention, not a physical quantity -- 1 is the default rank of
     #: ``SolarThermalSystemConfig`` and the recorded fleet.

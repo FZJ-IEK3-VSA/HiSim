@@ -33,7 +33,6 @@ def pv_member(instance: str, power_in_watt: float) -> generic_pv_system.PVSystem
         component_id=ComponentID("PVSystem", path=(AddressStep("pv", instance),)),
         power_in_watt=power_in_watt,
         installation_location=lt.InstallationLocation.OUTDOORS,
-        source_weight=1 if instance == "east" else 2,
     )
 
 

@@ -1,12 +1,12 @@
-"""Every base file the translator can select passes the simulator's pre-run cost-declaration check.
+"""Every energy system the translator can compose passes the simulator's pre-run cost-declaration check.
 
 A RenoVisor calculation always asks for lifecycle costs, and the setup rules `CB-08` and `CB-09`
 (`hisim/setup_rules/components.py`) refuse such a run before its first timestep when a component's class declares no
 `cost_relevance`, or declares `PRICED` with nothing that can produce its cost facts. Several
 component classes are in the second state today (the list is the bead hisim-cost-data-l07.12), among them
-the car pair and the air conditioner. The translator never selects the two files that wire them
-(an electric vehicle and an air conditioner are ``not_implemented_yet``), so no calculation is
-refused (decision of 2026-09-23). This test keeps it that way: a file added to `BaseFiles` with
+the car pair. The composer never uses the assembly that wires it
+(an electric vehicle is ``not_implemented_yet``), so no calculation is
+refused (decision of 2026-09-23). This test keeps it that way: a blueprint added to `GeneratorBlueprints` with
 such a class fails here, not in a user's cost run.
 
 It applies the rules' own statement, `CostDeclarationRule.refusal`, to every class a file
@@ -23,7 +23,6 @@ here by name rather than being exempted.
 """
 
 import importlib
-from pathlib import Path
 from typing import Dict, List, Set
 
 import pytest
@@ -33,20 +32,25 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import CostRelevance
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
+from hisim.energy_system.model import EnergySystemFile
+from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.economics import DeviceAssets, TwinEquipment
 from hisim.renovisor.pv_arrays import PvArray
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.translate_editor import default_assembly_resolver
+from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.setup_rules.components import CostDeclarationRule
+from tests.renovisor.composed_houses import ComposedHouses
 
 pytestmark = pytest.mark.base
 
-REPOSITORY = Path(__file__).resolve().parents[2]
 
-
-def classes_of(file_name: str) -> Set[type]:
-    """The component classes one base file wires, expanding its imports when it has any."""
-    return set(components_of(file_name).values())
+def components_of(model: EnergySystemFile) -> Dict[str, type]:
+    """Component key -> class of one energy system, with its imports expanded."""
+    found: Dict[str, type] = {}
+    for entry in expand_imports(model, default_assembly_resolver())[0].declared_entries():
+        module, _, name = entry.class_path.rpartition(".")
+        found[entry.name] = getattr(importlib.import_module(module), name)
+    return found
 
 
 def refused_by_the_check(classes: Set[type]) -> List[str]:
@@ -58,14 +62,9 @@ def refused_by_the_check(classes: Set[type]) -> List[str]:
     )
 
 
-def test_the_translator_can_select_a_twin() -> None:
-    """`BaseFiles` names at least one twin, so the parametrized check below is not vacuous."""
-    assert BaseFiles.file_names()
-
-
-@pytest.mark.parametrize("file_name", BaseFiles.file_names())
-def test_every_selectable_twin_passes_the_cost_declaration_check(file_name: str) -> None:
-    """No class of a twin the translator can select is refused by the pre-run cost check.
+@pytest.mark.parametrize(("generator", "with_solar_thermal"), ComposedHouses.every_house())
+def test_every_composed_house_passes_the_cost_declaration_check(generator: HeatGenerator, with_solar_thermal: bool) -> None:
+    """No class of a house the translator can compose is refused by the pre-run cost check.
 
     Every class declares its cost relevance, and every `PRICED` one has a facts source, so the
     simulator's pre-run check lets a cost run through.
@@ -73,40 +72,16 @@ def test_every_selectable_twin_passes_the_cost_declaration_check(file_name: str)
     Whether those facts are then priced against the country's cost database is checked by the
     end-to-end run tests, not here.
     """
-    assert not refused_by_the_check(classes_of(file_name)), (
-        f"{file_name} would be refused by the pre-run cost-declaration check"
-    )
+    assert not refused_by_the_check(set(components_of(AssemblyComposer.compose(generator, with_solar_thermal, with_cooling=True)).values()))
 
 
-@pytest.mark.parametrize(
-    "file_name, refused",
-    [
-        ("household_heatpump_car_building_sizer.composed.energy_system.yaml", {"Car", "CarBattery"}),
-        ("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", {"SimpleAirConditioner"}),
-    ],
-)
-def test_the_two_unselected_houses_are_the_ones_the_check_refuses(file_name: str, refused: Set[str]) -> None:
-    """The check has teeth: the car and air-conditioner houses fail it, and are not selectable.
+def test_the_check_refuses_the_house_with_an_electric_car() -> None:
+    """The check has teeth: the car pair declares no cost facts, and the composer builds no car.
 
-    It pins exactly the classes the check refuses in each, so when the car pair or the air
-    conditioner gains a facts source this test fails and says the exclusion is no longer needed
-    for cost reasons, and a further refused class in either house is noticed too.
+    When the pair gains a facts source this test fails and says that the composer may build the house as far as the costs go.
     """
-    assert set(refused_by_the_check(classes_of(file_name))) == refused
-    assert file_name not in BaseFiles.file_names()
-
-
-def components_of(file_name: str) -> Dict[str, type]:
-    """Component key -> class of one base file (its imports expanded when it has any)."""
-    path = REPOSITORY / BaseFiles.DIRECTORY / file_name
-    model = load_energy_system(path)
-    if model.imports:
-        model, _ = expand_imports(model, default_assembly_resolver())
-    found: Dict[str, type] = {}
-    for entry in model.declared_entries():
-        module, _, name = entry.class_path.rpartition(".")
-        found[entry.name] = getattr(importlib.import_module(module), name)
-    return found
+    model = load_energy_system(ComposedHouses.DIRECTORY / "household_heatpump_car_building_sizer.composed.energy_system.yaml")
+    assert set(refused_by_the_check(set(components_of(model).values()))) == {"Car", "CarBattery"}
 
 
 def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter() -> None:
@@ -117,8 +92,8 @@ def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter()
     """
     twin_classes = {
         component_class.__name__: component_class
-        for file_name in BaseFiles.file_names()
-        for component_class in classes_of(file_name)
+        for house in ComposedHouses.every_house()
+        for component_class in components_of(AssemblyComposer.compose(*house)).values()
     }
     for equipment in TwinEquipment.ALL:
         assert equipment.component_class in twin_classes, equipment
@@ -126,27 +101,27 @@ def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter()
         assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
 
 
-@pytest.mark.parametrize("file_name", BaseFiles.file_names())
-def test_every_priced_class_of_a_selectable_twin_is_in_the_register(file_name: str) -> None:
+@pytest.mark.parametrize(("generator", "with_solar_thermal"), ComposedHouses.every_house())
+def test_every_priced_class_of_a_composed_house_is_in_the_register(generator: HeatGenerator, with_solar_thermal: bool) -> None:
     """The register holds every priced part of the house, so the reference buys none of them.
 
-    Covered are the twin's heat generator (``BaseFiles.generator_component``), the devices of
+    Covered are the house's heat generator (``GeneratorBlueprint.generator_component``), the devices of
     ``DeviceAssets`` (by the component key the twin gives them), its solar array and the parts of
     ``TwinEquipment`` (by class). "Priced" is the simulator's own reading of a class's
     ``cost_relevance``.
     """
-    components = components_of(file_name)
-    covered = {components[BaseFiles.generator_component(file_name)].__name__}
+    components = components_of(AssemblyComposer.compose(generator, with_solar_thermal))
+    covered = {components[GeneratorBlueprints.of(generator).generator_component].__name__}
     covered |= {components[device.component].__name__ for device in DeviceAssets.ALL if device.component in components}
     covered |= {components[PvArray.COMPONENT.format(name=PvArray.UNKNOWN_FACE_NAME)].__name__}
     covered |= {equipment.component_class for equipment in TwinEquipment.ALL}
     priced = {
         component_class.__name__
-        for component_class in classes_of(file_name)
+        for component_class in components.values()
         if getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED) is CostRelevance.PRICED
     }
-    assert priced, file_name
-    assert not sorted(priced - covered), f"{file_name}: priced classes the register does not hold"
+    assert priced
+    assert not sorted(priced - covered), "priced classes the register does not hold"
 
 
 def test_the_battery_l1_controller_of_a_selectable_twin_has_no_cost() -> None:
@@ -154,4 +129,4 @@ def test_the_battery_l1_controller_of_a_selectable_twin_has_no_cost() -> None:
     from hisim.components.controller_l1_battery import BatteryController  # pylint: disable=import-outside-toplevel
 
     assert BatteryController.cost_relevance is CostRelevance.FREE_OF_COST
-    assert any("BatteryController" in name for file_name in BaseFiles.file_names() for name in components_of(file_name))
+    assert all("BatteryController" in str(components_of(AssemblyComposer.compose(*house))) for house in ComposedHouses.every_house())

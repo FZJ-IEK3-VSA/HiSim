@@ -73,7 +73,6 @@ or a test does the same explicitly with ``config.resolve(SizingContext(...))``.
 
 """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import ClassVar, Optional
@@ -81,8 +80,6 @@ from typing import ClassVar, Optional
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes
-
-# Import modules from HiSim
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance

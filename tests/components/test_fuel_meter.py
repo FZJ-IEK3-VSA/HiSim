@@ -5,7 +5,6 @@ These tests pin down small, deterministic, side-effect-free callables in the
 
 * :func:`FuelMeterConfig.get_main_classname`
 * :func:`FuelMeterConfig.preset_standard`
-* :meth:`FuelMeter.get_cost_capex`
 * :meth:`FuelMeterState.self_copy`
 
 They deliberately avoid constructing a :class:`FuelMeter` instance or running a

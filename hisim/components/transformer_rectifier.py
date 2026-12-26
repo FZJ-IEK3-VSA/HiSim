@@ -1,12 +1,10 @@
 """Example Transformer."""
 from __future__ import annotations
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
-# Import modules from HiSim
 import pandas as pd
 from dataclasses_json import dataclass_json
 
@@ -63,7 +61,7 @@ class TransformerConfig(ConfigBase):
     #: Nameplate throughput of the unit in kW: the most it delivers. Input beyond what the unit
     #: can carry at this rating, ``rated_power_in_kilowatt / efficiency``, is not taken
     #: (:meth:`Transformer.i_simulate`). A transformer and rectifier are also priced per kilowatt of
-    #: rating, so it is the sizing figure :meth:`Transformer.get_cost_capex` scales by.
+    #: rating, so it is the size the cost engine scales by.
     rated_power_in_kilowatt: float = 1000.0
     #: The carrier of what the unit receives on its input, a key of
     #: :attr:`BOUNDARY_OF_RECEIVED_CARRIER`: ``ELECTRICITY`` (a meter counts it) or

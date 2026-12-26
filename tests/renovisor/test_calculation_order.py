@@ -14,9 +14,6 @@ calculation logs: price-basis-year warnings (such as "No device cost data valid 
 2019 for IE") are deduplicated on the active calculation's ``WriteGuard`` instance so each
 calculation emits its own warnings once. The four contract files alone carry no warn-once line, so
 they cannot detect a cross-calculation warning leak.
-
-A runtime call to ``PlaceholderCountryFactors.register`` changes process-wide legacy cost tables for every later
-calculation. This test makes no such call, so it does not catch that.
 """
 
 from __future__ import annotations
@@ -44,7 +41,6 @@ from hisim.renovisor.simulation import Period
 pytestmark = pytest.mark.system_setups
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-BASE_FILES = REPOSITORY_ROOT / "energy_systems"
 PLAIN_PARAMETERS = REPOSITORY_ROOT / "simulation_parameters" / "one_day_15min_plain.simulation.yaml"
 PLAIN_SYSTEMS = (
     REPOSITORY_ROOT / "energy_systems" / "simple_system_setup_one.energy_system.yaml",
@@ -200,7 +196,6 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
                 request_path=request_path,
                 output_directory=directory,
                 period=Period.ONE_DAY_15MIN,
-                base_files_directory=BASE_FILES,
                 cache_directory=cache,
             ).run()
             assert code == ExitCode.FINISHED, f"{label}/{name} exited {code!r}: {sorted(path.name for path in directory.iterdir())}"

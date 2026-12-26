@@ -349,5 +349,3 @@ def test_transformer_config_refuses_a_non_positive_rated_power() -> None:
             TransformerConfig(
                 component_id=ComponentID(name="Transformer"), efficiency=0.95, rated_power_in_kilowatt=wrong
             )
-
-

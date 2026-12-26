@@ -1,48 +1,46 @@
 """Turning one renovated house into one runnable energy-system file, and saying what landed where.
 
-``translate`` is pure: a house in, a file and a report out, and no input beyond one base file on
-disk. That is what makes it testable exhaustively and what lets the capability document run
-hundreds of probes in a second.
+``translate`` is pure: a house in, a file and a report out, and no input beyond the site templates and the assembly
+library HiSim ships. That is what makes it testable exhaustively and what lets the capability document run hundreds of
+probes in a second.
 
-It picks the base file from the renovated generator (:class:`BaseFiles`), swaps the three
-components that are parameterised by an identifier rather than by a variant onto their named
-constructors, writes the request's own numbers into the parameters of the base file's imported assemblies and the
-config blocks of its own components, removes the imports of the devices the house does not have, dumps the file with
-the format's own canonical emitter and loads the dumped text back as a structural self-check.
+It lets the composer put the starting energy system together for the renovated generator
+(:class:`~hisim.renovisor.composer.AssemblyComposer`), swaps the three components that are parameterised by an
+identifier rather than by a variant onto their named constructors, writes the request's own numbers into the parameters
+of the imported assemblies and the config blocks of the site's components, removes the imports of the devices the house
+does not have, dumps the file with the format's own canonical emitter and loads the dumped text back as a structural
+self-check.
 
-The base files are the composed files ``energy_systems/*.composed.energy_system.yaml``: each imports a heating assembly,
-the hot water, the array, the battery with its energy manager and the meters from ``energy_systems/assemblies/``. What
-they lack -- a night setback, an air conditioner, an energy manager without a battery, solar thermal beside a third
-generator, a car -- is ``not_implemented_yet`` with a note.
+What the assemblies lack -- a night setback, a car -- is ``not_implemented_yet`` with a note.
 
-What may be written is deliberately narrow: a component's configuration values, the arguments of a named
+What may be written after that is deliberately narrow: a component's configuration values, the arguments of a named
 constructor, an assembly's declared parameters within their ranges, the other type of the same boiler, and leaving out
-the array or the battery with its energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
-component entry is forbidden, because those are the reviewed content of the base file and a library that writes them
-has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather than as a
-promise, and it runs on every translation.
+the array or the battery and the energy manager. Authoring an ``inputs`` item, a ``sizing_sources`` block or a
+component entry is forbidden, because those are the reviewed content of the templates and assemblies and a library that
+writes them has quietly become a second, untested system description. :class:`ImportRule` is that rule as a check rather
+than as a promise, and it runs on every translation.
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.room_thermostat import RoomThermostatConfig
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
-from hisim.renovisor.apply_types import RatingLine
-from hisim.renovisor.base_models import load_base_model
+from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
+from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
@@ -51,6 +49,7 @@ from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Target
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
+    DocumentPaths,
     Edit,
     EditKind,
     ImportRule,
@@ -61,114 +60,7 @@ from hisim.renovisor.translate_editor import (
 )
 from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
 from hisim.renovisor.weather_regions import WeatherSite
-from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
-
-
-class BaseFiles:
-    """Which composed base file one heat generator runs, and whether its boiler has to be exchanged for the other type.
-
-    Two generators run a base file whose boiler is of the other type, so its heating assembly is exchanged:
-    ``conventional_gas_heating`` takes ``heating/gas_conventional_boiler`` in the gas file and
-    ``condensing_oil_heating`` takes ``heating/oil_condensing_boiler`` in the oil file. Every other generator that
-    shares a file with another is an approximation the whitelist carries a note for, not a change of the file.
-    """
-
-    #: Where the recorded files live, relative to the repository root.
-    DIRECTORY: ClassVar[str] = "energy_systems"
-
-    #: The suffix every recorded base file carries.
-    SUFFIX: ClassVar[str] = ".energy_system.yaml"
-
-    #: generator -> the base file it runs. A generator
-    #: the request validation refuses (``SemanticChecks.UNSUPPORTED_GENERATORS``, today
-    #: ``solid_fuel_heating``) has no file, since no translation ever meets it.
-    BY_GENERATOR: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONDENSING_LPG_HEATING: "household_gas_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_OIL_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.CONDENSING_OIL_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.HVO_HEATING: "household_oil_building_sizer.composed",
-        HeatGenerator.PELLET_HEATING: "household_pellets_building_sizer.composed",
-        HeatGenerator.BIOMASS_HEATING: "household_pellets_building_sizer.composed",
-        HeatGenerator.WOODCHIP_HEATING: "household_wood_chips_building_sizer.composed",
-        HeatGenerator.HYDROGEN_HEATING: "household_hydrogen_boiler_building_sizer.composed",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.HYBRID_HEAT_PUMP: "household_heatpump_building_sizer.composed",
-        HeatGenerator.ELECTRIC_HEATING: "household_electric_heating_building_sizer.composed",
-        HeatGenerator.DISTRICT_HEATING: "household_district_heating_building_sizer.composed",
-    }
-
-    #: generator -> the composed base that also wires a solar thermal collector, for the two that have one.
-    WITH_SOLAR_THERMAL: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONDENSING_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "household_gas_solar_thermal_building_sizer.composed",
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: "household_heatpump_solar_thermal_building_sizer.composed",
-    }
-
-    #: generator -> the ``boiler_type`` its heating import switches assembly to.
-    BOILER_TYPE: ClassVar[Dict[HeatGenerator, str]] = {
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: "CONVENTIONAL",
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: "CONVENTIONAL",
-        HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
-    }
-
-    #: base stem -> the expanded address of its heat generator.
-    GENERATOR_COMPONENT: ClassVar[Mapping[str, str]] = SystemNames.COMPOSED_GENERATOR_BY_STEM
-
-    #: The generators whose twin is a heat pump, which alone has a flow temperature to write.
-    HEAT_PUMPS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.heat_pumps()
-
-    #: The generators whose twin is a ``GenericBoiler``, which alone takes a seasonal efficiency.
-    BOILERS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.boilers()
-
-    @classmethod
-    def select(cls, generator: HeatGenerator, with_solar_thermal: bool) -> str:
-        """Return the file name of the twin one house runs.
-
-        Args:
-            generator: The renovated house's heat generator.
-            with_solar_thermal: Whether the house has a solar thermal collector *and* the
-                generator is one of the two the twins wire a collector for.
-
-        Returns:
-            The file name, without a directory.
-
-        Raises:
-            TranslatorError: If the generator has no twin, naming it. Either the request validation
-                refuses it (``SemanticChecks.UNSUPPORTED_GENERATORS``) and the request reached the
-                translator without :meth:`Request.parse`, or the vocabulary has grown a generator
-                this table does not know.
-        """
-        if with_solar_thermal and generator in cls.WITH_SOLAR_THERMAL:
-            return cls.WITH_SOLAR_THERMAL[generator] + cls.SUFFIX
-        if generator not in cls.BY_GENERATOR:
-            raise TranslatorError(SemanticChecks.missing_row_message(generator, "no base twin"))
-        return cls.BY_GENERATOR[generator] + cls.SUFFIX
-
-    @classmethod
-    def stem(cls, file_name: str) -> str:
-        """Return a file name without the format's suffix, for the generator lookup."""
-        return file_name[: -len(cls.SUFFIX)] if file_name.endswith(cls.SUFFIX) else file_name
-
-    @classmethod
-    def generator_component(cls, file_name: str) -> str:
-        """Return the address of one base file's heat generator."""
-        return SystemNames.for_composed(file_name).generator
-
-    @classmethod
-    def has_solar_thermal_wiring(cls, generator: HeatGenerator) -> bool:
-        """Return whether a recorded twin wires a solar thermal collector for this generator."""
-        return generator in cls.WITH_SOLAR_THERMAL
-
-    @classmethod
-    def file_names(cls) -> Tuple[str, ...]:
-        """Return the file name of every twin `select` can return, sorted, with or without solar thermal."""
-        names = {stem + cls.SUFFIX for stem in cls.BY_GENERATOR.values()}
-        names |= {stem + cls.SUFFIX for stem in cls.WITH_SOLAR_THERMAL.values()}
-        return tuple(sorted(names))
+from hisim.renovisor.whitelist import Unmapped, Whitelist
 
 
 class BatteryCapacityLaw:
@@ -264,7 +156,8 @@ class TranslatedSystem:
 
     Args:
         model: The edited document.
-        base_file_name: The twin it came from.
+        base_file_name: The site template it was put together from, such as ``hydronic_buffer.site.yaml``.
+        names: The address of each device's component, such as ``heating-Boiler`` for the generator.
         file_name: What the dumped file is called, ``renovisor_<hash>.energy_system.yaml``.
         yaml_text: The canonical text, byte-stable for one request.
         edits: Every change made, with its provenance.
@@ -278,6 +171,7 @@ class TranslatedSystem:
 
     model: EnergySystemFile
     base_file_name: str
+    names: SystemNames
     file_name: str
     yaml_text: str
     edits: Tuple[Edit, ...]
@@ -290,10 +184,9 @@ class TranslatedSystem:
 
 
 class Translator:
-    """Writes one renovated house into one composed base file, and reports every leaf of the request.
+    """Writes one renovated house into an energy system put together from assemblies, and reports every leaf of the request.
 
     Args:
-        base_files_directory: Where the ``*.composed.energy_system.yaml`` files live.
         whitelist: The parsed ``not_implemented_yet.yaml``; every leaf with no target is asked
             of it and a leaf it does not carry fails the build.
     """
@@ -301,6 +194,7 @@ class Translator:
     #: The name and description every translated document carries. Both are deterministic: two
     #: runs of the same request must produce the same bytes.
     NAME_TEMPLATE: ClassVar[str] = "renovisor_{hash}"
+    FILE_SUFFIX: ClassVar[str] = ".energy_system.yaml"
     DESCRIPTION_TEMPLATE: ClassVar[str] = (
         "RenoVisor translator {version} from base {base}"
     )
@@ -320,9 +214,8 @@ class Translator:
         "(floor 0.5, others 1) instead of taking the TABULA row's"
     )
 
-    def __init__(self, base_files_directory: Path, whitelist: Optional[Whitelist] = None) -> None:
-        """Store the directory and the list; nothing is read until :meth:`translate`."""
-        self._directory = Path(base_files_directory)
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
+        """Store the list of what is accepted and not simulated; without one, the committed list is read here."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
 
     def translate(self, request: Request, applied: AppliedPackage) -> TranslatedSystem:
@@ -334,12 +227,12 @@ class Translator:
             applied: What the package came to, from :func:`hisim.renovisor.apply.apply`.
 
         Returns:
-            The translated system, its diff rule already asserted and its text already loaded
+            The translated system, already compared with its base file and its text already loaded
             back as a structural self-check.
 
         Raises:
             TranslatorError: When a request leaf has no target and ``not_implemented_yet.yaml``
-                does not list it, when the diff rule is broken, or when the dumped text does not
+                does not list it, when the file changes what no translation may, or when the dumped text does not
                 load. All three are exit 3.
         """
         # The house before any measure is written first: its heating load rates the emitters a
@@ -370,25 +263,25 @@ class Translator:
         )
         model = editor.build()
         text = dump_energy_system(model)
-        file_name = f"{name}{BaseFiles.SUFFIX}"
+        file_name = f"{name}{self.FILE_SUFFIX}"
         report.energy_system_file = file_name
         report.set_measures(applied.measures)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
         plan_twin = RealizedTwin.of(model)
-        names = SystemNames.for_composed(base_file_name)
+        names = stages.names
         built = EconomicContextBuilder(
             request, applied,
             _building_config(model, names),
             generator_component=names.generator,
             heating_reference_temperature_in_celsius=_design_temperature(model, names),
             baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
-            plan_twin=plan_twin, whitelist=self._whitelist, names=names,
+            plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
-        # have no row for it (renovisorissues #58).
-        MeasureSubjects.assert_every_measure_has_subject(applied, built)
+        # have no row for it, and for one place its price is read from.
+        built.purchase_places.assert_every_measure_is_priced_once(MeasureSubjects.acted_on(applied), built.subjects)
         report.set_subjects(built.subjects)
         report.set_unpriced_subjects(built.unpriced_subjects)
         report.set_costless_subjects(built.costless_subjects)
@@ -407,6 +300,7 @@ class Translator:
         translated = TranslatedSystem(
             model=model,
             base_file_name=base_file_name,
+            names=names,
             file_name=file_name,
             yaml_text=text,
             edits=tuple(edits),
@@ -439,18 +333,16 @@ class Translator:
                 measure and its house is its own base case.
 
         Returns:
-            The recorded twin, the editor holding the written house, the report, the edit log, the
+            The energy system the composer put together, the editor holding the written house, the report, the edit log, the
             house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
             house's heat generator.
         """
         house = House.from_dict(applied.house)
         raw = applied.house
         generator = house.heating.type_of_system
-        with_solar_thermal = house.solar_thermal_system is not None and BaseFiles.has_solar_thermal_wiring(
-            generator
-        )
-        base_file_name = BaseFiles.select(generator, with_solar_thermal)
-        base = load_base_model(self._directory / base_file_name)
+        blueprint = GeneratorBlueprints.of(generator)
+        base_file_name = blueprint.site_shape.file_name
+        base = AssemblyComposer.compose(generator, house.solar_thermal_system is not None, AirConditioning.is_simulated(raw))
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -461,7 +353,7 @@ class Translator:
             report.used(path, self.ECONOMICS_TARGET, value=value, note=note)
         self._cost_blocks(request, raw, report)
         edits: List[Edit] = []
-        writer = RoleWriter(editor, base_file_name, edits)
+        writer = RoleWriter(editor, ComposedNames.SHARED.with_generator(blueprint.generator_component), edits)
         state = _TranslationState(
             request=request,
             applied=applied,
@@ -492,6 +384,7 @@ class Translator:
         return _Stages(
             base=base,
             base_file_name=base_file_name,
+            names=writer.names,
             editor=editor,
             report=report,
             edits=edits,
@@ -623,8 +516,9 @@ class _Stages:
     """What :meth:`Translator._run_stages` leaves behind: the twin chosen and the house written.
 
     Args:
-        base: The recorded twin as it was loaded, for the diff rule.
-        base_file_name: Its file name.
+        base: The energy system as the composer put it together, for the diff rule.
+        base_file_name: The file name of its site template.
+        names: The address of each device's component.
         editor: The working copy the stages wrote the house into.
         report: The mapping report the stages filled in.
         edits: The log of changes the stages made.
@@ -637,6 +531,7 @@ class _Stages:
 
     base: EnergySystemFile
     base_file_name: str
+    names: SystemNames
     editor: SystemEditor
     report: MappingReport
     edits: List[Edit]
@@ -658,7 +553,7 @@ class _TranslationState:
         applied: What the package came to.
         house: The renovated house, typed.
         raw: The renovated house as plain dictionaries, which every ``when`` is evaluated on.
-        base_file_name: The twin being written into.
+        base_file_name: The file name of the site template the house is written into.
         editor: The working copy of it.
         report: The mapping report being filled in.
         edits: The log of changes, appended to.
@@ -762,34 +657,7 @@ def _envelope(state: _TranslationState) -> None:
     for element in ThermalElement:
         _element(state, element, archetype)
     _cavity_width(state)
-    _set_point(state)
-
-
-def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
-    """Return the heating set point the twin's room thermostat runs with, in °C, and whether the twin records it.
-
-    The value is the one the editor holds now: after :func:`_set_point` has run, a heating setpoint the request
-    states has been written there, so every later stage reads the same number. A thermostat that records none runs
-    with the ``RoomThermostatConfig`` default. For example, a twin whose thermostat records 20.0 gives ``(20.0, True)``.
-
-    Args:
-        editor: The twin being translated.
-        names: Component names of the translated document.
-
-    Returns:
-        The set point, and ``True`` when the twin's thermostat entry states it.
-
-    Raises:
-        TranslatorError: If the twin has no ``RoomThermostat``; every base twin carries one.
-    """
-    if not editor.has(names.room_thermostat):
-        raise TranslatorError(
-            f"The translated twin has no {names.room_thermostat}, so nothing owns {Targets.SET_HEATING_TEMPERATURE}."
-        )
-    recorded = _config_with_constructor_args_of(editor.entry(names.room_thermostat)).get(Targets.SET_HEATING_TEMPERATURE)
-    if recorded is not None:
-        return recorded, True
-    return next(entry.default for entry in fields(RoomThermostatConfig) if entry.name == Targets.SET_HEATING_TEMPERATURE), False
+    _set_points(state)
 
 
 def _cavity_width(state: _TranslationState) -> None:
@@ -812,40 +680,33 @@ def _cavity_width(state: _TranslationState) -> None:
     )
 
 
-def _set_point(state: _TranslationState) -> None:
-    """Write the heating setpoint the house states on the room thermostat, or report the thermostat's own.
+def _set_points(state: _TranslationState) -> None:
+    """Write the heating and the cooling setpoint the house states on the room thermostat, or report the thermostat's own.
 
-    The inventory's ``temperature_setpoints`` may state no heating setpoint (``{}``): the
-    typology's heating setpoint then stands in (§3.3.6), which in HiSim is the twin's recorded
-    ``RoomThermostat`` value, left unwritten, or the ``RoomThermostatConfig`` default where the
-    twin records none. The ``defaulted`` line names whichever of the two the run simulates.
+    The inventory's ``temperature_setpoints`` may leave a setpoint out (``{}``): the twin's recorded ``RoomThermostat``
+    value, left unwritten, then stands, or the ``RoomThermostatConfig`` default where the twin records none. The
+    ``defaulted`` line names whichever of the two the run simulates.
     """
-    path = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
-    target = state.writer.target_of(WriteRole.SITE_ROOM_SET_TEMPERATURE)
-    stated = state.house.building.set_heating_temperature_in_celsius
-    if stated is None:
-        kept_in_celsius, recorded = _heating_set_point_of_twin(state.editor, state.writer.names)
-        state.report.defaulted(
-            path,
-            kept_in_celsius,
-            note=(
-                "absent from the request; the room thermostat's own heating setpoint stands, the typology's in HiSim"
-                if recorded
-                else "absent from the request, and the twin records no heating setpoint; the RoomThermostatConfig "
-                "default stands"
-            ),
-            target=target,
+    for point in RoomSetPoint:
+        path = InventoryPaths.occurrence_option("temperature_setpoints", point.option)
+        target = state.writer.target_of(point.role)
+        stated = (state.raw.get(HousePaths.BUILDING) or {}).get(point.field_name)
+        if stated is None:
+            kept_in_celsius, recorded = point.of_twin(state.editor, state.writer.names)
+            note = (
+                f"absent from the request; the room thermostat's own {point.value} setpoint stands, the typology's in HiSim" if recorded
+                else f"absent from the request, and the twin records no {point.value} setpoint; the RoomThermostatConfig default stands"
+            )
+            state.report.defaulted(path, kept_in_celsius, note=note, target=target)
+            continue
+        state.writer.write(
+            point.role, float(stated), source=path, note=f"the {point.value} set point the room thermostat owns and publishes",
+            provenance=write_provenance.room_setpoint(state.stated, path, state.planned_options("temperature_setpoints"), point),
         )
-        return
-    state.writer.write(
-        WriteRole.SITE_ROOM_SET_TEMPERATURE, stated, source=path,
-        note="the room set point the room thermostat owns and publishes",
-        provenance=write_provenance.room_setpoint(state.stated, path, state.planned_options("temperature_setpoints")),
-    )
-    if state.present(path):
-        state.report.used(path, target, value=state.stated(path) if state.stated(path) is not None else stated)
-    else:
-        state.report.defaulted(path, stated, note="absent from the request; the temperature_setpoints measure wrote it", target=target)
+        if state.present(path):
+            state.report.used(path, target, value=state.stated(path) if state.stated(path) is not None else stated)
+        else:
+            state.report.defaulted(path, stated, note="absent from the request; the temperature_setpoints measure wrote it", target=target)
 
 
 def _report_archetype(state: _TranslationState, code: BuildingCode) -> None:
@@ -975,12 +836,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
         state.report.defaulted(
-            area_path,
-            "TABULA",
-            note=(
-                "absent from the request; the archetype's own area, scaled to the conditioned "
-                "floor area, is used"
-            ),
+            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
         )
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
@@ -990,15 +846,23 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
     if element is ThermalElement.ROOF:
         shape_path = InventoryPaths.ROOF_SHAPE
         if block.shape is not None:
-            mounted = state.house.pv_system is not None or state.house.solar_thermal_system is not None
-            note = "the roof's shape sets the tilt of anything mounted on it" + ("" if mounted else "; this house has nothing on its roof")
-            state.report.used(shape_path, state.writer.target_of(WriteRole.PV_TILT) if mounted else None, value=state.stated(shape_path), note=note)
+            target = _roof_shape_target(state)
+            note = "the roof's shape sets the tilt of what stands on it and names no face" + ("" if target else "; nothing on this roof does")
+            state.report.used(shape_path, target, value=state.stated(shape_path), note=note)
         else:
-            state.report.defaulted(
-                shape_path,
-                RoofDefaults.SHAPE,
-                note="absent from the request; a pitched roof is assumed, which sets the tilt",
-            )
+            state.report.defaulted(shape_path, RoofDefaults.SHAPE, note="absent from the request; a pitched roof is assumed, which sets the tilt")
+
+
+def _roof_shape_target(state: _TranslationState) -> Optional[str]:
+    """Return where the tilt of the roof's shape is written: at the solar array or else the collector whose face is unknown, or None."""
+    stated = state.stated(InventoryPaths.occurrence(PvInstallation.MEASURE_ID))
+    arrays = PvInstallation.of(stated, state.planned_options(PvInstallation.MEASURE_ID)).after
+    unknown = next((array for array in arrays if array.face is None), None)
+    if unknown is not None:
+        return state.writer.target_of(WriteRole.PV_TILT, instance=unknown.name)
+    collector = state.house.solar_thermal_system
+    takes_shape = collector is not None and collector.tilt is None
+    return state.writer.target_of(WriteRole.SOLAR_TILT) if takes_shape else None
 
 
 def _weather(state: _TranslationState) -> None:
@@ -1062,7 +926,7 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
     return HouseDesignCondition.of(
         _config_with_constructor_args_of(state.editor.entry(names.building)),
         temperature,
-        room_set_temperature_in_celsius=float(_heating_set_point_of_twin(state.editor, names)[0]),
+        room_set_temperature_in_celsius=float(RoomSetPoint.HEATING.of_twin(state.editor, names)[0]),
     )
 
 
@@ -1096,16 +960,17 @@ def _heating(state: _TranslationState) -> None:
     path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
     word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
     sent_word = state.stated(path) if state.stated(path) is not None else word
+    assembly_target = state.writer.target_of(WriteRole.HEATING_BOILER_TYPE)
     entry = state.whitelist.match(Unmapped.measure(f"heating_system.type_of_system={word}", word), state.raw)
     if entry is not None:
         state.report.not_implemented_yet(path, entry.note, value=sent_word)
     else:
         approximated = _generator_note(state, generator)
         if approximated is not None:
-            state.report.approximated(path, approximated, target=state.base_file_name, value=sent_word)
+            state.report.approximated(path, approximated, target=assembly_target, value=sent_word)
         else:
-            state.report.used(path, state.base_file_name, value=sent_word, note=_generator_assumption(generator))
-    boiler_type = BaseFiles.BOILER_TYPE.get(generator)
+            state.report.used(path, assembly_target, value=sent_word, note=_generator_assumption(generator))
+    boiler_type = GeneratorBlueprints.BOILER_TYPE.get(generator)
     if boiler_type is not None:
         provenance = write_provenance.boiler_type_write(state.stated, path, planned, word, boiler_type)
         note = f"the twin's boiler is re-typed as {boiler_type} for this generator"
@@ -1355,11 +1220,11 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             recorded heat-pump twin has.
     """
     path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
-    if generator in BaseFiles.HEAT_PUMPS:
+    if generator in HeatGenerator.heat_pumps():
         design_day = state.design_day
         if design_day is None:
             raise TranslateError(
-                f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+                f"the heat pump's house {state.base_file_name} has no heat distribution controller",
                 "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
             )
         rating_flow = design_day.rating_flow_temperature_in_celsius()
@@ -1374,8 +1239,8 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
-            path,
-            "a measure of the package replaced the generator or the emitters this value described; a new heat "
+            path, value=state.stated(path),
+            note="a measure of the package replaced the generator or the emitters this value described; a new heat "
             "pump is rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
         )
         return
@@ -1505,7 +1370,7 @@ def _heat_pump_output(state: _TranslationState, option: str, value_in_watt: floa
     design_day = state.design_day
     if design_day is None:
         raise TranslateError(
-            f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+            f"the heat pump's house {state.base_file_name} has no heat distribution controller",
             "the heat pump's rated output is written at its emitters' design-day supply, which needs the emitters",
         )
     rating_flow_in_celsius = design_day.rating_flow_temperature_in_celsius()
@@ -1583,20 +1448,19 @@ class _StandingRating:
 
 
 def _standing_ratings(state: _TranslationState) -> None:
-    """Report the building's ratings stated as null or replaced by a planned generator, with the value the run uses.
+    """Report the building's ratings stated as null or replaced by a planned generator, and say what the run uses instead.
 
-    Such a line has no value of the request's to name, so it names the twin's: the size the
-    generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP the
+    What the run uses is the twin's: the size the generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP the
     fit has, read from the twin realized as the run builds it (:class:`~hisim.renovisor.economics.RealizedTwin`,
     so it runs after every stage that writes the twin). A null is ``defaulted`` with that value, or
     with ``none`` where the generator has no such quantity, as a key stated as null is; every default
     names the value HiSim used. A null beside a plan that replaces the generator is decided as a null
     first: nobody stated a value the plan could replace, so it is ``defaulted`` with the new
-    generator's value. A stated rating a planned generator replaced is ``approximated``: its line
-    says what the new generator runs with instead, and that the measure's own value of the option is
-    not read where the new generator does not take it. Example: the building's ``power_w35_in_watt:
-    9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000`` replaces stands at
-    11000 W, "the measure's power_w55_in_watt".
+    generator's value. A stated rating a planned generator replaced is ``approximated``: its line keeps
+    the value sent, and its note says what the new generator runs with instead, and that the measure's own
+    value of the option is not read where the new generator does not take it. Example: the building's
+    ``power_w35_in_watt: 9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000``
+    replaces keeps the value 9000, and the note names 11000 W, "the measure's power_w55_in_watt".
     """
     replaced = _writes(state, "heating.type_of_system")
     pending = {
@@ -1636,7 +1500,7 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
     component = state.writer.names.generator
     _, config = _realized(twin, component)
     generator = state.house.heating.type_of_system
-    heat_pump = generator in BaseFiles.HEAT_PUMPS
+    heat_pump = generator in HeatGenerator.heat_pumps()
     origin = "the measure's" if replaced else "the building's"
     if (option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS) and GeneratorRatings.line(option, generator, None) is None:
         return _StandingRating(None, None, _no_such_output(option, heat_pump))
@@ -1710,7 +1574,7 @@ def _realized(twin: RealizedTwin, component: str) -> Tuple[str, Any]:
     for name, class_name, config in twin.components:
         if name == component:
             return class_name, config
-    raise TranslateError(f"the realized twin has no {component}", "every twin carries the generator BaseFiles names")
+    raise TranslateError(f"the realized twin has no {component}", "every blueprint names a component of its heating assembly")
 
 
 def _scop_role(option: str) -> WriteRole:
@@ -1763,7 +1627,7 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     year dates the boiler's register row as well); its note says what the year does to the boiler.
     """
     year = state.raw.get("heating", {}).get("installation_year")
-    if year is None or generator not in BaseFiles.BOILERS:
+    if year is None or generator not in HeatGenerator.boilers():
         return
     path = InventoryPaths.occurrence_option("heating_system", "installation_year")
     note = "the boiler's installation year, which picks its efficiency row"
@@ -1810,14 +1674,14 @@ def _hot_water(state: _TranslationState) -> None:
     else:
         entry = state.whitelist.match(Unmapped.measure(f"hot_water_system.type_of_system={word}", word), state.raw)
         if entry is not None:
-            state.report.not_implemented_yet(path, entry.note, value=word)
+            state.report.not_implemented_yet(path, entry.note, value=state.stated(path) or word)
         else:
             note = (
                 SelectsNothing.HOT_WATER_COMBI
                 if word == "from_space_heating_combi"
                 else SelectsNothing.hot_water_supply(hot_water.supply.value if hot_water and hot_water.supply else None)
             )
-            state.report.approximated(path, note, target=target, value=word)
+            state.report.approximated(path, note, target=target, value=state.stated(path) or word)
     if hot_water is not None:
         _hot_water_storage(state, hot_water)
     _tank_insulation(state, hot_water)
@@ -1831,7 +1695,7 @@ def _hot_water_storage(state: _TranslationState, hot_water: Any) -> None:
     state.writer.write(
         WriteRole.DHW_STORAGE_VOLUME, hot_water.volume_heating_water_storage_in_liter, source=path,
         note="the stated storage volume pins the field HiSim would otherwise size",
-        provenance=write_provenance.dhw_storage_volume(state.stated, path, state.planned_options("hot_water_system")),
+        provenance=write_provenance.dhw_storage_volume(state.stated, path),
     )
     sent_volume = state.stated(path) if state.stated(path) is not None else hot_water.volume_heating_water_storage_in_liter
     state.report.used(path, state.writer.target_of(WriteRole.DHW_STORAGE_VOLUME), value=sent_volume)
@@ -1908,7 +1772,7 @@ def _comfort(state: _TranslationState) -> None:
 
 
 def _devices(state: _TranslationState) -> None:
-    """Write the three devices the twins carry -- the array, the battery, the collector -- and report the travel routes.
+    """Write the array, the battery, the collector, the air conditioner and the energy manager, and report the travel routes.
 
     The household's cars are the stage-0 occurrence ``vehicles`` (contract ``7df3b02``), reported
     with every other listed occurrence; the travel routes that would drive them are listed here.
@@ -1916,6 +1780,8 @@ def _devices(state: _TranslationState) -> None:
     _photovoltaics(state)
     _battery(state)
     _solar_thermal(state)
+    AirConditioning.translate(state)
+    EnergyManagement.translate(state)
     if state.present(InventoryPaths.TRAVEL_ROUTE_SET):
         state.listed(InventoryPaths.TRAVEL_ROUTE_SET, state.stated(InventoryPaths.TRAVEL_ROUTE_SET))
 
@@ -1998,7 +1864,7 @@ def _write_array(state: _TranslationState, installation: PvInstallation, array: 
 
 
 def _report_installed_arrays(state: _TranslationState, installation: PvInstallation) -> None:
-    """Report the building's face records: ``used`` for an array the house keeps, ``approximated`` for one the plan removes."""
+    """Report the building's face records: ``used`` for an array the house keeps, ``approximated`` for one the plan takes down or replaces."""
     for old in installation.before:
         kept = old in installation.after
         fate = "takes them down" if installation.successor_of(old) is None else "replaces them"
@@ -2015,8 +1881,8 @@ def _report_installed_arrays(state: _TranslationState, installation: PvInstallat
 def _absent_device(state: _TranslationState, key: str, value: Any, target: str, what: str) -> None:
     """Report a device the house does not have: ``used`` where the building states ``none``, ``defaulted`` where nobody has said.
 
-    ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery with its energy
-    manager, picks the base file without a collector -- so its line is ``used``; null and an absent key say
+    ``none`` is a statement the translator acts on -- it leaves out the array, leaves out the battery,
+    composes the house without a collector -- so its line is ``used``; null and an absent key say
     nothing, and the line is the default taken (§4).
     """
     if state.stated(key) == InventorySchema.NOT_PERFORMED:
@@ -2054,36 +1920,31 @@ def _report_roof_face(state: _TranslationState, record: Mapping[str, Any], note:
 
 
 def _battery(state: _TranslationState) -> None:
-    """Size the battery, or leave it out with its energy manager when the house has none.
-
-    Without them the meter sees the array and the household directly.
-    """
+    """Size the battery, or leave it out when the house has none."""
     battery = state.house.battery
     key = InventoryPaths.occurrence("battery_system")
     planned_bat = state.planned_options("battery_system")
     if battery is None:
         chosen = state.writer.set_present(
             WriteRole.BATTERY_PRESENT, False, source=key,
-            note="the house has no battery, so the meter sees the array and the household directly",
+            note="the house has no battery",
             provenance=write_provenance.battery_present(state.stated, key, planned_bat, present=False),
         )
         _absent_device(
             state, key, chosen, state.writer.target_of(WriteRole.BATTERY_PRESENT),
-            "no battery, so the electricity management is the plain meter rather than the base file's energy "
-            "management system with a battery",
+            "no battery, so the battery import is dropped from the energy system",
         )
         return
     state.writer.set_present(
-        WriteRole.BATTERY_PRESENT, True, source=key,
-        note="the house has a battery, so the energy management system runs with one",
+        WriteRole.BATTERY_PRESENT, True, source=key, note="the house has a battery",
         provenance=write_provenance.battery_present(state.stated, key, planned_bat, present=True),
     )
     replaced = _writes(state, HousePaths.BATTERY)
     capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
     capacity_target = state.writer.target_of(WriteRole.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
-        capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        rule = None if state.present(capacity_path) or (planned_bat is not None and "capacity_in_kwh" in planned_bat) else (
+        sent_capacity = state.stated(capacity_path) if planned_bat is None else planned_bat.get("capacity_in_kwh")
+        capacity, rule = battery.custom_battery_capacity_generic_in_kilowatt_hour, None if sent_capacity is not None else (
             f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
         )
     else:
@@ -2206,20 +2067,16 @@ FLAT_PLATE_NOTE = (
 
 
 def _solar_thermal(state: _TranslationState) -> None:
-    """Write the collector when the twin wires one, and report it when the twin does not.
+    """Write the collector's area and orientation, and report a house without one.
 
-    Both solar-thermal twins wire the collector into the hot-water storage, with the flat-plate
-    preset, and no twin has a variant that feeds the space-heating buffer (hisim-l56w). So
+    The collector heats the hot-water cylinder and no assembly feeds the space-heating buffer. So
     ``supplies`` selects nothing: ``dhw_only`` is ``approximated``, the other value is on the list.
     The collector's store is the hot-water system's.
     """
     collector = state.house.solar_thermal_system
     key = InventoryPaths.occurrence("solar_thermal_system")
     if collector is None:
-        _absent_device(state, key, InventorySchema.NOT_PERFORMED, state.base_file_name, "no solar thermal collector: the twin without one")
-        return
-    if not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
-        state.listed(key, None)
+        _absent_device(state, key, InventorySchema.NOT_PERFORMED, DocumentPaths.import_presence("solar"), "no solar thermal collector")
         return
     faces = f"{key}.faces"
     planned_st = state.planned_options("solar_thermal_system")
@@ -2384,7 +2241,7 @@ class UnstatedKeys:
     SENTENCES: ClassVar[Dict[str, str]] = {
         "windows": "the TABULA variant's window values stand",
         "external_doors": "the TABULA variant's door values stand (HiSim's estimated door for a row without one)",
-        "temperature_setpoints": "the Building's own heating setpoint stands, and there is no cooling setpoint",
+        "temperature_setpoints": "the room thermostat's own setpoints stand",
         "air_conditioners": "no air conditioner",
     }
 
@@ -2567,7 +2424,6 @@ def _steps(path: str) -> List[Any]:
 def translate(
     request: Request,
     applied: AppliedPackage,
-    base_files_directory: Path,
     whitelist: Optional[Whitelist] = None,
 ) -> TranslatedSystem:
     """Translate one renovated house with the committed tables, in one call.
@@ -2575,14 +2431,13 @@ def translate(
     Args:
         request: The validated request.
         applied: What applying the package came to.
-        base_files_directory: Where the composed base files live.
         whitelist: The parsed list; the committed one when omitted.
 
     Returns:
         The translated system.
 
     Raises:
-        TranslatorError: For an unmapped and unlisted leaf, a broken diff rule or a file that
+        TranslatorError: For an unmapped and unlisted leaf, a change no translation may make or a file that
             does not load back.
     """
-    return Translator(base_files_directory, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)

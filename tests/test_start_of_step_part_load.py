@@ -283,3 +283,23 @@ def test_both_rules_together_settle_within_a_few_passes_inside_the_store_s_range
     else:
         assert generator_ratio == 0.0
         assert distribution_ratio == 1.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("landing_signal_step", "minimal_signal", "expected"),
+    [
+        (0.7, 0.4, (0.7, 1.0)),
+        (0.4, 0.4, (0.4, 1.0)),
+        (0.1, 0.4, (0.4, 0.25)),
+        (0.0, 0.4, (0.4, 0.0)),
+        (1.6, 0.4, (1.0, 1.0)),
+    ],
+)
+def test_a_signal_step_is_split_into_a_signal_and_a_ratio(
+    landing_signal_step: float, minimal_signal: float, expected: Tuple[float, float]
+) -> None:
+    """At or above the minimal signal the device modulates for the whole step, below it runs a part of it, and it never exceeds full power."""
+    assert StartOfStepPartLoadRule.signal_and_ratio(
+        landing_signal_step=landing_signal_step, minimal_signal=minimal_signal
+    ) == pytest.approx(expected)

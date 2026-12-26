@@ -239,8 +239,8 @@ class PylpgServiceStandIn:
                 self.end_headers()
                 self.wfile.write(content[: len(content) // 2] if disturbance is Disturbance.CUT else content)
 
-            do_GET = respond  # the name the base class calls
-            do_POST = respond  # likewise
+            do_GET = respond  # noqa: N815  # the name the base class calls
+            do_POST = respond  # noqa: N815  # likewise
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002  # BaseHTTPRequestHandler names this parameter 'format'
                 """Print nothing."""

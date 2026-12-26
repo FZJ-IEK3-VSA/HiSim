@@ -175,7 +175,6 @@ class PVSystemConfig(ConfigBase):
     #: the default module does not. State 0 for an array whose losses are known and counted elsewhere.
     system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT, "minimum": 0.0})
     load_module_data: bool = False
-    source_weight: int = 0
     #: The array's power. Sizable: left ``AUTO`` it is computed by :data:`ROOFTOP_POWER_LAW` from
     #: the roof area the building contributes. Marked as the capacity field for the cost engine.
     power_in_watt: Sizable[float] = sized_field(

@@ -23,8 +23,9 @@
 # ONE RUN PER PAIR. golden_check.py has two more modes, `yaml` and `composed`, for the files beside a Python setup.
 # No entry is a Python setup, so their reports list every pair as skipped.
 #
-# THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer are
-# composed files, energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of
+# THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer and
+# the heat-pump house without an energy manager are composed files,
+# energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of
 # energy_systems/assemblies/. golden_config.json names the file itself, so each runs once, in python
 # mode, its KPIs renamed to the plain names of its golden by the table in
 # hisim/energy_system/assemblies/twins.py. Their "Priority for" KPIs are compared like every other.

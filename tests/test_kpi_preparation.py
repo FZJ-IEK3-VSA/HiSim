@@ -288,19 +288,21 @@ def test_two_components_of_different_classes_keep_both_their_kpi_entries() -> No
 
 
 @pytest.mark.base
-def test_a_qualified_fuel_meter_entry_is_still_read_into_the_general_costs() -> None:
-    """Catches qualification zeroing the general fuel costs and emissions KPIs.
+def test_every_meter_of_a_building_is_read_into_the_purchased_energy() -> None:
+    """Catches a meter that is not found because the key of its KPI names the meter, and a figure read from the wrong KPI.
 
-    The general cost and emission KPIs read the meters' entries out of the collection, and doing
-    that by collection key would miss every meter, since a component KPI's key carries its
-    source: the fuel costs would silently become 0. The lookup matches the entry's own name.
+    The building uses 100 kWh of electricity, half of it its own, 200 kWh of gas, 150 of it bought, and 100 kWh of oil. It
+    buys 40 + 150 + 100 kWh, and (50 % of 100 + 25 % of 200 + 0 % of 100) / 400 kWh = 25 % of its energy is its own.
     """
     building = "BUI1"
     preparation = _bare_preparation(building)
     preparation.kpi_collection_dict_unsorted[building] = {
         **_keyed(
             [
-                _component_entry("Total energy consumption", 605.83, "FuelMeter", unit="kWh", tag=KpiTagEnumClass.FUEL_METER),
+                _component_entry("Total energy from grid", 40.0, "ElectricityMeter", unit="kWh", tag=KpiTagEnumClass.ELECTRICITY_METER),
+                _component_entry("Total gas demand from grid", 150.0, "GasMeter", unit="kWh", tag=KpiTagEnumClass.GAS_METER),
+                _component_entry("Total gas consumption", 200.0, "GasMeter", unit="kWh", tag=KpiTagEnumClass.GAS_METER),
+                _component_entry("Total energy consumption", 100.0, "OilMeter", unit="kWh", tag=KpiTagEnumClass.FUEL_METER),
             ]
         ),
         "Self-sufficiency rate according to solar htw berlin": KpiEntry(
@@ -314,7 +316,8 @@ def test_a_qualified_fuel_meter_entry_is_still_read_into_the_general_costs() -> 
     preparation.compute_purchased_energy_and_self_sufficiency(building_object=building)
 
     collected = preparation.kpi_collection_dict_unsorted[building]
-    assert collected["Purchased energy consumption for simulated period"]["value"] == pytest.approx(605.83)
+    assert collected["Purchased energy consumption for simulated period"]["value"] == pytest.approx(290.0)
+    assert collected["Total energy self-suffiency rate"]["value"] == pytest.approx(25.0)
 
 
 @pytest.mark.base
@@ -351,6 +354,7 @@ def test_two_fuel_meters_of_one_building_both_reach_the_purchased_energy() -> No
 
     collected = preparation.kpi_collection_dict_unsorted[building]
     assert collected["Purchased energy consumption for simulated period"]["value"] == pytest.approx(705.83)
+    assert collected["Total energy self-suffiency rate"]["value"] == pytest.approx(50.0 * 100.0 / 805.83, abs=0.005)
 
 
 @pytest.mark.base

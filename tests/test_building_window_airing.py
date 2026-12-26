@@ -1,7 +1,8 @@
 """Airing is a ventilation heat flow the building books, open for the share of the step that ends at the closing temperature.
 
 Open windows add an air-change rate to the ventilation of the indoor air for a share of the step. The share brings the
-air to ``BuildingConfig.window_closing_temperature_in_celsius``, or is the whole step when even that does not reach it.
+air to ``BuildingConfig.aired_temperature_in_celsius``, the closing temperature or in the heating season a higher one, or
+is the whole step when even that does not reach it.
 The removed heat leaves on its own loss port and the published air temperature is the solve's. Once open, the windows
 stay open from step to step until the room no longer needs them. The rule for one step is tested in
 ``tests/test_building_window_opening.py``.
@@ -17,7 +18,6 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.air_conditioner import AirConditionerController, AirConditionerControllerConfig, AirConditionerControllerMode, AirConditionerControllerState
 from hisim.components.building import Building, BuildingConfig, BuildingInformation
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
@@ -51,11 +51,20 @@ class AiredBuilding:
         *,
         variant_name: str = OneDaySnapshot.DEFAULT_VARIANT_NAME,
         windows_are_open: bool = False,
+        has_air_conditioner: bool = False,
     ) -> None:
-        """Build and wire the building and save the given temperatures, in °C, and windows as its start-of-step state."""
+        """Build and wire the building, with an air conditioner on request, and save the temperatures, in °C, and windows as its start-of-step state."""
         self.building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
         OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building, variant_name)
+        if has_air_conditioner:
+            source = ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME)
+            for channel_name in ("heat_removed_by_air_conditioner_channel", "heat_delivered_by_air_conditioner_channel"):
+                channel = getattr(self.building, channel_name)
+                channel.source_output = cp.ComponentOutput(
+                    source.name, channel.field_name, channel.loadtype, channel.unit, component_id=source
+                )
+                self.source_outputs[channel_name] = channel.source_output
         fft.add_global_index_of_components([*self.source_outputs.values(), self.building])
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*self.source_outputs.values(), self.building]))
         self.building.i_prepare_simulation()
@@ -93,13 +102,15 @@ class AiredBuilding:
         initial_internal_temperature_in_celsius: float = 19.0,
         window_closing_temperature_in_celsius: float = 22.0,
         enable_opening_windows: bool = True,
+        heating_device_also_cools: bool = False,
     ) -> BuildingConfig:
-        """Return the snapshot config with the initial, closing and opening fields set."""
+        """Return the snapshot config with the initial, closing, opening and cooling fields set."""
         return dataclasses.replace(
             OneDaySnapshot.config_for(variant_name),
             initial_internal_temperature_in_celsius=initial_internal_temperature_in_celsius,
             window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
             enable_opening_windows=enable_opening_windows,
+            heating_device_also_cools=heating_device_also_cools,
         )
 
     @staticmethod
@@ -149,16 +160,16 @@ def test_the_window_closing_temperature_is_its_own_config_field() -> None:
     assert with_other_start.window_closing_temperature_in_celsius == 22.0
     assert Building.occupants_have_the_windows_open(
         windows_were_open=False,
-        is_heating_season=False,
-        window_closing_temperature_in_celsius=with_other_start.window_closing_temperature_in_celsius,
+        a_device_may_cool=False,
+        aired_temperature_in_celsius=with_other_start.window_closing_temperature_in_celsius,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=25.5,
         outside_temperature_in_celsius=18.0,
     )
     assert not Building.occupants_have_the_windows_open(
         windows_were_open=False,
-        is_heating_season=False,
-        window_closing_temperature_in_celsius=25.5,
+        a_device_may_cool=False,
+        aired_temperature_in_celsius=25.5,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=25.5,
         outside_temperature_in_celsius=18.0,
@@ -312,55 +323,15 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
 
 
 @pytest.mark.base
-def test_a_thermostat_reading_the_air_sees_no_reason_to_heat_in_an_airing_step(redirected_solar_gain_cache) -> None:
-    """With the heating set point at the 22 °C closing temperature, a real air-conditioner controller asks for no heat."""
+def test_a_heated_room_is_aired_to_one_kelvin_above_its_heating_set_temperature(redirected_solar_gain_cache) -> None:
+    """In the season, heated to the 22 °C closing temperature, the room is aired to 23 °C, so that airing never makes a device heat."""
     del redirected_solar_gain_cache
-    outputs = AiredBuilding(AiredBuilding.config(), 26.0, 26.0).simulate_pass()
-    published_air_in_celsius = outputs[Building.TemperatureIndoorAir]
-    closing_temperature_in_celsius = 22.0
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
+    aired.set_input("heating_season_channel", 1.0)
+    aired.set_input("effective_set_heating_temperature_channel", 22.0)
+    outputs = aired.simulate_pass()
     assert outputs[Building.OpenWindow] == 1.0
-    assert published_air_in_celsius == pytest.approx(closing_temperature_in_celsius, abs=1e-12)
-
-    simulation_parameters = OneDaySnapshot.simulation_parameters()
-    controller = AirConditionerController(
-        simulation_parameters,
-        AirConditionerControllerConfig.preset_standard("AirConditionerController"),
-    )
-    controller_inputs: Dict[str, float] = {
-        controller.indoor_air_temperature_channel.field_name: published_air_in_celsius,
-        controller.effective_set_heating_temperature_channel.field_name: closing_temperature_in_celsius,
-        controller.effective_set_cooling_temperature_channel.field_name: SyntheticDayProfiles.SET_COOLING_TEMPERATURE_IN_CELSIUS,
-    }
-    source_outputs: List[cp.ComponentOutput] = []
-    for channel in (
-        controller.indoor_air_temperature_channel,
-        controller.effective_set_heating_temperature_channel,
-        controller.effective_set_cooling_temperature_channel,
-    ):
-        source_output = cp.ComponentOutput(
-            OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
-            channel.field_name,
-            channel.loadtype,
-            channel.unit,
-            component_id=ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME),
-        )
-        channel.source_output = source_output
-        source_outputs.append(source_output)
-    fft.add_global_index_of_components([*source_outputs, controller])
-    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs, controller]))
-    for source_output, value in zip(source_outputs, controller_inputs.values(), strict=True):
-        stsv.values[source_output.global_index] = value
-    controller.state = AirConditionerControllerState(
-        AirConditionerControllerMode.OFF,
-        activation_time_step=0,
-        deactivation_time_step=-controller.minimum_resting_time_in_timesteps,
-        power_fraction=0.0,
-        indoor_air_temperature_deg_c=published_air_in_celsius,
-    )
-    controller.i_save_state()
-    controller.i_restore_state()
-    controller.i_simulate(AiredBuilding.TIMESTEP, stsv, False)
-    assert stsv.values[controller.operation_modulating_signal_channel.global_index] == 0.0
+    assert outputs[Building.TemperatureIndoorAir] == pytest.approx(23.0, abs=1e-12)
 
 
 @pytest.mark.base
@@ -420,14 +391,14 @@ def test_the_windows_stay_open_until_the_room_no_longer_needs_them(redirected_so
     [
         ("temperature_outside_channel", 15.0, 1.0),
         ("temperature_outside_channel", 22.0, 0.0),
-        ("heating_season_channel", 1.0, 0.0),
-        ("set_cooling_temperature_channel", 22.0, 0.0),
+        ("heating_season_channel", 1.0, 1.0),
+        ("set_cooling_temperature_channel", 22.0, 1.0),
     ],
 )
 def test_open_windows_shut_when_airing_is_no_longer_allowed(
     channel_name: str, value: float, opens: float, redirected_solar_gain_cache
 ) -> None:
-    """Windows left open over warm walls shut when the outside is as warm as the room, in the heating season and without a band to cool in.
+    """Windows left open over warm walls shut when the outside is as warm as the room, but not in the heating season or for a low cooling set temperature.
 
     Catches: windows that stay open under a condition that forbids opening them.
     """
@@ -450,20 +421,107 @@ def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_
 
 @pytest.mark.base
 @pytest.mark.parametrize("enable_opening_windows", [True, False])
-def test_a_cooling_device_in_a_house_whose_occupants_air_is_refused(enable_opening_windows: bool, redirected_solar_gain_cache) -> None:
-    """A device that takes 200 W out of the room stops the run when the occupants also open the windows, and only then.
+@pytest.mark.parametrize("heating_device_also_cools", [True, False])
+def test_a_heating_device_that_cools_beside_opening_windows_must_be_stated(
+    enable_opening_windows: bool, heating_device_also_cools: bool, redirected_solar_gain_cache
+) -> None:
+    """A distribution system that takes 200 W out of the room stops the run when the occupants may open the windows and the config does not say that it cools.
 
-    The CHP heats the room with more than that in the same step. Catches: windows that air for hours beside a cooling
-    device, so that the cooling depends on the length of the timestep, and a cooling hidden by the CHP's heat.
+    The CHP heats the room with more than that in the same step. Catches: a cooling hidden by the heat of the CHP.
     """
     del redirected_solar_gain_cache
-    aired = AiredBuilding(AiredBuilding.config(enable_opening_windows=enable_opening_windows), 22.0, 26.0)
+    config = AiredBuilding.config(enable_opening_windows=enable_opening_windows, heating_device_also_cools=heating_device_also_cools)
+    aired = AiredBuilding(config, 22.0, 26.0)
     aired.set_input("thermal_power_delivered_channel", -200.0)
-    if enable_opening_windows:
-        with pytest.raises(ValueError, match="set enable_opening_windows to false"):
+    if enable_opening_windows and not heating_device_also_cools:
+        with pytest.raises(ValueError, match="set heating_device_also_cools to true"):
             aired.simulate_pass()
     else:
         assert aired.simulate_pass()[Building.TotalThermalPowerToResidence] > 0.0
+
+
+@pytest.mark.base
+def test_the_heat_the_air_conditioner_draws_leaves_the_room(redirected_solar_gain_cache) -> None:
+    """A unit that draws 200 W from a 26 °C room beside occupants who may open the windows runs, and the room gets 200 W less.
+
+    Catches: a building that refuses the unit in a house whose windows open, or that leaves its cooling out of the room's heat.
+    """
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0, has_air_conditioner=True)
+    at_rest = aired.simulate_pass()
+    aired.set_input("heat_removed_by_air_conditioner_channel", 200.0)
+    cooled = aired.simulate_pass()
+    assert cooled[Building.OpenWindow] == 0.0
+    assert cooled[Building.TotalThermalPowerToResidence] == pytest.approx(at_rest[Building.TotalThermalPowerToResidence] - 200.0)
+    assert cooled[Building.TemperatureIndoorAir] < at_rest[Building.TemperatureIndoorAir]
+    assert AiredBuilding.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("is_heating_season", [True, False])
+@pytest.mark.parametrize(
+    ("has_air_conditioner", "heating_device_also_cools"),
+    [(False, False), (True, False), (False, True)],
+    ids=["no cooling device", "an air conditioner", "a heating device that also cools"],
+)
+def test_beside_a_cooling_device_the_occupants_air_only_in_the_heating_season(
+    has_air_conditioner: bool, heating_device_also_cools: bool, is_heating_season: bool, redirected_solar_gain_cache
+) -> None:
+    """A 26 °C room with 10.8 °C outside is aired to 22 °C, except where a cooling device may run; the balance closes."""
+    del redirected_solar_gain_cache
+    config = AiredBuilding.config(heating_device_also_cools=heating_device_also_cools)
+    aired = AiredBuilding(config, 26.0, 26.0, has_air_conditioner=has_air_conditioner)
+    aired.set_input("heating_season_channel", float(is_heating_season))
+    outputs = aired.simulate_pass()
+    is_aired = is_heating_season or not (has_air_conditioner or heating_device_also_cools)
+    assert outputs[Building.OpenWindow] == float(is_aired)
+    assert (outputs[Building.AiringLossInWatt] > 0.0) is is_aired
+    if is_aired:
+        assert outputs[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-12)
+    assert AiredBuilding.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("is_heating_season", [True, False])
+def test_a_room_that_is_not_too_warm_is_not_aired(is_heating_season: bool, redirected_solar_gain_cache) -> None:
+    """A 24 °C room, below its 25 °C cooling set temperature, keeps its windows shut on every day."""
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 24.0, 24.0)
+    aired.set_input("heating_season_channel", float(is_heating_season))
+    assert aired.simulate_pass()[Building.OpenWindow] == 0.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("is_heating_season", "set_heating_temperature_in_celsius", "expected_in_celsius"),
+    [(True, 20.0, 22.0), (True, 21.0, 22.0), (True, 24.0, 25.0), (False, 24.0, 22.0)],
+)
+def test_the_aired_temperature_stays_above_the_heating(
+    is_heating_season: bool, set_heating_temperature_in_celsius: float, expected_in_celsius: float
+) -> None:
+    """With a 22 °C closing temperature a house heated to 24 °C is aired down to 25 °C in the heating season and to 22 °C outside it."""
+    aired_in_celsius = AiredBuilding.config().aired_temperature_in_celsius(is_heating_season, set_heating_temperature_in_celsius)
+    assert aired_in_celsius == expected_in_celsius
+
+
+@pytest.mark.base
+def test_airing_in_the_heating_season_leaves_the_heating_nothing_to_do(redirected_solar_gain_cache) -> None:
+    """A 28 °C room heated to 24 °C, as after a 4 K raise by the energy manager, is aired to 25 °C and asks for no heat.
+
+    A room at 24.5 °C, between the heating set temperature and the 25 °C, is not aired although it is cooled from 23 °C on.
+    Catches: airing toward the 22 °C closing temperature, which makes the heating run against the open windows.
+    """
+    del redirected_solar_gain_cache
+    for start_in_celsius, share_is_positive in ((28.0, True), (24.5, False)):
+        aired = AiredBuilding(AiredBuilding.config(), start_in_celsius, start_in_celsius)
+        aired.set_input("heating_season_channel", 1.0)
+        aired.set_input("effective_set_heating_temperature_channel", 24.0)
+        aired.set_input("set_cooling_temperature_channel", 23.0)
+        outputs = aired.simulate_pass()
+        assert (outputs[Building.OpenWindow], outputs[Building.WindowOpenShareOfStep] > 0.0) == (float(share_is_positive), share_is_positive)
+        if share_is_positive:
+            assert outputs[Building.TemperatureIndoorAir] == pytest.approx(25.0, abs=1e-12)
+            assert outputs[Building.TheoreticalHeatingDemand] == 0.0
 
 
 @pytest.mark.base

@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim.components.air_conditioner import AirConditionerConfig
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
 from hisim.config.presets import is_decodable_annotation
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.errors import EnergySystemBindingError
@@ -126,7 +126,7 @@ def codec() -> ConfigValueCodec:
 
     The class matters only for the field path; ``decode_argument`` is asked about an
     annotation the caller hands it, so any real class serves — and this one carries the
-    ``List[float]`` fields the override test below needs.
+    list field the override test below needs.
 
     Returns:
         A codec over :class:`AirConditionerConfig`.
@@ -224,13 +224,12 @@ def test_a_string_that_names_no_member_is_refused_when_only_the_enum_is_admitted
 
 @pytest.mark.base
 def test_a_list_written_over_a_list_field_is_decoded_item_by_item() -> None:
-    """Catches a list override of a ``List[float]`` field being refused as a single number.
+    """Catches a list override of a list field being refused as a single item.
 
-    The field path reduced ``List[float]`` to its item type and then complained that the list
-    was not a float, so a real configuration's reference curve could not be overridden at all.
-    Reading the list case first fixes that, and the integers in it arrive as floats.
+    The field path reduced the list to its item type and then complained that the list was no such item, so a real
+    configuration's rating points could not be overridden at all. Each mapping of the list arrives as a rating point.
     """
-    decoded = codec().decode("eer_ref", [3, 3.5], "components.AC.config.eer_ref", "AC")
+    written = [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": 3.75}]
+    decoded = codec().decode("cooling_points", written, "components.AC.config.cooling_points", "AC")
 
-    assert decoded == [3.0, 3.5]
-    assert kinds_of(decoded) == [float, float]
+    assert decoded == [AirConditionerRatingPoint(35.0, 2000.0, 3.75)]

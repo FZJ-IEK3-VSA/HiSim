@@ -62,6 +62,7 @@ components:
       door_u_value_in_watt_per_m2_per_kelvin: null
       door_area_in_m2: null
       enable_opening_windows: false
+      heating_device_also_cools: false
       both_set_points_every_step: false
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
@@ -151,7 +152,6 @@ components:
       maximal_flow_temperature_in_celsius: 80.0
       minimal_lift_at_maximal_power_in_kelvin: 5.0
       pumps_space_heating_loop: false # overrides preset default True
-      consumption_in_kilowatt_hour: 0.0
     inputs:
       - boiler_controller
       - input: WaterInputTemperatureSh

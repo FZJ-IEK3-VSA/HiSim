@@ -332,6 +332,7 @@ class Weather(DataSourceComponent):
         """Calculates the sun position."""
         return self.year_series.altitude_in_degrees[hoy], self.year_series.azimuth_in_degrees[hoy]
 
+
 # The public name of this class is the package, not the submodule. ``get_full_classname`` derives a
 # component's class path from ``__module__``, and the energy-system files and the generated JSON schema
 # spell the weather ``hisim.components.weather.Weather``. The pin lives here,

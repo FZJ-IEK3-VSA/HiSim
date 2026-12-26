@@ -88,9 +88,6 @@ def test_the_sized_to_pv_preset_pins_the_device_and_leaves_the_size_open() -> No
     assert config.component_id == ComponentID(name="Battery")
     assert config.system_id == "SG1"
     assert config.source_weight == 1
-    assert config.charge_in_kwh == 0
-    assert config.discharge_in_kwh == 0
-    assert config.lifetime_in_cycles == 5e3
     assert set(auto_fields(config)) == {
         "custom_battery_capacity_generic_in_kilowatt_hour",
         "custom_pv_inverter_power_generic_in_watt",

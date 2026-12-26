@@ -1,14 +1,14 @@
 """Unit tests for :mod:`hisim.components.generic_electric_heating`.
 
 These tests pin down the data-validation behaviour of
-:meth:`ElectricHeating.get_cost_opex`, which previously relied on bare
+:meth:`ElectricHeating.get_component_kpi_entries`, which previously relied on bare
 ``assert`` statements for runtime checks that depend on simulation data.
 Bare asserts are stripped under ``python -O``, so the checks are replaced
 with explicit :class:`ValueError` raises that survive optimization flags and
 carry a meaningful message.
 
 The tests construct an :class:`ElectricHeating` instance and call
-``get_cost_opex`` directly with a hand-built ``all_outputs`` list and a
+``get_component_kpi_entries`` directly with a hand-built ``all_outputs`` list and a
 matching :class:`pandas.DataFrame`, avoiding the cost of a full simulation.
 """
 
@@ -42,7 +42,7 @@ def _make_electric_heating(
     """Build an :class:`ElectricHeating` with DHW preparation enabled.
 
     Enabling domestic-hot-water preparation ensures both the space-heating and
-    DHW electric power outputs are declared, which is what ``get_cost_opex``
+    DHW electric power outputs are declared, which is what ``get_component_kpi_entries``
     searches for in ``all_outputs``.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(
@@ -61,7 +61,7 @@ def _make_electric_heating(
 def _matching_outputs(component: ElectricHeating) -> List[ComponentOutput]:
     """Return the component's own outputs to use as the ``all_outputs`` argument.
 
-    ``get_cost_opex`` matches outputs by ``component_name``, ``load_type``,
+    ``get_component_kpi_entries`` matches outputs by ``component_name``, ``load_type``,
     ``field_name`` and ``unit``; the component's declared outputs already carry
     the correct ``component_name`` and field-name constants, so reusing them
     keeps the test robust against renaming.
@@ -78,7 +78,7 @@ def _postprocessing_results(
     """Build a ``postprocessing_results`` frame aligned with ``all_outputs``.
 
     The column at position ``index`` corresponds to ``all_outputs[index]`` (the
-    same convention ``get_cost_opex`` uses via ``postprocessing_results.iloc[:, index]``).
+    same convention ``get_component_kpi_entries`` uses via ``postprocessing_results.iloc[:, index]``).
     The space-heating and DHW electric-power columns are set to the provided
     wattage profiles; every other column is zero-filled so it does not affect
     the consumption sums.

@@ -45,7 +45,7 @@ Execution flow
    and write their exports and KPI collections.
 5. **Database and scenario evaluation** -- CSV generation for the housing database and
    pyam-style output preparation for scenario evaluation.
-6. **JSON outputs** -- KPIs are written to ``all_kpis.json``.
+6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
@@ -61,7 +61,7 @@ import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple, cast
 
 import pandas as pd
 
@@ -171,6 +171,15 @@ class PostProcessor:
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
     housing-database and scenario-evaluation CSVs, and KPI JSON files).
     """
+
+    #: The options that draw charts of single outputs.
+    OPTIONS_THAT_DRAW_OUTPUTS: ClassVar[FrozenSet[PostProcessingOptions]] = frozenset({
+        PostProcessingOptions.PLOT_LINE,
+        PostProcessingOptions.PLOT_CARPET,
+        PostProcessingOptions.PLOT_SINGLE_DAYS,
+        PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
+        PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY,
+    })
 
     @utils.measure_execution_time
     def __init__(self) -> None:
@@ -307,6 +316,8 @@ class PostProcessor:
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
         chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
+        if self.OPTIONS_THAT_DRAW_OUTPUTS.intersection(ppdt.post_processing_options) and chart_selection.outputs_without_charts:
+            log.information(chart_selection.note_on_the_rest())
 
         # Make plots
         if PostProcessingOptions.PLOT_LINE in ppdt.post_processing_options:

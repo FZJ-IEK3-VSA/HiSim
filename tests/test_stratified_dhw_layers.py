@@ -80,7 +80,7 @@ def assert_energy_closes(tank: StratifiedLayers, t0: Tuple[float, ...], result: 
         abs(v)
         for v in (*result.coil_heat_j_per_coil, result.tap_heat_j, result.loss_j, result.stored_energy_change_j)
     )
-    t_scale = max(max(abs(t) for t in t0), max(abs(t) for t in result.t_end_c_per_layer), 1.0)
+    t_scale = max(1.0, *(abs(t) for t in (*t0, *result.t_end_c_per_layer)))
     internal_energy_scale = tank.number_of_layers * tank.layer_heat_capacity_j_per_k * t_scale
     # Float64 rounding of T_k + dT_k over n sub-steps leaves O(n * C_total * ulp(T_scale)) J (~1e-9 to 1e-8 J = ~1e-12 Wh).
     bound_j = max(1e-9, 1e-12 * (internal_energy_scale + throughput))

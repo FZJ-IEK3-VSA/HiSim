@@ -34,7 +34,8 @@ refusals: ``EF-7A`` no partner, ``EF-7B`` several and no verb, ``EF-7C`` ``none:
 partner, ``EF-7E`` an optional port with candidates and no verb, ``EF-7F`` a verb on an inactive
 port, ``EF-7G`` a verb on a port no verb binds, ``EF-7H`` a bound provided output the need's wires do
 not read, ``EF-7J`` a partner or a port that does not fit, ``EF-7K`` a circuit end of another
-circuit, ``EF-7L`` a carrier without exactly one provider, or a fuel provider without a consumer.
+circuit, ``EF-7L`` a carrier without exactly one provider, a fuel provider without a consumer, or
+consumers of one fuel meter that burn different fuels.
 Each names the owner and the port; the refusals that decide among candidates (``EF-7A``, ``EF-7B``,
 ``EF-7C``, ``EF-7E``, an absent ``bind:`` partner) also list the candidates and end in a paste-ready
 verb line. The binder records each refusal (:attr:`PortBinder.refusals`) and goes on with the next
@@ -50,6 +51,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.config.contributions import declared_facts_of
 from hisim.energy_system.assemblies.addresses import Unit
+from hisim.energy_system.assemblies.meter_pinning import FuelMeterPinning, MeteredFuel
 from hisim.energy_system.assemblies.record import ImportRecord, PortRecord
 from hisim.energy_system.assemblies.selection import Controllable, Observer
 from hisim.energy_system.classes import ClassBinder
@@ -162,17 +164,20 @@ class PortBinder:
         #: Each carrier's providers, ``(owner, port)``, and each provider's consumers.
         self.providers: Dict[str, List[Tuple[Owner, Port]]] = {}
         self.consumers: Dict[Tuple[str, str], List[str]] = {}
+        #: Each fuel meter with a bound consumer, by its provider and port, and the owner of the meter.
+        self.metered: Dict[Tuple[str, str], Tuple[Owner, MeteredFuel]] = {}
         self._facts: Dict[str, Tuple[str, ...]] = {}
         #: What the binding refused, in the order it was found; the assembly rules refuse it.
         self.refusals: List[ImportRefusal] = []
 
     def bind(self) -> Dict[str, List[PortRecord]]:
-        """Decides every port of every owner, lowers it, and plans the observers and controllables.
+        """Decides every port of every owner, lowers it, names the sources of the fuel meters, and plans the observers and controllables.
 
         Every port is decided, and a port that cannot be bound is recorded in :attr:`refusals` and gets the record
         ``refused``. The bound consumers of each carrier's provider and the controllable outputs are checked and
         planned only when no port was refused: both read every port's decision, and a refused carrier need would
-        leave its provider without the consumer it names.
+        leave its provider without the consumer it names. A fuel meter whose fuel has several providers in the file gets
+        its bound consumer as the source of its fuel facts (:class:`~hisim.energy_system.assemblies.meter_pinning.FuelMeterPinning`).
 
         Returns:
             Owner reference (``Building``, ``heating``, ``pv.east``) to its ports' records; meaningless when
@@ -235,8 +240,19 @@ class PortBinder:
                 replace(item, partner=", ".join(consumers)) if item.port == port.name else item
                 for item in records[owner.reference]
             ]
+        self._pin_fuel_meters()
         self._plan_controllables(records)
         return records
+
+    def _pin_fuel_meters(self) -> None:
+        """Gives every fuel meter the source of its fuel facts; one whose consumers burn different fuels is refused (``EF-7L``)."""
+        if not self.metered:
+            return
+        pinning = FuelMeterPinning([unit for owner in self.owners for unit in owner.units.values()])
+        for provider, metered in self.metered.values():
+            problem = pinning.pin(metered)
+            if problem is not None:
+                self.refusals.append(self.error(EnergySystemErrorId.CARRIER_PROVIDER, provider, problem).refusal)
 
     def _revise_joined_offers(self, records: Dict[str, List[PortRecord]]) -> None:
         """Revises an optional provided circuit end's record when a later required end joined it.
@@ -775,6 +791,8 @@ class PortBinder:
             self.record.consuming.append(consuming)
             if meter is not None:
                 landings.append(consuming)
+                _, metered = self.metered.setdefault((provider.reference, provision.name), (provider, MeteredFuel(carrier, meter)))
+                metered.consumers.append(unit)
         lowered: List[str] = []
         if meter is not None:
             positions = meter.placeholder_positions(provision.name)

@@ -1,6 +1,5 @@
 """Simple Water Storage Module for dhw storage and hot water storage for heating."""
 
-# Owned
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -34,8 +33,8 @@ from hisim.config import (
     sized_field,
 )
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).
@@ -2033,7 +2032,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The tank's temperature at the start of the step, T0, the end temperature of the step before. Generator controllers decide on it, since it does not change while the step iterates.",
+            output_description="The tank's temperature at the start of the step, T0, the end temperature of the step before. It does not change while the step iterates.",
         )
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
@@ -2042,11 +2041,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         self.lower_sensor_water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
             self.component_name, self.LowerSensorWaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The lower sensor pocket's temperature at the start of the step, T0; on this mixed cylinder it repeats WaterTemperatureAtStartOfStepInCelsius.",
+            output_description="The lower sensor pocket's temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
         )
         self.lower_sensor_water_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
             self.component_name, self.LowerSensorWaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The lower sensor pocket's temperature at the end of the step, T_end; on this mixed cylinder it repeats WaterTemperatureAtEndOfStepInCelsius.",
+            output_description="The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,

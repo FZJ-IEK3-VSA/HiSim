@@ -35,3 +35,6 @@ files(
         ".beads/issues.jsonl",
     ],
 )
+
+# The pylint rules, which the check of the linter rules reads.
+files(name="pylint_rules", sources=["pylintrc-critical-only"])

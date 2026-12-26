@@ -21,7 +21,7 @@ parameters:
 
 components:
   DHWStorage:
-    class: hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage
+    class: hisim.components.stratified_dhw_storage.StratifiedDHWStorage
     preset: standard
     config:
       volume_heating_water_storage_in_liter: {$param: volume_in_liter}

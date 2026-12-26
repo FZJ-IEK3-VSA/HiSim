@@ -12,13 +12,13 @@ import csv
 import os
 from typing import Any, ClassVar, Dict, List, Optional
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EvaluationInputs, effective_price_basis_year
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, price_basis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ResolvedSource
 from hisim.economics.results import LifecycleCostResult
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import Units
 
 

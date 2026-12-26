@@ -576,6 +576,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
 
@@ -606,19 +607,23 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_hot_water_storage() -> List[ComponentConnection]:
+    def get_default_connections_from_simple_hot_water_storage(buf: str = "SimpleHotWaterStorage") -> List[ComponentConnection]:
         """Return the connections of the buffer's temperatures at the start and at the end of the step.
 
         The sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off decision
         cannot cycle with the temperatures the buffer publishes to its circuits.
         """
         ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        buf = "SimpleHotWaterStorage"
         return [
             ComponentConnection(ctrl.WaterTemperatureInput, buf, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, buf, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(ctrl.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius, buf, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
         ]
+
+    @staticmethod
+    def get_default_connections_from_stratified_hot_water_storage() -> List[ComponentConnection]:
+        """Return the connections of the stratified buffer's temperatures at the start and at the end of the step."""
+        return MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     @staticmethod
     def get_default_connections_from_more_advanced_heat_pump() -> List[ComponentConnection]:

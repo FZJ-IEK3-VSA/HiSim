@@ -183,6 +183,12 @@ class FactsExtractors:
             size_unit=Units.LITER,
             kpi_tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
         ),
+        "StratifiedHotWaterStorage": lambda config: ComponentCostFacts(
+            asset_class=ComponentType.SPACE_HEATING_STORAGE,
+            size=_resolved_float(config.volume_heating_water_storage_in_liter, "volume_heating_water_storage_in_liter"),
+            size_unit=Units.LITER,
+            kpi_tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
+        ),
         "SimpleDHWStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.DOMESTIC_HOT_WATER_STORAGE,
             size=_resolved_float(config.volume_heating_water_storage_in_liter, "volume_heating_water_storage_in_liter"),

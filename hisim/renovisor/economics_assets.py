@@ -410,7 +410,12 @@ class TwinEquipment:
 
     #: Every row, in the order the register lists them.
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
-        Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
+        Equipment(
+            component_class="SimpleHotWaterStorage",
+            measure_id="heating_system",
+            dated_by="heating",
+            additional_component_classes=("StratifiedHotWaterStorage",),
+        ),
         Equipment(
             component_class="SimpleDHWStorage",
             measure_id="hot_water_system",

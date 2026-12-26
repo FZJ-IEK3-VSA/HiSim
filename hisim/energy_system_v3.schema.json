@@ -211,6 +211,8 @@
             "hisim.components.solar_thermal_system.SolarThermalSystemController",
             "hisim.components.stratified_dhw_storage.StratifiedDHWStorage",
             "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage",
+            "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage",
+            "hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage",
             "hisim.components.sumbuilder.CalculateOperation",
             "hisim.components.sumbuilder.SumBuilderForThreeInputs",
             "hisim.components.sumbuilder.SumBuilderForTwoInputs",
@@ -5745,6 +5747,121 @@
                 "propertyNames": {
                   "enum": [
                     "number_of_apartments",
+                    "technical_room_location"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage",
+                  "hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "buffer"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
+                  },
+                  "position_hot_water_storage_in_system": {
+                    "enum": [
+                      "PARALLEL_TO_HEAT_SOURCE",
+                      "SERIES_TO_HEAT_SOURCE"
+                    ]
+                  },
+                  "sizing_option": {
+                    "enum": [
+                      "SIZE_ACCORDING_TO_HEAT_PUMP",
+                      "SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM",
+                      "SIZE_ACCORDING_TO_GAS_HEATER",
+                      "SIZE_ACCORDING_TO_PELLET_HEATING",
+                      "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING"
+                    ]
+                  },
+                  "volume_heating_water_storage_in_liter": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "number_of_layers": {
+                    "type": "integer"
+                  },
+                  "primary_generator_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "primary_generator_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_generator_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_generator_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "heat_distribution_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "heat_distribution_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "upper_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "mid_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "lower_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "effective_vertical_conductivity_in_watt_per_meter_kelvin": {
+                    "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": [
+                    "maximal_thermal_power_in_watt",
                     "technical_room_location"
                   ]
                 }

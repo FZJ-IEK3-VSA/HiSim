@@ -111,6 +111,7 @@ class AdapterContractScan:
         # The buffer the volume law gives a 8558.83 W condensing gas boiler at the general
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
@@ -118,6 +119,7 @@ class AdapterContractScan:
         # Where the vessels stand: the technical room of a house with an unheated cellar. The extractor does not
         # read it, but the sweep resolves the whole configuration.
         "SimpleHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        "StratifiedHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "SimpleDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "StratifiedDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "HeatDistributionConfig.heating_system": HeatDistributionSystemType.RADIATOR,

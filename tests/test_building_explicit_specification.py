@@ -347,7 +347,7 @@ class TestTheRecordView:
 
         The description must already hold what the overrides did, so the view computes the same model parameters.
         """
-        overrides = {name: float(value) for value, name in enumerate(BuildingConfig.TABULA_OVERRIDE_FIELDS, start=1)}
+        overrides: Dict[str, Any] = {name: float(value) for value, name in enumerate(BuildingConfig.TABULA_OVERRIDE_FIELDS, start=1)}
         overrides.update({name: 0.2 for name in overrides if "u_value" in name})
         overrides.update({"absolute_conditioned_floor_area_in_m2": 150.0, "total_base_area_in_m2": 80.0, "facade_area_in_m2": 160.0})
         for the_other_area in ("absolute_conditioned_floor_area_in_m2", "total_base_area_in_m2"):

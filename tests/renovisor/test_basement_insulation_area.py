@@ -205,6 +205,7 @@ def test_the_result_counts_the_area_the_cost_counts(tmp_path: Path) -> None:
 
     result = ResultBuilder(request, applied, system, tmp_path, parameters).build({})
 
+    assert system.economic_context is not None
     (cost,) = [entry.facts for entry in system.economic_context.extra_cost_facts if entry.subject == "basement_external_insulation"]
     (area,) = [entry["value"] for entry in result["input_values"] if entry["parameter"] == "basement_external_insulation.size"]
     assert area == pytest.approx(cost.size)

@@ -13,6 +13,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components import building, heat_distribution_system, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.hydronics import Water
 from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 
@@ -40,7 +41,7 @@ def test_hds() -> None:
             heat_capacity_flow = (
                 hds.heating_distribution_system_water_mass_flow_rate_in_kg_per_second
                 * opening
-                * hds.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
+                * Water.SPECIFIC_HEAT_J_PER_KG_K
             )
             excess = (
                 water_input_temperature - residence_temperature_in_celsius

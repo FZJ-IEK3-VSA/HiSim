@@ -68,13 +68,28 @@ class LoopLabels:
 
     @staticmethod
     def match(inputs: SankeyInputs, source: str, target: str, carrier: Optional[str]) -> Optional[Tuple[str, Mapping[str, Any]]]:
-        """Return ``(loop_key, entry)`` for the loop connecting ``source`` and ``target`` (in either direction)."""
+        """Return ``(loop_key, entry)`` of the loop whose water carries the energy from ``source`` to ``target``.
+
+        The entry's temperatures belong to the link with the loop's own carrier. A loop that heats can also take some heat
+        back, and that second link gets none. Example: a defrosting heat pump takes heat out of the buffer; the report books
+        it as cooling in the heating loop.
+
+        Args:
+            inputs: The run's inputs with the statistics of its loops.
+            source: The node the energy leaves.
+            target: The node the energy enters.
+            carrier: The carrier of the link; None matches every loop between the two nodes.
+
+        Returns:
+            The loop's key and its entry, or None when no loop fits.
+        """
         for key, entry in inputs.loop_stats().items():
-            sup = str(entry.get("supplier", ""))
-            rec = str(entry.get("receiver", ""))
-            if (sup == source and rec == target) or (sup == target and rec == source):
-                if carrier is None or entry.get("carrier") == carrier or carrier == lt.EnergyBalanceCarrier.COOLING.value:
-                    return str(key), entry
+            if carrier not in (None, entry.get("carrier")):
+                continue
+            ends = (str(entry.get("supplier", "")), str(entry.get("receiver", "")))
+            # Cold water takes energy from the loop's receiver to its supplier.
+            if (source, target) == (ends[::-1] if carrier == lt.EnergyBalanceCarrier.COOLING.value else ends):
+                return str(key), entry
         return None
 
     @staticmethod
@@ -283,8 +298,8 @@ class DataPanelBuilder:
 
     MAX_GRID_IMPORT_KPI: ClassVar[str] = "Max power from grid"
     MAX_GRID_EXPORT_KPI: ClassVar[str] = "Max power to grid"
-    OVERHEATING_KPI: ClassVar[str] = "Degree-hours building indoor air temperature is above 26.0 °C"
-    TABULA_KPI: ClassVar[str] = "Reference space heating demand"
+    OVERHEATING_KPI: ClassVar[str] = "Degree-hours of building indoor air temperature above 26.0 Celsius"
+    TABULA_KPI: ClassVar[str] = "Tabula reference energy need for heating"
 
     @classmethod
     def build(cls, graph: DrawnGraph, inputs: SankeyInputs, style: SankeyStyle, kwh_per_unit: float) -> List[DataPanelSection]:
@@ -338,10 +353,10 @@ class DataPanelBuilder:
         rows: List[Tuple[str, str]] = []
         imp = inputs.kpi_per_building(cls.MAX_GRID_IMPORT_KPI)
         if imp:
-            rows.append(("Peak grid import", f"{max(imp.values()) / 1000.0:.2f} kW"))
+            rows.append(("Peak grid import", f"{max(imp.values()):.2f} kW"))
         exp = inputs.kpi_per_building(cls.MAX_GRID_EXPORT_KPI)
         if exp:
-            rows.append(("Peak grid export", f"{max(exp.values()) / 1000.0:.2f} kW"))
+            rows.append(("Peak grid export", f"{max(exp.values()):.2f} kW"))
         for node in graph.nodes:
             if graph.roles[node.name] not in (Role.ELECTRIC_STORAGE, Role.VEHICLE_STORAGE):
                 continue
@@ -445,7 +460,8 @@ def link_loop_lines(flow: Flow, inputs: SankeyInputs, markers: Mapping[str, str]
     """Return flow-weighted loop temperature lines (and any warning marker) for a link flow."""
     if not flow.other_end:
         return []
-    matched = LoopLabels.match(inputs, flow.node, flow.other_end, flow.carrier)
+    source, target = (flow.other_end, flow.node) if flow.is_input else (flow.node, flow.other_end)
+    matched = LoopLabels.match(inputs, source, target, flow.carrier)
     if matched is None:
         return []
     _, entry = matched

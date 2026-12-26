@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success
+from scripts.pr_stack.checks import (
+    CI_WORKFLOWS, PANTS_WORKFLOWS, TESTS_WORKFLOW, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success,
+)
 from scripts.pr_stack.client import StackClient
 from scripts.pr_stack.panel import PanelClient, PanelRule
 
@@ -171,7 +173,7 @@ def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool, in
         else:
             ready.append(entry)
             if not checked.shows_ci_result and not dry_run:  # before the label, so that a failed try is repeated
-                client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == CI_WORKFLOWS[0]))
+                client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == TESTS_WORKFLOW))
         if labelled == (not missing) or missing == [ReadyRule.CONFLICTS_UNKNOWN]:
             continue
         changes.append(f"#{listed.number}: '{ReadyRule.LABEL}' {'removed' if missing else 'set'}")

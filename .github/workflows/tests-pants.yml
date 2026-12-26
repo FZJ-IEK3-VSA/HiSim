@@ -1,4 +1,4 @@
-# Shadow Pants test workflow (runs inside the rootless Podman `hisim-local` runners).
+# The tests of pull requests and of every push to main, run by Pants inside the rootless Podman `hisim-local` runners.
 #
 # Notes:
 # - The Pants jobs have no nested `container:` block: each self-hosted `hisim-local` runner already runs inside
@@ -13,7 +13,8 @@
 # - The full-year golden runs carry the tag `golden_year` and have a workflow of their own, golden-year-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
-# - External fork PRs are skipped so untrusted code never runs on the private cluster.
+# - External fork PRs are skipped so untrusted code never runs on the private cluster. They run tests.yml instead.
+# - The job `tests-pants-summary` succeeds only when every other job did, so a branch rule needs to name this one check.
 
 name: tests (pants)
 
@@ -58,7 +59,6 @@ jobs:
       )
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 5
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Check BUILD files are up to date
@@ -236,3 +236,19 @@ jobs:
         with:
           mode: cap
           cap: "5"
+
+  # Runs also when another job failed, because GitHub counts a skipped check as passed. The results come through the
+  # environment and not into the script itself.
+  tests-pants-summary:
+    name: tests-pants-summary
+    needs: [tailor-check, pants-test, repository-tests, all-tests-ran, lpg-profile-cap]
+    if: always() && needs.pants-test.result != 'skipped'
+    runs-on: [self-hosted, hisim-local]
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "tailor-check, pants-test, repository-tests, all-tests-ran, lpg-profile-cap: $RESULTS"
+          for result in $RESULTS; do test "$result" = success; done

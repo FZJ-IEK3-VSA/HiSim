@@ -4,6 +4,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
+from functools import partial
 from types import MappingProxyType
 from typing import Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
@@ -1810,7 +1811,9 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ``m c (T_sup - T̄) dt``, is the same number for the generator and for the tank, and the tank's balance
     ``sum of circuits - tap - loss = C (T_end - T0)`` closes on every step. ``T0`` is published as
     ``WaterTemperatureAtStartOfStepInCelsius``: generator controllers decide on it, a value that stays constant while
-    the step iterates. ``T_end`` is ``WaterTemperatureAtEndOfStepInCelsius``, the next step's ``T0``.
+    the step iterates. ``T_end`` is ``WaterTemperatureAtEndOfStepInCelsius``, the next step's ``T0``. Above the part-load
+    threshold the tank also publishes, per charging circuit, the ``T_end`` it would have without that circuit
+    (:meth:`end_temperature_without_circuit_in_celsius`), which that circuit's controller sets its part-load ratio by.
 
     The step mean depends on the supplies the generators send back in answer to it, so it is a fixed point the
     simulator iterates to; the tank computes it from its inputs and its saved state only.
@@ -1876,7 +1879,9 @@ class SimpleDHWStorage(SimpleWaterStorage):
     LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
     #: The lower sensor pocket's end-of-step temperature; on the mixed cylinder it repeats ``T_end``.
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
+    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for its part-load control.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    #: The tank's end temperature had the secondary charging circuit brought nothing in this step.
     WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
@@ -2049,11 +2054,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The tank's end-of-step temperature without the primary charging circuit, in °C.",
+            output_description="The tank's end-of-step temperature with the primary charging circuit at 0 flow, °C; the end temperature itself without part load.",
         )
         self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The tank's end-of-step temperature without the secondary charging circuit, in °C.",
+            output_description="The tank's end-of-step temperature with the secondary charging circuit at 0 flow, °C; the end temperature itself without part load.",
         )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
             self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
@@ -2179,7 +2184,17 @@ class SimpleDHWStorage(SimpleWaterStorage):
         ]
 
     def get_default_connections_from_solar_thermal_system(self) -> List[cp.ComponentConnection]:
-        """Return default connections from the solar thermal collector into the secondary coil."""
+        """Return the default connections from the solar thermal collector: its supply and flow into the secondary coil.
+
+        The collector is the tank's secondary generator, the lower solar coil of a bivalent cylinder, and reads the
+        secondary coil's return (:class:`hisim.components.solar_thermal_system.SolarThermalSystem`'s defaults); the
+        primary coil is left to the space-heating generator, whose defaults wire it.
+
+        Returns:
+            The connection list.
+        """
+        # the collector charges the tank's secondary coil, the lower solar coil of a bivalent cylinder; the primary
+        # coil is the space-heating generator's (owner decision of 2026-10-21, hisim-dhw-tank-one-return-7kq2)
         return [
             cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterTemperatureOutput"),
             cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterMassFlowOutput"),
@@ -2219,6 +2234,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         storage_surface_in_m2 = self.calculate_surface_area_of_storage(storage_volume_in_liter=volume_in_liter)
         warm_water_demand = HouseholdWarmWaterDemandConfig
+        #: Whether the run's steps are long enough for part load, whose controllers read the end temperatures without a circuit.
+        self.runs_part_load: bool = self.my_simulation_parameters.runs_part_load()
         self.tank = DhwTankProperties(
             heat_capacity_in_joule_per_kelvin=self.water_mass_in_storage_in_kg * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K,
             loss_coefficient_in_watt_per_kelvin=(
@@ -2460,41 +2477,45 @@ class SimpleDHWStorage(SimpleWaterStorage):
             ),
         ]
         start_temperature_in_celsius = self.state.temperature_at_start_of_step_in_celsius
-        surrounding_c = stsv.get_input_value(self.surrounding_temperature_channel)
-        tank_step = self.solve_tank_step(
+        solve_with_inflows = partial(
+            self.solve_tank_step,
             start_temperature_in_celsius=start_temperature_in_celsius,
-            generator_inflows=generator_inflows,
             demand_in_kg_per_second=demand_in_kg_per_second,
-            surrounding_temperature_in_celsius=surrounding_c,
+            surrounding_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
             tank=self.tank,
         )
-        primary, secondary = generator_inflows
-        end_without_primary_c = (
-            tank_step.node.t_end_c
-            if primary.mass_flow_kg_per_s <= 0.0
-            else self.solve_tank_step(
-                start_temperature_in_celsius=start_temperature_in_celsius,
-                generator_inflows=[hydronics.Inflow(0.0, primary.temperature_c), secondary],
-                demand_in_kg_per_second=demand_in_kg_per_second,
-                surrounding_temperature_in_celsius=surrounding_c,
-                tank=self.tank,
-            ).node.t_end_c
-        )
-        end_without_secondary_c = (
-            tank_step.node.t_end_c
-            if secondary.mass_flow_kg_per_s <= 0.0
-            else self.solve_tank_step(
-                start_temperature_in_celsius=start_temperature_in_celsius,
-                generator_inflows=[primary, hydronics.Inflow(0.0, secondary.temperature_c)],
-                demand_in_kg_per_second=demand_in_kg_per_second,
-                surrounding_temperature_in_celsius=surrounding_c,
-                tank=self.tank,
-            ).node.t_end_c
-        )
+        tank_step = solve_with_inflows(generator_inflows=generator_inflows)
+        end_without_primary_c = self.end_temperature_without_circuit_in_celsius(0, tank_step, generator_inflows, solve_with_inflows)
+        end_without_secondary_c = self.end_temperature_without_circuit_in_celsius(1, tank_step, generator_inflows, solve_with_inflows)
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c)
         self.publish_tank_step(stsv, start_temperature_in_celsius, generator_inflows, demand_in_kg_per_second, tank_step)
         self.state = DhwTankState(temperature_at_start_of_step_in_celsius=tank_step.node.t_end_c)
+
+    def end_temperature_without_circuit_in_celsius(
+        self, circuit: int, tank_step: DhwTankStep, generator_inflows: Sequence[hydronics.Inflow], solve_with_inflows: Callable[..., DhwTankStep]
+    ) -> float:
+        """Return the temperature the tank would end the step at with one charging circuit's flow at 0.
+
+        Everything else stays as in this pass: the other circuit, the demand and the surroundings. For example, a tank
+        that the boiler and a draw end at 63.5 °C and the draw alone at 57.6 °C gives 57.6 °C for the boiler's circuit.
+        Only a part-load controller reads it, so at and below the part-load threshold, and for a circuit without flow,
+        it is the step's own end temperature and nothing is solved again.
+
+        Args:
+            circuit: The circuit's place in ``generator_inflows``: 0 the primary one, 1 the secondary one.
+            tank_step: The solved step with every circuit.
+            generator_inflows: The supply of each charging circuit in this pass.
+            solve_with_inflows: :meth:`solve_tank_step` of this pass, open for its ``generator_inflows``.
+
+        Returns:
+            The end temperature without the circuit, in °C.
+        """
+        if not self.runs_part_load or generator_inflows[circuit].mass_flow_kg_per_s <= 0.0:
+            return tank_step.node.t_end_c
+        inflows = list(generator_inflows)
+        inflows[circuit] = hydronics.Inflow(0.0, inflows[circuit].temperature_c)
+        return solve_with_inflows(generator_inflows=inflows).node.t_end_c
 
     def publish_tank_step(
         self,

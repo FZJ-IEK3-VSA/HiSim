@@ -1,12 +1,15 @@
 """Data models, path constants, and generator rating rules shared across RenoVisor measure application."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim.components.room_thermostat import RoomThermostatConfig
 from hisim.renovisor.request import Material
-from hisim.renovisor.roles import ComposedRoleTable, WriteRole
+from hisim.renovisor.roles import ComposedNames, ComposedRoleTable, SystemNames, WriteRole
+from hisim.renovisor.translate_editor import SystemEditor, config_with_constructor_args_of
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
+from hisim.renovisor.whitelist import TranslatorError
 
 
 class HousePaths:
@@ -89,6 +92,30 @@ class RoomSetPoint(Enum):
         """Return the role the translator writes it by."""
         return WriteRole.SITE_ROOM_SET_TEMPERATURE if self is RoomSetPoint.HEATING else WriteRole.SITE_ROOM_COOLING_SET_TEMPERATURE
 
+    def of_twin(self, editor: SystemEditor, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
+        """Return the set point a translated house's room thermostat runs with, in °C, and whether the house records it.
+
+        The value is the one the editor holds now: after the translator's ``_set_points`` has run, a setpoint the request
+        states has been written there, so every later stage reads the same number. A thermostat that records none runs
+        with the ``RoomThermostatConfig`` default. For example, a house whose thermostat records 20.0 gives ``(20.0, True)``.
+
+        Args:
+            editor: The house being translated.
+            names: Component names of the translated document.
+
+        Returns:
+            The set point, and ``True`` when the house's thermostat entry states it.
+
+        Raises:
+            TranslatorError: If the house has no ``RoomThermostat``; every site template carries one.
+        """
+        if not editor.has(names.room_thermostat):
+            raise TranslatorError(f"The translated house has no {names.room_thermostat}, so nothing owns {self.field_name}.")
+        recorded = config_with_constructor_args_of(editor.entry(names.room_thermostat)).get(self.field_name)
+        if recorded is not None:
+            return recorded, True
+        return next(entry.default for entry in fields(RoomThermostatConfig) if entry.name == self.field_name), False
+
     def kept_note(self, kept_in_celsius: Optional[float]) -> str:
         """Return the sentence of a planned measure that leaves this setpoint unset.
 
@@ -147,7 +174,8 @@ class OptionLine:
     line's note comes from the whitelist, asked once, at the end, against the renovated house; a
     planned generator's rating line gets the translator's sentence with the house's numbers (an
     output below the heating load, an output not written), which only exist once the twin is
-    written (``translate._generator_ratings``). Nothing else ever changes a line after it is recorded.
+    written (``translate._generator_ratings``); so does the line of a planned air conditioner that is sized
+    for the house (``AirConditioning.translate``). Nothing else ever changes a line after it is recorded.
 
     Args:
         name: The option's name in the catalogue.

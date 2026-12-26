@@ -24,6 +24,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling_unit import CoolingCapacities
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.request import Request
@@ -55,20 +56,20 @@ class TestTheReplacedPart:
 
         assert [(asset.subject, asset.size, asset.size_unit) for asset in assets] == [("air_conditioners", 2.5, Units.KILOWATT)]
 
-    def test_an_old_air_conditioner_of_unstated_type_and_power_is_the_2_kw_unit_hisim_assumes(self) -> None:
-        """The inventory states only its year: the simulation takes 2 kW, so the register does too, and the type is the new unit's."""
+    def test_an_old_air_conditioner_of_unstated_type_and_power_has_its_simulated_size(self) -> None:
+        """The inventory states only its year: the house before the package has 5 kW, so the register does too, and the type is the new unit's."""
         _facts, assets, result = built(
             request_with(
                 {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
                 stage_zero={"air_conditioners": {"installation_year": 2015}},
             ),
-            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT),
+            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT), cooling=CoolingCapacities(before_in_kilowatt=5.0, after_in_kilowatt=7.0),
         )
         inventory = "home_inventory.already_performed_measures.air_conditioners"
         lines = {path: (value, note) for path, value, note in result.approximations if path.startswith(inventory)}
 
-        assert [(asset.size, asset.installation_year) for asset in assets] == [(2.0, 2015)]
-        assert lines[f"{inventory}.cooling_rating_points"][0] == 2.0
+        assert [(asset.size, asset.installation_year) for asset in assets] == [(5.0, 2015)]
+        assert lines[f"{inventory}.cooling_rating_points"][0] == 5.0
         assert lines[f"{inventory}.type_of_system"][0] == "AIR_CONDITIONER_SPLIT"
         assert "like the part that replaces it" in lines[f"{inventory}.type_of_system"][1]
 

@@ -21,13 +21,12 @@ writes them has quietly become a second, untested system description. :class:`Im
 than as a promise, and it runs on every translation.
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from enum import Enum
 
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.room_thermostat import RoomThermostatConfig
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
@@ -51,7 +50,7 @@ from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Target
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
 from hisim.renovisor.weather_regions import WeatherSite
-from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
+from hisim.renovisor.whitelist import Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
     DocumentPaths,
@@ -661,32 +660,6 @@ def _envelope(state: _TranslationState) -> None:
     _set_points(state)
 
 
-def _set_point_of_twin(editor: SystemEditor, point: RoomSetPoint, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
-    """Return a set point the twin's room thermostat runs with, in °C, and whether the twin records it.
-
-    The value is the one the editor holds now: after :func:`_set_points` has run, a setpoint the request
-    states has been written there, so every later stage reads the same number. A thermostat that records none runs
-    with the ``RoomThermostatConfig`` default. For example, a twin whose thermostat records 20.0 gives ``(20.0, True)``.
-
-    Args:
-        editor: The twin being translated.
-        point: The set point: heating or cooling.
-        names: Component names of the translated document.
-
-    Returns:
-        The set point, and ``True`` when the twin's thermostat entry states it.
-
-    Raises:
-        TranslatorError: If the twin has no ``RoomThermostat``; every base twin carries one.
-    """
-    if not editor.has(names.room_thermostat):
-        raise TranslatorError(f"The translated twin has no {names.room_thermostat}, so nothing owns {point.field_name}.")
-    recorded = _config_with_constructor_args_of(editor.entry(names.room_thermostat)).get(point.field_name)
-    if recorded is not None:
-        return recorded, True
-    return next(entry.default for entry in fields(RoomThermostatConfig) if entry.name == point.field_name), False
-
-
 def _cavity_width(state: _TranslationState) -> None:
     """Report the facade's cavity width ``used`` where a planned cavity fill filled it.
 
@@ -719,7 +692,7 @@ def _set_points(state: _TranslationState) -> None:
         target = state.writer.target_of(point.role)
         stated = (state.raw.get(HousePaths.BUILDING) or {}).get(point.field_name)
         if stated is None:
-            kept_in_celsius, recorded = _set_point_of_twin(state.editor, point, state.writer.names)
+            kept_in_celsius, recorded = point.of_twin(state.editor, state.writer.names)
             note = (
                 f"absent from the request; the room thermostat's own {point.value} setpoint stands, the typology's in HiSim" if recorded
                 else f"absent from the request, and the twin records no {point.value} setpoint; the RoomThermostatConfig default stands"
@@ -953,7 +926,7 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
     return HouseDesignCondition.of(
         _config_with_constructor_args_of(state.editor.entry(names.building)),
         temperature,
-        room_set_temperature_in_celsius=float(_set_point_of_twin(state.editor, RoomSetPoint.HEATING, names)[0]),
+        room_set_temperature_in_celsius=float(RoomSetPoint.HEATING.of_twin(state.editor, names)[0]),
     )
 
 

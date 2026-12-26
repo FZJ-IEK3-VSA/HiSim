@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass, replace
-from typing import Any, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 
 import pandas as pd
 
-from hisim import config as cfg, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import (
     ComponentKind,
@@ -30,6 +30,9 @@ from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
 
+if TYPE_CHECKING:
+    from hisim.config import ComponentID, DisplayConfig
+
 
 @dataclass(frozen=True)
 class ComponentOutputRecord:
@@ -41,7 +44,7 @@ class ComponentOutputRecord:
     display_name: str
     load_type: lt.LoadTypes
     unit: lt.Units
-    component_id: cfg.ComponentID
+    component_id: ComponentID
     aggregation: lt.OutputAggregation
     output_description: Optional[str] = None
     postprocessing_flag: Optional[Tuple[Any, ...]] = None
@@ -51,7 +54,7 @@ class ComponentOutputRecord:
     may_be_non_finite: bool = False
     global_index: int = -1
     source_component_class: Optional[str] = None
-    display_config: Optional[cfg.DisplayConfig] = None
+    display_config: Optional[DisplayConfig] = None
 
     @property
     def building_label(self) -> str:
@@ -86,11 +89,11 @@ class ComponentRunRecord:
     """Frozen plain-data snapshot of one component's metadata, ports, wiring, and KPIs after a run."""
 
     component_name: str
-    component_id: cfg.ComponentID
+    component_id: ComponentID
     class_name: str
     class_path: str
     component_kind: Optional[ComponentKind] = None
-    display_config: Optional[cfg.DisplayConfig] = None
+    display_config: Optional[DisplayConfig] = None
     cost_relevance: CostRelevance = CostRelevance.UNDECLARED
     energy_ports_exempt_because: Optional[str] = None
     weather_location: Optional[str] = None

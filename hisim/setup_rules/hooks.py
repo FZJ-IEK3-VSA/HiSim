@@ -83,17 +83,17 @@ class RuleHooks:
         from hisim.postprocessing.postprocessing_main import PostProcessor  # pylint: disable=import-outside-toplevel
 
         active_registry = registry if registry is not None else SetupRuleRegistry.from_catalogue(CORE_RULES)
-        active_subject = (
-            subject
-            if subject is not None
-            else RunResults(
-                results=ppdt.results,
-                outputs=tuple(ppdt.all_outputs),
-                components=tuple(wrapped.my_component for wrapped in ppdt.wrapped_components),
-                timesteps=ppdt.simulation_parameters.timesteps,
+        if subject is not None:
+            active_subject = subject
+        else:
+            run_record = ppdt.run_record
+            active_subject = RunResults(
+                results=run_record.results,
+                outputs=run_record.outputs,
+                components=run_record.components,
+                timesteps=run_record.run_parameters.timesteps,
                 read_energy_balance=lambda: PostProcessor.check_energy_balance(ppdt),
             )
-        )
         try:
             active_registry.run(RuleStage.AFTER_RUN, active_subject, ppdt.setup_kind)
         except EnergyBalanceError:

@@ -47,25 +47,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
 from hisim import hydronics, loadtypes as lt
-from hisim.component import (
-    Component,
-    ComponentKindNotDeclaredError,
-    ComponentKinds,
-    ComponentOutput,
-    FluidLoopPortSet,
-    L1ControllerComponent,
-    L2ControllerComponent,
-    MeterComponent,
-)
-from hisim.config.channels import PortTypeCompatibility
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange, load_types_agree
 from hisim.contracts.port_energies import PeerKind
-from hisim.energy_port import EnergyPort, LoopQuantity, MeteredExchange
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
 
 
@@ -107,11 +97,11 @@ class Exemptions:
     """
 
     #: The reason of every kind that is exempt as a whole (read-only); a meter's applies only when it meters nothing.
-    REASON_OF_KIND: ClassVar[Mapping[Type[Component], str]] = MappingProxyType(
+    REASON_OF_KIND: ClassVar[Mapping[ComponentKind, str]] = MappingProxyType(
         {
-            L1ControllerComponent: "an L1 controller decides for its device, it moves no energy",
-            L2ControllerComponent: "an L2 controller coordinates devices, it moves no energy",
-            MeterComponent: "a meter that declares no metered exchange publishes nothing the balance can check",
+            ComponentKind.L1_CONTROLLER: "an L1 controller decides for its device, it moves no energy",
+            ComponentKind.L2_CONTROLLER: "an L2 controller coordinates devices, it moves no energy",
+            ComponentKind.METER: "a meter that declares no metered exchange publishes nothing the balance can check",
         }
     )
 
@@ -119,24 +109,16 @@ class Exemptions:
     def reason(cls, component: Any) -> Optional[str]:
         """Why ``component`` is exempt from the energy balance, or None when it is not.
 
-        For example, the energy management system is exempt because "an L2 controller coordinates devices, it moves
-        no energy". A component whose class inherits no kind (a test double) is exempt only by its own attribute. A
-        meter that declares a metered exchange is not asked: it is a node (:meth:`DeclaredPorts.collect`).
-
-        Args:
-            component: A component of the run.
-
-        Returns:
-            The reason, or None for a component that must declare its ports.
+        Accepts either a frozen :class:`ComponentRunRecord` or a live component / test stand-in.
         """
-        try:
-            kind: Optional[Type[Component]] = ComponentKinds.of(type(component))
-        except ComponentKindNotDeclaredError:
-            kind = None
-        if kind is not None and kind in cls.REASON_OF_KIND:
-            return cls.REASON_OF_KIND[kind]
-        stated = getattr(type(component), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
-        return stated if isinstance(stated, str) else None
+        if isinstance(component, ComponentRunRecord):
+            kind: Optional[ComponentKind] = component.component_kind
+            stated: Any = component.energy_ports_exempt_because
+        else:
+            kinds = [b.__dict__["COMPONENT_KIND"] for b in type(component).__mro__ if "COMPONENT_KIND" in b.__dict__]
+            kind = kinds[0] if len(kinds) == 1 and isinstance(kinds[0], ComponentKind) else None
+            stated = getattr(type(component), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
+        return cls.REASON_OF_KIND[kind] if kind is not None and kind in cls.REASON_OF_KIND else (stated if isinstance(stated, str) else None)
 
 
 @dataclass(frozen=True)
@@ -481,20 +463,15 @@ class DeclaredPorts:
 
     @staticmethod
     def exchanges_of(component: Any) -> Tuple[MeteredExchange, ...]:
-        """What ``component`` declares it meters (:meth:`hisim.component.Component.metered_exchanges`); empty when not.
-
-        A stand-in without the method, as the tests build them, meters nothing.
-        """
+        """What ``component`` declares it meters; empty when not."""
+        if isinstance(component, ComponentRunRecord):
+            return component.metered_exchanges
         declare = getattr(component, "metered_exchanges", None)
         return tuple(declare()) if callable(declare) else ()
 
     @classmethod
     def collect(
-        cls,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        seconds_per_timestep: float,
+        cls, results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], seconds_per_timestep: float
     ) -> "DeclaredPorts":
         """Read the declared ports and the meters from the result table, whose columns are ``all_outputs`` in order.
 
@@ -550,7 +527,9 @@ class DeclaredPorts:
         loops = wiring.loops(components)
         declared.add_loops(results, all_outputs, loops, seconds_per_timestep)
         for component in components:
-            declared.class_names[component.component_name] = type(component).__name__
+            declared.class_names[component.component_name] = (
+                component.class_name if isinstance(component, ComponentRunRecord) else type(component).__name__
+            )
             name = component.component_name
             if name not in declared.by_component and name not in exempt and name not in metered_carriers:
                 declared.undeclared.append(name)
@@ -593,12 +572,7 @@ class DeclaredPorts:
         return None
 
     def add_input_ports(
-        self,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        wiring: "Wiring",
-        seconds_per_timestep: float,
+        self, results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], wiring: "Wiring", seconds_per_timestep: float
     ) -> None:
         """Add every input that declares an energy port, booking the column of the output connected to it, in kWh.
 
@@ -678,24 +652,23 @@ class DeclaredPorts:
         return metered_carriers, exempt
 
     @staticmethod
-    def port_sets_of(component: Any) -> Tuple[FluidLoopPortSet, ...]:
-        """The loop ends ``component`` declares to the balance (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`).
-
-        A stand-in without that method books its port sets (``port_sets``) if it has them, else none, as the tests
-        build them.
-
-        Raises:
-            FluidLoopError: If the component tags a loop by half, which the build refuses first (setup rule ``FL-01``).
-        """
+    def port_sets_of(component: Any) -> Tuple[Any, ...]:
+        """The loop ends ``component`` declares to the balance."""
+        if isinstance(component, ComponentRunRecord):
+            return component.balance_port_sets
         declare = getattr(component, "port_sets_in_the_energy_balance", None) or getattr(component, "port_sets", None)
         return tuple(declare()) if callable(declare) else ()
 
+    @staticmethod
+    def all_port_sets_of(component: Any) -> Tuple[Any, ...]:
+        """Every fluid-loop port set ``component`` declares, including loops not booked in the balance."""
+        if isinstance(component, ComponentRunRecord):
+            return component.port_sets
+        declare = getattr(component, "port_sets", None)
+        return tuple(declare()) if callable(declare) else DeclaredPorts.port_sets_of(component)
+
     def add_loops(
-        self,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        loops: "LoopWiring",
-        seconds_per_timestep: float,
+        self, results: pd.DataFrame, all_outputs: Sequence[Any], loops: "LoopWiring", seconds_per_timestep: float
     ) -> None:
         """Add every declared loop end as a port, with the loop's heat per step and the other end as its peer.
 
@@ -735,7 +708,7 @@ class DeclaredPorts:
         # The heat of each loop, once for both ends; None for a loop whose flow or step cannot be read
         heat_of: Dict[Tuple[LoopColumns, float], Optional[np.ndarray]] = {}
         values_of: Dict[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-        ends_of: Dict[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]] = {}
+        ends_of: Dict[Tuple[LoopColumns, float], List[Tuple[str, Any, Optional[str]]]] = {}
         for name, port_set, columns, peer_name in loops.ends:
             missing = [leg for leg in LoopColumns.LEGS if getattr(columns, leg) not in position_of]
             if missing:
@@ -804,7 +777,7 @@ class DeclaredPorts:
     def resolved_loop_records(
         heat_of: Mapping[Tuple[LoopColumns, float], Optional[np.ndarray]],
         values_of: Mapping[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]],
-        ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]],
+        ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, Any, Optional[str]]]],
         design_limits: Mapping[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]],
     ) -> List[ResolvedLoop]:
         """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
@@ -885,7 +858,7 @@ class DeclaredPorts:
         noise_in_kilowatt_hours: float,
         seconds_per_timestep: float,
         *,
-        supplier: FluidLoopPortSet,
+        supplier: Any,
         heating_only_members: Tuple[str, ...],
         flow: str,
     ) -> Optional[CoolingOnAHeatingOnlyLoop]:
@@ -960,10 +933,7 @@ class DeclaredPorts:
 
     @staticmethod
     def read_meters(
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        seconds_per_timestep: float,
+        results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], seconds_per_timestep: float
     ) -> Tuple[List[MeterReading], List[ReadingFault]]:
         """What every component that declares :meth:`~hisim.component.Component.metered_exchanges` publishes, per step.
 
@@ -1128,8 +1098,8 @@ class LoopWiring:
             :meth:`hisim.component.Component.port_sets`, so a loop end the balance does not book still gives its limit.
     """
 
-    ends: List[Tuple[str, FluidLoopPortSet, LoopColumns, Optional[str]]] = field(default_factory=list)
-    open_ends: List[Tuple[str, FluidLoopPortSet, LoopQuantity]] = field(default_factory=list)
+    ends: List[Tuple[str, Any, LoopColumns, Optional[str]]] = field(default_factory=list)
+    open_ends: List[Tuple[str, Any, LoopQuantity]] = field(default_factory=list)
     pairing_faults: List[LoopFault] = field(default_factory=list)
     shared_flow_faults: List[LoopFault] = field(default_factory=list)
     node_end_faults: List[LoopFault] = field(default_factory=list)
@@ -1151,7 +1121,7 @@ class Wiring:
 
     def __init__(
         self,
-        components: Sequence[Component],
+        components: Sequence[Any],
         exempt: Optional[Mapping[str, str]] = None,
         metered_carriers: Optional[Mapping[str, FrozenSet[lt.EnergyBalanceCarrier]]] = None,
     ) -> None:
@@ -1275,13 +1245,8 @@ class Wiring:
 
     @staticmethod
     def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
-        """Whether two outputs can carry the same flow: either is unknown, or the port types agree.
-
-        The rule is HiSim's one spelling of it (:meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree`),
-        equal load types or the ``ANY`` wildcard; only an unknown load type, an output the wiring has no record of,
-        is added here.
-        """
-        return first is None or second is None or PortTypeCompatibility.load_types_agree(first, second)
+        """Whether two outputs can carry the same flow: either is unknown, or the port types agree."""
+        return load_types_agree(first, second)
 
     def metered_peer(self, component_name: str, field_name: str, port: EnergyPort) -> Optional[Peer]:
         """The peer of a metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`); None when nothing reads it.
@@ -1333,9 +1298,7 @@ class Wiring:
                         queue.append(reader)
         return None
 
-    def resolve_loop(
-        self, component_name: str, port_set: FluidLoopPortSet
-    ) -> Tuple[Optional[LoopColumns], Optional[LoopQuantity]]:
+    def resolve_loop(self, component_name: str, port_set: Any) -> Tuple[Optional[LoopColumns], Optional[LoopQuantity]]:
         """The three outputs a port set's channels stand for, an input followed to the output connected to it.
 
         The flow is the one the pump owner moves (:attr:`hisim.component.FluidLoopPortSet.pumped_flow_quantity`): the
@@ -1370,7 +1333,7 @@ class Wiring:
             resolved[leg] = source
         return LoopColumns(**resolved), None
 
-    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]]) -> Optional[str]:
+    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[Any, LoopColumns]]]) -> Optional[str]:
         """The other end of a loop, found from the wiring alone; None when there is none.
 
         The component that reads the loop's mass flow is the other end of the flow's owner, and the owner the
@@ -1433,7 +1396,7 @@ class Wiring:
             FluidLoopError: If a component tags a loop by half, which the build refuses first (setup rule ``FL-01``).
         """
         wired = LoopWiring()
-        resolved: List[Tuple[str, FluidLoopPortSet, LoopColumns]] = []
+        resolved: List[Tuple[str, Any, LoopColumns]] = []
         for component in components:
             name = component.component_name
             for port_set in DeclaredPorts.port_sets_of(component):
@@ -1451,7 +1414,7 @@ class Wiring:
                     wired.open_ends.append((name, port_set, open_quantity or port_set.pumped_flow_quantity))
                 else:
                     resolved.append((name, port_set, columns))
-        ends_at: Dict[str, List[Tuple[FluidLoopPortSet, LoopColumns]]] = {}
+        ends_at: Dict[str, List[Tuple[Any, LoopColumns]]] = {}
         for name, end, columns in resolved:
             ends_at.setdefault(name, []).append((end, columns))
         for name, end, columns in resolved:
@@ -1498,9 +1461,7 @@ class Wiring:
         """
         limits: Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]] = {}
         for component in components:
-            declare = getattr(component, "port_sets", None)
-            port_sets = tuple(declare()) if callable(declare) else DeclaredPorts.port_sets_of(component)
-            for port_set in port_sets:
+            for port_set in DeclaredPorts.all_port_sets_of(component):
                 limit = port_set.loop.design_supply_temperature_in_celsius
                 source = port_set.loop.design_limit_source
                 if limit is None or source is None:
@@ -1513,10 +1474,10 @@ class Wiring:
     def pairing_fault(
         self,
         name: str,
-        end: FluidLoopPortSet,
+        end: Any,
         columns: LoopColumns,
         peer_name: Optional[str],
-        ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]],
+        ends_at: Mapping[str, List[Tuple[Any, LoopColumns]]],
     ) -> Optional[str]:
         """Why a loop end does not pair with its other end, or None when it does or need not.
 

@@ -10,7 +10,7 @@ from typing import List, Optional, TypedDict
 import pydot
 
 from hisim import log
-from hisim.component import ComponentInput, ComponentOutput
+from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord
 from hisim.loadtypes import OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
@@ -293,8 +293,8 @@ class SystemChart:
             fontsize="10",
         )
         node_dict = {}
-        for component in self.ppdt.wrapped_components:
-            node_name = component.my_component.component_name
+        for component in self.ppdt.run_record.components:
+            node_name = component.component_name
 
             # for non-physical components (controller) use darker color
             if "Controller" in node_name:
@@ -303,17 +303,17 @@ class SystemChart:
                 fillcolor = "darkgray"
 
             if with_class_names:
-                node_name = f"{node_name}\n{component.my_component.__class__.__name__}"
+                node_name = f"{node_name}\n{component.class_name}"
             my_node = pydot.Node(node_name, fillcolor=fillcolor)
-            node_dict[component.my_component.component_name] = my_node
+            node_dict[component.component_name] = my_node
             graph.add_node(my_node)
         edge_labels: dict[tuple[pydot.Node, pydot.Node], list[str]] = defaultdict(list)
-        for component in self.ppdt.wrapped_components:
-            for component_input in component.component_inputs:
+        for component in self.ppdt.run_record.components:
+            for component_input in component.inputs:
                 if component_input.src_object_name is None:
                     continue
                 node_a = node_dict[component_input.src_object_name]
-                node_b = node_dict[component.my_component.component_name]
+                node_b = node_dict[component.component_name]
                 key = (node_a, node_b)
                 this_edge_label = self._format_edge_label(component_input, with_results)
                 edge_labels[key].append(this_edge_label)
@@ -328,7 +328,7 @@ class SystemChart:
 
     def _format_edge_label(
         self,
-        component_input: ComponentInput,
+        component_input: ComponentInputRecord,
         with_results: bool,
     ) -> str:
         """Build the full edge-label text for one input connection.
@@ -359,7 +359,7 @@ class SystemChart:
 
     def _compute_result_annotation(
         self,
-        source_output: Optional[ComponentOutput],
+        source_output: Optional[ComponentOutputRecord],
     ) -> Optional[str]:
         """Build the cumulative result ``": value unit (kind)"`` suffix for an edge.
 
@@ -373,14 +373,14 @@ class SystemChart:
         annotated with its own unit and the aggregation kind. Example: ``": 1234.5 Wh (sum)"``.
 
         Args:
-            source_output: The :class:`ComponentOutput` whose run value is annotated. ``None``
-                (or any non-:class:`ComponentOutput`) yields no annotation.
+            source_output: The :class:`ComponentOutputRecord` whose run value is annotated. ``None``
+                (or any non-:class:`ComponentOutputRecord`) yields no annotation.
 
         Returns:
             The ``": <value> <unit> (<kind>)"`` suffix, or ``None`` when ``source_output`` is not
-            a :class:`ComponentOutput` or declares the aggregation ``NONE`` and so has no run value.
+            a :class:`ComponentOutputRecord` or declares the aggregation ``NONE`` and so has no run value.
         """
-        if not isinstance(source_output, ComponentOutput):
+        if not isinstance(source_output, ComponentOutputRecord):
             return None
         if source_output.aggregation == OutputAggregation.NONE:
             return None

@@ -17,6 +17,7 @@ from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
+from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import (
     EVALUATION_ORDER_OF_KINDS,
@@ -752,6 +753,11 @@ class Simulator:
         # AFTER_RUN hooks judge the results before post-processing writes any files, even when no post-processing
         # option is enabled.
         energy_balance = hooks.on_results_ready(postprocessing_datatransfer)
+        if (
+            postprocessingoptions.PostProcessingOptions.COMPUTE_KPIS
+            in self._simulation_parameters.post_processing_options
+        ):
+            self.freeze_component_kpis(postprocessing_datatransfer)
         log.information("Starting postprocessing")
 
         from hisim.postprocessing import postprocessing_main as pp  # pylint: disable=import-outside-toplevel
@@ -913,6 +919,15 @@ class Simulator:
         # A run nobody named is named after the module it ran: an empty scenario column is a
         # row no scenario evaluation can tell apart from the next unnamed run's.
         scenario_name = self.scenario_name or self.module_filename
+        run_record = self.freeze_post_processing_input(
+            results=self.results_data_frame,
+            execution_time_in_s=execution_time,
+            scenario_name=scenario_name,
+            results_monthly=results_merged_monthly,
+            results_hourly=results_merged_hourly,
+            results_cumulative=results_merged_cumulative,
+            results_daily=results_merged_daily,
+        )
         ppdt = PostProcessingDataTransfer(
             results=self.results_data_frame,
             all_outputs=self.all_outputs,
@@ -929,9 +944,59 @@ class Simulator:
             results_cumulative=results_merged_cumulative,
             results_hourly=results_merged_hourly,
             results_daily=results_merged_daily,
+            run_record=run_record,
         )
         log.information("Finished preparing post processing")
         return ppdt
+
+    def freeze_post_processing_input(
+        self,
+        *,
+        results: pd.DataFrame,
+        execution_time_in_s: float,
+        scenario_name: str,
+        results_monthly: Optional[pd.DataFrame],
+        results_hourly: Optional[pd.DataFrame],
+        results_cumulative: Optional[pd.DataFrame],
+        results_daily: Optional[pd.DataFrame],
+    ) -> PostProcessingInput:
+        """Freeze the finished run's components, outputs, wiring, and parameters into a :class:`PostProcessingInput`."""
+        output_records: Dict[int, ComponentOutputRecord] = {
+            id(output): output.to_record() for output in self.all_outputs
+        }
+        frozen_outputs = tuple(output_records[id(output)] for output in self.all_outputs)
+        frozen_components = tuple(
+            wrapped.my_component.run_record(output_records=output_records) for wrapped in self.wrapped_components
+        )
+        return PostProcessingInput(
+            results=results,
+            outputs=frozen_outputs,
+            components=frozen_components,
+            run_parameters=RunParameters.from_simulation_parameters(self._simulation_parameters),
+            mode=1,
+            setup_function=self.setup_function,
+            module_filename=self.module_filename,
+            execution_time_in_s=execution_time_in_s,
+            scenario_name=scenario_name,
+            description=self.description,
+            setup_kind=self.setup_kind,
+            results_monthly=results_monthly,
+            results_hourly=results_hourly,
+            results_cumulative=results_cumulative,
+            results_daily=results_daily,
+        )
+
+    def freeze_component_kpis(self, ppdt: PostProcessingDataTransfer) -> None:
+        """Compute each live component's KPI entries and freeze them onto ``ppdt.run_record``."""
+        kpis_by_component = {
+            wrapped.my_component.component_name: tuple(
+                wrapped.my_component.component_kpi_entries(
+                    all_outputs=self.all_outputs, postprocessing_results=ppdt.results
+                )
+            )
+            for wrapped in self.wrapped_components
+        }
+        ppdt.run_record = ppdt.run_record.with_component_kpis(kpis_by_component)
 
     def show_progress(
         self,

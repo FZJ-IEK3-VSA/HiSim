@@ -49,7 +49,6 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, TypedDi
 import pandas as pd
 
 from hisim import loadtypes as lt, log
-from hisim.component import ComponentOutput
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
@@ -106,7 +105,7 @@ class EnergyBalanceReport:
     def __init__(
         self,
         results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
+        all_outputs: Sequence[Any],
         components: Sequence[Any],
         seconds_per_timestep: float,
         tolerance: Tolerance = Tolerance(),
@@ -128,7 +127,7 @@ class EnergyBalanceReport:
         #: The run's components, for the fluid loops they tag (:meth:`port_energies`).
         self.components: Tuple[Any, ...] = tuple(components)
         self._results = results
-        self._all_outputs: Tuple[ComponentOutput, ...] = tuple(all_outputs)
+        self._all_outputs: Tuple[Any, ...] = tuple(all_outputs)
         self.declared = DeclaredPorts.collect(results, all_outputs, components, seconds_per_timestep)
         check = BalanceCheck(tolerance)
         self.nonfinite: List[NonFinitePort] = check.nonfinite(self.declared)
@@ -408,9 +407,7 @@ class EnergyBalanceReport:
         )
         loop_tags: List[LoopTag] = []
         for component in self.components:
-            # A stand-in without the method tags no loop, as the tests build them.
-            port_sets = getattr(component, "port_sets", None)
-            for port_set in port_sets() if callable(port_sets) else ():
+            for port_set in DeclaredPorts.all_port_sets_of(component):
                 loop = port_set.loop
                 loop_tags.append(LoopTag(subject=port_set.component_name, loop=loop.name, carrier=loop.carrier, supplies=loop.supplies))
         meters = tuple(

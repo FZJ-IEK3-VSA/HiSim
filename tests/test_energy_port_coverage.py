@@ -250,7 +250,7 @@ def test_the_run_reads_each_built_component_as_the_verdict_says(
         if verdict is Verdict.EXEMPT_BY_REASON:
             expected = PortCoverage.stated_reason(entry.component_class)
         elif verdict is Verdict.EXEMPT_BY_KIND:
-            expected = Exemptions.REASON_OF_KIND[ComponentKinds.of(entry.component_class)]
+            expected = Exemptions.REASON_OF_KIND[ComponentKinds.kind_of(entry.component_class)]
         if reason != expected:
             failures.append(f"{entry.component_class.__name__} ({entry.label}, {verdict.value}): the run reads {reason!r}")
     assert not failures, "verdicts the run does not share:\n" + "\n".join(failures)

@@ -6,16 +6,14 @@ https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiede
 
 import math
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
 
 from hisim import log
-from hisim.component import ComponentOutput
-from hisim.component_wrapper import ComponentWrapper
-from hisim.components.electricity_meter import ElectricityMeter
 from hisim.contracts.kpi_address import KpiAddress
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -24,6 +22,8 @@ from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataT
 class KpiPreparation:
     """Class for generating and calculating key performance indicators."""
 
+    #: Class name matched in ``ElectricityMeter`` KPI descriptions without importing the component.
+    ELECTRICITY_METER_CLASS_NAME: ClassVar[str] = "ElectricityMeter"
     #: The factor from each unit a power column flagged for the electricity KPIs may carry into watt.
     WATT_PER_POWER_UNIT: ClassVar[Mapping[Units, float]] = MappingProxyType({Units.WATT: 1.0, Units.KILOWATT: 1000.0})
     #: The factor from each unit a stored-energy-increase column may carry into watt-hours.
@@ -45,12 +45,13 @@ class KpiPreparation:
         #: :attr:`finder` only when ``kpi_collection_dict_sorted`` is reassigned.
         self._finder: Optional[KpiFinder] = None
         self._finder_collection: Optional[Dict[str, Dict[Any, Dict[str, Any]]]] = None
-        # get important variables
-        self.wrapped_components = self.post_processing_data_transfer.wrapped_components
-        self.results = self.post_processing_data_transfer.results
-        self.all_outputs = self.post_processing_data_transfer.all_outputs
-        self.simulation_parameters = self.post_processing_data_transfer.simulation_parameters
-        self.get_all_component_kpis(wrapped_components=self.wrapped_components)
+        # get important variables from the frozen run record
+        run_record = self.post_processing_data_transfer.run_record
+        self.component_records: Tuple[ComponentRunRecord, ...] = run_record.components
+        self.results = run_record.results
+        self.all_outputs = list(run_record.outputs)
+        self.simulation_parameters: Any = run_record.run_parameters
+        self.get_all_component_kpis(component_records=self.component_records)
 
     @property
     def finder(self) -> KpiFinder:
@@ -114,7 +115,7 @@ class KpiPreparation:
         buildings_consumption_ids = []
 
         index: int
-        output: ComponentOutput
+        output: Any
 
         for index, output in enumerate(all_outputs):
             # Each output knows the structured identity of the component that produced it, so the
@@ -641,7 +642,7 @@ class KpiPreparation:
         for kpi_entry in self.kpi_collection_dict_unsorted[building_objects_in_district].values():
             if (
                 isinstance(kpi_entry["description"], str)
-                and ElectricityMeter.get_classname() in kpi_entry["description"]
+                and self.ELECTRICITY_METER_CLASS_NAME in kpi_entry["description"]
             ):
                 if kpi_entry["name"] == "Total energy from grid" and kpi_entry["unit"] == "kWh":
                     total_energy_from_grid_in_kwh = kpi_entry["value"]
@@ -1046,38 +1047,28 @@ class KpiPreparation:
             overall_self_consumption_district_in_kilowatt_hour,
         )
 
-    def get_all_component_kpis(self, wrapped_components: List[ComponentWrapper]) -> None:
-        """Go through all components and get their KPIs if implemented.
+    def get_all_component_kpis(self, component_records: Sequence[ComponentRunRecord]) -> None:
+        """Collect each component's frozen KPI entries and key them per building.
 
         One building's entries are collected first and keyed together at the end, rather than
         inserted one by one, because the key is what tells two components of one class apart:
         keying incrementally by bare name is exactly what made a second same-class instance
         silently overwrite the first (see :meth:`keyed_component_entries`).
         """
-        my_component_kpi_entry_list: List[KpiEntry]
-
         entries_per_building: Dict[str, List[KpiEntry]] = {
             building_objects: [] for building_objects in self.building_objects_in_district_list
         }
 
-        for wrapped_component in wrapped_components:
-            my_component = wrapped_component.my_component
-            # get KPIs of respective component; the base-class method is the one that fills in
-            # each entry's source component, which is what the keying tells instances apart by.
-            my_component_kpi_entry_list = my_component.component_kpi_entries(
-                all_outputs=self.all_outputs, postprocessing_results=self.results
-            )
-
-            if my_component_kpi_entry_list != []:
-                # The component's building comes from its structured identity rather than
-                # from taking its runtime name apart.
-                building_label = my_component.component_id.building_label
+        for component_record in component_records:
+            my_component_kpi_entry_list = list(component_record.kpi_entries or ())
+            if my_component_kpi_entry_list:
+                building_label = component_record.building_label
                 if building_label in entries_per_building:
                     entries_per_building[building_label].extend(my_component_kpi_entry_list)
             else:
                 log.debug(
                     "KPI generation for "
-                    + my_component.component_name
+                    + component_record.component_name
                     + " was not successful. KPI method is maybe not implemented yet."
                 )
 

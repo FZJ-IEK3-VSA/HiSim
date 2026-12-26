@@ -17,7 +17,6 @@ import pandas as pd
 import pytest
 
 from hisim.component import Component, ComponentOutput
-from hisim.component_wrapper import ComponentWrapper
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
@@ -461,16 +460,14 @@ def test_two_instances_of_one_component_class_survive_the_whole_collection() -> 
     preparation.building_objects_in_district_list = ["BUI1"]
     preparation.all_outputs = []
     preparation.results = pd.DataFrame()
-    wrapped = [
-        ComponentWrapper(
-            component=_CarReportingOneKpi(name=name, my_simulation_parameters=simulation_parameters),
-            is_cachable=False,
-            connect_automatically=False,
+    component_records = [
+        _CarReportingOneKpi(name=name, my_simulation_parameters=simulation_parameters).run_record(
+            all_outputs=[], postprocessing_results=pd.DataFrame(), include_kpis=True
         )
         for name in ("Car1", "Car2")
     ]
 
-    preparation.get_all_component_kpis(wrapped_components=wrapped)
+    preparation.get_all_component_kpis(component_records=component_records)
 
     collected = preparation.kpi_collection_dict_unsorted["BUI1"]
     assert set(collected) == {"Distance driven (Car1)", "Distance driven (Car2)"}

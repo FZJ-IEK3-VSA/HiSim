@@ -1,12 +1,10 @@
 """Example Transformer."""
 from __future__ import annotations
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
-# Import modules from HiSim
 import pandas as pd
 from dataclasses_json import dataclass_json
 
@@ -14,8 +12,8 @@ from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -34,10 +32,6 @@ class TransformerConfig(ConfigBase):
     cost is scaled by. ``received_carrier`` states where the electricity on its input comes from:
     ``ELECTRICITY`` that a meter counts, or ``WIND_ELECTRICITY``, the output of a wind turbine the
     run does not model, read from a series.
-
-    The five cost fields are read as a set: postprocessing looks the figures up from the device
-    database for the simulated year and country and scales them by ``rated_power_in_kilowatt``
-    only while all five are ``None``; all five set are used verbatim instead, for a quoted unit.
     """
 
     MAIN_CLASS = "hisim.components.transformer_rectifier.Transformer"
@@ -63,7 +57,7 @@ class TransformerConfig(ConfigBase):
     #: Nameplate throughput of the unit in kW: the most it delivers. Input beyond what the unit
     #: can carry at this rating, ``rated_power_in_kilowatt / efficiency``, is not taken
     #: (:meth:`Transformer.i_simulate`). A transformer and rectifier are also priced per kilowatt of
-    #: rating, so it is the sizing figure :meth:`Transformer.get_cost_capex` scales by.
+    #: rating, so it is the size the cost engine scales by.
     rated_power_in_kilowatt: float = 1000.0
     #: The carrier of what the unit receives on its input, a key of
     #: :attr:`BOUNDARY_OF_RECEIVED_CARRIER`: ``ELECTRICITY`` (a meter counts it) or
@@ -111,9 +105,7 @@ class TransformerConfig(ConfigBase):
         """A 95 %-efficient unit of the megawatt class, the field defaults.
 
         The rating is the megawatt class because the one setup that uses this component feeds a
-        megawatt-scale electrolyzer; the five cost fields stay ``None`` so that postprocessing
-        looks the figures up from the device database for the simulated year and country rather
-        than freezing them into every caller.
+        megawatt-scale electrolyzer.
 
         Args:
             name: Instance name of the unit in the simulation.

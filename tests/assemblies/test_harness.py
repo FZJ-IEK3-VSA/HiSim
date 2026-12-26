@@ -62,18 +62,7 @@ from tests.assemblies.mock_components import (
     MockTankConfig,
 )
 from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
-from tests.assemblies.samples import (
-    Dimension,
-    ParameterSpace,
-    SamplerError,
-    Tier,
-    branches,
-    deterministic_samples,
-    hypercube_samples,
-    range_value,
-    sweep,
-    sweeps,
-)
+from tests.assemblies.samples import Dimension, ParameterSpace, SamplerError, Tier, branches, deterministic_samples, hypercube_samples, range_value, sweep, sweeps
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
@@ -660,8 +649,8 @@ def test_a_fact_a_partner_in_the_system_contributes_gets_no_second_provider() ->
     """Catches the harness adding a second energy_carrier provider beside the oil tank's consumer partner.
 
     The oil boiler partner contributes energy_carrier by its class, and the meter copies its carrier from it, so no
-    partner serves the fact. A second provider of the fact, of any value (a second burner of the same fuel included),
-    leaves the meter's law no one provider to read, and sizing refuses the system.
+    partner serves the fact. A second burner would only make the isolation system larger, since the meter reads its own
+    consumer.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])

@@ -33,8 +33,8 @@ from typing import Any, Callable, Mapping, Optional
 # Every importer (the gate's scripts put the repo root on ``sys.path``; tests run from it) can
 # import ``hisim``; this module adds nothing to the path itself, so importing it has no effect.
 from hisim.contracts.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 
 # Tolerance policy (spec §7): same-machine output is byte-exact, so a very tight
 # relative tolerance still passes while absorbing sub-ULP cross-platform drift. The values live in

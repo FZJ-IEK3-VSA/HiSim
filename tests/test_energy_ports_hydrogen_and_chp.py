@@ -3,9 +3,10 @@
 Complete Sankey spec, PR 5c: the electrolyzers, the hydrogen tank, the fuel cell, the two CHPs and the transformer and
 rectifier state the energy they take, give, lose and store as energy ports. Hydrogen and the CHPs' fuel count by the
 fuel's lower heating value; where they hand hydrogen over as a mass flow, the port sits on that channel in kg/s (the
-owner's decision of 2026-10-28 on hisim-m4tx): the advanced electrolyzer's ``HydrogenOutput``, the electrolyzer's
-``CurrentHydrogenFlowRate``, the tank's input ``ChargingHydrogenAmount`` and the modulating CHP's ``GasDemandReal``. Most of these components are run by no setup,
-so each is driven here for one step with fake inputs, and its ports, on outputs and on inputs, are summed:
+owner's decision of 2026-10-28 on hisim-m4tx): the advanced electrolyzer's ``HydrogenOutput``, the electrolyzer's and
+the fuel cell's ``CurrentHydrogenFlowRate``, the tank's input ``ChargingHydrogenAmount`` and the modulating CHP's
+``GasDemandReal``. Most of these components are run by no setup, so each is driven here for one step with fake inputs,
+and its ports, on outputs and on inputs, are summed:
 consumption minus production, losses and stored change must be zero, as the energy balance requires in every step of
 a run. ``tests/test_energy_balance_hydrogen.py`` runs the two setups that use some of them.
 
@@ -186,15 +187,24 @@ def test_the_electrolyzer_turns_electricity_into_hydrogen_and_loses_the_rest() -
         Electrolyzer.CurrentHydrogenFlowRate: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.HYDROGEN),
         Electrolyzer.ConversionLossInWatt: (lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ELECTRICITY),
     }
+    assert "HydrogenProductionInWatt" not in {output.field_name for output in step.component.outputs}
     values = step.run({Electrolyzer.LoadInput: config.nom_load, Electrolyzer.InputState: 1.0})
     hydrogen_in_kilogram_per_second = values[Electrolyzer.CurrentHydrogenFlowRate]
     assert hydrogen_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
         values[Electrolyzer.TotalHydrogenProduced], rel=1e-12
     )
-    assert values[Electrolyzer.CurrentOxygenFlowRate] / hydrogen_in_kilogram_per_second == pytest.approx(
+    oxygen_in_kilogram_per_second = values[Electrolyzer.CurrentOxygenFlowRate]
+    assert oxygen_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+        values[Electrolyzer.TotalOxygenProduced], rel=1e-12
+    )
+    water_in_kilogram_per_second = values[Electrolyzer.CurrentWaterFlowRate]
+    assert water_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+        values[Electrolyzer.TotalWaterDemand], rel=1e-12
+    )
+    assert oxygen_in_kilogram_per_second / hydrogen_in_kilogram_per_second == pytest.approx(
         0.5 * 31.9988 / 2.01588, rel=1e-12
     )
-    assert values[Electrolyzer.CurrentWaterFlowRate] / hydrogen_in_kilogram_per_second == pytest.approx(
+    assert water_in_kilogram_per_second / hydrogen_in_kilogram_per_second == pytest.approx(
         18.01528 / 2.01588, rel=1e-12
     )
     hydrogen_in_watt = hydrogen_in_kilogram_per_second * hydrogen_lower_heating_value_in_joule_per_kg()
@@ -204,11 +214,13 @@ def test_the_electrolyzer_turns_electricity_into_hydrogen_and_loses_the_rest() -
 
 
 def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> None:
-    """A running step books its hydrogen by its heating value in, its power out, and the difference as loss.
+    """A running step books its hydrogen mass flow in kg/s in, its power out, and the difference as loss.
 
-    The cell is the 10 kW Nedstack stack of ``tests/test_generic_fuel_cell.py``: the preset's 100 kW cell cannot
-    simulate a step (bead hisim-fuel-cell-hydrogen-flow-q2zc). Catches the hydrogen rate in kg/h read as kg/s and a
-    loss that does not close the step.
+    The consumption rates are computed in kg/h and published in kg/s, so the step's flow times the step is the
+    hydrogen the cell consumes in kg, and the oxygen and water flows keep their stoichiometric ratio to it. The cell
+    is the 10 kW Nedstack stack of ``tests/test_generic_fuel_cell.py``: the preset's 100 kW cell cannot simulate a
+    step. Catches a rate in kg/h published as kg/s (a negative loss), the
+    hydrogen port left on a W copy and a loss that does not close the step.
     """
     config = FuelCellConfig(
         component_id=ComponentID(name="FuelCell"),
@@ -222,13 +234,40 @@ def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> N
     step = OneStep(FuelCell(OneStep.parameters(), config))
     assert step.ports() == {
         FuelCell.PowerOutput: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
-        FuelCell.HydrogenConsumptionInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.HYDROGEN),
+        FuelCell.CurrentHydrogenFlowRate: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.HYDROGEN),
         FuelCell.ConversionLossInWatt: (lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.HYDROGEN),
     }
+    assert "HydrogenConsumptionInWatt" not in {output.field_name for output in step.component.outputs}
     values = step.run({FuelCell.DemandProfile: 7.6, FuelCell.ControlSignal: 1.0})
-    hydrogen_in_watt = values[FuelCell.CurrentHydrogenFlowRate] / 3600.0 * hydrogen_lower_heating_value_in_joule_per_kg()
+    hydrogen_in_kilogram_per_second = values[FuelCell.CurrentHydrogenFlowRate]
+    # Absolute check from the class docstring's hand calculation: 7.6 kW demand draws 0.6247 kg/h,
+    # i.e. 0.6247 / 3600 = 1.735e-4 kg/s, which at the lower heating value is 20.82 kW.
+    assert hydrogen_in_kilogram_per_second == pytest.approx(0.6247 / 3600, rel=1e-4)
+    assert hydrogen_in_kilogram_per_second * hydrogen_lower_heating_value_in_joule_per_kg() == pytest.approx(
+        20_820, rel=5e-4
+    )
+    assert hydrogen_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+        values[FuelCell.TotalHydrogenConsumed], rel=1e-12
+    )
+    oxygen_in_kilogram_per_second = values[FuelCell.CurrentOxygenFlowRate]
+    assert oxygen_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+        values[FuelCell.TotalOxygenConsumed], rel=1e-12
+    )
+    water_in_kilogram_per_second = values[FuelCell.CurrentWaterFlowRate]
+    assert water_in_kilogram_per_second * OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+        values[FuelCell.TotalWaterProduced], rel=1e-12
+    )
+    assert oxygen_in_kilogram_per_second / hydrogen_in_kilogram_per_second == pytest.approx(
+        0.5 * 31.9988 / 2.01588, rel=1e-12
+    )
+    assert water_in_kilogram_per_second / hydrogen_in_kilogram_per_second == pytest.approx(
+        18.01528 / 2.01588, rel=1e-12
+    )
+    hydrogen_in_watt = hydrogen_in_kilogram_per_second * hydrogen_lower_heating_value_in_joule_per_kg()
     assert values[FuelCell.PowerOutput] == pytest.approx(7600.0, rel=1e-12)
-    assert values[FuelCell.HydrogenConsumptionInWatt] == pytest.approx(hydrogen_in_watt, rel=1e-12)
+    assert values[FuelCell.ConversionLossInWatt] == pytest.approx(
+        hydrogen_in_watt - values[FuelCell.PowerOutput], rel=1e-12
+    )
     assert values[FuelCell.ConversionLossInWatt] > 0.0
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-6)
 

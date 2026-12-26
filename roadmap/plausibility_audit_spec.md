@@ -10,31 +10,35 @@
 
 ---
 
-## 1. Curated 5-Scenario Full-Year Audit Matrix
+## 1. Full Shipped Energy-System Sweep (`--all-shipped`) + Stress-Test Overlays
 
-All scenarios run a full calendar year at `900 s` (`35,040` steps, `USE_PREDEFINED_PROFILE` when `RENOVISOR_LPG_KEY` is unset so the audit runs 100% offline/reproducibly):
+To guarantee that any user downloading HiSim and running *any* shipped system gets plausible, defect-free results, the standard full sweep auto-discovers **all shipped `energy_systems/*.energy_system.yaml` files** (currently **24** files: 12 composed building-sizer twins + 12 standalone/example setups) and runs them in parallel (`--workers N`), alongside targeted stress-test overlays:
 
-| ID | Scenario | System / Variant | Key Physics & Economics Stress-Tested |
-|---|---|---|---|
-| **S1** | `hp_ufh_pv_bat_de` | `household_heatpump_building_sizer` (DE, UFH 35/28 °C, PV + Battery + EMS) | Air-source HP + defrost, UFH design limit, PV/battery sizing, EMS thermal shifting, DE lifecycle costs & subsidies |
-| **S2** | `hp_r32_rad_de` | Heat pump with `refrigerant: R32` (`60 °C` supply limit) + `70/55 °C` radiators | Low-limit compressor/inline backup-rod split, high-temp radiator ΔT, cold-day rod share |
-| **S3** | `gas_solar_strat_de` | Gas boiler + solar thermal + bivalent `StratifiedDHWStorage` | Combustion efficiency, collector efficiency, N-layer stratification, bivalent solar switching |
-| **S4** | `district_partload` | District heating + part-load + non-DE country variant (IE or NL) | District substation heat delivery, part-load behavior, non-DE tariffs/CO₂/cost database |
-| **S5** | `cooling_summer` | Heat pump with `cooling_enabled: true` (or air conditioner) in warm climate | Active cooling Sankey (`cooling.html` only when cooling > 0), EER, summer overheating & airing |
+1. **All Shipped Setups (`--all-shipped`, auto-discovered from `energy_systems/*.energy_system.yaml`):**
+   - **12 composed building-sizer twins:** `district_heating`, `electric_heating`, `gas`, `gas_solar_thermal`, `heatpump`, `heatpump_car`, `heatpump_solar_thermal`, `hydrogen_boiler`, `oil`, `pellets`, `wood_chips`, `simple_air_conditioner`.
+   - **12 standalone/example setups:** `air_conditioned_house`, `automatic_default_connections`, `basic_household`, `basic_household_only_heating`, `default_connections`, `dynamic_components`, `electrolyzer_with_renewables`, `gas_boiler_household`, `household_gas_solar_thermal`, `simple_system_setup_one`, `simple_system_setup_two`, `two_electric_cars`.
+   - For setups containing components without cost-facts declarations (e.g., `Car`, `CarBattery`, `SimpleAirConditioner`, or toy component setups), the runner checks `CostDeclarationRule` up front and runs simulation + KPIs + energy balance + Sankey + overview charts without failing on lifecycle cost refusal (recording `"lifecycle_skipped_reason"` explicitly in the report).
+   - Automatically switches `Household.data_acquisition_mode` to `USE_PREDEFINED_PROFILE` in an in-memory copy when `RENOVISOR_LPG_KEY` is unset so the full sweep runs 100% offline.
+2. **Targeted Stress-Test Overlays (`--scenarios S1 S2 S3 S4 S5`):**
+   - **S1 (`hp_ufh_pv_bat_de`):** `household_heatpump_building_sizer` (DE, UFH 35/28 °C, PV + Battery + EMS).
+   - **S2 (`hp_r32_rad_de`):** Heat pump with `refrigerant: R32` (`60 °C` supply limit) + `70/55 °C` radiators (stress-tests low-limit compressor/inline backup-rod split).
+   - **S3 (`gas_solar_strat_de`):** `household_gas_solar_thermal_building_sizer` (combustion, solar collector, bivalent `StratifiedDHWStorage`).
+   - **S4 (`district_partload`):** `household_district_heating_building_sizer` + part-load + non-DE country variant (IE or NL).
+   - **S5 (`cooling_summer`):** Heat pump with `cooling_enabled: true` (or air conditioner) in warm climate (active cooling Sankey, EER, summer airing).
 
-Each scenario runs with:
+Each scenario runs a full calendar year at `900 s` (`35,040` steps; `--days N` supported for fast smoke tests) with:
 - `COMPUTE_KPIS`, `WRITE_KPIS_TO_JSON`
 - `EXPORT_ENERGY_BALANCE`, `PLOT_SANKEY`
 - `EXPORT_TO_CSV`, `EXPORT_RESULTS_IN_ONE_FILE`, `EXPORT_MONTHLY_RESULTS`
-- `COMPUTE_LIFECYCLE_COSTS`, `LIFECYCLE_COST_REPORT`, `LIFECYCLE_COST_AUDIT_HEATMAP`
-- `PLOT_SYSTEM_OVERVIEW` (the new publication-quality Matplotlib diagnostic overview pack)
+- `COMPUTE_LIFECYCLE_COSTS`, `LIFECYCLE_COST_REPORT`, `LIFECYCLE_COST_AUDIT_HEATMAP` (when supported by the setup's cost declarations)
+- `PLOT_SYSTEM_OVERVIEW` (the 12-chart publication-quality Matplotlib diagnostic overview pack)
 - Optional `--include-legacy-plots` (`PLOT_LINE`, `PLOT_CARPET`, `PLOT_SINGLE_DAYS`, `PLOT_MONTHLY_BAR_CHARTS`)
 
 ---
 
 ## 2. Publication-Quality Matplotlib System Overview Pack (`PLOT_SYSTEM_OVERVIEW`)
 
-Replaces ad-hoc browsing of 776 legacy per-output PNGs with **9 modular, domain-native Matplotlib figures** (each rendered only if the required components exist in the energy system, supporting PNG at 150–300 DPI plus optional SVG/PDF):
+Replaces ad-hoc browsing of 776 legacy per-output PNGs with **12 modular, domain-native Matplotlib figures** (each rendered only if the required components exist in the energy system, supporting PNG at 150–300 DPI plus optional SVG/PDF):
 
 1. **`overview_01_synchronized_carpets.png`** (`hisim-viz-sync-carpets-v1a1`): 5 vertically aligned 24h × 365d carpet tracks sharing the exact day-of-year axis (Signed Net Grid Power `RdBu_r` centered at 0, Battery SOC, EMS temperature raise, Emitter inlet temp with design-limit contour, Indoor air temp `coolwarm`).
 2. **`overview_02_hp_operating_map.png`** (`hisim-viz-hp-operating-map-v2b2`): Effective step COP vs outdoor temperature colored by supply temperature with Carnot reference curves + thermal modulation hexbin, defrost zone, backup rod markers, and daily load line.
@@ -45,6 +49,9 @@ Replaces ad-hoc browsing of 776 legacy per-output PNGs with **9 modular, domain-
 7. **`overview_07_worst_case_zooms.png`** (`hisim-viz-worst-case-zooms-v7g7`): Auto-detected 48–72h event-triggered diagnostic zooms (worst indoor comfort drop, coldest winter 72h stress test, worst DHW depletion) replacing fixed Jan-1-only plots.
 8. **`overview_08_cycling_hydronics_battery.png`** (`hisim-viz-cycling-hydronics-v9h8`): Log-scale HP SH/DHW run-length cycling histogram, hydronic supply-vs-return scatter with iso-ΔT lines & design ceiling, and monthly battery daily DOD violins.
 9. **`overview_09_economics_waterfall_bubbles.png`** (`hisim-viz-econ-waterfall-v10i9`): 20-year NPV waterfall bridge (CAPEX → Replacements → Maint/Fixed → Grid → Feed-in → Residual → Net NPV) + component CAPEX vs ongoing-cost anomaly bubble chart with clean display names.
+10. **`overview_10_en16798_adaptive_comfort.png`** (`hisim-viz-en16798-comfort-v11j0`): EN 16798-1 adaptive thermal comfort scatter (`T_indoor` vs exponentially weighted running mean outdoor temperature `T_rm` with Cat I/II/III bands, colored by `HeatingSeason`) + annual hours breakdown bar chart.
+11. **`overview_11_controller_state_timeline.png`** (`hisim-viz-state-timeline-v12k1`): Full-year categorical operating-mode carpet (`OFF`, `SH`, `SH+EMS`, `DHW`, `DHW+EMS`, `Defrost/Rod`) + 48h swimlane Gantt zoom + top annual mode-switching transition counts.
+12. **`overview_12_ecdf_and_heat_balance.png`** (`hisim-viz-ecdf-heat-balance-v14l2`): Empirical temperature exceedance curves (ECDF for indoor air, active emitter inlet, DHW tank with design/comfort markers) + weekly stacked building thermal supply & internal gains.
 
 *(Polar clocks and Plotly HTML charts are intentionally excluded from the core scientific publication pack.)*
 

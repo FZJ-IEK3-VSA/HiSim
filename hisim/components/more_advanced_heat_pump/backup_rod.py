@@ -9,7 +9,7 @@ of each, the averaged flow and the outlet the circuit publishes.
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar, NamedTuple
+from typing import ClassVar, NamedTuple, Optional
 
 from hisim import hydronics
 from hisim.subcomponents.base import Subcomponent
@@ -54,8 +54,12 @@ class RodAssistedHeating:
     compressor_electrical_power_in_watt: float
     #: The electricity the backup heating rod draws, in W; it is also the rod's heat (COP 1).
     heating_rod_electrical_power_in_watt: float
-    #: The fraction of the step the compressor runs at its full output, from 0 to 1: the brine pump runs with it.
+    #: The fraction of the step the compressor runs, from 0 to 1: 1 on a modulated step at or above the compressor's
+    #: minimum output, and the cycling fraction below it or on a part-loaded full-output step. Drives the fixed-speed
+    #: brine circulation pump at its rated power while the compressor runs.
     compressor_running_share: float
+    #: The compressor's delivered heat as a share of its thermal capacity, ``min(P / P_cap, 1)``, from 0 to 1.
+    compressor_capacity_share: float
     #: The circuit's averaged mass flow, in kg/s.
     mass_flow_in_kg_per_second: float
     #: The circuit's outlet temperature, in °C.
@@ -170,6 +174,7 @@ class BackupHeatingRod(Subcomponent):
         compressor_thermal_capacity_in_watt: float,
         compressor_maximal_outlet_temperature_in_celsius: float,
         compressor_cop: float,
+        compressor_minimum_thermal_power_in_watt: Optional[float] = None,
     ) -> RodAssistedHeating:
         """Return a heating circuit's step shared between the compressor and the rod.
 
@@ -183,6 +188,15 @@ class BackupHeatingRod(Subcomponent):
         capacity. The circuit publishes the averaged flow ``r m`` at :meth:`outlet_aim_temperature_in_celsius`, or at
         the lower outlet the delivered heat reaches.
 
+        Two distinct compressor shares are reported: ``compressor_capacity_share`` is ``min(P / P_cap, 1)``, the
+        compressor's delivered heat as a share of its thermal capacity; ``compressor_running_share`` is the fraction of
+        the step the compressor runs, which drives the fixed-speed brine circulation pump at its rated power while the
+        compressor runs. When ``compressor_minimum_thermal_power_in_watt`` is given (space heating), the compressor
+        runs continuously (share 1) whenever its delivered power reaches ``min(P_min, P_full_out)`` (including any
+        modulated step between ``P_min`` and ``P_cap``) and cycles at ``P / min(P_min, P_full_out)`` below it. When
+        ``compressor_minimum_thermal_power_in_watt`` is ``None`` (a full-output step such as hot water), the share is
+        ``min(P / P_full_out, 1)``. Whenever the compressor delivers no heat, both shares are 0.
+
         For example, 0.4 kg/s from a 60 °C return to a 65 °C unraised outlet (8360 W), a compressor of 8 kW capacity
         whose maximal outlet is 62 °C at a COP of 2.5, and a 9 kW rod: at ratio 1 the compressor delivers 3344 W for
         1337.6 W and the rod 5016 W; at ratio 0.4 the compressor delivers 1337.6 W up to its 62 °C limit and the rod
@@ -195,19 +209,26 @@ class BackupHeatingRod(Subcomponent):
             compressor_maximal_outlet_temperature_in_celsius: The compressor's maximal outlet, in °C.
             compressor_cop: The compressor's COP at its own outlet, the lower of the raised and the maximal outlet,
                 dimensionless; above 0 wherever the compressor delivers heat.
+            compressor_minimum_thermal_power_in_watt: The lowest thermal power the compressor holds before it cycles,
+                in W, 0 or more; ``None`` for a non-modulating full-output step (such as hot water).
 
         Returns:
-            The step's heat, electricity, flow and outlet.
+            The step's heat, electricity, shares, flow and outlet.
 
         Raises:
-            ValueError: If the unraised outlet lies above the raised one, or the compressor delivers heat at a COP of
-                0 or less, which would book infinite or negative electricity.
+            ValueError: If the unraised outlet lies above the raised one, the minimum thermal power is negative, or the
+                compressor delivers heat at a COP of 0 or less, which would book infinite or negative electricity.
         """
         if circuit.required_outlet_temperature_without_raise_in_celsius > circuit.required_outlet_temperature_in_celsius:
             raise ValueError(
                 "A heating circuit's outlet without the raise is at most its raised outlet, got "
                 f"{circuit.required_outlet_temperature_without_raise_in_celsius} °C above "
                 f"{circuit.required_outlet_temperature_in_celsius} °C."
+            )
+        if compressor_minimum_thermal_power_in_watt is not None and not compressor_minimum_thermal_power_in_watt >= 0.0:
+            raise ValueError(
+                "The compressor's minimum thermal power must be 0 W or more, got "
+                f"{compressor_minimum_thermal_power_in_watt} W."
             )
         heat_per_kelvin_in_watt_per_kelvin = (
             circuit.mass_flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
@@ -226,6 +247,7 @@ class BackupHeatingRod(Subcomponent):
                 compressor_electrical_power_in_watt=0.0,
                 heating_rod_electrical_power_in_watt=0.0,
                 compressor_running_share=0.0,
+                compressor_capacity_share=0.0,
                 mass_flow_in_kg_per_second=mass_flow_averaged_in_kg_per_second,
                 outlet_temperature_in_celsius=circuit.return_temperature_in_celsius,
             )
@@ -275,15 +297,28 @@ class BackupHeatingRod(Subcomponent):
                 f"A running compressor needs a coefficient of performance above 0 to book its electricity, got "
                 f"{compressor_cop} for {compressor_heat_in_watt} W of heat."
             )
+        cycling_base_power_in_watt = (
+            compressor_full_output_heat_in_watt
+            if compressor_minimum_thermal_power_in_watt is None
+            else min(compressor_minimum_thermal_power_in_watt, compressor_full_output_heat_in_watt)
+        )
+        if compressor_heat_in_watt <= 0.0:
+            compressor_running_share = 0.0
+        elif cycling_base_power_in_watt <= 0.0:
+            compressor_running_share = 1.0
+        else:
+            compressor_running_share = min(compressor_heat_in_watt / cycling_base_power_in_watt, 1.0)
+        compressor_capacity_share = (
+            min(compressor_heat_in_watt / compressor_thermal_capacity_in_watt, 1.0)
+            if compressor_thermal_capacity_in_watt > 0.0
+            else 0.0
+        )
         return RodAssistedHeating(
             compressor_thermal_power_in_watt=compressor_heat_in_watt,
             compressor_electrical_power_in_watt=compressor_heat_in_watt / compressor_cop if compressor_heat_in_watt else 0.0,
             heating_rod_electrical_power_in_watt=rod_heat_in_watt,
-            compressor_running_share=(
-                min(compressor_heat_in_watt / compressor_full_output_heat_in_watt, 1.0)
-                if compressor_full_output_heat_in_watt > 0.0
-                else 0.0
-            ),
+            compressor_running_share=compressor_running_share,
+            compressor_capacity_share=compressor_capacity_share,
             mass_flow_in_kg_per_second=mass_flow_averaged_in_kg_per_second,
             outlet_temperature_in_celsius=outlet_in_celsius,
         )

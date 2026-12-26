@@ -191,7 +191,6 @@ class DistrictHeating(PhysicsComponent):
     HeatingMode = "HeatingMode"
 
     # Inputs for space heating
-    DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
     SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"  # the supply the heating curve asks for, in °C
     WaterInputTemperatureSh = "WaterInputTemperatureSh"
     WaterInputMassFlowRateFromHeatDistributionSystem = "WaterInputMassFlowRateFromHeatDistributionSystem"
@@ -288,11 +287,8 @@ class DistrictHeating(PhysicsComponent):
             Units.CELSIUS,
             True,
         )
-        self.delta_temperature_for_sh_channel: ComponentInput = self.add_input(
-            self.component_name, DistrictHeating.DeltaTemperatureNeededForSH, LoadTypes.TEMPERATURE, Units.CELSIUS, True
-        )
         self.supply_temperature_set_for_sh_channel: ComponentInput = self.add_input(
-            self.component_name, DistrictHeating.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
+            self.component_name, DistrictHeating.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.water_input_temperature_sh_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -425,7 +421,6 @@ class DistrictHeating(PhysicsComponent):
         connections = [
             ComponentConnection(DistrictHeating.HeatingMode, controller_classname, "HeatingMode"),
             ComponentConnection(DistrictHeating.DeltaTemperatureNeededForDHW, controller_classname, "DeltaTemperatureNeededForDHW"),
-            ComponentConnection(DistrictHeating.DeltaTemperatureNeededForSH, controller_classname, "DeltaTemperatureNeededForSH"),
             ComponentConnection(DistrictHeating.SupplyTemperatureSetForSHInCelsius, controller_classname, "SupplyTemperatureSetForSHInCelsius"),
         ]
         if self.config.with_domestic_hot_water_preparation:
@@ -582,16 +577,16 @@ class DistrictHeating(PhysicsComponent):
     ) -> "SpaceHeatingCircuit":
         """Return the space-heating circuit of a step with a space-heating request.
 
-        In parallel mode the space heating gets the connected load the hot water leaves.
+        The substation heats the distribution system's flow from the return it reads to the controller's supply set
+        temperature; a return already above it, as after the heating curve fell, is passed on unheated. In parallel mode
+        the space heating gets the connected load the hot water leaves.
 
         Raises:
             ValueError: If the lift is implausible, or the hot water takes the whole connected load in parallel mode.
         """
         return_temperature_in_celsius = stsv.get_input_value(self.water_input_temperature_sh_channel)
-        if self.supply_temperature_set_for_sh_channel.source_output is not None:
-            lift_in_kelvin = max(0.0, stsv.get_input_value(self.supply_temperature_set_for_sh_channel) - return_temperature_in_celsius)
-        else:
-            lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_sh_channel)
+        # the difference first: max() then passes a NaN on instead of turning it into 0 K
+        lift_in_kelvin = max(stsv.get_input_value(self.supply_temperature_set_for_sh_channel) - return_temperature_in_celsius, 0.0)
         self._check_delta_temperature(lift_in_kelvin, timestep)
         connected_load_in_watt = concrete(self.config.connected_load_in_w)
         if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
@@ -657,11 +652,14 @@ class DistrictHeating(PhysicsComponent):
     ) -> "SpaceHeatingCircuit":
         """Return the space-heating circuit at the distribution system's flow, its lift limited by the available load.
 
-        The substation lifts the distribution system's flow by the lift its controller asks for, unless that heat
-        exceeds the available load; then the lift is what the load can carry. For example, 0.2 kg/s asked for a
-        10 K lift take 8360 W; with 5 kW available the lift is 5.98 K.
+        The substation lifts the distribution system's flow to its supply set temperature, unless that heat exceeds
+        the available load; then the lift is what the load can carry. For example, 0.2 kg/s with a 10 K lift take
+        8360 W; with 5 kW available the lift is 5.98 K. Without flow the circuit idles at its return.
+
+        Raises:
+            NegativeMassFlowError: If the flow is negative.
         """
-        if water_mass_flow_rate_in_kg_per_s <= 0.0:
+        if water_mass_flow_rate_in_kg_per_s == 0.0:
             return SpaceHeatingCircuit.idle(supply_temperature_in_celsius=water_input_temperature_deg_c)
         specific_heat_in_joule_per_kg_per_kelvin = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
         thermal_power_delivered_in_w = hydronics.circuit_power_w(
@@ -870,8 +868,7 @@ class DistrictHeatingController(L1ControllerComponent):
 
     # Outputs
     DeltaTemperatureNeededForDHW = "DeltaTemperatureNeededForDHW"
-    DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
-    #: The supply temperature the substation's space-heating circuit aims at (the heating curve's set point while space heating runs).
+    #: The supply temperature the substation's space-heating circuit aims at while space heating runs: the heating curve's.
     SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"
     #: The supply temperature the substation's hot-water circuit aims at: the tank's start temperature plus the lift
     #: the controller asks for. Declared only with hot-water preparation.
@@ -939,13 +936,9 @@ class DistrictHeatingController(L1ControllerComponent):
             Units.CELSIUS,
             output_description=f"here a description for {self.DeltaTemperatureNeededForDHW} will follow.",
         )
-        self.delta_temperature_for_sh_to_district_heating_channel: ComponentOutput = self.add_output(
-            self.component_name, self.DeltaTemperatureNeededForSH, LoadTypes.TEMPERATURE, Units.CELSIUS,
-            output_description=f"here a description for {self.DeltaTemperatureNeededForSH} will follow.",
-        )
         self.supply_temperature_set_for_sh_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS,
-            output_description="Space-heating supply temperature set point from the heating curve while space heating runs.",
+            output_description="The heating curve's supply temperature, in °C, which the substation heats to while space heating runs.",
         )
         if self.config.with_domestic_hot_water_preparation:
             self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
@@ -1100,21 +1093,15 @@ class DistrictHeatingController(L1ControllerComponent):
             )
 
         # Determine which operating mode to use in dual-circuit system
-        delta_temperature_for_dhw_in_celsius, delta_temperature_for_space_heating_in_celsius = (
-            self.determine_operating_mode(
-                stsv.get_input_value(self.heating_season_channel) > 0.5,
-                water_temperature_input_from_heat_distibution_in_celsius,
-                heating_flow_temperature_from_heat_distribution_in_celsius,
-                water_temperature_input_from_warm_water_storage_in_celsius,
-            )
+        delta_temperature_for_dhw_in_celsius = self.determine_operating_mode(
+            stsv.get_input_value(self.heating_season_channel) > 0.5,
+            water_temperature_input_from_heat_distibution_in_celsius,
+            heating_flow_temperature_from_heat_distribution_in_celsius,
+            water_temperature_input_from_warm_water_storage_in_celsius,
         )
         stsv.set_output_value(self.delta_temperature_for_dhw_to_district_heating_channel, delta_temperature_for_dhw_in_celsius)
-        stsv.set_output_value(self.delta_temperature_for_sh_to_district_heating_channel, delta_temperature_for_space_heating_in_celsius)
         stsv.set_output_value(
-            self.supply_temperature_set_for_sh_in_celsius_channel,
-            heating_flow_temperature_from_heat_distribution_in_celsius
-            if self.controller_mode in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL)
-            else water_temperature_input_from_heat_distibution_in_celsius,
+            self.supply_temperature_set_for_sh_in_celsius_channel, heating_flow_temperature_from_heat_distribution_in_celsius
         )
         if water_temperature_input_from_warm_water_storage_in_celsius is not None:
             stsv.set_output_value(
@@ -1129,8 +1116,12 @@ class DistrictHeatingController(L1ControllerComponent):
         sh_current_temperature_deg_c: float,
         sh_set_temperature_deg_c: float,
         dhw_current_temperature_deg_c: Optional[float],
-    ) -> Tuple[float, float]:
-        """Determine operating mode."""
+    ) -> float:
+        """Set :attr:`controller_mode` from the start-of-step temperatures and return the hot-water lift, in K.
+
+        The lift is 0 K in a mode that charges no hot water. Space heating needs none: the substation heats to the
+        heating curve's supply temperature.
+        """
 
         self.controller_mode = DiverterValve.determine_operating_mode(
             with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
@@ -1148,42 +1139,16 @@ class DistrictHeatingController(L1ControllerComponent):
             parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
 
-        if self.controller_mode == HeatingMode.SPACE_HEATING:
-            # delta temperature should not be negative because district heating cannot provide cooling
-            delta_temperature_for_space_heating_in_celsius = float(
-                max(
-                    sh_set_temperature_deg_c - sh_current_temperature_deg_c,
-                    0.0,
-                )
-            )
-            delta_temperature_for_dhw_in_celsius = 0.0
-        elif self.controller_mode == HeatingMode.DOMESTIC_HOT_WATER:
+        if self.controller_mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
+            return 0.0
+        if self.controller_mode in DiverterValve.CHARGING_MODES:
             assert dhw_current_temperature_deg_c is not None
-            delta_temperature_for_dhw_in_celsius = DualCircuitHotWater.lift_in_kelvin(
+            return DualCircuitHotWater.lift_in_kelvin(
                 aim_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
                 storage_temperature_in_celsius=dhw_current_temperature_deg_c,
                 hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
             )
-            delta_temperature_for_space_heating_in_celsius = 0.0
-        elif self.controller_mode == HeatingMode.OFF:
-            delta_temperature_for_dhw_in_celsius = 0.0
-            delta_temperature_for_space_heating_in_celsius = 0.0
-        elif self.controller_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
-            assert dhw_current_temperature_deg_c is not None
-            delta_temperature_for_dhw_in_celsius = DualCircuitHotWater.lift_in_kelvin(
-                aim_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                storage_temperature_in_celsius=dhw_current_temperature_deg_c,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
-            )
-            delta_temperature_for_space_heating_in_celsius = float(
-                max(
-                    sh_set_temperature_deg_c - sh_current_temperature_deg_c,
-                    0.0,
-                )
-            )
-        else:
-            raise ValueError("District Heating Controller control_signal unknown.")
-        return delta_temperature_for_dhw_in_celsius, delta_temperature_for_space_heating_in_celsius
+        raise ValueError("District Heating Controller control_signal unknown.")
 
     def get_component_kpi_entries(
         self,

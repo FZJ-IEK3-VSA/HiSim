@@ -1549,8 +1549,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
         lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
         lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
-        lines.extend(self.model_parameters.tabula_report_lines)
-        lines.extend(self.model_parameters.sky_radiation_report_lines)
+        lines.extend(self.model_parameters.tabula_report_lines + self.model_parameters.sky_radiation_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")

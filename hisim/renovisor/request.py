@@ -3292,13 +3292,12 @@ class SemanticChecks:
         from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
 
         general = _read(inventory, "building_config.general") or {}
-        status = general.get("retrofit_status")
         try:
             code = BuildingCodeSelector.select(
                 country=str(_read(inventory, "location.country_code")),
                 tabula_building_type=TabulaBuildingType(general["tabula_building_type"]),
                 construction_year=int(general["construction_year"]),
-                retrofit_status=None if status is None else RetrofitStatus(status),
+                retrofit_status=None if general.get("retrofit_status") is None else RetrofitStatus(general["retrofit_status"]),
             )
             ArchetypeEnvelope.for_code(code, float(general["conditioned_floor_area_in_m2"]))
         except TabulaUnresolvable as error:

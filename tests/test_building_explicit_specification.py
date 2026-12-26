@@ -280,7 +280,10 @@ class TestADescriptionThatContradictsItself:
             ({"conditioned_air_volume_in_m3": 179.0}, r"volume_in_m3 is 179 and conditioned_floor_area_in_m2 is 100, .* 1\.79 m high"),
             ({"conditioned_air_volume_in_m3": 3000.0}, r"volume_in_m3 is 3000 and conditioned_floor_area_in_m2 is 100, .* 30 m high"),
         ],
-        ids=["sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "outer_wall_without_sky", "more_surface_than_envelope", "leakier_surface_than_envelope", "low_rooms", "high_rooms"],
+        ids=[
+            "sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "outer_wall_without_sky",
+            "more_surface_than_envelope", "leakier_surface_than_envelope", "low_rooms", "high_rooms",
+        ],
     )
     def test_the_refusal_names_the_building_and_both_values(self, changes: Dict[str, Any], both_values: str) -> None:
         """The hand-written house with one value changed is refused when its configuration is built."""
@@ -299,7 +302,10 @@ class TestADescriptionThatContradictsItself:
             {"conditioned_air_volume_in_m3": 180.0},
             {"conditioned_air_volume_in_m3": 600.0},
         ],
-        ids=["at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "at_the_surface_margin", "surfaces_stated_without_sky", "wall_to_an_unheated_space", "lowest_rooms", "highest_rooms"],
+        ids=[
+            "at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "at_the_surface_margin", "surfaces_stated_without_sky",
+            "wall_to_an_unheated_space", "lowest_rooms", "highest_rooms",
+        ],
     )
     def test_what_a_real_building_can_have_is_accepted(self, changes: Dict[str, Any]) -> None:
         """The ends of the margins pass, and so does a house whose windows get no sun because the file says so."""

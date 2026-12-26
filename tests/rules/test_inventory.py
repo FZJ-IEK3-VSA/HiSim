@@ -3,9 +3,10 @@
 import pytest
 
 from hisim.energy_system.rules import ALL_RULES
-from hisim.setup_rules.inventory import Inventory, RuleNature
+from hisim.setup_rules.inventory import Inventory
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage
+from hisim.setup_rules.rule_record import RuleNature
 
 pytestmark = pytest.mark.base
 

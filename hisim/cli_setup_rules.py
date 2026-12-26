@@ -26,8 +26,8 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
-    from hisim.setup_rules.inventory import RuleRecord
     from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry, StageFindings
+    from hisim.setup_rules.rule_record import RuleRecord
 
 #: The signature every verb of the command line shares: the parsed arguments, the output and the error stream.
 Verb = Callable[[argparse.Namespace, TextIO, TextIO], int]

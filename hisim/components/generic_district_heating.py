@@ -73,17 +73,6 @@ class DistrictHeatingConfig(ConfigBase):
     #: default and the only value it supports yet: the substation has no space-heating pump and heats the flow the
     #: heat distribution system pumps, passing it on. True is refused until a pump model for that side exists.
     pumps_space_heating_loop: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the connection up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Largest thermal power the connection may draw from the network, the contracted connected
     #: load. Sizable: left ``AUTO`` it is the building's heating load exactly, the connection
     #: covering the design load with no reserve.
@@ -141,8 +130,7 @@ class DistrictHeatingConfig(ConfigBase):
         The only preset the class has, and it pins almost nothing: a connection to a network has
         no technology to name and no catalogue to pick from -- what distinguishes one from
         another is how much power it is contracted for, and that stays ``AUTO`` so it is copied
-        from the building's heating load. Space heating only, with the investment costs left to
-        the cost database.
+        from the building's heating load. Space heating only.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

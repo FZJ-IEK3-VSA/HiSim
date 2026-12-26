@@ -1,6 +1,7 @@
 # `hisim.economics` — the lifecycle cost engine
 
-This package is the parallel successor of HiSim's per-component capex/opex cost calculation.
+This package is the only place where HiSim computes the costs and emissions of a simulated house. The RenoVisor
+translator (`hisim.renovisor`) hands it the price and the embodied CO2 of the insulation a plan adds.
 It computes **lifecycle costs over a configurable horizon** (default 20 years, annuity method
 per VDI 2067-1 / DIN EN 15459-1) from three kinds of inputs: *facts* declared by components
 (what am I, how big), *energy flows* measured by the meters (what crossed the system boundary),
@@ -71,11 +72,12 @@ vice versa.
 
 ### 1.4 The only source of costs
 
-Every cost and emission figure of a run comes from this engine; `all_kpis.json` holds energy figures only.
-The engine runs when `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS` is set, and writes:
+Every cost and emission figure of a run comes from this engine; `all_kpis.json` holds no costs and no emissions.
+The engine runs when `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS` is set, or one of the two options that add
+files to it (`LIFECYCLE_COST_REPORT`, `LIFECYCLE_COST_AUDIT_HEATMAP`), and writes:
 
 `lifecycle_costs.json`, `component_costs.json/.csv`, `cash_flow_timeline.csv`,
-`lifecycle_kpis.json`, `cost_audit.csv`, `economic_inputs.json`,
+`lifecycle_kpis.json`, `cost_audit.csv/.json`, `economic_inputs.json`,
 `cost_provenance.json`. The ledger heatmap `cost_audit_timeline_heatmap.png` is opt-in
 (`PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP`).
 
@@ -393,7 +395,7 @@ worked example is **`examples/economics/`** (run it with
 
 Tests: `pytest tests/test_economics_*.py` (engine math against hand-computed examples,
 property tests, subsidy/tariff/scenario behavior, data-file CI, and one real end-to-end
-simulation in shadow mode).
+simulation).
 
 ---
 

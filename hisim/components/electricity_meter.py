@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, List, Mapping, Optional, Tuple
+from typing import ClassVar, List, Mapping, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -28,17 +28,6 @@ class ElectricityMeterConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.electricity_meter.ElectricityMeter"
 
     component_id: ComponentID
-    #: CO2 footprint of investment in kg. ``None`` lets postprocessing look the device up in
-    #: the cost database, which is what every meter in the repository does.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     @preset
     @classmethod
@@ -607,17 +596,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             size=1.0,
             size_unit=lt.Units.ANY,
             kpi_tag=KpiTagEnumClass.ELECTRICITY_METER,
-            investment_cost_override_in_euro=self.config.investment_costs_in_euro,
-            lifetime_override_in_years=self.config.lifetime_in_years,
-            # Either override needs the provenance, not just the investment one (§3.10).
-            override_source=(
-                "component config"
-                if (
-                    self.config.investment_costs_in_euro is not None
-                    or self.config.lifetime_in_years is not None
-                )
-                else None
-            ),
         )
 
     def get_energy_flow_facts(

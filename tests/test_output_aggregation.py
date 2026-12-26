@@ -118,12 +118,14 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         (PostProcessingOptions.PLOT_LINE, 1, 24, True),
         (PostProcessingOptions.PLOT_CARPET, 1, 24, True),
         (PostProcessingOptions.PLOT_SINGLE_DAYS, 1, 24, True),
-        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 365, 8760, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 360, 8640, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 359, 8616, False),
         (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 1, 24, False),
         (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 1440, True),
         (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 24, False),
         (PostProcessingOptions.MAKE_NETWORK_CHARTS, 1, 24, False),
     ],
+    ids=lambda value: value.name if isinstance(value, PostProcessingOptions) else str(value),
 )
 def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingOptions, days: int, steps: int, draws: bool) -> None:
     """Catches a log line that names some outputs without charts for a run in which no output gets one."""

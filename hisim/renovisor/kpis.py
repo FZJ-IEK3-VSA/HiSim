@@ -12,13 +12,13 @@ The comfort grades and summer heat protection are graded from the simulated year
 field with neither a computation nor a mocked constant is absent from the payload and is listed
 under ``result.json["missing"]`` with the reason.
 
-The three simulated figures and where they come from (decision Q22 fixed the boundaries)::
+The three simulated figures and where they come from, two of them KPIs by name (decision Q22 fixed the boundaries)::
 
     energy_demand_in_kilowatt_hour_per_year  <- "Purchased energy consumption for simulated period"
-    emissions_in_kg_co2_per_year             <- "Total CO2 emissions for simulated period"
+    emissions_in_kg_co2_per_year             <- the lifecycle cost engine (:meth:`_emissions`)
     self_sufficiency_in_percent              <- "Self-sufficiency rate of electricity"
 
-Those names are HiSim internals that a later refactor may rename, which is exactly the drift the
+The two names are HiSim internals that a later refactor may rename, which is exactly the drift the
 bindings table is guarded against, so they are gathered in :class:`KpiSources` and
 ``tests/renovisor/test_kpis.py`` greps them out of ``kpi_preparation.py``: a rename becomes a
 failing build rather than a field that quietly disappears from every result.
@@ -158,7 +158,7 @@ class KpiDocument:
         """Return one KPI's value as a number, or ``None`` when it is absent or not numeric.
 
         Args:
-            name: The KPI's plain name, e.g. ``"Total CO2 emissions for simulated period"``.
+            name: The KPI's plain name, e.g. ``"Self-sufficiency rate of electricity"``.
 
         Returns:
             The value, or ``None``.
@@ -229,12 +229,7 @@ class KpiSources:
         "Total energy consumption",
     )
 
-    #: There is deliberately no entry here for any KPI computed from the legacy per-year tables
-    #: of ``hisim/components/configuration.py`` -- no cost KPI and, above all, not
-    #: ``"Total CO2 emissions for simulated period"``. Those tables carry reviewed rows for
-    #: Germany and Austria and sentinel placeholders (``-1e9``) for every other country HiSim
-    #: registers, Ireland included, so reading one of them would publish either the wrong
-    #: country's grid or visible nonsense. The two names below are energy and a rate, which no
+    #: The two names below are energy and a rate, which no
     #: price or emission factor touches; the operational CO2 comes from the lifecycle cost
     #: engine instead (:class:`LifecycleCo2`), which prices and weighs the run against
     #: ``energy_prices_<country>.json`` for the country the economic parameters name.
@@ -476,10 +471,7 @@ class LifecycleCo2:
 
     The engine runs a mass balance alongside the money: operational carbon per carrier and per
     year from the run's own energy flows, with the emission factors of the country the
-    ``EconomicParameters`` named. That is why the payload's operational CO2 comes from here and
-    not from the legacy KPI path, whose factor table has rows for Germany and Austria only
-    (``hisim/components/configuration.py``) and which therefore cannot answer the question for
-    an Irish dwelling at all.
+    ``EconomicParameters`` named. The payload's operational CO2 comes from here.
 
     Args:
         block: The ``lifecycle_co2`` object of the perspective the payload reads.
@@ -855,8 +847,7 @@ class KpiBuilder:
 
         Decision Q22 defines the figure as operational carbon per year, and the engine is the
         only place in HiSim that computes it with the dwelling's own country factors: it reads
-        ``energy_prices_<country>.json`` through the ``EconomicParameters`` the run attached,
-        while the legacy KPI path reads a table with rows for Germany and Austria only. The
+        ``energy_prices_<country>.json`` through the ``EconomicParameters`` the run attached. The
         engine has already extrapolated a part-year run to a year, which is exactly what makes
         such a run ``PARTIAL``: the number is a year of the weather and the occupancy those few
         days happened to contain. An emission factor an AI estimated and nobody checked makes it
@@ -870,8 +861,7 @@ class KpiBuilder:
             self._absent(
                 KpiField.EMISSIONS,
                 f"the run wrote no {LifecycleCo2.FILE_NAME}, so the cost engine's operational "
-                "CO2 accounting is not there; the legacy KPI is not read, because its emission "
-                "factors have rows for DE and AT only",
+                "CO2 accounting is not there",
             )
             return None
         value = self._lifecycle_co2.annual_operational_in_kg()

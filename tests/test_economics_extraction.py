@@ -935,57 +935,6 @@ class TestTheElectricityMeterHookRefusesAMissingColumn:
         assert "D7" in str(raised.value)
 
 
-class TestOverrideSourceCoversEveryOverride:
-    """§3.10: whatever is overridden needs provenance, not only an overridden investment."""
-
-    def test_a_lifetime_only_override_still_carries_its_source(self):
-        """Catches a config-declared lifetime or CO2 override arriving unattributed.
-
-        `override_source` used to be set only when `investment_costs_in_euro` was present, so a
-        config that overrode the lifetime alone produced facts that `has_overrides()` reports as
-        overridden with no source behind them — which strict mode (§9.3) rejects and the provenance
-        ledger records as an unattributed number.
-        """
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub(lifetime_in_years=30.0)
-
-        facts = pv_system.get_cost_facts()
-
-        assert facts.lifetime_override_in_years == 30.0
-        assert facts.has_overrides()
-        assert facts.override_source
-
-    def test_no_override_at_all_still_carries_no_source(self):
-        """The other half: a component that overrides nothing must not claim a source."""
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub()
-
-        facts = pv_system.get_cost_facts()
-
-        assert not facts.has_overrides()
-        assert facts.override_source is None
-
-
-class _PvConfigStub:
-    """The five `PVSystemConfig` fields `PVSystem.get_cost_facts` reads."""
-
-    def __init__(
-        self,
-        investment_costs_in_euro=None,
-        lifetime_in_years=None,
-        device_co2_footprint_in_kg=None,
-    ) -> None:
-        """A 5 kW array with the given (optional) per-field overrides."""
-        self.power_in_watt = 5000.0
-        self.investment_costs_in_euro = investment_costs_in_euro
-        self.lifetime_in_years = lifetime_in_years
-        self.device_co2_footprint_in_kg = device_co2_footprint_in_kg
-
-
 def _device(class_name: str, **constants: str):
     """A component stub carrying the class name and the output constants the table refers to.
 

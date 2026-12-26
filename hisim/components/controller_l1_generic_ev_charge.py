@@ -55,17 +55,6 @@ class ChargingStationConfig(ConfigBase):
     #: set point for the battery's state of charge, from 0 to 1 (the controller refuses any other value): below it
     #: the car charges at full station power, at or above it only with an offered surplus above the lower threshold
     battery_set_soc: float = field(default=0.8, metadata={"unit": lt.Units.ANY})
-    #: CO2 footprint of investment in kg. estimated value  # Todo: check value
-    device_co2_footprint_in_kg: float = 100.0
-    #: cost for investment in Euro  # Todo: check value
-    investment_costs_in_euro: float = 1000.0
-    #: lifetime of charging station in years. estimated value  # Todo: check value
-    lifetime_in_years: float = 10.0
-    #: maintenance cost in euro per year: 5 % of the investment costs.
-    #: SOURCE: https://photovoltaik.one/wallbox-kosten (estimated value)
-    maintenance_costs_in_euro_per_year: float = 50.0
-    #: subsidies as percentage of investment
-    subsidy_as_percentage_of_investment_costs: float = 0.0
 
     @classmethod
     def charging_power_in_watt_of(cls, charging_station_set: JsonReference) -> float:

@@ -391,79 +391,6 @@ def test_chp_kpi_entries_refuse_nan_instead_of_understating() -> None:
         chp.component_kpi_entries(outputs, frame)
 
 
-def _build_config(p_el_max: float = 3_000.0, gas_type: str = "Hydrogen") -> advanced_fuel_cell.CHPConfig:
-    """Build the hydrogen CHP configuration, optionally at another rating or on another fuel.
-
-    The rating is a parameter because the capex tests below assert that the cost scales with it,
-    and everything else about the machine is held fixed so that the rating is the only thing that
-    can explain a difference. ``dataclasses.replace`` rather than an assignment, because the
-    rating is validated in ``__post_init__`` and an assignment afterwards would walk past it.
-
-    Args:
-        p_el_max: maximum electrical power in watt, which is also what the investment cost is
-            scaled by.
-        gas_type: the fuel the unit burns, which decides the load type and tariff of its opex.
-
-    Returns:
-        CHPConfig: the preset configuration at that rating and fuel, cost fields unset.
-    """
-    return dataclasses.replace(
-        advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=p_el_max, gas_type=gas_type
-    )
-
-
-def _build_chp(gas_type: str) -> advanced_fuel_cell.CHP:
-    """Construct a default CHP on the given fuel, in a year the fuel tariffs cover.
-
-    The cost tests build their own unit rather than reusing :func:`build_chp_system`, whose 2017
-    parameters predate the emission and cost factors the operating cost reads.
-
-    Args:
-        gas_type: the fuel the unit burns.
-
-    Returns:
-        CHP: the component, whose output channels the cost tests read totals from.
-    """
-    return advanced_fuel_cell.CHP(
-        config=_build_config(gas_type=gas_type),
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
-    )
-
-
-def _fuel_outputs(chp: advanced_fuel_cell.CHP) -> list[cp.ComponentOutput]:
-    """Return the four output channels the run totals are read from, in column order."""
-    return [
-        chp.el_power_channel,
-        chp.th_power_channel,
-        chp.gas_demand_real_used_channel,
-        chp.number_of_cycles_channel,
-    ]
-
-
-#: Two timesteps of 60 s at 0.001 kg/s, which is what the opex frames below burn.
-FUEL_BURNED_IN_KG: float = 0.12
-#: Lower heating values in kWh/kg, written out here rather than read from PhysicsConfig so that
-#: the tests check the conversion against published values instead of against the code under test.
-HYDROGEN_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 33.3
-METHANE_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 13.9
-
-
-@pytest.mark.base
-def test_chp_config_leaves_the_cost_fields_unset_by_default() -> None:
-    """The five cost fields default to ``None``, which is what selects the database lookup.
-
-    They are read as a set: postprocessing looks the figures up from the device database for the
-    simulated year and country only while all five are ``None``. A default that accidentally
-    carried a number would silently pin every CHP in the fleet to it.
-    """
-    config = _build_config()
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
-
-
 @pytest.mark.base
 def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
     """A maximum electrical power of zero or less is refused at construction, by value.
@@ -474,4 +401,4 @@ def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
     """
     for wrong in (0.0, -1.0):
         with pytest.raises(ValueError, match="maximum electrical power"):
-            _build_config(p_el_max=wrong)
+            dataclasses.replace(advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=wrong)

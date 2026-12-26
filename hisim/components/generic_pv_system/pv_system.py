@@ -336,9 +336,7 @@ class PVSystem(cp.PhysicsComponent):
         10 kW array would be costed as if it were 10 MW. Note this is the module power, not an
         area — PV is never sized in m² here, even though the sizing helper starts from roof area.
 
-        Investment, lifetime and embodied CO2 are looked up from the versioned database unless the
-        config carries explicit values (building sizer / RenoVisor request), which are then passed
-        through as per-field overrides with a mandatory `override_source`.
+        Investment, lifetime and embodied CO2 come from the cost database.
 
         Returns:
             The facts for this PV system; never None, since the class declares `PRICED`.
@@ -349,22 +347,6 @@ class PVSystem(cp.PhysicsComponent):
             size=concrete(config.power_in_watt) * 1e-3,
             size_unit=lt.Units.KILOWATT,
             kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-            investment_cost_override_in_euro=config.investment_costs_in_euro,
-            lifetime_override_in_years=config.lifetime_in_years,
-            embodied_co2_override_in_kg=config.device_co2_footprint_in_kg,
-            # Any of the three overrides makes the facts overridden, so any of them needs the
-            # provenance §3.10 requires: keying only on the investment left a config-declared
-            # lifetime or embodied-CO2 override sourceless, which strict mode rejects and the
-            # provenance ledger records as unattributed.
-            override_source=(
-                "component config (e.g. building_sizer / RenoVisor request)"
-                if (
-                    config.investment_costs_in_euro is not None
-                    or config.lifetime_in_years is not None
-                    or config.device_co2_footprint_in_kg is not None
-                )
-                else None
-            ),
         )
 
     def get_component_kpi_entries(

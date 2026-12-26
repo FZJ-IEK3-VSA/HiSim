@@ -26,9 +26,8 @@ from hisim.simulationparameters import SimulationParameters
 class GasMeterConfig(ConfigBase):
     """Configuration dataclass for the GasMeter component.
 
-    Holds the component identity, the gas this meter measures (``GAS`` or
-    ``GREEN_HYDROGEN``) and the optional CAPEX/emission parameters the cost post-processing
-    reads. The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
+    Holds the component identity, and the gas this meter measures (``GAS`` or
+    ``GREEN_HYDROGEN``). The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
     a meter measures whatever the generator beside it burns, so :data:`CARRIER_LAW` copies
     the carrier off that generator's configuration instead of the author stating it twice.
     Pinning ``gas_loadtype`` is still allowed and is what a system with no converted
@@ -45,17 +44,6 @@ class GasMeterConfig(ConfigBase):
     CARRIER_LAW: ClassVar[SizingLaw] = Size.ENERGY_CARRIER
 
     component_id: ComponentID
-    #: CO2 footprint of investment in kg. ``None`` lets postprocessing look the device up in
-    #: the cost database, which is what every meter in the repository does.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: The gas this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     gas_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)
@@ -68,8 +56,7 @@ class GasMeterConfig(ConfigBase):
     def preset_standard(cls, name: str) -> "GasMeterConfig":
         """The gas meter of a household, measuring whatever its generator burns.
 
-        The only preset the class has, and it fixes nothing: the capex fields keep their
-        ``None`` defaults, so post-processing looks the device up in the cost database, and
+        The only preset the class has, and it fixes nothing:
         ``gas_loadtype`` stays ``AUTO`` so :data:`CARRIER_LAW` copies it from the generator.
         There are deliberately no ``gas``/``hydrogen`` presets pinning a carrier, because a
         preset that pins one is a second place to state a fact the generator already states.

@@ -16,7 +16,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentNameMismatchError
-from hisim.components import example_component, example_storage, example_template, example_transformer, generic_fuel_cell, generic_pv_system
+from hisim.components import example_component, example_storage, example_template, example_transformer, generic_fuel_cell
 from hisim.config import AddressStep, ComponentID, ConfigBase
 from hisim.simulationparameters import SimulationParameters
 
@@ -24,16 +24,6 @@ from hisim.simulationparameters import SimulationParameters
 def member_id(name: str, instance: str) -> ComponentID:
     """The identity of member ``name`` of the import ``first`` with the instance ``instance``."""
     return ComponentID(name, path=(AddressStep("first", instance),))
-
-
-def pv_member(instance: str, power_in_watt: float) -> generic_pv_system.PVSystemConfig:
-    """A rooftop PV system named ``PVSystem``, imported as ``pv``/``instance``."""
-    return dataclasses.replace(
-        generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
-        component_id=ComponentID("PVSystem", path=(AddressStep("pv", instance),)),
-        power_in_watt=power_in_watt,
-        installation_location=lt.InstallationLocation.OUTDOORS,
-    )
 
 
 def build(config_class: Any, preset: str, component_class: Any, **sized: Any) -> Callable[[SimulationParameters, ComponentID], Component]:
@@ -139,12 +129,11 @@ def test_two_gas_meter_members_each_find_their_own_consumption_for_their_kpis() 
     west = gas_meter.GasMeter(my_simulation_parameters=parameters, config=west_cfg)
     all_outputs = [*east.outputs, *west.outputs]
     energy_in_watt_hour = {east.component_name: 2000.0, west.component_name: 7000.0}
+    share_by_field = {east.GasFromGrid: 1.0, east.GasConsumption: 3.0}
     results = pd.DataFrame(
         {
             index: [
-                energy_in_watt_hour[output.component_name]
-                if output.field_name in (east.GasFromGrid, east.GasConsumption)
-                else 0.0
+                energy_in_watt_hour[output.component_name] * share_by_field.get(output.field_name, 0.0)
             ]
             for index, output in enumerate(all_outputs)
         }

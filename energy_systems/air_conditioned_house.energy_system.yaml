@@ -39,11 +39,6 @@ components:
       share_of_maximum_pv_potential: 1.0
       system_loss_in_percent: 14.0
       load_module_data: false
-      device_co2_footprint_in_kg: 522.8
-      investment_costs_in_euro: 2143.24
-      lifetime_in_years: 25.0
-      maintenance_costs_in_euro_per_year: 21.432399999999998
-      subsidy_as_percentage_of_investment_costs: 0.0
       power_in_watt: 4000.0
       installation_location: HEATED_ZONE
     inputs:

@@ -107,11 +107,6 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
 
     my_heat_distribution_system_config = heat_distribution_system.HeatDistributionConfig(
         component_id=ComponentID(name="HeatDistributionSystem"),
-        device_co2_footprint_in_kg=0,
-        investment_costs_in_euro=8000,
-        lifetime_in_years=50,
-        maintenance_costs_in_euro_per_year=80,
-        subsidy_as_percentage_of_investment_costs=0,
         water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
         emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,

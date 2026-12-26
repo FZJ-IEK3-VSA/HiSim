@@ -2,7 +2,7 @@
 
 This sub-package turns the time-series outputs collected by a finished HiSim
 simulation into scalar key performance indicators (KPIs) that summarise the
-energy, cost, and emission performance of each building (and, where several
+energy performance of each building (and, where several
 buildings are simulated together, of the surrounding district).
 
 KPIs
@@ -23,8 +23,6 @@ The following indicator families are produced:
   components (heat pumps, batteries, boilers, meters, ...), grouped under
   the tags defined in
   :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`.
-* **Costs and emissions** -- CAPEX/OPEX and emission figures aggregated per
-  building and per district.
 
 KPI definitions and units
 -------------------------
@@ -77,16 +75,7 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
   - ``Total energy self-sufficiency`` -- load-type-weighted self-sufficiency
     across electricity, gas, and other fuels.
 
-* **Costs** (unit ``EUR``): ``Investment costs for equipment ...``,
-  ``Maintenance costs ...``, ``Energy grid costs for simulated period``,
-  ``Total costs for simulated period``, and the ``Opex costs of ...``
-  entries reported by the meters, each aggregated per simulated period and,
-  for districts, summed across buildings.
-
-* **Emissions** (unit ``kg CO2-eq``): ``CO2 footprint for equipment ...``,
-  ``Total CO2 emissions for simulated period``, and the meter-reported
-  ``CO2 footprint of ... consumption from grid`` entries, again aggregated
-  per simulated period and per district.
+Costs and emissions are no KPIs: the lifecycle cost engine (:mod:`hisim.economics`) computes them.
 
 Component-specific KPIs (e.g. heat-pump seasonal performance, boiler output,
 meter totals) declare their own units in their
@@ -149,7 +138,7 @@ Modules
 * :mod:`hisim.postprocessing.kpi_computation.compute_kpis` exposes
   :class:`~hisim.postprocessing.kpi_computation.compute_kpis.KpiGenerator`,
   the entry point that orchestrates the computation and sorts the results
-  for the report.
+  by building and tag.
 * :mod:`hisim.postprocessing.kpi_computation.kpi_preparation` provides
   :class:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation`,
   which filters the result data frame and implements the consumption,

@@ -4,9 +4,7 @@ This package transforms the data collected during a HiSim simulation run
 into analysis artefacts: charts, key performance indicators (KPIs), cost
 and emission summaries, and CSV/Pickle exports.
 It is executed once the :mod:`hisim.simulator` has completed every time
-step and converged all component outputs.  Results from multiple runs
-can be compared and visualised with the
-:mod:`hisim.postprocessing.scenario_evaluation` sub-package.
+step and converged all component outputs.
 
 Inputs
 ------

@@ -291,8 +291,9 @@ def test_two_components_of_different_classes_keep_both_their_kpi_entries() -> No
 def test_every_meter_of_a_building_is_read_into_the_purchased_energy() -> None:
     """Catches a meter that is not found because the key of its KPI names the meter, and a figure read from the wrong KPI.
 
-    The building uses 100 kWh of electricity, half of it its own, 200 kWh of gas, 150 of it bought, and 100 kWh of oil. It
-    buys 40 + 150 + 100 kWh, and (50 % of 100 + 25 % of 200 + 0 % of 100) / 400 kWh = 25 % of its energy is its own.
+    The meters are read, not checked against each other. 100 kWh of electricity are used, half of it stated as own, with 200 kWh
+    of gas and 100 kWh of oil; the meters say that 40, 150 and 100 kWh were bought. So 40 + 150 + 100 kWh are bought, and
+    (50 % of 100 + 25 % of 200 + 0 % of 100) / 400 kWh = 25 % of the building's energy is its own.
     """
     building = "BUI1"
     preparation = _bare_preparation(building)

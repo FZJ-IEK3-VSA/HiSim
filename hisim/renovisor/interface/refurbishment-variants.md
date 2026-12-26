@@ -271,7 +271,7 @@ are spelled as the schema spells them.
   "engine": "hisim",
   "engine_version": "hisim-<commit>",
   "translator": {
-    "version": "7.11.0",
+    "version": "7.12.0",
     "commit": "<commit>",
     "hisim_commit": "<commit>",
     "request_schema_version": 2,

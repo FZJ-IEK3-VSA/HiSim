@@ -651,6 +651,7 @@ def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_
     config.compressor_control = CompressorControl.INVERTER
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.massflow_nominal_secondary_side_in_kg_per_s = mass_flow_in_kg_per_s
     config.position_hot_water_storage_in_system = position
     with pytest.raises(
@@ -675,6 +676,7 @@ def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     setattr(config, field_name, seconds)
     with pytest.raises(ValueError, match=rf"{field_name} must be a finite time of at least 0 s, got"):
         MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60))
@@ -811,6 +813,7 @@ def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s
     config.heating_rod_rated_electrical_power_in_watt = 9000.0
     config.compressor_control = CompressorControl.INVERTER
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.flow_temperature_in_celsius = 35.0
     config.cycling_mode = False
     config.minimum_thermal_output_power_in_watt = 1500.0

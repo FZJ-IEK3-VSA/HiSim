@@ -208,6 +208,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
     # Outputs (exact shared interface with SimpleHotWaterStorage)
     WaterTemperatureToHeatGenerator = "WaterTemperatureToHeatGenerator"
     WaterTemperatureToSecondaryHeatGenerator = "WaterTemperatureToSecondaryHeatGenerator"
+    HeatDistributionReturnTemperatureInCelsius = "HeatDistributionReturnTemperatureInCelsius"
     WaterMassFlowRateToHeatGenerator = "WaterMassFlowRateToHeatGenerator"
     WaterMassFlowRateToSecondaryHeatGenerator = "WaterMassFlowRateToSecondaryHeatGenerator"
     WaterMassFlowRateToHeatDistributionSystem = "WaterMassFlowRateToHeatDistributionSystem"
@@ -389,6 +390,16 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 "sent back to the secondary heat generator."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
+        )
+        self.heat_distribution_return_temperature_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.HeatDistributionReturnTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "Return temperature of the heat distribution circuit entering the buffer, in °C "
+                "(generator return layer temperature when distribution flow is 0)."
+            ),
         )
         self.water_mass_flow_rate_to_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -783,6 +794,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_heat_distribution_system_output_channel, t_sup_distribution_c)
         stsv.set_output_value(self.water_temperature_heat_generator_output_channel, t_ret_primary_c)
         stsv.set_output_value(self.water_temperature_secondary_heat_generator_output_channel, t_ret_secondary_c)
+        hds_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_distribution_system_input_channel)
+        hds_ret_c = (
+            stsv.get_input_value(self.water_temperature_heat_distribution_system_input_channel)
+            if hds_flow > 0.0
+            else t_ret_primary_c
+        )
+        stsv.set_output_value(self.heat_distribution_return_temperature_channel, hds_ret_c)
         stsv.set_output_value(self.water_temperature_mean_channel, mean_start_c)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, mean_start_c)
         stsv.set_output_value(self.water_temperature_at_end_of_step_channel, mean_end_c)

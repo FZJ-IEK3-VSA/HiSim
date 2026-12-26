@@ -35,10 +35,11 @@ import math
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, ClassVar, Mapping, NamedTuple, Optional
+from typing import Any, ClassVar, Mapping, NamedTuple, Optional, Tuple
 
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant
 from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.roles import ComposedNames, SystemNames
@@ -513,6 +514,31 @@ class GeneratorReach:
     HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD: ClassVar[str] = (
         "maximal_space_heating_supply_temperature_in_celsius"
     )
+    #: The heat pump's optional configured refrigerant.
+    HEAT_PUMP_REFRIGERANT_FIELD: ClassVar[str] = "refrigerant"
+
+    @staticmethod
+    def inferred_heat_pump_refrigerant(installation_year: int) -> Tuple[HeatPumpRefrigerant, float]:
+        """Return the inferred refrigerant and its sourced compressor supply limit for an existing heat pump's vintage."""
+        refrigerant = HeatPumpRefrigerant.for_installation_year(installation_year)
+        limit_in_celsius = HeatPumpRefrigerant.default_maximal_space_heating_supply_temperature_in_celsius(refrigerant)
+        return refrigerant, limit_in_celsius
+
+    @staticmethod
+    def write_inferred_heat_pump_refrigerant(state: Any, year: int, path: str, write_role: Any, provenance_fn: Any) -> None:
+        """Write an existing heat pump's inferred refrigerant and annotate the installation_year report line."""
+        refrigerant, limit_c = GeneratorReach.inferred_heat_pump_refrigerant(year)
+        provenance = provenance_fn(state.stated, path, year, refrigerant.value, limit_c)
+        landed = state.writer.write(
+            write_role, refrigerant.value, source=path, note=f"heat-pump refrigerant inferred from vintage {year}", provenance=provenance
+        )
+        line = state.report.line(path)
+        if landed and line is not None:
+            target = state.writer.target_of(write_role)
+            state.report.field(
+                path, line.status, target=line.target, value=line.value,
+                note=f"{line.note}; it also infers refrigerant {refrigerant.value} ({target}), setting the compressor space-heating supply limit to {limit_c:g} °C",
+            )
 
     #: The boiler's configured maximal flow temperature.
     BOILER_MAXIMAL_FLOW_FIELD: ClassVar[str] = "maximal_flow_temperature_in_celsius"
@@ -667,6 +693,10 @@ class DesignDaySupply:
         generator = components[generator_component]
         class_name = generator.class_path.rsplit(".", 1)[-1]
         maximal = GeneratorReach.maximal_supply_temperature_in_celsius(class_name, generator.config)
+        refrigerant = generator.config.get(GeneratorReach.HEAT_PUMP_REFRIGERANT_FIELD)
+        refrigerant_note = (
+            f" (refrigerant {refrigerant})" if class_name == GeneratorReach.HEAT_PUMP_CLASS and refrigerant else ""
+        )
         source = (
             f"realized.energy_system.yaml: the {curve_component}'s supply at "
             f"{float(curve_config['heating_reference_temperature_in_celsius']):g} °C outside for "
@@ -678,6 +708,7 @@ class DesignDaySupply:
             + ("" if generator_component == class_name else f" ({class_name})")
             + ": "
             + GeneratorReach.DESCRIPTIONS.get(class_name, GeneratorReach.NO_MAXIMAL_SUPPLY)
+            + refrigerant_note
         )
         return cls(
             required_supply_temperature_in_celsius=RealizedDesignDay.supply_temperature_in_celsius(curve_config),

@@ -216,6 +216,18 @@ def boiler_installation_year(stated: StatedLookup, path: str) -> ProvenanceSpec:
     return ProvenanceSpec(WriteOrigin.REQUEST_DIRECT, {path: stated(path)}, "Copied directly from the existing boiler's installation year.")
 
 
+def heat_pump_refrigerant(
+    stated: StatedLookup, path: str, installation_year: int, refrigerant: str, limit_in_celsius: float
+) -> ProvenanceSpec:
+    """Build provenance for ``MoreAdvancedHeatPumpHPLib.refrigerant`` inferred from installation year."""
+    return ProvenanceSpec(
+        WriteOrigin.REQUEST_CONVERTED,
+        {path: stated(path)},
+        f"Inferred heat-pump refrigerant {refrigerant} (max compressor supply {limit_in_celsius:g} °C) from "
+        f"existing heating_system.installation_year={installation_year}.",
+    )
+
+
 def lpg_supply(stated: StatedLookup, inventory_path: str, planned_options: Optional[Mapping[str, Any]]) -> ProvenanceSpec:
     """Build provenance for the gas meter's ``gas_supply`` of a house that burns liquefied petroleum gas from a tank."""
     sources, _ = _with_planned(stated, inventory_path, "heating_system", "type_of_system", planned_options)

@@ -270,14 +270,15 @@ class TestTheSpaceHeatingOutletLimit:
     """The configured maximal space-heating supply temperature: the compressor stops there and the rod covers the rest."""
 
     def test_the_default_limit_is_75_degrees_and_appears_in_describe(self) -> None:
-        """Catches a missing or different default: 75 °C, the upper end of propane units' datasheets, described and preset."""
+        """Catches a missing or different default: 75 °C when refrigerant is unset, sizable from refrigerant, described and preset."""
         description = describe_config(MoreAdvancedHeatPumpHPLibConfig)
         fields = {field.name: field for field in description.fields}
         field_name = "maximal_space_heating_supply_temperature_in_celsius"
         assert field_name in fields
-        assert fields[field_name].default == pytest.approx(75.0)
-        assert fields[field_name].sizable is False
-        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+        assert fields[field_name].sizable is True
+        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
+            SizingContext(heating_load_in_watt=8000.0, heating_reference_temperature_in_celsius=-7.0)
+        )
         assert preset.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(75.0)
 
     @pytest.mark.parametrize(

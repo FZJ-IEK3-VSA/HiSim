@@ -422,15 +422,17 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
-  (`maximal_supply_temperature_in_celsius`), which is the heat pump's configured
-  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default; the translator never sets
-  it) or the boiler's
+  (`maximal_supply_temperature_in_celsius`), which is the heat pump's resolved
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a new or unstated R290 unit;
+  for an existing heat pump whose `installation_year` is stated, the translator infers `refrigerant` —
+  `R410A` → 55 °C before 2019, `R32` → 60 °C for 2019–2022, `R290` → 75 °C from 2023 on — and the resolved
+  limit follows it) or the boiler's
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
   realized record. The flag is true where the design day needs more than that limit, which is where the
-  backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
-  the model's compressor heats it alone. Between about 70 and 75 °C the supply then stays a few kelvin below the
-  curve, since a charge ends 2 K below the limit so that the heat pump switches off; (b) counts those hours. A real unit with a refrigerant other than propane may stop at
-  about 60 °C, which the flag does not show. Beside them it holds
+  backup rod has to add lift, up to its rated power. Between about 70 and 75 °C for an R290 unit the supply
+  then stays a few kelvin below the
+  curve, since a charge ends 2 K below the limit so that the heat pump switches off; (b) counts those hours.
+  Beside them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).

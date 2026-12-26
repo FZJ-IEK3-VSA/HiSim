@@ -166,6 +166,7 @@ def passive_cooling_heat_pump(
     config.heating_rod_rated_electrical_power_in_watt = 9000.0
     config.compressor_control = CompressorControl.INVERTER
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.flow_temperature_in_celsius = 35.0
     config.cycling_mode = False
     config.minimum_thermal_output_power_in_watt = 1500.0

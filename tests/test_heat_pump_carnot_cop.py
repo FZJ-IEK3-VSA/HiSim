@@ -407,6 +407,7 @@ def heat_pump_component(
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.standardized_scop_en14825_w35 = scop_w35
     config.standardized_scop_en14825_w55 = scop_w55
     config.with_domestic_hot_water_preparation = with_hot_water

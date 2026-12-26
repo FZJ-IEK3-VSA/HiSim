@@ -27,7 +27,7 @@ python_tests(
     ],
     overrides={
         "test_library_contracts.py": {"dependencies": [":contract_module_files", "energy_systems:files"]},
-        ("test_assembly_crossing.py", "test_assembly_expansion.py", "test_assembly_library.py", "test_assembly_parameters.py", "test_assembly_ports.py", "test_assembly_run.py", "test_assembly_selectors.py", "test_battery_without_pv.py", "test_building_heat_selector.py", "test_composed_twins.py", "test_devices_at_work.py", "test_heat_delivery.py", "test_metered_directly_gates.py", "test_optional_circuit_ends.py"): {
+        ("test_assembly_crossing.py", "test_assembly_expansion.py", "test_assembly_library.py", "test_assembly_parameters.py", "test_assembly_ports.py", "test_assembly_run.py", "test_assembly_selectors.py", "test_battery_without_pv.py", "test_building_heat_selector.py", "test_composed_twins.py", "test_devices_at_work.py", "test_heat_delivery.py", "test_meter_carrier_pinning.py", "test_metered_directly_gates.py", "test_optional_circuit_ends.py"): {
             "dependencies": ["energy_systems:files"],
         },
         "test_twin_gates.py": {"dependencies": [":sim_yamls", "energy_systems/assemblies:library", "energy_systems:files", "hisim:schemas"]},

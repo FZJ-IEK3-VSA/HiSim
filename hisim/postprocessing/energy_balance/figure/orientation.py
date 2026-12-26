@@ -250,26 +250,35 @@ class Orientation:
         at the head it would be enclosed between the two. For a PV system above the meter ``sides`` turns it north,
         because the band to the meter takes the south side.
         """
-        carrier = lt.EnergyBalanceCarrier
         if flow.kind is FlowKind.LINK and not flow.is_input:
             return Orientation.LINK_OUT_SIDES.get((role, flow.carrier))
         if role is Role.BUILDING:
-            if flow.kind is FlowKind.LOSS:
-                return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
-            if flow.is_input and flow.carrier == carrier.SOLAR.value:
-                return "N"
-            if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
-                return "tail"
-            if (
-                graph is not None
-                and flow.is_input
-                and flow.kind is FlowKind.LINK
-                and flow.carrier == carrier.ROOM_HEAT.value
-                and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER)
-            ):
-                return "N"
+            return Orientation.building_rule(flow, loss_rank, graph)
         if role is Role.ELECTRIC_STORAGE and flow.kind is FlowKind.LOSS:
             return "E" if loss_rank == 0 else "head"
+        return None
+
+    @staticmethod
+    def building_rule(flow: Flow, loss_rank: int, graph: Optional[DrawnGraph]) -> Optional[str]:
+        """Return the side of a building's flow whose side depends on its carrier, its rank or its other end, else None.
+
+        Example: the building's sun comes from the north ("N"), its space heating enters at the tail.
+        """
+        carrier = lt.EnergyBalanceCarrier
+        if flow.kind is FlowKind.LOSS:
+            return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
+        if flow.is_input and flow.carrier == carrier.SOLAR.value:
+            return "N"
+        if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
+            return "tail"
+        if (
+            graph is not None
+            and flow.is_input
+            and flow.kind is FlowKind.LINK
+            and flow.carrier == carrier.ROOM_HEAT.value
+            and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER)
+        ):
+            return "N"
         return None
 
     @staticmethod

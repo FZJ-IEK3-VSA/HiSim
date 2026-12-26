@@ -54,7 +54,7 @@ class Weather(DataSourceComponent):
     )
 
     # The weather is not a device: there is nothing to buy, nothing to run and no indicator of its own
-    # to report. See Component.MODELS_NO_DEVICE, which answers the cost and KPI hooks for it.
+    # to report. See Component.MODELS_NO_DEVICE, which answers the KPI hook for it.
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
     # Inputs

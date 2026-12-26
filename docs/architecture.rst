@@ -171,8 +171,7 @@ behaviour:
    adding new :py:class:`~hisim.postprocessingoptions.PostProcessingOptions`
    flags and corresponding analysis routines.  The
    :doc:`modules/postprocessing` page documents the existing sub-packages
-   (charts, KPIs, cost/emission computation, scenario evaluation, and CSV
-   export).
+   (charts, KPIs, costs and emissions, and CSV export).
 
 5. **Declarative simulation** — an ``*.energy_system.yaml`` file in
    :file:`energy_systems/` describes a household with no Python involved and is

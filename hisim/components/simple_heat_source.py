@@ -63,8 +63,8 @@ class SimpleHeatSourceConfig(ConfigBase):
 
         SimpleHeatSourceConfig.preset_near_surface_brine("HeatSource")
 
-    Everything the three share -- the fluid, its mixing ratio, the nominal massflow and the
-    four investment figures -- is a field default, so a preset states only the kind of source
+    Everything the three share -- the fluid, its mixing ratio, and the nominal massflow
+    -- is a field default, so a preset states only the kind of source
     it is and the one number that kind needs.
 
     JSON field-name migrations (issue #1603):

@@ -394,58 +394,20 @@ def test_chp_kpi_entries_refuse_nan_instead_of_understating() -> None:
 def _build_config(p_el_max: float = 3_000.0, gas_type: str = "Hydrogen") -> advanced_fuel_cell.CHPConfig:
     """Build the hydrogen CHP configuration, optionally at another rating or on another fuel.
 
-    The rating is a parameter because the capex tests below assert that the cost scales with it,
-    and everything else about the machine is held fixed so that the rating is the only thing that
-    can explain a difference. ``dataclasses.replace`` rather than an assignment, because the
+    Everything else about the machine is held fixed. ``dataclasses.replace`` rather than an assignment, because the
     rating is validated in ``__post_init__`` and an assignment afterwards would walk past it.
 
     Args:
         p_el_max: maximum electrical power in watt, which is also what the investment cost is
             scaled by.
-        gas_type: the fuel the unit burns, which decides the load type and tariff of its opex.
+        gas_type: the fuel the unit burns, which decides the load type of its input.
 
     Returns:
-        CHPConfig: the preset configuration at that rating and fuel, cost fields unset.
+        CHPConfig: the preset configuration at that rating and fuel.
     """
     return dataclasses.replace(
         advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=p_el_max, gas_type=gas_type
     )
-
-
-def _build_chp(gas_type: str) -> advanced_fuel_cell.CHP:
-    """Construct a default CHP on the given fuel, in a year the fuel tariffs cover.
-
-    The cost tests build their own unit rather than reusing :func:`build_chp_system`, whose 2017
-    parameters predate the emission and cost factors the operating cost reads.
-
-    Args:
-        gas_type: the fuel the unit burns.
-
-    Returns:
-        CHP: the component, whose output channels the cost tests read totals from.
-    """
-    return advanced_fuel_cell.CHP(
-        config=_build_config(gas_type=gas_type),
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
-    )
-
-
-def _fuel_outputs(chp: advanced_fuel_cell.CHP) -> list[cp.ComponentOutput]:
-    """Return the four output channels the run totals are read from, in column order."""
-    return [
-        chp.el_power_channel,
-        chp.th_power_channel,
-        chp.gas_demand_real_used_channel,
-        chp.number_of_cycles_channel,
-    ]
-
-
-#: Two timesteps of 60 s at 0.001 kg/s, which is what the opex frames below burn.
-FUEL_BURNED_IN_KG: float = 0.12
-#: Lower heating values in kWh/kg, written out here rather than read from PhysicsConfig so that
-#: the tests check the conversion against published values instead of against the code under test.
-HYDROGEN_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 33.3
-METHANE_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 13.9
 
 
 @pytest.mark.base

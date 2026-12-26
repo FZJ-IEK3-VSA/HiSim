@@ -69,7 +69,7 @@ def test_first_system_setup(isolated_result_directory: str) -> None:
     simulation result.
 
     ``one_day_only_with_only_plots`` enables only the line/carpet/single-day/monthly plot
-    options (no CSV export, PDF report or KPI computation), so the plot files are the
+    options (no CSV export or KPI computation), so the plot files are the
     authoritative artefacts to assert on for this configuration.
     """
     path = SIMPLE_SYSTEM_SETUP_ONE_PATH

@@ -29,11 +29,6 @@ from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 
-# Heat pump configuration constants
-CO2_FOOTPRINT_COEFFICIENT: float = 165.84  # kg CO2 per kW thermal power over lifetime
-INVESTMENT_COST_COEFFICIENT: float = 1513.74  # EUR per kW thermal power
-MAINTENANCE_COST_FRACTION: float = 0.025  # Fraction of investment cost per year
-
 
 def _eight_kilowatt_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
     """Builds the 8 kW air/water heat pump the postprocessing tests below run on.

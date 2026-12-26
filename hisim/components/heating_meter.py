@@ -55,8 +55,8 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
 
     Sums heat-delivered and heat-consumption inputs from dynamically connected
     sources (e.g. heat pumps) and consumers (e.g. heat distribution systems),
-    computes per-timestep and cumulative energy in watt-hours, and derives
-    OPEX costs and CO2 emissions for district heating.
+    and computes per-timestep and cumulative energy in watt-hours. The cost engine
+    prices that energy; the meter knows no price.
     """
 
     cost_relevance = CostRelevance.METER

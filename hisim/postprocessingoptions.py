@@ -67,8 +67,8 @@ class PostProcessingOptions(IntEnum):
     EXPORT_TO_PKL = 24
     EXPORT_MONTHLY_RESULTS = 26
     EXPORT_RESULTS_IN_ONE_FILE = 27
-    # Runs the parallel lifecycle cost engine (roadmap/cost_spec.md). Opt-in and side-effect free:
-    # only writes new files; all legacy outputs stay identical.
+    # Runs the lifecycle cost engine (roadmap/cost_spec.md), the only source of costs and emissions. It
+    # only adds files; no other result depends on it.
     COMPUTE_LIFECYCLE_COSTS = 28
     # Additionally writes the human-readable lifecycle reports: cost_summary.md,
     # lifecycle_report.html (plausibility panel + charts along the calculation chain) and

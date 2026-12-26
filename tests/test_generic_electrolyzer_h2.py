@@ -112,12 +112,10 @@ def test_electrolyzer() -> None:
 def _build_config(nom_load: float = 987.0) -> generic_electrolyzer_h2.ElectrolyzerConfig:
     """Build the PEM configuration of the tests above, optionally at another rating.
 
-    The rating is a parameter because the capex tests below assert that the cost scales with it,
-    and everything else about the machine is held fixed so that the rating is the only thing that
-    can explain a difference.
+    Everything else about the machine is held fixed.
 
     Args:
-        nom_load: nominal electrical load in kW, which is also what the investment cost scales by.
+        nom_load: nominal electrical load in kW.
 
     Returns:
         ElectrolyzerConfig: the HTecME450 PEM configuration at that rating, cost fields unset.

@@ -278,7 +278,7 @@ class ComponentID:
 
     #: Building label used for grouping when a component carries no explicit building.
     #: Historically every configuration defaulted to the decorative string ``"BUI1"``, and
-    #: postprocessing (KPI collection, OPEX/CAPEX tables, result JSON exports) keys its
+    #: postprocessing (KPI collection, result JSON exports) keys its
     #: per-building groups by that string. Keeping the same label for building-less
     #: components means the grouping output of a single-building simulation is byte-for-byte
     #: what it was before ``ComponentID`` existed.
@@ -351,8 +351,8 @@ class ComponentID:
     def building_label(self) -> str:
         """Returns the building this component is grouped under in postprocessing.
 
-        Postprocessing aggregates results per building object (KPI collections, OPEX and
-        CAPEX tables, the result JSON exports), and those groups need a
+        Postprocessing aggregates results per building object (KPI collections, the
+        result JSON exports), and those groups need a
         string key even for components that carry no building of their own. This property
         returns :py:attr:`building` when it is set and :py:attr:`DEFAULT_BUILDING_LABEL`
         otherwise, which reproduces the historical behaviour where every configuration

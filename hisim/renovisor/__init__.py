@@ -183,6 +183,6 @@ the translator's own build rather than a user's request.
 #: air down to the closing temperature, 22 °C unless stated, or to 1 K above the highest heating set temperature of the season,
 #: whichever is higher. Before, that 1 K counted from the set temperature of the moment.
 #: ``7.14.0`` a heating control that is an energy management system (``temperature_control_system``), planned or in place, is
-#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, only its
-#: price counted. The names and the price of the measure are unchanged.
+#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, a planned one
+#: only cost its price, and one in place only spared the purchase of another energy manager. The price of the measure is unchanged.
 TRANSLATOR_VERSION: str = "7.14.0"

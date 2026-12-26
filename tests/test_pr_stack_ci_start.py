@@ -44,6 +44,10 @@ class UpToDate(Checkout):
         """Find nothing to merge."""
         return None
 
+    def contains(self, commit: str, ancestor: str) -> bool:
+        """Find that every pull request to ``main`` holds it."""
+        return True
+
     def changed_by_main_too(self, head: str) -> Tuple[str, ...]:
         """Find nothing ``main`` changed as well."""
         return ()
@@ -402,15 +406,15 @@ def test_a_pull_request_from_before_pants_gets_only_the_pants_workflows() -> Non
 
     result = starter.start_next()
 
-    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml", "golden-year-in-pants.yml"])
-    assert repository.started == ["tests-pants.yml branch-2", "golden-year-in-pants.yml branch-2"] and not repository.label_calls
+    assert (result["started"], result["workflows"]) == (2, ["tests-pants.yml"])
+    assert repository.started == ["tests-pants.yml branch-2"] and not repository.label_calls
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.NOT_STARTED: [2]}
 
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", None)]}
+    repository.by_hand = {"commit-2": [("tests (pants)", None)]}
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1], CiRule.RUNNING: [2]}
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "failure")]}
-    assert starter.start_next()["held"]["its CI failed: golden-year-in-pants"] == [2]
-    repository.by_hand = {"commit-2": [("tests (pants)", "success"), ("golden-year-in-pants", "success")]}
+    repository.by_hand = {"commit-2": [("tests (pants)", "failure")]}
+    assert starter.start_next()["held"]["its CI failed: tests (pants)"] == [2]
+    repository.by_hand = {"commit-2": [("tests (pants)", "success")]}
     assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2]}
 
 
@@ -459,6 +463,9 @@ def test_a_refused_start_holds_only_this_pull_request() -> None:
     repository.refusals = {}
     assert starter.start_next()["held"] == {refused: [1], CiRule.SUCCEEDED: [2], CiRule.PANTS_LATER: [3]}
     assert CiRule.needs_a_person(refused)
+    names: List[Tuple[str, Optional[str]]] = [(name, "success") for name in PANTS_WORKFLOWS]
+    repository.by_hand = {"commit-1": names, "commit-3": names}
+    assert starter.start_next()["held"] == {CiRule.SUCCEEDED: [1, 2, 3]}, "somebody started them by hand"
 
 
 @pytest.mark.parametrize(
@@ -491,7 +498,7 @@ def test_a_cancelled_pants_run_is_started_once_more_and_then_left_to_a_person() 
     assert starter.start_next()["started"] == 1
     assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}
 
-    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled"), ("golden-year-in-pants", "success")]}
+    repository.by_hand = {"commit-1": [("tests (pants)", "cancelled")]}
     result = starter.start_next()
     assert (result["started"], result["workflows"]) == (1, ["tests-pants.yml"])
     assert starter.start_next()["held"] == {CiRule.NOT_STARTED: [1]}, "the run it saw before does not count"
@@ -580,3 +587,25 @@ def test_a_look_asks_only_about_the_next_ones() -> None:
     repository.looked_at.clear()
     repository.starter(dry_run=True).plan()
     assert sorted(repository.looked_at) == list(range(1, 31))
+
+
+def test_a_run_above_an_unsettled_one_does_not_settle_it() -> None:
+    """#2 is in the CI, but #1 is not reviewed, so #3 would be tested in vain."""
+    repository = Repository(3)
+    repository.pull_requests[1]["labels"] = []
+    repository.pull_requests[3]["statusCheckRollup"] = WITHOUT_PANTS
+    repository.runs = {"in_progress": [(7, "pull_request", "branch-2", 60)]}
+    assert repository.starter().start_next()["held"] == {"no review": [1], CiRule.RUNNING: [2], CiRule.PANTS_LATER: [3]}
+
+
+def test_each_commit_has_its_own_two_tries() -> None:
+    """The run was cancelled twice on the commit before, but only once on this one."""
+    repository = Repository(1)
+    repository.pull_requests[1]["statusCheckRollup"] = WITHOUT_PANTS
+    starter = repository.starter()
+    for number, commit in enumerate(("commit-1", "commit-1", "another", "another"), start=20):
+        repository.pull_requests[1]["headRefOid"] = commit
+        assert starter.start_next()["started"] == 1
+        repository.number_by_hand = number
+        repository.by_hand = {commit: [("tests (pants)", "cancelled")]}
+    assert starter.start_next()["held"] == {CiRule.CANCELLED_AGAIN: [1]}

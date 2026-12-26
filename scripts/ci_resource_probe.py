@@ -644,7 +644,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         _append_to_step_summary(summary)
         print(summary)
         return 0
-    except Exception as error:
+    except Exception as error:  # a probe must never fail the job it measures
         print(f"::warning::ci-resource-probe: {args.mode} failed: {error!r}")
         if args.strict:
             raise

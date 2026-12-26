@@ -12,14 +12,14 @@ from typing import Any, Iterator, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import SubsidyCatalog
-from hisim.contracts.uncertainty import UncertainValue
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 
 pytestmark = pytest.mark.base

@@ -18,14 +18,14 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.financing import FinancingPlan, LoanType, loan_flows, loan_principal_in_euro
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyCatalog, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 
 
 class FinancingConstants:

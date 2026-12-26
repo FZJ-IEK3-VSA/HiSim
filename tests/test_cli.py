@@ -204,7 +204,7 @@ def test_describe_prints_what_a_lambda_law_computes_rather_than_its_class(capsys
 
     assert code == ExitCodes.OK
     sizable = printed.split("sizable fields", 1)[1]
-    assert 'law: 1.1 * Self("heating_load_of_building_in_watt")' in sizable
+    assert "law: 1.1 * heating_load_of_building_in_watt" in sizable
     assert "<lambda>" not in printed
 
 

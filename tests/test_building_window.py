@@ -124,3 +124,11 @@ def test_a_tilted_plane_receives_beam_sky_and_ground_by_its_tilt() -> None:
     sky_share = (1.0 + math.cos(math.radians(45.0))) / 2.0
     expected = DNI * math.cos(math.radians(15.0)) + sky_share * DHI + (1.0 - sky_share) * Window.ALBEDO * GHI
     assert _irradiance(45.0, 180.0) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.base
+def test_a_tilted_plane_without_an_azimuth_is_refused() -> None:
+    """Only a horizontal plane needs no azimuth; a wall without one would silently face north."""
+    assert _irradiance(0.0, None) == pytest.approx(_irradiance(0.0, 180.0))
+    with pytest.raises(ValueError, match="A plane of tilt 90.0° has no azimuth"):
+        _irradiance(90.0, None)

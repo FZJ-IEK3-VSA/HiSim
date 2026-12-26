@@ -9,15 +9,15 @@ from typing import ClassVar, Dict, Sequence
 
 import pytest
 
-from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.economics.parameters import EconomicParameters
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
+from hisim.economics.parameters import EconomicParameters
 from hisim.economics.serialization import facts_from_json, facts_to_json
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, inventory_register, write_database
 
@@ -130,6 +130,16 @@ class TestThePlan:
         paid = Facade.paid(Facade.result(str(tmp_path), [Facade.stage(0), Facade.stage(0, Facade.INSULATION, Facade.CLADDING)], [quote]))
 
         assert paid[CostCategory.INVESTMENT] == {0: pytest.approx(15000.0)}
+
+    def test_beside_a_quote_in_another_stage_of_the_year_it_costs_its_whole_price(self, tmp_path) -> None:
+        """Stage 1 insulates at a quoted price and stage 2 clads, both in year 3: one job, whose quote may hold a finish."""
+        quote = InvestmentOverride(
+            stage=1, measure_id=Facade.INSULATION, amount_in_euro=18000.0, source="installer", main_subject=Facade.INSULATION
+        )
+        stages = [Facade.stage(0), Facade.stage(3, Facade.INSULATION), Facade.stage(3, Facade.INSULATION, Facade.CLADDING)]
+        paid = Facade.paid(Facade.result(str(tmp_path), stages, [quote]))
+
+        assert paid[CostCategory.INVESTMENT] == {3: pytest.approx(15000.0 * 1.02 ** 3)}
 
     @pytest.mark.parametrize("year_of_the_first_part", [0, 5])
     def test_beside_a_quote_for_more_insulation_it_costs_its_whole_price(self, tmp_path, year_of_the_first_part: int) -> None:

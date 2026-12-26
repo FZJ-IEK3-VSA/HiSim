@@ -17,10 +17,10 @@ import pytest
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
     AllRows,

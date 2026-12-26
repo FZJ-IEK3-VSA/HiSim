@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -32,6 +32,16 @@ pytestmark = pytest.mark.base
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REAL_CONFIG = REPO_ROOT / "scripts" / "golden_config.json"
+
+
+class ShippedConfig:
+    """What a reviewer has to see change when ``golden_config.json`` covers less."""
+
+    #: The setups that run only some parameter sets, with those they run. The heat-pump house without battery and energy
+    #: manager differs from ``household_heatpump_building_sizer`` in its wiring, which a January week shows.
+    RESTRICTED_SETUPS: ClassVar[dict[str, list[str]]] = {
+        "household_heatpump_without_energy_manager": ["one_week_60s"],
+    }
 
 
 def _config() -> dict:
@@ -87,26 +97,24 @@ def test_horizon_factories_cover_config_factories() -> None:
     assert used <= set(HORIZON_FACTORIES.values())
 
 
-def test_build_matrix_real_config_expands_to_the_pairs_the_horizons_allow() -> None:
-    """The shipped config expands to one pair per (setup, parameter_set) the setup's horizons permit.
+def test_build_matrix_real_config_expands_to_the_pairs_the_setups_allow() -> None:
+    """The shipped config expands to one pair per (setup, parameter_set) the setup's entry permits.
 
-    The expected counts are hand-written truths about the shipped config — twenty-three entries (the
-    twenty-two Python setups and the energy-system file ``gas_boiler_household``) run the week, and all
-    of them but those in :data:`CANNOT_RUN_A_FULL_YEAR` (today none) the full year as well (owner
-    decision 2026-10-11), and all of them the July and the October week.
+    The expected counts are hand-written truths about the shipped config: twenty-three entries run every parameter set, and
+    the one of :data:`ShippedConfig.RESTRICTED_SETUPS` runs the January week at 60 s alone.
     The January week, the October week and the year each run at 60 s and at 900 s (hisim-repo-cleanup-o6a.35), so those horizons
-    hold two pairs per entry — rather than re-derived through the very predicate under test, which would
+    hold two pairs per unrestricted entry — rather than re-derived through the very predicate under test, which would
     reproduce any logic error on both sides of the assertion. A new setup joining the config moves
     these literals on purpose: the reviewer of that change should see the gate grow.
     """
     config = json.loads(REAL_CONFIG.read_text())
 
-    assert len(config["setups"]) == 23
-    assert len(build_matrix(config, horizon="week")["include"]) == 46
+    assert len(config["setups"]) == 24
+    assert len(build_matrix(config, horizon="week")["include"]) == 47
     assert len(build_matrix(config, horizon="july_week")["include"]) == 23
     assert len(build_matrix(config, horizon="october_week")["include"]) == 46
     assert len(build_matrix(config, horizon="year")["include"]) == 46
-    assert len(build_matrix(config)["include"]) == 161
+    assert len(build_matrix(config)["include"]) == 162
 
 
 @pytest.mark.parametrize("horizon", ["july_week", "october_week"])
@@ -115,32 +123,32 @@ def test_every_shipped_setup_runs_the_july_and_the_october_week(horizon: str) ->
 
     The July pairs bless the first true July references (hisim-midyear-windows-9g2.8). The last setup kept out of them,
     ``electrolyzer_with_renewables``, reads its wind profile's time column since hisim-xgzf; every profile
-    owner now reads July, so no setup has a reason to stay out.
+    owner now reads July, so only :data:`ShippedConfig.RESTRICTED_SETUPS` stay out.
     """
     config = json.loads(REAL_CONFIG.read_text())
     setups_of_the_week = {pair["setup"] for pair in build_matrix(config, horizon=horizon)["include"]}
 
-    assert setups_of_the_week == {setup["id"] for setup in config["setups"]}
+    assert setups_of_the_week == {setup["id"] for setup in config["setups"]} - set(ShippedConfig.RESTRICTED_SETUPS)
 
 
-#: The setups that cannot complete a full year yet, each with the bead whose fix lifts its week-only
-#: restriction in ``golden_config.json``. A setup leaves this table in the change that fixes it.
-CANNOT_RUN_A_FULL_YEAR: dict[str, str] = {
-}
+def test_only_the_listed_setups_are_restricted() -> None:
+    """Catches a setup losing runs of the gate without a line in :data:`ShippedConfig.RESTRICTED_SETUPS`, or a restriction being widened."""
+    config = json.loads(REAL_CONFIG.read_text())
+
+    assert {setup["id"]: setup["parameter_sets"] for setup in config["setups"] if "parameter_sets" in setup} == ShippedConfig.RESTRICTED_SETUPS
 
 
 def test_every_shipped_setup_has_a_weighted_full_year_golden() -> None:
-    """Every setup of the shipped config runs the full year, with a full-year weight at least its week's.
+    """Every unrestricted setup of the shipped config runs the full year, with a full-year weight at least its week's.
 
     Catches a setup slipping back to the week alone (owner decision 2026-10-11: every system setup
     has a full-year golden, because the first week of January never runs a solar collector's pump),
     and a full-year weight below the week's of the same step length, which no measurement gives. Both
     step lengths are held to it, 60 s and 900 s; that every pair has a weight at all is
-    :func:`test_every_shipped_pair_has_a_measured_weight`. The only setups excused are those of
-    :data:`CANNOT_RUN_A_FULL_YEAR`, and only while they are restricted to the week.
+    :func:`test_every_shipped_pair_has_a_measured_weight`. The setups of :data:`ShippedConfig.RESTRICTED_SETUPS` are excused.
     """
     config = json.loads(REAL_CONFIG.read_text())
-    year_runners = [s for s in config["setups"] if s["id"] not in CANNOT_RUN_A_FULL_YEAR]
+    year_runners = [s for s in config["setups"] if s["id"] not in ShippedConfig.RESTRICTED_SETUPS]
     year_sets = [p for p in config["parameter_sets"] if p["factory"] == "full_year"]
     week_set_of_step = {p["seconds_per_timestep"]: p["id"] for p in config["parameter_sets"] if p["factory"] == "one_week_only"}
 
@@ -210,27 +218,23 @@ def test_every_system_setup_is_in_the_golden_config() -> None:
     assert shipped - configured == set()
 
 
-def test_a_malformed_horizons_value_fails_the_matrix_loudly() -> None:
+def test_a_malformed_parameter_sets_value_fails_the_matrix_loudly() -> None:
     """Catches a config mistake silently shrinking the gate instead of failing the discover job.
 
     An empty list would make a setup participate in nothing — it vanishes from every matrix with
-    nothing red anywhere — and a bare string would iterate per character, reporting unknown
-    horizons ['w', 'e', 'e', 'k']. Both are refused with the setup named.
+    nothing red anywhere — a bare string would be read letter by letter, and a misspelt id would leave
+    out the run it was meant for. Each is refused with the setup named.
     """
-    malformed: tuple = ([], "week", 3)
+    malformed: tuple = ([], "one_week_60s", 3, ["one_week_60"])
     for wrong in malformed:
         config = _config()
-        config["setups"][0]["horizons"] = wrong
-        with pytest.raises(ValueError, match="horizons|s1"):
+        config["setups"][0]["parameter_sets"] = wrong
+        with pytest.raises(ValueError, match="setup 's1'"):
             build_matrix(config)
 
 
 def test_a_parameter_set_factory_outside_the_vocabulary_is_refused() -> None:
-    """Catches an unmapped factory silently splitting restricted from unrestricted setups.
-
-    A factory without a horizon resolves to None, and ``None in horizons`` is False — restricted
-    setups would silently skip the parameter set while unrestricted ones run it. A new factory
-    has to enter the vocabulary consciously instead.
+    """Catches a parameter set no CI tier would run: its factory belongs to no horizon, and the tiers select by horizon.
 
     ``three_months_only`` is the example: a factory of ``SimulationParameters`` that no horizon names.
     """
@@ -257,13 +261,13 @@ def test_the_matrix_and_the_runner_select_the_same_pairs() -> None:
 
 
 def test_a_setup_restricted_to_the_week_never_enters_the_year_matrix() -> None:
-    """The ``horizons`` restriction keeps a week-only setup out of the full-year matrix.
+    """The ``parameter_sets`` restriction keeps a week-only setup out of the full-year matrix.
 
-    Catches: the restriction being read but not applied, which would run a setup in a horizon its
-    config entry excludes. The shipped config restricts no setup, so the config here is synthetic.
+    Catches: the restriction being read but not applied, which would run a setup with a parameter set its
+    config entry excludes.
     """
     config = _config()
-    config["setups"][1]["horizons"] = ["week"]
+    config["setups"][1]["parameter_sets"] = ["one_week_60s"]
 
     year_setups = {pair["setup"] for pair in build_matrix(config, horizon="year")["include"]}
     week_setups = {pair["setup"] for pair in build_matrix(config, horizon="week")["include"]}
@@ -279,12 +283,12 @@ def _weighted_config() -> dict:
     """Six week setups with measured seconds (one unmeasured), two of them also run the year."""
     weights = {"heavy": 250, "big": 240, "mid1": 120, "mid2": 110, "small": 20}
     setups: list[dict[str, Any]] = [
-        {"id": sid, "path": "x", "seconds": {"one_week_60s": s}, "horizons": ["week"]} for sid, s in weights.items()
+        {"id": sid, "path": "x", "seconds": {"one_week_60s": s}, "parameter_sets": ["one_week_60s"]} for sid, s in weights.items()
     ]
-    setups.append({"id": "unmeasured", "path": "x", "horizons": ["week"]})
-    setups[0]["horizons"] = ["week", "year"]
+    setups.append({"id": "unmeasured", "path": "x", "parameter_sets": ["one_week_60s"]})
+    del setups[0]["parameter_sets"]
     setups[0]["seconds"] = {"one_week_60s": 250, "full_year_60s": 470}
-    setups[1]["horizons"] = ["week", "year"]
+    del setups[1]["parameter_sets"]
     return {
         "setups": setups,
         "parameter_sets": [
@@ -370,7 +374,7 @@ def test_zero_shards_is_refused() -> None:
 
 
 def test_the_shipped_config_shards_into_the_workflows_jobs() -> None:
-    """The workflows' own calls: 46 week pairs (60 s and 900 s) in four shards, 46 full-year pairs in five.
+    """The workflows' own calls: 47 week pairs (60 s and 900 s) in four shards, 46 full-year pairs in five.
 
     golden-check cuts the week into four shards with the YAML twins and the composed files
     counted (``--with-yaml --with-composed``), the year into five shards with the composed files
@@ -380,7 +384,7 @@ def test_the_shipped_config_shards_into_the_workflows_jobs() -> None:
     composed = composed_setups(config, REPO_ROOT)
     week = build_shards(config, 4, horizon="week", with_yaml=True, composed=composed)["include"]
     year = build_shards(config, 5, horizon="year", composed=composed)["include"]
-    assert len(week) == 4 and sum(cell["count"] for cell in week) == 46
+    assert len(week) == 4 and sum(cell["count"] for cell in week) == 47
     assert len(year) == 5 and sum(cell["count"] for cell in year) == 46
     assert all(cell["count"] > 0 for cell in [*week, *year])
 
@@ -405,12 +409,12 @@ def test_the_shipped_config_gives_the_bless_a_job_per_year_pair_and_four_week_sh
     assert len(packed) == 4 and sum(cell["count"] for cell in packed) == 23
     assert all(cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in packed)
     assert len(cells) == 39
-    assert len(week) == 4 and sum(cell["count"] for cell in week) == 46
+    assert len(week) == 4 and sum(cell["count"] for cell in week) == 47
     assert len(july_week) == 4 and sum(cell["count"] for cell in july_week) == 23
     assert len(october_week) == 4 and sum(cell["count"] for cell in october_week) == 46
     emitted = sorted(pair for cell in cells for pair in _pairs_of(cell))
     assert emitted == sorted((p["setup"], p["param"]) for p in build_matrix(config)["include"])
-    assert len(emitted) == 161
+    assert len(emitted) == 162
 
 
 def test_one_pair_per_job_gives_each_pair_of_the_horizon_a_cell_first_and_shards_the_rest() -> None:
@@ -470,18 +474,19 @@ def test_the_shipped_config_gives_golden_year_one_job_per_run() -> None:
     """
     config = json.loads(REAL_CONFIG.read_text())
     composed = composed_setups(config, REPO_ROOT)
+    year_setups = sorted(setup["id"] for setup in config["setups"] if setup["id"] not in ShippedConfig.RESTRICTED_SETUPS)
     cells = build_runs(config, horizon="year", composed=composed)["include"]
     runs = [cell for cell in cells if "mode" in cell]
     shards = [cell for cell in cells if "mode" not in cell]
 
-    assert sorted(cell["setup"] for cell in runs if cell["mode"] == "python") == sorted(setup["id"] for setup in config["setups"])
+    assert sorted(cell["setup"] for cell in runs if cell["mode"] == "python") == year_setups
     assert {cell["setup"] for cell in runs if cell["mode"] == "composed"} == set(composed)
     assert all(cell["param"] == "full_year_60s" and cell["jobs"] == 1 for cell in runs)
     assert len(shards) == 4
     expected_shard_modes = "python composed" if composed else "python"
     assert all(cell["modes"] == expected_shard_modes and cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in shards)
     in_shards = sorted(pair for cell in shards for pair in _pairs_of(cell))
-    assert in_shards == sorted((setup["id"], "full_year_900s") for setup in config["setups"])
+    assert in_shards == [(setup, "full_year_900s") for setup in year_setups]
     assert len(cells) == 23 + len(composed) + 4
 
 
@@ -595,7 +600,7 @@ def test_the_cli_takes_several_horizons(capsys: pytest.CaptureFixture[str]) -> N
     assert [cell["name"] for cell in cells] == [
         f"{week}-{number}" for week in ("week", "july_week", "october_week") for number in (1, 2, 3, 4)
     ]
-    assert sum(cell["count"] for cell in cells) == 46 + 23 + 46
+    assert sum(cell["count"] for cell in cells) == 47 + 23 + 46
 
 
 def test_with_yaml_counts_each_pair_twice_on_two_lanes() -> None:

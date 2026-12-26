@@ -23,10 +23,10 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence
 
 from hisim import loadtypes as lt
-from hisim.setup_rules.components import ConnectionRules
-from hisim.contracts.setup_kind import SetupKind
-from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
+from hisim.setup_rules.components import ConnectionRules
+from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
     from hisim.energy_port import EnergyPort

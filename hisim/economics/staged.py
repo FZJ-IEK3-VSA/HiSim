@@ -26,6 +26,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.aggregation import aggregate_timeline
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.energy import StatedPrices, priced_contract, year_one_co2_price_per_kwh
@@ -37,14 +40,21 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, effective_price_basis_year
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, QuotedPurchase
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import AnywayCredit, LifecycleCostResult, ModernizationLevySummary, ReferenceAreas, ResolvedRate, TariffAssumption, VariantComparison, compare
+from hisim.economics.results import (
+    AnywayCredit,
+    LifecycleCostResult,
+    ModernizationLevySummary,
+    ReferenceAreas,
+    ResolvedRate,
+    TariffAssumption,
+    VariantComparison,
+    compare,
+)
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.staged_kept_layers import KeptLayers
@@ -57,7 +67,6 @@ from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
 

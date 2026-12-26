@@ -10,7 +10,7 @@ Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] and
 from typing import Any, NamedTuple, Optional, Tuple
 
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.information import BuildingInformation
+from hisim.components.building.model_parameters import BuildingModelParameters
 
 
 class BuildingHeatLossesInWatt(NamedTuple):
@@ -37,12 +37,12 @@ class BuildingHeatLossesInWatt(NamedTuple):
 class BuildingRcNetwork:
     """The 5R1C network arithmetic of the building, a mixin of :class:`hisim.components.building.building.Building`.
 
-    The building provides the attributes declared below: its configuration and information, the step length, and the
+    The building provides the attributes declared below: its configuration and model parameters, the step length, and the
     conductances and the gain share it computes in ``build``.
     """
 
     buildingconfig: BuildingConfig
-    my_building_information: BuildingInformation
+    model_parameters: BuildingModelParameters
     seconds_per_timestep: int
     share_of_gains_lost_through_windows: float
     thermal_conductance_by_ventilation_in_watt_per_kelvin: float
@@ -84,8 +84,8 @@ class BuildingRcNetwork:
         # Long from for H_tr_w: Conductance between exterior temperature and surface temperature
         # Objects: Doors, windows, curtain walls and windowed walls ISO 7.2.2.2 (here Window 1, Window 2 and Door 1)
         transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_window_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_door_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_window_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_door_in_watt_per_kelvin
         )
 
         return transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
@@ -97,7 +97,7 @@ class BuildingRcNetwork:
         """Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)."""
         # Long from for H_tr_ms, this is the same as internal pasrt of transmission heat transfer coefficient for opaque elements
         internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = float(
-            self.my_building_information.effective_mass_area_in_m2
+            self.model_parameters.effective_mass_area_in_m2
             * heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
         )
 
@@ -115,19 +115,16 @@ class BuildingRcNetwork:
         # input values U_Actual, A_Calc and b_Transmission also given by TABULA buildingdata
 
         transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_facade_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_roof_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_floor_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_facade_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_roof_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_floor_in_watt_per_kelvin
         )
 
-        if (
-            transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin != 0
-            and internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin != 0
-        ):
-            external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = 1 / (
-                (1 / transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin)
-                - (1 / internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin)
-            )
+        # Neither conductance is 0 and the first is below the second: the model parameters refuse every other building.
+        external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = 1 / (
+            (1 / transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin)
+            - (1 / internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin)
+        )
 
         return (
             transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin,
@@ -141,7 +138,7 @@ class BuildingRcNetwork:
         """Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)."""
         # Long from for H_tr_is: Conductance between air temperature and surface temperature
         heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin = float(
-            self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.total_internal_surface_area_in_m2
             * heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
         )
 
@@ -161,7 +158,7 @@ class BuildingRcNetwork:
         # labeled as H_tr_ms in paper [2] (*** Check header)
         internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin = self.get_thermal_conductance_thermal_mass_and_internal_surface_in_watt_per_kelvin(
             heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin=(
-                self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+                self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
             )
         )
         # external part of transmission heat transfer coeff opaque elements labeled as H_tr_em in paper [2] (*** Check header)
@@ -174,11 +171,11 @@ class BuildingRcNetwork:
         # labeled as H_tr_is in paper [2] (** Check header)
         heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin = self.get_thermal_conductance_indoor_air_and_internal_surface_in_watt_per_kelvin(
             heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin=(
-                self.my_building_information.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+                self.model_parameters.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
             )
         )
         thermal_conductance_by_ventilation_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_ventilation_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_ventilation_in_watt_per_kelvin
         )
 
         return (
@@ -204,17 +201,17 @@ class BuildingRcNetwork:
         float,
         float,
     ]:
-        """Get the building params from building information class."""
-        floor_area_in_m2 = self.my_building_information.floor_area_in_m2
-        facade_area_in_m2 = self.my_building_information.facade_area_in_m2
-        roof_area_in_m2 = self.my_building_information.roof_area_in_m2
-        window_area_in_m2 = self.my_building_information.window_area_in_m2
-        door_area_in_m2 = self.my_building_information.door_area_in_m2
-        floor_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.floor_u_value_in_watt_per_m2_per_kelvin
-        facade_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.facade_u_value_in_watt_per_m2_per_kelvin
-        roof_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.roof_u_value_in_watt_per_m2_per_kelvin
-        window_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.window_u_value_in_watt_per_m2_per_kelvin
-        door_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.door_u_value_in_watt_per_m2_per_kelvin
+        """Get the building params from the model parameters."""
+        floor_area_in_m2 = self.model_parameters.floor_area_in_m2
+        facade_area_in_m2 = self.model_parameters.facade_area_in_m2
+        roof_area_in_m2 = self.model_parameters.roof_area_in_m2
+        window_area_in_m2 = self.model_parameters.window_area_in_m2
+        door_area_in_m2 = self.model_parameters.door_area_in_m2
+        floor_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.floor_u_value_in_watt_per_m2_per_kelvin
+        facade_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.facade_u_value_in_watt_per_m2_per_kelvin
+        roof_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.roof_u_value_in_watt_per_m2_per_kelvin
+        window_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.window_u_value_in_watt_per_m2_per_kelvin
+        door_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.door_u_value_in_watt_per_m2_per_kelvin
 
         return (
             floor_area_in_m2,
@@ -232,6 +229,19 @@ class BuildingRcNetwork:
     # =====================================================================================================================================
     # Calculation of the heat flows from internal and solar heat sources.
     # (**/*** Check header)
+
+    def net_solar_heat_gains_in_watt(self, through_windows_in_watt: float, through_opaque_elements_in_watt: float) -> float:
+        """Return the building's net solar heat gains Phi_sol (ISO 13790 Eq. 42, the sum of Eq. 44 over the elements), in W.
+
+        They are the solar gains through the windows and through the walls and the roof less the heat the envelope radiates
+        to the sky, which is one number for the whole run. For example, 500 W through the windows and 80 W through the walls
+        and the roof of a house that radiates 120 W give 460 W; at night they are -120 W.
+
+        Args:
+            through_windows_in_watt: The solar gains through the windows in this step.
+            through_opaque_elements_in_watt: The solar gains through the walls and the roof in this step.
+        """
+        return through_windows_in_watt + through_opaque_elements_in_watt - self.model_parameters.sky_radiation_loss_in_watt
 
     def calc_internal_heat_flows_from_internal_gains_and_solar_gains(
         self,
@@ -263,16 +273,16 @@ class BuildingRcNetwork:
         heat_flux_internal_room_surface_in_watt = (
             1
             - (
-                self.my_building_information.effective_mass_area_in_m2
-                / self.my_building_information.total_internal_surface_area_in_m2
+                self.model_parameters.effective_mass_area_in_m2
+                / self.model_parameters.total_internal_surface_area_in_m2
             )
             - self.share_of_gains_lost_through_windows
         ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
 
         # Heat flow to the thermal mass node in W, before labeled Phi_m
         heat_flux_thermal_mass_in_watt = (
-            self.my_building_information.effective_mass_area_in_m2
-            / self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.effective_mass_area_in_m2
+            / self.model_parameters.total_internal_surface_area_in_m2
         ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
 
         return (
@@ -304,7 +314,7 @@ class BuildingRcNetwork:
                 previous_thermal_mass_temperature_in_celsius
                 * (
                     (
-                        self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+                        self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
                         / self.seconds_per_timestep
                     )
                     - 0.5
@@ -317,7 +327,7 @@ class BuildingRcNetwork:
             + equivalent_heat_flux_in_watt
         ) / float(
             (
-                self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+                self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
                 / self.seconds_per_timestep
             )
             + 0.5
@@ -542,6 +552,39 @@ class BuildingRcNetwork:
             total_thermal_mass_heat_flux_in_watt,
         )
 
+    def indoor_air_response_in_kelvin_per_watt(self, ventilation_conductance_in_watt_per_kelvin: float) -> float:
+        """Return how far one watt given to the indoor air node warms the indoor air of the same step, in K/W.
+
+        The step's temperatures are linear in the heat delivered to the air node, so the response is the derivative of
+        :meth:`calc_crank_nicolson`'s indoor air temperature, and a watt taken from the room cools it by the same amount.
+        For example, with a response of 0.0008 K/W a unit that takes 2000 W from the room ends the step 1.6 K cooler than
+        the room would be without it. It is larger with shut than with open windows and, because the thermal mass has
+        more time to follow, in a long step than in a short one.
+
+        Args:
+            ventilation_conductance_in_watt_per_kelvin: The conductance of the step's ventilation, open windows included,
+                in W/K.
+
+        Returns:
+            The response, in K/W, above 0.
+        """
+        coefficient_1, coefficient_2, coefficient_3 = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
+        opaque_inside = self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        opaque_outside = self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        air_to_surface = self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
+        stored_in_watt_per_kelvin = (
+            self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin / self.seconds_per_timestep
+        )
+        # each line is the derivative of one node equation: the mean temperature of the thermal mass, the surface, the air
+        share_reaching_the_mass = coefficient_3 * coefficient_1 / (ventilation_conductance_in_watt_per_kelvin * coefficient_2)
+        mass_in_kelvin_per_watt = 0.5 * share_reaching_the_mass / (stored_in_watt_per_kelvin + 0.5 * (coefficient_3 + opaque_outside))
+        surface_in_kelvin_per_watt = (
+            opaque_inside * mass_in_kelvin_per_watt + coefficient_1 / ventilation_conductance_in_watt_per_kelvin
+        ) / (opaque_inside + coefficient_2)
+        return (air_to_surface * surface_in_kelvin_per_watt + 1.0) / (air_to_surface + ventilation_conductance_in_watt_per_kelvin)
+
     def heat_losses_to_outside_in_watt(
         self,
         *,
@@ -571,7 +614,7 @@ class BuildingRcNetwork:
                 / 2, the one the step's surface and air equations use, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
             internal_heat_gains_in_watt: The internal heat gains of residents and devices, in W.
-            solar_heat_gains_in_watt: The solar heat gains through the windows, in W.
+            solar_heat_gains_in_watt: The net solar heat gains (:meth:`net_solar_heat_gains_in_watt`), in W.
             airing_conductance_in_watt_per_kelvin: The conductance open windows added to the building's base ventilation
                 in the step's solve, in W/K; 0 with shut windows.
 
@@ -783,7 +826,7 @@ class BuildingRcNetwork:
         """Calculate indoor air temperature for thermal power delivered (Phi_HC_nd) of 10 W/m2 according to ISO 13790 (C.4.2)."""
         heating_power_in_watt_per_m2 = 10
         ten_thermal_power_delivered_in_watt = (
-            heating_power_in_watt_per_m2 * self.my_building_information.scaled_conditioned_floor_area_in_m2
+            heating_power_in_watt_per_m2 * self.model_parameters.scaled_conditioned_floor_area_in_m2
         )
 
         # calculate temperatures (C.9 - C.11)

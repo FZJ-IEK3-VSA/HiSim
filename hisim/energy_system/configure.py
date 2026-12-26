@@ -26,14 +26,14 @@ What follows is one call into the sizing kernel for the whole system. The file's
 ``sizing_sources`` blocks are handed over as the kernel's per-consumer mapping — a plain
 translation, since the format was designed to carry exactly what the kernel asks for — and the
 kernel's failure modes come back as the sizing rules of the setup rules
-(:mod:`hisim.setup_rules.sizing`) classify them, located at the entry that caused them, its own
+(:mod:`hisim.energy_system.rules.sizing`) classify them, located at the entry that caused them, its own
 message kept verbatim because it already names the candidates and prints the block an author can
 paste. A provider nobody read is not a failure but a warning: it is legal, occasionally intended,
 and always worth saying out loud.
 
 An entry whose value does not decode or whose path names an unregistered variable does not stop
 the stage: its error is recorded (:class:`EntryRefusal`), the other entries are built, and the
-binding rules (:mod:`hisim.setup_rules.bindings`) refuse every recorded entry at once; the sizing
+binding rules (:mod:`hisim.energy_system.rules.bindings`) refuse every recorded entry at once; the sizing
 kernel then does not run, since it sizes the whole system or nothing.
 """
 
@@ -49,23 +49,17 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import (
-    EnergySystemBindingError,
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemPreparationError,
-    EnergySystemRuleError,
-)
+from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError, EnergySystemRuleError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
-from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
-from hisim.preparation.phase import PreparationError, PreparationPhase
-from hisim.preparation.plan import PreparationPlanError
-from hisim.preparation.store import PreparedSeriesStore
 from hisim.energy_system.rules import ALL_RULES
 from hisim.energy_system.rules.document import NoAbsolutePath
 from hisim.energy_system.rules.sizing import UnconsumedFact
 from hisim.energy_system.rules.subjects import ConfiguredDocument
+from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
+from hisim.preparation.phase import PreparationError, PreparationPhase
+from hisim.preparation.plan import PreparationPlanError
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 

@@ -31,7 +31,7 @@ RUN python -m pip install --upgrade pip \
 # Install runtime dependencies and pre-baked CI linters in one unified uv resolution so
 # shared runtime packages (PyYAML, typing_extensions, packaging, dill, etc.) are never
 # downgraded by a second install step. mypy stays unpinned and refreshes only on Monday's
-# weekly docker-test-image rebuild; pylint and ruff keep exact reviewed pins plus
+# weekly docker-test-image rebuild; pylint, ruff and prospector keep exact reviewed pins plus
 # their linter-only transitive closure in requirements-ci-linters.txt. Until the rebuilt
 # :py312 image is published on main, quality.yml keeps guarded transition installs.
 RUN uv pip install --system \
@@ -39,7 +39,8 @@ RUN uv pip install --system \
         -r requirements.txt \
         mypy \
         pylint==4.2.0 \
-        ruff==0.17.8
+        ruff==0.17.8 \
+        prospector==1.21.0
 
 # The LoadProfileGenerator binaries, so no CI job downloads the 64 MB zip from
 # GitHub (a cache miss otherwise does, and fails whenever the download does).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Measure one GitHub Actions job's wall time, CPU time and peak memory.
+r"""Measure one GitHub Actions job's wall time, CPU time, peak memory and the disk space it leaves.
 
 Called twice per job by ``.github/actions/resource-monitor``: once as ``start`` before the
 job's real work, once as ``report`` after it. ``start`` records a baseline in a state file;
@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -245,6 +246,48 @@ class SystemFacts:
             return len(os.sched_getaffinity(0)) or 1
         except (AttributeError, OSError):
             return os.cpu_count() or 1
+
+
+class DiskSpace:
+    """How full the disks are that a job writes to.
+
+    The self-hosted servers keep container images, build caches and workspaces between jobs, so their disks fill up
+    over weeks and then every job on the server fails. In a container ``/`` reports the disk that holds the container
+    storage, and the workspace the disk the runner is installed on.
+    """
+
+    #: The root of the file system, which a container shares with the disk that holds the container storage.
+    ROOT = "/"
+
+    @classmethod
+    def paths(cls) -> List[str]:
+        """Return the paths whose disks are measured: the root, and on a runner the workspace."""
+        workspace = os.environ.get("GITHUB_WORKSPACE")
+        return [cls.ROOT, workspace] if workspace else [cls.ROOT]
+
+    @staticmethod
+    def measure(paths: List[str], warnings: List[str]) -> List[Dict[str, Any]]:
+        """Return size and free space of the disk behind each path, in bytes.
+
+        A path that cannot be read is left out and named in ``warnings``. For example, a server with 1 TB of which
+        200 GB are free gives ``[{"path": "/", "total_bytes": 10**12, "free_bytes": 2 * 10**11}]``.
+
+        Args:
+            paths: The paths to look at.
+            warnings: The record's warnings, which a path that cannot be read is added to.
+
+        Returns:
+            One entry per readable path, in the order of ``paths``.
+        """
+        disks: List[Dict[str, Any]] = []
+        for path in paths:
+            try:
+                usage = shutil.disk_usage(path)
+            except OSError as error:
+                warnings.append(f"the free disk space of {path} is unreadable: {error}")
+                continue
+            disks.append({"path": path, "total_bytes": usage.total, "free_bytes": usage.free})
+        return disks
 
 
 class FallbackSampler:
@@ -498,6 +541,7 @@ class ResourceProbe:
             "peak_was_reset": state.get("peak_was_reset", False),
             "baseline_memory_bytes": state.get("baseline_memory_bytes"),
             "memory_total_bytes": memory_total,
+            "disks": DiskSpace.measure(DiskSpace.paths(), warnings),
             "in_container": Path("/.dockerenv").exists(),
             "warnings": warnings,
         }
@@ -585,6 +629,8 @@ class ResourceProbe:
             f"| CPU efficiency | {efficiency_text} of {record.get('cpu_count', '?')} cores |",
             f"| peak memory | {peak_text} |",
         ]
+        for disk in record.get("disks", []):
+            lines.append(f"| free disk, `{disk['path']}` | {gib(disk['free_bytes'])} of {gib(disk['total_bytes'])} |")
         for warning in record.get("warnings", []):
             lines.append(f"| note | {warning} |")
         lines.append("")

@@ -264,6 +264,24 @@ class TestProbeMeasures:
         assert record["peak_memory_method"] in {method.value for method in probe.MeasurementMethod}
         assert record["wall_seconds"] >= 0
 
+    def test_a_record_holds_the_free_space_of_the_disks_it_can_read(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Catches a record without the disks, from which nobody can see that a server is filling up."""
+        monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+        instrument = probe.ResourceProbe(tmp_path)
+        instrument.start()
+        record = instrument.report(scope="unit-test")
+
+        assert [disk["path"] for disk in record["disks"]] == ["/", str(tmp_path)]
+        assert all(0 <= disk["free_bytes"] <= disk["total_bytes"] for disk in record["disks"])
+        assert f"| free disk, `{tmp_path}` |" in probe.ResourceProbe.render_summary(record)
+
+    def test_a_disk_that_cannot_be_read_is_named_and_left_out(self, tmp_path: Path) -> None:
+        """Catches a missing workspace that costs the job its whole record."""
+        warnings: List[str] = []
+        disks = probe.DiskSpace.measure([str(tmp_path / "missing"), str(tmp_path)], warnings)
+        assert [disk["path"] for disk in disks] == [str(tmp_path)]
+        assert len(warnings) == 1 and "missing" in warnings[0]
+
     def test_a_broken_probe_never_fails_the_job(self, tmp_path: Path) -> None:
         """Catches the worst possible regression: monitoring that can turn a green job red.
 

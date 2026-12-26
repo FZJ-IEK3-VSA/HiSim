@@ -8,7 +8,7 @@ runner-minutes go.
 summary. That is the whole interface — nothing is committed to the repository.
 
 **To see one job's own numbers:** open the job and scroll to the bottom of its summary. Every
-job prints its own wall time, CPU time and peak memory the moment it ends, including jobs on
+job prints its own wall time, CPU time, peak memory and the free disk space it leaves the moment it ends, including jobs on
 pull-request branches, which the hourly trend does not sweep.
 
 ## What is measured where
@@ -18,8 +18,9 @@ pull-request branches, which the hourly trend does not sweep.
 | wall time per job and per step | GitHub jobs API | every job of every run, retroactively |
 | peak memory | cgroup `memory.peak`, via the resource-monitor action | jobs with a checkout |
 | real CPU time | cgroup `cpu.stat`, same action | jobs with a checkout |
+| free disk space | the disks behind `/` and the workspace at the end of the job, same action | jobs with a checkout |
 
-GitHub reports none of the last two anywhere, which is why the action exists. It reports the
+GitHub reports none of the last three anywhere, which is why the action exists. It reports the
 first, so no instrumentation is needed for durations and the report covers history that
 predates this monitoring.
 

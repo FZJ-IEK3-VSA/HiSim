@@ -13,13 +13,13 @@ system and the Building take their part of the series in the preparation phase t
 from typing import Any, ClassVar, FrozenSet, Optional
 
 from hisim import loadtypes as lt, log, utils
-from hisim.energy_port import StatisticTag
 from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
 from hisim.config import DisplayConfig
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 
@@ -55,7 +55,7 @@ class Weather(DataSourceComponent):
     )
 
     # The weather is not a device: there is nothing to buy, nothing to run and no indicator of its own
-    # to report. See Component.MODELS_NO_DEVICE, which answers the cost and KPI hooks for it.
+    # to report. See Component.MODELS_NO_DEVICE, which answers the KPI hook for it.
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
     # Inputs
@@ -333,6 +333,7 @@ class Weather(DataSourceComponent):
     def calc_sun_position2(self, hoy: Any) -> Any:
         """Calculates the sun position."""
         return self.year_series.altitude_in_degrees[hoy], self.year_series.azimuth_in_degrees[hoy]
+
 
 # The public name of this class is the package, not the submodule. ``get_full_classname`` derives a
 # component's class path from ``__module__``, and the energy-system files and the generated JSON schema

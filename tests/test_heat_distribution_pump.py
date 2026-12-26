@@ -123,19 +123,21 @@ class HdsRig:
 def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
     position: PositionHotWaterStorageInSystemSetup, valve_opening: float
 ) -> None:
-    """With the valve shut no water moves and the circuit returns its inlet unchanged.
-
-    Two steps run with the valve shut, so the second publishes the first's values too: without a buffer the circuit's
-    outputs lag one step, which is unchanged here.
-    """
+    """With the valve shut no water moves: behind a buffer nothing exchanges, without one standing pipe water decays."""
     rig = HdsRig(position)
     for _ in range(2):
         step = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
     assert step.outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
-    assert step.outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
-    expected_out = 35.0 if position is PositionHotWaterStorageInSystemSetup.PARALLEL else 21.0
-    assert step.outputs[HeatDistribution.WaterTemperatureOutput] == expected_out
     assert step.outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
+    if position is PositionHotWaterStorageInSystemSetup.PARALLEL:
+        assert step.outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
+        assert step.outputs[HeatDistribution.WaterTemperatureOutput] == 35.0
+    else:
+        delivered_wh = step.outputs[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
+        stored_wh = step.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
+        assert delivered_wh > 0.0
+        assert stored_wh == pytest.approx(-delivered_wh, rel=1e-12, abs=1e-9)
+        assert 20.0 < step.outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
 
 
 @pytest.mark.base

@@ -234,8 +234,9 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
     shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
-    assert shut[HeatDistribution.ThermalPowerDelivered] == 0.0
-    assert shut[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == 0.0
+    shut_delivered_wh = shut[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
+    assert shut_delivered_wh > 0.0
+    assert shut[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-shut_delivered_wh, rel=1e-12, abs=1e-9)
     running = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     loop_wh = (

@@ -829,9 +829,8 @@ class Component:
         """Return the port sets the energy balance books: all of :meth:`port_sets`, unless the component says otherwise.
 
         The build's loop walk reads :meth:`port_sets`, every loop the component is a member of. The balance reads
-        these. The one component that books fewer is the heat distribution system without a buffer, whose outputs
-        lag one step behind its loop, so that its balance would not close (bead hisim-pnw7); it books none until
-        stage 3 of ``roadmap/fluid_loops_spec.md`` and is drawn as undeclared, as before.
+        these. A component whose balance cannot close books fewer by overriding this method, and is then drawn as
+        undeclared; no component of HiSim does.
 
         Raises:
             FluidLoopError: If a loop is tagged by half (:meth:`FluidLoopPortSet.group`), which the build refuses

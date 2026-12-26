@@ -21,7 +21,7 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
     def test_the_electricity_totals_are_stored_unrounded(self) -> None:
         """Catches rounding the general electricity KPIs to 0.1 kWh, which made grid import exceed consumption.
 
-        One hour at 60 s steps of 10,824 W is 10.824 kWh. Rounded to 0.1 kWh it stored 10.8 kWh while the
+        One step of an hour at 10,824 W is 10.824 kWh. Rounded to 0.1 kWh it stored 10.8 kWh while the
         electricity meter reported the unrounded 10.824 kWh from the grid.
         """
         building = "District"
@@ -274,10 +274,10 @@ class TestANegativeProductionIsConsumption:
 
         (
             total_consumption_kwh,
-            _building_consumption_kwh,
             total_production_kwh,
-            _battery_charge_kwh,
-            _battery_discharge_kwh,
+            _pv_production_kwh,
+            _windturbine_production_kwh,
+            _building_production_kwh,
         ) = preparation.compute_electricity_consumption_and_production_and_battery_kpis(
             result_dataframe=filtered,
             building_objects_in_district=building,

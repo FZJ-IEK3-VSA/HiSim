@@ -9,18 +9,17 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
   gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
-  labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
-  pairs of three weeks: January (heating), July (cooling, solar heat) and October (the heating season switching
-  off and on), and `tests-pants.yml` the same weeks beside the ordinary tests and the full-year pairs after them. January,
+  labeled `run-ci`) `tests-pants.yml` runs the
+  pairs of three weeks beside the ordinary tests: January (heating), July (cooling, solar heat) and October (the heating
+  season switching off and on), and the full-year pairs after them. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
-  pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  pull requests get it from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
   when their turn comes. A fork pull
-  request never runs `tests-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
-  only re-check those committed values on a fork rather than live code; that accepted coverage loss
-  (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live week tier of `golden-check.yml`, while branches
-  with push access and nightly `main` run the live full-year tier. `tests-pants.yml` takes a run the pull request
-  cannot have changed from the shared Pants cache; `golden-year.yml` computes every full year anew, nightly on `main`.
+  request never runs `tests-pants.yml` (its fork guard) and so no goldens, and the `base` tests that read committed
+  full-year goldens only re-check those committed values: before merging one, push its content to a branch of this
+  repository. `tests-pants.yml` takes a run the pull request cannot have changed from the shared Pants cache;
+  `golden-check.yml` computes every week and `golden-year.yml` every full year anew, nightly on `main`.
 - **A changed output that no golden KPI shows is still a result change** when the change intends it, for example
   a new output column or a component's time series that changed shape. Say so in the PR description as well.
 

@@ -20,11 +20,15 @@ from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.solar_thermal_system import SolarThermalSystem
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
 class DhwTwins:
-    """The energy-system files with a hot-water tank, and how one winter day of each is run and read."""
+    """The energy-system files with a hot-water tank, and how one winter day of each is run and read.
+
+    The mixed tank and the stratified cylinder publish the outputs read here under the same names.
+    """
 
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
@@ -116,6 +120,11 @@ class DhwTwins:
     #: The largest share of a file's steps that may reach ``force_convergence`` in a file without a heat pump.
     MAXIMAL_FORCED_STEP_SHARE: ClassVar[float] = 0.005
 
+    #: The same share for a file with the stratified cylinder. Its layers answer a change of the charge less evenly than a
+    #: mixed tank, so some charges need 12 to 19 passes to settle to the simulator's tolerance and ``force_convergence``
+    #: begins after 10. The tank's temperature moves by a few hundredths of a kelvin after that.
+    MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.02
+
     @classmethod
     @cache
     def run(cls, name: str, directory: str) -> Tuple[pd.DataFrame, Tuple[int, ...], Tuple[bool, ...], Dict[str, str]]:
@@ -181,12 +190,19 @@ class DhwTwins:
         return cls.SOLAR_WINDOW if has_collector else cls.WINTER_DAY
 
     @classmethod
+    def maximal_forced_step_share(cls, results: pd.DataFrame) -> float:
+        """The bound on the forced steps of a run, by its kind of tank: only the stratified cylinder reports its substeps."""
+        marker = f"{cls.tank_name(results)} - {StratifiedDHWStorage.NumberOfSubsteps} ["
+        has_layers = any(name.startswith(marker) for name in results.columns)
+        return cls.MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS if has_layers else cls.MAXIMAL_FORCED_STEP_SHARE
+
+    @classmethod
     def circuit_generators(cls, simulator) -> Dict[str, str]:
         """Per charging circuit of the tank, the column prefix of its generator's booked hot-water heat flow."""
         (tank,) = [
             wrapped.my_component
             for wrapped in simulator.wrapped_components
-            if isinstance(wrapped.my_component, SimpleDHWStorage)
+            if isinstance(wrapped.my_component, (SimpleDHWStorage, StratifiedDHWStorage))
         ]
         circuits = {}
         for circuit, channel in (
@@ -337,7 +353,7 @@ def check_file(name: str, tmp_path_factory: pytest.TempPathFactory) -> None:
     if MoreAdvancedHeatPumpHPLib.get_classname() not in classnames:
         forced_steps = np.array(forced, dtype=bool)
         forced_part_load_steps = np.flatnonzero(forced_steps & partial_part_load_steps(results)).tolist()
-        assert int(forced_steps.sum()) <= DhwTwins.MAXIMAL_FORCED_STEP_SHARE * len(passes), (
+        assert int(forced_steps.sum()) <= DhwTwins.maximal_forced_step_share(results) * len(passes), (
             f"{int(forced_steps.sum())} forced steps, more than the bound allows; the forced steps with a part-load "
             f"ratio strictly between 0 and 1 are {forced_part_load_steps}, which the part-load rule should settle.",
             summary,

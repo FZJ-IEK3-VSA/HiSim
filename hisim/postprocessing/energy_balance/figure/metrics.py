@@ -271,7 +271,7 @@ class Metrics:
     #: The caption's rate KPIs, in %, each with its label.
     RATE_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (
         ("Self-consumption rate of electricity", "self-consumption"),
-        ("Self-sufficiency rate of electricity", "self-sufficiency"),
+        ("Self-sufficiency rate according to solar htw berlin", "self-sufficiency"),
     )
     #: Comfort KPIs read on a Building node (§7.1).
     MIN_INDOOR_TEMP_KPI: ClassVar[str] = "Minimum building indoor air temperature reached"

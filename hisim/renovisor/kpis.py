@@ -16,7 +16,7 @@ The three simulated figures and where they come from (decision Q22 fixed the bou
 
     energy_demand_in_kilowatt_hour_per_year  <- "Purchased energy consumption for simulated period"
     emissions_in_kg_co2_per_year             <- "Total CO2 emissions for simulated period"
-    self_sufficiency_in_percent              <- "Self-sufficiency rate of electricity"
+    self_sufficiency_in_percent              <- "Self-sufficiency rate according to solar htw berlin"
 
 Those names are HiSim internals that a later refactor may rename, which is exactly the drift the
 bindings table is guarded against, so they are gathered in :class:`KpiSources` and
@@ -242,7 +242,7 @@ class KpiSources:
 
     #: The share of the dwelling's electricity that came from its own generation, in per cent
     #: (decision A10: a number, not a grade). A rate, so it is never scaled to a year.
-    SELF_SUFFICIENCY_NAME: ClassVar[str] = "Self-sufficiency rate of electricity"
+    SELF_SUFFICIENCY_NAME: ClassVar[str] = "Self-sufficiency rate according to solar htw berlin"
 
     @classmethod
     def annual_names(cls) -> Dict[KpiField, str]:

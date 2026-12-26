@@ -47,14 +47,13 @@ def _bare_preparation(building: str) -> KpiPreparation:
 
 
 @pytest.mark.base
-def test_production_without_consumption_reports_zero_self_sufficiency() -> None:
-    """Catches the zero-consumption energy balance crashing or misreporting the rate (T: #641).
+def test_production_without_consumption_computes_injection_and_self_consumption() -> None:
+    """Catches a zero-consumption energy balance crashing self-consumption and grid-injection KPIs (T: #641).
 
     A system can produce without consuming anything the meters see — a bare generation chain
-    feeding a converter, like the electrolyzer setup — and the self-sufficiency rate used to be a
-    division by that zero. The guarded branch reports the rate as zero, matching the
-    no-production branch, and the whole computation must finish so the other three entries are
-    still written.
+    feeding a converter, like the electrolyzer setup. The computation must finish and write
+    grid injection, self-consumption, and self-consumption rate without emitting the retired
+    ``Self-sufficiency rate of electricity`` KPI.
     """
     preparation = _bare_preparation("BUI1")
     frame = pd.DataFrame(
@@ -66,16 +65,15 @@ def test_production_without_consumption_reports_zero_self_sufficiency() -> None:
         }
     )
 
-    preparation.compute_self_consumption_injection_self_sufficiency(
+    preparation.compute_self_consumption_and_injection(
         result_dataframe=frame,
         electricity_production_in_kilowatt_hour=0.5,
-        electricity_consumption_in_kilowatt_hour=0.0,
         building_objects_in_district="BUI1",
         kpi_tag=KpiTagEnumClass.GENERAL,
     )
 
     collected = preparation.kpi_collection_dict_unsorted["BUI1"]
-    assert collected["Self-sufficiency rate of electricity"]["value"] == 0
+    assert "Self-sufficiency rate of electricity" not in collected
     assert "Grid injection of electricity" in collected
     assert "Self-consumption of electricity" in collected
     assert "Self-consumption rate of electricity" in collected

@@ -490,15 +490,19 @@ class KpiPreparation:
             return None
         return min(100.0, part_in_kilowatt_hour / consumption_in_kilowatt_hour * 100)
 
-    def compute_self_consumption_injection_self_sufficiency(
+    def compute_self_consumption_and_injection(
         self,
         result_dataframe: pd.DataFrame,
         electricity_production_in_kilowatt_hour: float,
-        electricity_consumption_in_kilowatt_hour: float,
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
     ) -> pd.DataFrame:
-        """Computes the self consumption, grid injection, self-sufficiency and battery losses if electricity production is bigger than zero."""
+        """Compute self-consumption, self-consumption rate, and grid injection when electricity production is positive.
+
+        Electricity self-sufficiency is emitted solely via
+        :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` (``100 * (1 - grid_import / total_consumption)``),
+        which uses a consistent boundary including battery losses on both sides.
+        """
 
         if electricity_production_in_kilowatt_hour > 0:
             # account for battery
@@ -508,7 +512,7 @@ class KpiPreparation:
             # evaluate injection and sum over time
             grid_injection_series_in_watt: pd.Series = production_with_battery - consumption_with_battery
 
-            # evaluate self consumption and immidiately sum over time
+            # evaluate self consumption and immediately sum over time
             # battery is charged (counting to consumption) and discharged (counting to production)
             # -> only one direction can be counted, otherwise the self-consumption can be greater than 100.
             # Here the production side is counted (battery_discharge).
@@ -535,18 +539,8 @@ class KpiPreparation:
                 timeresolution=self.simulation_parameters.seconds_per_timestep,
             )
 
-            # compute self consumption rate and autarkie rate. A system can produce without
-            # consuming anything -- a bare generation chain feeding a converter, like the
-            # electrolyzer setup -- and a rate over zero consumption would raise a
-            # ZeroDivisionError; it is reported as zero, matching the no-production branch below.
             self_consumption_rate_in_percent = 100 * (
                 self_consumption_in_kilowatt_hour / electricity_production_in_kilowatt_hour
-            )
-            self_sufficiency_rate_in_percent = (
-                self.share_of_consumption_in_percent(
-                    self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour, name="self-sufficiency rate"
-                )
-                or 0
             )
 
         else:
@@ -555,7 +549,6 @@ class KpiPreparation:
             self_consumption_in_kilowatt_hour = 0
             grid_injection_in_kilowatt_hour = 0
             self_consumption_rate_in_percent = 0
-            self_sufficiency_rate_in_percent = 0
 
         # add injection and self-consumption timeseries to result dataframe
         result_dataframe["self_consumption_in_watt"] = self_consumption_series_in_watt
@@ -571,9 +564,6 @@ class KpiPreparation:
         self_consumption_rate_entry = KpiEntry(
             name="Self-consumption rate of electricity", unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
         )
-        self_sufficiency_rate_entry = KpiEntry(
-            name="Self-sufficiency rate of electricity", unit="%", value=self_sufficiency_rate_in_percent, tag=kpi_tag
-        )
 
         # update kpi collection dict
         self.kpi_collection_dict_unsorted[building_objects_in_district].update(
@@ -581,7 +571,6 @@ class KpiPreparation:
                 grid_injection_entry.name: grid_injection_entry.to_dict(),
                 self_consumption_entry.name: self_consumption_entry.to_dict(),
                 self_consumption_rate_entry.name: self_consumption_rate_entry.to_dict(),
-                self_sufficiency_rate_entry.name: self_sufficiency_rate_entry.to_dict(),
             }
         )
         return result_dataframe

@@ -247,6 +247,15 @@ def test_a_scale_factor_multiplies_every_capacity_and_nothing_else() -> None:
 
 
 @pytest.mark.base
+def test_the_minimum_share_of_a_catalogue_unit_belongs_to_its_size() -> None:
+    """Without a point at 35 °C the size is the 2900 W stated at 40 °C, so the share is that of 2.5 kW, not of the 3340 W between the points."""
+    row = utils.load_smart_appliance(AirConditionerConfig.CATALOGUE_NAME)[0]
+    points = {"Outdoor temperature range - cooling": [23, 30, 40], "Cooling capacity W": [4200, 3780, 2900], "EER W/W": [5.4, 4.4, 3.2]}
+    config = AirConditionerConfig.of_catalogue_entry("AirConditioner", {**row, **points}, scale_factor=1.0)
+    assert (config.nominal_cooling_power_in_watt, config.minimum_power_share) == (2900.0, 1300.0 / 2500.0)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("short_list", ["EER W/W", "COP W/W", "Heating capacity W"])
 def test_a_catalogue_row_with_a_missing_value_is_refused(short_list: str) -> None:
     """A row whose lists are not equally long raises; without the check the unit would lose its last rating point unnoticed."""

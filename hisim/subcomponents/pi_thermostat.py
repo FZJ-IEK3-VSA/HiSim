@@ -12,7 +12,8 @@ section 4.7 and Appendix A.9-A.11:
 * **Bracketed secant step on the residual ``P(u) - u``.** Because a radiator in the 5R1C air node has a loop gain
   above 1, plain fixed-point iteration can oscillate. Within a step, successive passes solve ``P(u) - u = 0`` on
   ``[0, 1]`` with a secant step safeguarded by a narrowing bracket and a bisection fallback, starting with a damped
-  first step (relaxation 0.3). Once a pass moves the opening by less than the hold tolerance (1e-4), the opening is
+  first step (relaxation 0.3). The residual uses the target before it is limited to ``[0, 1]``, so that it still has a
+  slope where the room is outside the band. Once a pass moves the opening by less than the hold tolerance (1e-4), the opening is
   held so outputs repeat exactly, and a valve that close to an end position it aims at goes there.
 """
 
@@ -50,7 +51,7 @@ class PiValveSecantMemory(NamedTuple):
     bisection_streak: int = 0
     #: Bracket width (``high - low``) on the preceding pass, for slow-contraction kink bisection.
     last_bracket_width: float = 1.0
-    #: Consecutive passes where the bracket shrank by less than half while narrowing the same side.
+    #: Consecutive passes in which the bracket shrank by less than 45 % while the opening still moved.
     slow_shrink_streak: int = 0
 
 
@@ -83,8 +84,8 @@ class PiThermostatValve(Subcomponent):
     """Pure PI room-thermostat valve law with anti-windup and within-step bracketed secant convergence.
 
     Defaults are the measured settings of ``roadmap/emitters_and_room_temperature_spec.md`` section 4.7 (646 runs
-    across 9 TABULA houses): a 2 K centred proportional band, 1 h integral time, 1e-4 hold tolerance, and bracketed
-    secant step starting from 0.3 relaxation.
+    across 9 TABULA houses): a 2 K centred proportional band, 1 h integral time and 1e-4 hold tolerance. The other numbers
+    are settings of the search, which change how many passes it takes and not where it ends.
     """
 
     #: Proportional band, in K, centred around the set point.
@@ -286,7 +287,7 @@ class PiThermostatValve(Subcomponent):
 
             # Brent-style slow-contraction guard: on a piecewise-kinked curve (e.g. a buffer-floor knee where slope
             # jumps 10x), secant steps can hug one side of an interior bracket [low, high]. If the bracket width
-            # shrank by less than 40% on two consecutive passes and the secant still stays on the slow side, bisect.
+            # shrank by less than 45% on two consecutive passes and the opening still moves, bisect.
             bracket_width = high - low
             if (
                 not is_first_pass
@@ -336,12 +337,10 @@ class PiThermostatValve(Subcomponent):
         error_in_kelvin: float,
         opening: float,
         seconds_per_timestep: int,
-        active: bool,
     ) -> float:
         """Return the integral bias for the next step, updated once per step with anti-windup.
 
-        When the mode is inactive (for example heating outside the heating season), the integral resets to ``0.0`` so
-        no stale bias carries across seasons. When active, integration is suppressed whenever the valve is saturated
+        Integration is suppressed whenever the valve is saturated
         in the same direction as the error (``opening >= 1`` with positive error, or ``opening <= 0`` with negative
         error).
 
@@ -350,13 +349,10 @@ class PiThermostatValve(Subcomponent):
             error_in_kelvin: Signed temperature error in K of the converged pass.
             opening: Converged valve opening in ``[0, 1]``.
             seconds_per_timestep: Length of one simulation step, in s.
-            active: Whether this direction (heating or cooling) is active in this step.
 
         Returns:
             Integral bias clamped to :attr:`INTEGRAL_BOUNDS`.
         """
-        if not active:
-            return 0.0
         saturated = (opening >= 1.0 and error_in_kelvin > 0.0) or (opening <= 0.0 and error_in_kelvin < 0.0)
         if saturated:
             return integral
@@ -409,7 +405,6 @@ class PiThermostatValve(Subcomponent):
             error_in_kelvin=error,
             opening=step.opening,
             seconds_per_timestep=seconds_per_timestep,
-            active=True,
         )
         pub_state = direction if step.opening > 0.0 else 0
         return PiValveDecision(

@@ -712,13 +712,17 @@ class AirConditionerControllerConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.air_conditioner.AirConditionerController"
 
+    #: The greatest hysteresis, in K. In the heating season the occupants may hold the air at 1 K above the set temperature with
+    #: open windows. A heating unit that waits for more never stops.
+    GREATEST_HYSTERESIS_IN_KELVIN: ClassVar[float] = 1.0
+
     component_id: ComponentID
     #: Shortest time the unit runs once it has started, in seconds; 0 means no minimum.
     minimum_runtime_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
     #: Shortest time the unit rests once it has stopped, in seconds; 0 means no minimum.
     minimum_idle_time_s: float = field(default=900.0, metadata={"unit": Units.SECONDS})
-    #: How far beyond the set temperature the air must get before a running unit stops, in K. In a heated house whose occupants
-    #: open windows it may not exceed the 1 K above the set temperature they air down to, or the unit heats against them.
+    #: How far beyond the set temperature the air must get before a running unit stops, in K: above 0, at most
+    #: :attr:`GREATEST_HYSTERESIS_IN_KELVIN`.
     hysteresis_in_kelvin: float = field(default=1.0, metadata={"unit": Units.KELVIN})
     #: The time in which the power share rises from 0 to 1 while the air stays one kelvin on the wrong side of the set
     #: temperature, in seconds. Two kelvin ramp twice as fast; on the right side the share falls the same way.
@@ -728,12 +732,17 @@ class AirConditionerControllerConfig(ConfigBase):
         """Refuse a value the control law has no meaning for.
 
         Raises:
-            ValueError: If the hysteresis or the ramp time is not finite and positive, or a minimum time is not finite or
-                negative.
+            ValueError: If the hysteresis or the ramp time is not finite and positive, the hysteresis is above
+                :attr:`GREATEST_HYSTERESIS_IN_KELVIN`, or a minimum time is not finite or negative.
         """
         for name in ("hysteresis_in_kelvin", "ramp_time_to_full_power_at_one_kelvin_s"):
             if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0.0:
                 raise ValueError(f"The air conditioner's controller needs a finite {name} above 0, not {getattr(self, name)!r}.")
+        if self.hysteresis_in_kelvin > self.GREATEST_HYSTERESIS_IN_KELVIN:
+            raise ValueError(
+                f"The air conditioner's controller needs a hysteresis_in_kelvin of at most {self.GREATEST_HYSTERESIS_IN_KELVIN:g} K, not "
+                f"{self.hysteresis_in_kelvin!r}: beside open windows a heated room gets no warmer than that, so the unit would never stop."
+            )
         for name in ("minimum_runtime_s", "minimum_idle_time_s"):
             if not math.isfinite(getattr(self, name)) or getattr(self, name) < 0.0:
                 raise ValueError(f"The air conditioner's controller needs a finite {name} of at least 0 s, not {getattr(self, name)!r}.")
@@ -776,12 +785,16 @@ class RoomReaction(NamedTuple):
     def seen(self, *, timestep: int, air_in_celsius: float, heat_in_watt: float, least_difference_in_watt: float) -> "RoomReaction":
         """Return what is known once a pass has read the air temperature and the heat that led to it.
 
+        Where the air stayed the same although the heat changed, the unit has no effect: the occupants hold the air at one
+        temperature with open windows. That is learned as :attr:`AirConditionerController.NO_EFFECT_IN_KELVIN_PER_WATT`, not as
+        the quotient, in which only the last digits of the two temperatures would count.
+
         Args:
             timestep: The step of the pass.
             air_in_celsius: The air temperature the pass reads, in °C.
             heat_in_watt: The heat the unit gave to the room for it, in W, negative while it cooled.
-            least_difference_in_watt: How far the heat of two passes must differ to learn from them, in W. Below it the other
-                changes from pass to pass decide the temperature.
+            least_difference_in_watt: The heat of two passes must differ by more than this to learn from them, in W. Otherwise the
+                other changes from pass to pass decide the temperature.
         """
         if timestep != self.timestep:
             return self._replace(timestep=timestep, air_and_heat=None)
@@ -790,7 +803,10 @@ class RoomReaction(NamedTuple):
             air_before_in_celsius, heat_before_in_watt = self.air_and_heat
             difference_in_watt = heat_in_watt - heat_before_in_watt
             if abs(difference_in_watt) > least_difference_in_watt:
-                learned_in_kelvin_per_watt = (air_in_celsius - air_before_in_celsius) / difference_in_watt
+                change_in_kelvin = air_in_celsius - air_before_in_celsius
+                learned_in_kelvin_per_watt = change_in_kelvin / difference_in_watt
+                if abs(change_in_kelvin) <= AirConditionerController.AIR_TOLERANCE_IN_KELVIN:
+                    learned_in_kelvin_per_watt = AirConditionerController.NO_EFFECT_IN_KELVIN_PER_WATT
                 if learned_in_kelvin_per_watt > 0.0:  # a room that warms while it is cooled was moved by something else
                     warming_in_kelvin_per_watt = learned_in_kelvin_per_watt
         return self._replace(warming_in_kelvin_per_watt=warming_in_kelvin_per_watt, air_and_heat=(air_in_celsius, heat_in_watt))
@@ -853,9 +869,12 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     #: How far a watt warms the air within a step before the controller has learned it. Any value above 0 does: the passes of the
     #: first step in which the unit runs correct it.
     FIRST_GUESS_IN_KELVIN_PER_WATT: ClassVar[float] = 0.0005
-    #: How close to the hysteresis the air counts as having reached it, in K; it only covers rounding.
+    #: How far a watt warms the air where the unit has no effect on it. Above 0, because the controller divides by it; a million
+    #: times smaller than in any room, so a unit of 10 kW moves the air by 0.00001 K.
+    NO_EFFECT_IN_KELVIN_PER_WATT: ClassVar[float] = 1e-9
+    #: Air temperatures that differ by no more than this count as equal, in K; it only covers rounding.
     AIR_TOLERANCE_IN_KELVIN: ClassVar[float] = 1e-6
-    #: The least difference of the heat of two passes to learn from, as a part of the greatest power.
+    #: The heat of two passes must differ by more than this part of the greatest power to learn from them.
     LEAST_DIFFERENCE_OF_POWER: ClassVar[float] = 0.002
 
     # Outputs
@@ -1050,7 +1069,8 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     ) -> AirConditionerControllerState:
         """Return the mode, the power share and the part of the step for the room of this pass.
 
-        The first pass of a step reads the air of the step before. Its decision is a guess that the next passes correct.
+        The first pass of a step reads the air of the step before. Its decision is a guess that the next passes correct. What the
+        passes taught about the room comes from the last free pass (:attr:`state_of_last_free_pass`), not from ``state``.
 
         Args:
             timestep: The step.

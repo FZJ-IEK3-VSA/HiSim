@@ -1096,7 +1096,7 @@ port interface and its implementation plan are in `roadmap/two_mode_buffer_spec.
 
 **Amended (2026-12-25, `hisim-pnw7` & `hisim-boiler-circuit-flow-gap-g2mx`):** chains without a space-heating buffer
 (`gas_boiler_household`, `household_district_heating_building_sizer`) integrate `HeatDistribution`'s pipe water
-(`C = M_pipe * c`, ~0.89 MJ/K for 121.2 m²) analytically in `hisim/subcomponents/pipe_water_node.py` (`PipeWaterNode`),
+(`C = M_pipe * c`, ~0.89 MJ/K for 121.2 m²) analytically in `hisim/components/pipe_water_node.py` (`PipeWaterNode`),
 solving `C dT/dt = m c (T_in - T) - Q_del` via `MixedNode.relaxation_mean_factor(a)` and publishing `T_mean` as the
 generator return (`WaterTemperatureOutput`), `T0` as the invariant controller sensor
 (`WaterTemperatureAtStartOfStepInCelsius`), and `C (T_end - T0)` as `ThermalEnergyIncreaseInPipeWater`

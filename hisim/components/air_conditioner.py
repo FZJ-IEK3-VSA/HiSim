@@ -14,6 +14,8 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, log, utils
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits, TypicalValue
+from hisim.components.refrigerant_cycle import RefrigerantCycle
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -22,9 +24,7 @@ from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits, TypicalValue
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
-from hisim.subcomponents.refrigerant_cycle import RefrigerantCycle
 
 
 @dataclass_json
@@ -34,7 +34,7 @@ class AirConditionerConfig(ConfigBase):
 
     The unit is described by one or more **rating points** for cooling and, if it also heats, for heating. Between two
     points the capacity follows the straight line, beyond them it stays at the nearest point's. The efficiency follows the
-    Carnot law of :class:`hisim.subcomponents.refrigerant_cycle.RefrigerantCycle`, which every point meets exactly: each
+    Carnot law of :class:`hisim.components.refrigerant_cycle.RefrigerantCycle`, which every point meets exactly: each
     point gives a quality grade, the share of the loss-free efficiency the unit reaches there, and the grade is interpolated
     between the points and constant beyond them. The points are taken at the indoor air temperatures of EN 14511, 27 °C for
     cooling and 20 °C for heating.
@@ -224,7 +224,7 @@ class AirConditionerConfig(ConfigBase):
         """Return what is usual among split units of the size these cooling points state.
 
         Args:
-            values: One of the tables of :class:`hisim.subcomponents.air_conditioner_rating.TypicalSplitUnits`.
+            values: One of the tables of :class:`hisim.components.air_conditioner_rating.TypicalSplitUnits`.
             cooling_points: The unit's cooling, at least one point.
         """
         return TypicalSplitUnits.at(values, cls.nominal_cooling_power_of_points_in_watt(cooling_points))

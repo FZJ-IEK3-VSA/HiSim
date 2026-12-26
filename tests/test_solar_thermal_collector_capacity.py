@@ -11,10 +11,10 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components import solar_thermal_system, weather
+from hisim.components.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_port import EnergyPort
 from hisim.subcomponents.pumps import FixedLiftPump
-from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig, Parameters
 

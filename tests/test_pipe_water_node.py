@@ -1,4 +1,4 @@
-"""Unit tests for the analytical bufferless pipe-water node (``hisim.subcomponents.pipe_water_node``)."""
+"""Unit tests for the analytical bufferless pipe-water node (``hisim.components.pipe_water_node``)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import pytest
 import yaml
 
 from hisim.calculation_scope import CalculationScope
+from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.hydronics import NegativeMassFlowError, Water
-from hisim.subcomponents.pipe_water_node import PipeWaterNode
 
 
 @pytest.mark.base

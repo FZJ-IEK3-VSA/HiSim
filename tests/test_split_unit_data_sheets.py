@@ -8,7 +8,7 @@ from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.subcomponents.air_conditioner_rating import TypicalSplitUnits, TypicalValue
+from hisim.components.air_conditioner_rating import TypicalSplitUnits, TypicalValue
 
 pytestmark = pytest.mark.base
 

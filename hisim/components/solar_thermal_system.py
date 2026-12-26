@@ -12,6 +12,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
+from hisim.components.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, collector_operating_point, flat_plate_collector_heat_w_m2
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -19,7 +20,6 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import OperatingTimeAndStartsOutputs, PartLoadCommand, PartLoadControl, PartLoadRunTimeEstimator
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, collector_operating_point, flat_plate_collector_heat_w_m2
 
 __all__ = [
     "FlatPlateCollectorCurve",

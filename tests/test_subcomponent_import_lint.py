@@ -175,6 +175,27 @@ class SubcomponentLayering:
         return [base]
 
     @classmethod
+    def users_of(cls, module: str) -> List[str]:
+        """Return the files under ``hisim/`` outside the package that import a subcomponent module, sorted.
+
+        For example, ``hisim.subcomponents.pumps`` is used by ``hisim/components/generic_boiler.py``, among others.
+
+        Args:
+            module: The dotted name of a module of the package.
+        """
+        package = cls.ROOT / Path(*cls.PACKAGE.split("."))
+        users = []
+        for path in sorted((cls.ROOT / cls.ROOT_PACKAGE).rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if package in path.parents or cls.PACKAGE not in source:
+                continue
+            relative_path = path.relative_to(cls.ROOT)
+            imported = [name for node in ast.walk(ast.parse(source)) for name in cls.imported_modules(node, cls.module_package(relative_path))]
+            if module in imported:
+                users.append(relative_path.as_posix())
+        return users
+
+    @classmethod
     def is_allowed(cls, module: str) -> bool:
         """Return whether a subcomponent may import a module.
 
@@ -278,6 +299,19 @@ class TestSubcomponentsImportOnlyTheirLayer:
         Fails when the scanner refuses an allowed import, so a correct subcomponent module would fail the check.
         """
         assert not SubcomponentLayering.scan(statement + "\n", Path("hisim/subcomponents/example.py"))
+
+
+def test_every_subcomponent_module_has_two_users() -> None:
+    """Catches a part of one device kept among the shared ones, away from the component that uses it."""
+    users = {}
+    for path in SubcomponentLayering.source_files():
+        if path.name not in ("__init__.py", "base.py"):
+            module = SubcomponentLayering.module_name(path.relative_to(SubcomponentLayering.ROOT))
+            users[module] = SubcomponentLayering.users_of(module)
+
+    assert users, "the scan found no subcomponent module"
+    lonely = {module: files for module, files in users.items() if len(files) < 2}
+    assert not lonely, f"Move each of these next to the component that uses it (component_design_principles.md, section C): {lonely}"
 
 
 def test_importing_every_subcomponent_loads_no_layer_above() -> None:

@@ -33,8 +33,7 @@ into the results directory:
   (:mod:`hisim.postprocessing.kpi_computation`).
 * **Costs and emissions** -- CAPEX and OPEX summaries
   (:mod:`hisim.postprocessing.cost_and_emission_computation`).
-* **CSV / Pickle export** -- raw time-series data and housing-database
-  exports (:mod:`hisim.postprocessing.generate_csv_for_housing_database`).
+* **CSV / Pickle export** -- raw time-series data.
 
 Invocation
 ----------

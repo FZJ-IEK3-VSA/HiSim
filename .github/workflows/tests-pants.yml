@@ -7,11 +7,18 @@
 #   the job `repository tests`, which runs plain pytest, uses the test image.
 # - Pushes to `main` run it, pull requests targeting main too, and stacked ones once labeled 'run-ci', like the other
 #   workflows. Every run asks for all targets (`::`). What a change cannot affect comes from `bazel-remote`.
-# - The closing job `all tests ran` fails when a test of the repository was not run or skipped itself. It needs the reports
-#   of all targets, which Pants writes for cached results too.
+# - The 16 jobs `pants test` run everything Pants runs: first the ordinary tests and the weekly golden runs together, then
+#   the full-year golden runs. Separate jobs for the goldens would each wait for a runner and set it up, although most
+#   pull requests take most of the results from the cache in seconds.
+# - The golden runs are one test file each (tests/golden_week/, tests/golden_year/, tags `golden_week` and `golden_year`) that
+#   depends on its golden, its house and the components in it. A run that a change cannot affect comes from the cache. The
+#   ordinary tests fail when a run of golden_config.json has no file there. golden-check.yml runs the same weeks without
+#   Pants on every pull request, golden-year.yml the same years every night on main.
+# - Pants puts a target into a shard by a checksum of its address, so the shards differ in length and one may hold no full year.
+#   Pants then runs nothing and succeeds.
+# - The job `closing checks` fails when a test of the repository was not run or skipped itself, the golden runs included. It
+#   needs the reports of all targets, which Pants writes for cached results too.
 # - Tests that read the repository itself carry the tag `repo_lint` and run with plain pytest in the job `repository tests`.
-# - The full-year and weekly golden runs carry the tags `golden_year` and `golden_week` and have workflows of their own,
-#   golden-year-in-pants.yml and golden-week-in-pants.yml.
 # - Pants keeps the environment of a test beside its cached result, so the key of the pylpg service lies readable in
 #   `bazel-remote`. That is accepted: the key only allows asking for household profiles.
 # - External fork PRs are skipped so untrusted code never runs on the private cluster. They run tests.yml instead.
@@ -48,23 +55,6 @@ env:
   MARKER_EXPR: "not nightly and not verification"
 
 jobs:
-  tailor-check:
-    name: pants tailor --check
-    if: >-
-      github.event_name != 'pull_request' || (
-        github.event.pull_request.head.repo.full_name == github.repository && (
-          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
-          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
-        )
-      )
-    runs-on: [self-hosted, hisim-local]
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check BUILD files are up to date
-        run: |
-          pants --no-pantsd tailor --check hisim:: tests::
-
   pants-test:
     name: pants test (${{ matrix.shard }}/16)
     if: >-
@@ -75,13 +65,23 @@ jobs:
         )
       )
     runs-on: [self-hosted, hisim-local]
-    timeout-minutes: 30
+    # With nothing cached the ordinary tests and the weeks of a shard take up to about 10 minutes and its full years up to
+    # about 45, one after the other. The rest is for a runner that shares its machine with many others.
+    timeout-minutes: 90
+    env:
+      # The same on every runner: it is part of the key a result is stored under.
+      HISIM_CACHE_DIRECTORIES: /var/cache/hisim-pants/hisim-cache-v2
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check BUILD files are up to date
+        if: matrix.shard == 0
+        run: |
+          pants --no-pantsd tailor --check hisim:: tests::
 
       - name: Check Pants & remote cache env
         run: |
@@ -98,19 +98,31 @@ jobs:
           mode: check-key
           has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
 
-      - name: Run Pants tests
+      # --lpg-counts-out names an absolute path, because a test runs in a sandbox. The path is the same on every runner and in
+      # both steps: it is part of a result's key. Each test process writes or extends a file named after its process number.
+      - name: Run the tests and the weekly goldens
         env:
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
           LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
-          # An absolute path, because a test runs in a sandbox. It is the same on every runner: it is part of a result's key.
-          LPG_COUNTS="$GITHUB_WORKSPACE/results/lpg_newly_computed"
-          mkdir -p /var/cache/hisim-pants/hisim-cache-v2
-          export HISIM_CACHE_DIRECTORIES=/var/cache/hisim-pants/hisim-cache-v2
-          SHARD="${{ matrix.shard }}/16"
-          pants --no-pantsd --stats-log --tag=-repo_lint --tag=-golden_year --tag=-golden_week test --shard="$SHARD" --report --report-dir=dist/test-reports :: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
+          mkdir -p "$HISIM_CACHE_DIRECTORIES"
+          pants --no-pantsd --stats-log --tag=-repo_lint --tag=-golden_year \
+            test --shard="${{ matrix.shard }}/16" --report --report-dir=dist/test-reports :: \
+            -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$GITHUB_WORKSPACE/results/lpg_newly_computed"
 
-      # What the closing job all-tests-ran compares with the list of all tests.
+      # Only after the step above succeeded: a change that breaks a test needs no hours of simulation. One run at a time,
+      # because a year at 60 s peaks at about 6 GiB. The marker expression selects the same tests as MARKER_EXPR; it is
+      # written out because it is part of the key, and another wording would compute every year again.
+      - name: Run the full-year goldens
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+          LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
+        run: |
+          pants --no-pantsd --stats-log --process-execution-local-parallelism=1 --tag=golden_year \
+            test --shard="${{ matrix.shard }}/16" --report --report-dir=dist/test-reports :: \
+            -- -m "not nightly and not local_lpg and not verification" $LPG_PYTEST_ARGS --lpg-counts-out "$GITHUB_WORKSPACE/results/lpg_newly_computed"
+
+      # What the closing job compares with the list of all tests.
       - name: Upload the reports of the tests
         if: always()
         uses: actions/upload-artifact@v7
@@ -119,7 +131,7 @@ jobs:
           path: dist/test-reports/
           if-no-files-found: ignore
 
-      # What the closing job lpg-profile-cap adds up.
+      # What the closing job adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job
         if: always()
         uses: ./.github/actions/lpg-households
@@ -178,8 +190,7 @@ jobs:
           LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
           mkdir -p dist/test-reports
-          # The full-year golden runs have a workflow of their own.
-          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR and not golden_year and not golden_week" > dist/test-reports/collected-tests.txt
+          pytest --collect-only -q --disable-warnings -m "$MARKER_EXPR" > dist/test-reports/collected-tests.txt
           tail -n 1 dist/test-reports/collected-tests.txt
           # An assignment of its own, so that a failing script ends the step instead of leaving pytest without file names.
           files="$(python scripts/ci_repository_tests.py)"
@@ -205,33 +216,31 @@ jobs:
         with:
           mode: report
 
-  # Fails when a test of the repository ran in no job or skipped itself without a stated reason; see the script. A failed job
-  # is red itself and may leave a report out, so nothing is compared then.
-  all-tests-ran:
-    name: all tests ran
+  # Two checks over all jobs, in one job so that they take one runner. The second one runs whatever became of the first, and
+  # both of them are skipped only when the tests were.
+  closing-checks:
+    name: closing checks
     needs: [pants-test, repository-tests]
+    if: always() && needs.pants-test.result != 'skipped'
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Fails when a test of the repository ran in no job or skipped itself without a stated reason; see the script. A failed
+      # job is red itself and may leave a report out, so nothing is compared then.
       - name: Download the reports
+        if: needs.pants-test.result == 'success' && needs.repository-tests.result == 'success'
         uses: actions/download-artifact@v8
         with:
           pattern: pants-test-reports-*
           path: test-reports
       - name: Compare what ran with the list of all tests
+        if: needs.pants-test.result == 'success' && needs.repository-tests.result == 'success'
         run: python3 scripts/ci_all_tests_ran.py --collected test-reports/pants-test-reports-repository-tests/collected-tests.txt --reports test-reports
-
-  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
-  # 5 households anew for all jobs together, or when a household was computed on a runner.
-  lpg-profile-cap:
-    name: lpg-profile-cap
-    needs: [pants-test, repository-tests]
-    if: always() && needs.pants-test.result != 'skipped'
-    runs-on: [self-hosted, hisim-local]
-    steps:
-      - uses: actions/checkout@v7
+      # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+      # 5 households anew for all jobs together, or when a household was computed on a runner.
       - name: Add up the LoadProfileGenerator households computed for this run
+        if: always()
         uses: ./.github/actions/lpg-households
         with:
           mode: cap

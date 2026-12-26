@@ -13,8 +13,9 @@ description: >
      run that needs another one fails and names the missing key. In every other run a missing secret is a fault of the
      repository's settings, and the job fails at once.
   2. mode upload-counts, after the work, with if: always(): uploads which households were computed for the job.
-  3. mode cap, in the closing job lpg-profile-cap (needs every job that uploads counts, if: always()): adds the counts up
-     and fails above the cap, or when a household was computed on a runner (scripts/ci_lpg_profile_cap.py).
+  3. mode cap, in the closing job (lpg-profile-cap, in tests (pants) closing checks; needs every job that uploads counts,
+     if: always()): adds the counts up and fails above the cap, or when a household was computed on a runner
+     (scripts/ci_lpg_profile_cap.py).
 
   THE KEY never reaches this action, only the answer to whether there is one. The step that runs the simulations gets it in
   its own env, and no other step does. No workflow may use it with pull_request_target, which would hand it to a fork's

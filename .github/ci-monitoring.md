@@ -85,8 +85,8 @@ main, start the failed workflow there by hand; the check passes on the next push
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
-request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
-request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
+request. Now no job waits for the full years to start: on a pull request each of the 16 jobs of
+`tests-pants.yml` runs its share of them after its other tests, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
 four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use

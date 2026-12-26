@@ -3,8 +3,8 @@
 
 A change that alters many calcspecs makes the backend's workers compute every household of the test suite anew. The cap is an
 alarm for the review of such a change. It prevents no computation: when it fails, the service has computed the households, so a
-repeated run passes. The closing job ``lpg-profile-cap`` of every workflow that runs simulations calls this script on what the
-jobs uploaded::
+repeated run passes. The closing job of every workflow that runs simulations, ``lpg-profile-cap`` or, in ``tests (pants)``, ``closing checks``,
+calls this script on what the jobs uploaded::
 
     python3 scripts/ci_lpg_profile_cap.py --counts counts --cap 5
 

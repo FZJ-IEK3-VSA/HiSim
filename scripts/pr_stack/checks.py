@@ -14,7 +14,7 @@ CI_WORKFLOWS = ("quality", "golden-check")
 TESTS_WORKFLOW = "tests (pants)"
 #: The workflows that run the tests in Pants, with their files. They must have succeeded before a merge as well. Many stacked
 #: pull requests were tested before these existed, so they can also be started by themselves.
-PANTS_WORKFLOWS = {TESTS_WORKFLOW: "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
+PANTS_WORKFLOWS = {TESTS_WORKFLOW: "tests-pants.yml"}
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(

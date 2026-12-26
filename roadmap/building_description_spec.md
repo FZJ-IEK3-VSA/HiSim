@@ -101,6 +101,9 @@ catalogue's two areas should agree is examined apart from this spec. Consequence
 `window.area_in_m2` (transmission) and `solar_windows` (solar gains) are two independent statements for both
 specifications.
 
+*Amendment (Noah Pflugradt, 2026-12-26):* the two still need not add up, but an explicit description that clearly
+contradicts itself is refused at once (R9). The margins are wide enough for every TABULA row.
+
 **D13 — The new refusals apply to TABULA codes too** (owner, 2026-12-02). A TABULA code that R7 (D7) or the ranges of
 §4.2 refuse is refused like a written description, although it has numbers in the golden today. Such a code computed a
 silently wrong network or could not build a `Building` at all; an exemption for TABULA buildings would keep a known
@@ -283,7 +286,9 @@ In `__post_init__` of each class, refusing with the field name and the value:
 - The ranges of §4.2. `azimuth_angle_in_degrees` is `null` exactly when the tilt is 0.
 - The same validation runs on what the TABULA building derivation returns for a TABULA row, so a row outside the ranges
   is refused like a written description; the sweep of PR 1 reports every such code (§7, D13).
-- No cross-field rule ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12).
+- No rule of the class ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12); the configuration of an explicit
+  building refuses a clear contradiction (R9).
+- Every number is stored as a `float`, so that a record says 1.0 also where the code or a caller gave the integer 1.
 - `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (owner, 2026-12-21). The model
   sends the share A_m / A_tot of the internal and solar gains to the thermal mass and the share
   1 − A_m / A_tot − (share lost through the windows) to the internal surfaces; with A_m above A_tot the second
@@ -403,6 +408,13 @@ Every rule names the field and the offending value and, where a closed set exist
 - **R8** RenoVisor's `layers.py` already refuses to rebuild a building from a configuration without a `building_code`
   (`SimulatedEnvelope.information`); unchanged, and the translator's configuration always names one. The realized record
   names none (D15), so its reader takes the areas from the description (§4.8).
+- **R9** an explicit description that contradicts itself (`BuildingDescription.refuse_contradictions`, called in
+  `__post_init__` of the configuration): the window element has an area and `solar_windows` is empty; the solar windows
+  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the air
+  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2853 TABULA rows a building
+  can be derived from pass, since a record states them as descriptions: their solar windows reach 2.0 times the window
+  element (108 Swedish rows), their rooms are 2.5 m high, and the 132 rows without an orientation of the windows state
+  five solar windows of 0 m². A `description` that is no `BuildingDescription` is refused by its type.
 
 ### 4.7 Consumers at the edges
 
@@ -435,7 +447,10 @@ The realized record states the building of every run as a description (D15):
   parameters come from the same description and equal those of the first run; the `tabula_ref_*` KPI is not written.
 - RenoVisor's `result.py` reads the realized record for the element areas of its payload (`ElementAreas.resolve` and
   `SimulatedEnvelope` in `layers.py`), today from the flat area fields or by rebuilding the building from the code. With
-  this spec it reads `description.<element>.area_in_m2`, `facade` being `wall`. The translator and the economic context
+  this spec it reads `description.<element>.area_in_m2`, `facade` being `wall`. An area
+  the request states keeps the request as its origin. The length of the outer walls, which sizes the basement measures,
+  comes from the translator's configuration, and for a building without a code from the description and the request's
+  number of storeys. The translator and the economic context
   hold the translator's own configuration, which names the code, and are untouched.
 - The files recorded from the Python setups name the preset or the constructor a configuration was built from, not a
   realized configuration, and keep the code.

@@ -41,8 +41,8 @@ It applies to people and agents alike.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
      get no CI.
 
-   `follow --wait` looks at the labels every 30 seconds and for room in the CI every minute; writing the page or testing a merge delays a look by some minutes. A failed CI, a conflict or a run that
-   did not start or was cancelled twice is printed with `needs_a_person`; an agent that watches the output is woken by it. It looks only while
+   `follow --wait` looks at the labels every 30 seconds and for room in the CI every minute; writing the page or testing a merge delays a look by some minutes. A failed CI, a conflict, a run that
+   did not start or was cancelled twice, and a finished report of the panel are printed with `needs_a_person`; an agent that watches the output is woken by it. It looks only while
    there is room for another CI run, so a failure may be named some minutes late. After each merge it prepares the next pull request, and before the push
    it runs the test files both sides changed.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes

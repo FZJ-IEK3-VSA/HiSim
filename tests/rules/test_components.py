@@ -15,9 +15,11 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentKinds, MeterComponent, PhysicsComponent
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import (
@@ -41,10 +43,8 @@ from hisim.setup_rules.components import (
     UnitAgrees,
     UnpriceableComponentError,
 )
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
@@ -355,9 +355,9 @@ class TestEvaluationOrder:
         from hisim import evaluation_order
 
         monkeypatch.setattr(
-            evaluation_order,
-            "EVALUATION_ORDER_OF_KINDS",
-            tuple(kind for kind in evaluation_order.EVALUATION_ORDER_OF_KINDS if kind is not PhysicsComponent),
+            evaluation_order.EvaluationOrder,
+            "KINDS",
+            tuple(kind for kind in evaluation_order.EvaluationOrder.KINDS if kind is not PhysicsComponent),
         )
 
         faults = KindInEvaluationOrder().check(Rig.built([Rig.device("P"), DataSourceProbe(Rig.PARAMETERS, "D", [])]))

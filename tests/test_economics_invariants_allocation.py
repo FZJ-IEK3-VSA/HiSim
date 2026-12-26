@@ -12,10 +12,10 @@ from typing import Tuple
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import AllocationContext, DE2024Ruleset, assert_zero_sum
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

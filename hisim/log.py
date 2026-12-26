@@ -55,15 +55,21 @@ class Logger:
     #: How the time in front of a message is written, for ``strftime``.
     TIME_FORMAT: ClassVar[str] = "%Y-%m-%d %H:%M:%S"
 
+    #: The directory of the log files; ``None`` until :meth:`setup` names it.
+    logging_path: str | None
+    #: Messages of a higher :class:`LogPrio` number are dropped.
+    logging_level: int
+    #: True until :meth:`setup` has written the buffers.
+    before_result_dir_created: bool
+    #: The messages waiting for :meth:`setup`.
+    log_buffer: str
+    #: The messages of the profile file waiting for :meth:`setup`.
+    profile_buffer: str
+
     #: The running calculation's logger, bound by :func:`scoped_logger`.
     _active: ClassVar[contextvars.ContextVar[Logger | None]] = contextvars.ContextVar("hisim_active_logger", default=None)
     #: The logger of the process outside every calculation, created when it is first asked for.
     _ambient: ClassVar[Logger | None] = None
-
-    @classmethod
-    def current(cls) -> Logger:
-        """Return the running calculation's logger, or the one outside every calculation."""
-        return cls._active.get() or cls.ambient()
 
     @classmethod
     def ambient(cls) -> Logger:
@@ -74,11 +80,7 @@ class Logger:
 
     def __init__(self) -> None:
         """Create a logger with the default level, no directory and empty buffers."""
-        self.logging_path: str | None = None
-        self.logging_level: int = LOGGING_DEFAULT_LEVEL
-        self.before_result_dir_created: bool = True
-        self.log_buffer: str = ""
-        self.profile_buffer: str = ""
+        self.reset()
 
     def setup(self, logging_path: str) -> None:
         """Create actual logging path and files and move the buffered logs there.
@@ -153,11 +155,11 @@ class Logger:
 
 def current_logger() -> Logger:
     """Return the running calculation's logger, or the one outside every calculation."""
-    return Logger.current()
+    return Logger._active.get() or Logger.ambient()
 
 
 @contextlib.contextmanager
-def scoped_logger(logging_level: int | None = None, *, inherit_ambient: bool = False) -> Iterator[Logger]:
+def scoped_logger(*, inherit_ambient: bool = False) -> Iterator[Logger]:
     """Bind a new logger for the ``with`` block and give the previous one back at its end.
 
     Example: a calculation takes over what was logged while its parameters were read, so the lines stand in its log file.
@@ -166,7 +168,6 @@ def scoped_logger(logging_level: int | None = None, *, inherit_ambient: bool = F
     otherwise its lines go to the logger outside, and from there into the log of the next calculation.
 
     Args:
-        logging_level: The new logger's level; the default level when omitted.
         inherit_ambient: Take over the level and the waiting messages of the logger outside every calculation. The logger
             outside starts anew then, with the default level. One that writes into a directory was used by an earlier run:
             nothing is taken over from it, and it lets go of that directory.
@@ -182,8 +183,6 @@ def scoped_logger(logging_level: int | None = None, *, inherit_ambient: bool = F
         fresh.profile_buffer = outside.profile_buffer
     if inherit_ambient:
         outside.reset()
-    if logging_level is not None:
-        fresh.logging_level = logging_level
     token = Logger._active.set(fresh)
     try:
         yield fresh

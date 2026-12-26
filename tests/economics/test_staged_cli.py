@@ -18,6 +18,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 import pytest
 
 from hisim.calculation_progress import ProgressLine
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.__main__ import main
 from hisim.economics.calculators.energy import StatedPrices
 from hisim.economics.database import CostDatabase
@@ -25,7 +26,6 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
-from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult

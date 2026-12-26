@@ -137,7 +137,7 @@ class ThermalMassBalanceRun:
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()
         thermal_capacity_in_joule_per_kelvin = (
-            building.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            building.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
         )
 
         steps: List[ThermalMassStep] = []

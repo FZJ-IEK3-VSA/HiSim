@@ -15,7 +15,14 @@ from typing import Callable, Final, List, Mapping, Optional, Sequence, Tuple
 import pandas as pd
 
 from hisim import log
-from hisim.postprocessing.overview_charts import calendar_heatmap, duration_duck, hp_operating_map, monthly_ridgeline, sync_carpets
+from hisim.postprocessing.overview_charts import (
+    butterfly_spf,
+    calendar_heatmap,
+    duration_duck,
+    hp_operating_map,
+    monthly_ridgeline,
+    sync_carpets,
+)
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
     DEFAULT_FORMATS,
@@ -46,6 +53,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(duration_duck.CHART_ID, duration_duck.CHART_STEM, duration_duck.render_duration_duck),
     ChartSpec(monthly_ridgeline.CHART_ID, monthly_ridgeline.CHART_STEM, monthly_ridgeline.render_monthly_ridgeline),
     ChartSpec(calendar_heatmap.CHART_ID, calendar_heatmap.CHART_STEM, calendar_heatmap.render_calendar_heatmap),
+    ChartSpec(butterfly_spf.CHART_ID, butterfly_spf.CHART_STEM, butterfly_spf.render_butterfly_spf),
 )
 
 

@@ -33,8 +33,8 @@ component whose class inherits none or more than one.
 - No L2 signal reaches a physics component, except the listed exception of bead hisim-building-band-exception-b896: the
   `Building` reads two L2 signals, the `RoomThermostat`'s band and the `HeatingCurveController`'s `HeatingSeason`. Both
   serve its theoretical demand (which drives `HeatDistribution`'s delivery until PR 3 of hisim-component-physics-4g9.37;
-  the season decides whether it heats or cools) and its window-opening rule (the cooling set point, outside the heating
-  season); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: after PR 3
+  the season decides whether it heats or cools) and its window-opening rule (the band; the season, outside which the windows
+  stay shut beside a cooling device); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: after PR 3
   the L1 valve controller decides on the season whether to heat, the KPIs read the thermostat's and the curve's
   published columns (B11), and the window rule, which still reads both inside the building, needs another place.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A

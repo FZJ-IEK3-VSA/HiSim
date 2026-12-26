@@ -6,6 +6,7 @@ python_tests(
     name="tests",
     dependencies=[":fixtures"],
     overrides={
+        "test_every_grant_limit.py": {"dependencies": [":fixtures", "hisim/subsidy_catalog:data"]},
         "test_port_energies.py": {"dependencies": [":fixtures", "hisim/economics:economics"]},
     },
 )

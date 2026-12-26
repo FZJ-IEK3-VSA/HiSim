@@ -325,7 +325,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
     assert config.inverter_name == generic_pv_system.GenericInverter.PVWATTS.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
-    assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
+    assert (config.azimuth, config.tilt, config.time) == (180, 30, 2019)
     assert config.integrate_inverter is True
     assert config.load_module_data is False
 

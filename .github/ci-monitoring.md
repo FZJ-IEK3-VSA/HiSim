@@ -25,8 +25,8 @@ predates this monitoring.
 
 Pull requests whose changes are metadata-only (for example root or roadmap Markdown, `.github/*.md`,
 or beads) still register about ten lightweight path-gate and summary jobs, which report green, but
-run zero simulation, test, or linter jobs. `docs/**` still runs the Sphinx docs build, and
-`system_docs/**` still runs the pytest matrix because tests read those documents. `scripts/ci_changes.py` is the single source of that path decision;
+run no simulation and no linter. `docs/**` still runs the Sphinx docs build. `scripts/ci_changes.py` is the single
+source of that path decision. Only `tests (pants)` runs on every pull request and takes from its cache what the change cannot affect;
 the workflow-level path triggers stay unfiltered so branch-protection checks never stall in `Expected`.
 
 The billing endpoint (`/actions/runs/{id}/timing`) is deliberately not consulted. This

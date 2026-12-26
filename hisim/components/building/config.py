@@ -67,8 +67,8 @@ class BuildingConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.building.Building"
 
-    #: How far above the heating set temperature the occupants stop airing in the heating season, in K. Assumed. At the
-    #: set temperature itself the heating would replace what the windows let out.
+    #: How far above the highest heating set temperature of the season the occupants stop airing in the heating season, in K.
+    #: Assumed. At the set temperature itself the heating would replace what the windows let out.
     AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar

@@ -5,6 +5,7 @@ the configuration refuses, what the energy-system reader accepts and refuses ins
 realized record states for a TABULA building, and which KPIs an explicit building writes.
 """
 
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict
@@ -18,7 +19,7 @@ from hisim.components.building.description import BuildingDescription, ElementDe
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.energy_system.record import ConfigBlockWriter
 
 REPOSITORY = Path(__file__).resolve().parent.parent
@@ -82,15 +83,15 @@ def _hand_written() -> BuildingDescription:
     )
 
 
-def _build_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Any:
-    """Build the minimal mockup with its building entry replaced, from a copy in ``tmp_path``.
+def _mockup_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Path:
+    """Write a copy of the minimal mockup with its building entry replaced.
 
     Args:
-        tmp_path: The test's directory, which takes the copy and the results.
+        tmp_path: The directory that takes the copy.
         building_entry: Keys that replace ``preset`` in the building's entry, e.g. ``config`` or ``constructor``.
 
     Returns:
-        The built energy system.
+        The path of the copy.
     """
     document = yaml.safe_load(MOCKUP.read_text(encoding="utf-8"))
     entry = document["components"]["building"]
@@ -99,6 +100,12 @@ def _build_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Any:
     tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "explicit.energy_system.yaml"
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def _build_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Any:
+    """Build the minimal mockup with its building entry replaced (:func:`_mockup_with_building`), its results below ``tmp_path``."""
+    path = _mockup_with_building(tmp_path, building_entry)
     parameters = SimulationParametersReader.read(PARAMETERS)
     parameters.result_directory = str(tmp_path / "results")
     return build_energy_system(path, parameters, simulation_parameters_path=PARAMETERS)
@@ -335,6 +342,25 @@ class TestTheRecordView:
         assert all(getattr(view, name) is None for name in ("building_code", "building_heat_capacity_class", *BuildingConfig.TABULA_OVERRIDE_FIELDS))
         assert config.building_code == CODE
 
+    def test_no_override_of_the_row_stays_beside_the_description(self) -> None:
+        """Fails if the record keeps an override: every one is set here, the floor area or, in its place, the base area.
+
+        The description must already hold what the overrides did, so the view computes the same model parameters.
+        """
+        overrides = {name: float(value) for value, name in enumerate(BuildingConfig.TABULA_OVERRIDE_FIELDS, start=1)}
+        overrides.update({name: 0.2 for name in overrides if "u_value" in name})
+        overrides.update({"absolute_conditioned_floor_area_in_m2": 150.0, "total_base_area_in_m2": 80.0, "facade_area_in_m2": 160.0})
+        for the_other_area in ("absolute_conditioned_floor_area_in_m2", "total_base_area_in_m2"):
+            config = replace(_tabula(), **{**overrides, the_other_area: None})
+
+            view = config.record_view()
+
+            assert [name for name in BuildingConfig.TABULA_OVERRIDE_FIELDS if getattr(view, name) is not None] == []
+            assert (view.building_code, view.building_heat_capacity_class) == (None, None)
+            assert (
+                BuildingModelParameters(view).max_thermal_building_demand_in_watt == BuildingModelParameters(config).max_thermal_building_demand_in_watt
+            )
+
     def test_an_explicit_building_and_any_other_configuration_are_stated_as_they_are(self) -> None:
         """The default of ``ConfigBase`` is the configuration itself."""
         explicit = _explicit(_hand_written())
@@ -347,3 +373,33 @@ def test_describe_names_both_constructors() -> None:
     """``hisim energy-system describe`` of the Building offers the TABULA and the explicit constructor."""
     names = {constructor.name for constructor in describe_config(BuildingConfig).constructors}
     assert {"for_tabula_code", "for_description"} <= names
+
+
+def _digests_of_the_tables(directory: Path) -> Dict[str, str]:
+    """The hash of every result table of a run, by file name."""
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(directory.glob("*.csv"))}
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "building_entry",
+    [
+        {"config": {"description": _hand_written().to_dict(), "technical_room_location": "HEATED_ZONE"}},  # type: ignore[attr-defined]
+        {
+            "constructor": {"for_tabula_code": {"building_code": CODE, "absolute_conditioned_floor_area_in_m2": 150.0}},
+            "config": {"facade_u_value_in_watt_per_m2_per_kelvin": 0.8, "window_area_in_m2": 20.0},
+        },
+    ],
+    ids=["stated_building", "tabula_building_with_overrides"],
+)
+def test_one_simulated_day_and_its_record_run_again_give_the_same_tables(tmp_path: Path, building_entry: Dict[str, Any]) -> None:
+    """A stated building runs, and the record of either kind, which states a description, reproduces its run to the last digit."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    run_energy_system(_mockup_with_building(tmp_path, building_entry), PARAMETERS, result_directory=str(first))
+    record = first / "realized.energy_system.yaml"
+    building = yaml.safe_load(record.read_text(encoding="utf-8"))["components"]["building"]["config"]
+    run_energy_system(record, PARAMETERS, result_directory=str(second), rerun=True)
+
+    tables = _digests_of_the_tables(first)
+    assert building["building_code"] is None and building["description"]["window"]["area_in_m2"] == 20.0
+    assert len(tables) >= 60 and _digests_of_the_tables(second) == tables

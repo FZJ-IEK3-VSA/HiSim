@@ -660,7 +660,7 @@ def test_a_run_gives_up_on_the_lpg_service_before_anything_stops_the_run(monkeyp
         waits.append(PylpgServiceSource.DEADLINE_IN_SECONDS)
         raise RuntimeError("no simulation")
 
-    monkeypatch.setattr("hisim.hisim_main.main", note_the_wait)
+    monkeypatch.setattr(f"{run_one.__module__}.run_energy_system_file", note_the_wait)
     usual = PylpgServiceSource.DEADLINE_IN_SECONDS
     config = with_lpg_source(load_config(REAL_CONFIG), LpgSourceKind.PYLPG_SERVICE.name)
     gas = next(setup for setup in config.setups if setup.id == "household_gas_building_sizer")

@@ -209,6 +209,15 @@ def test_the_unit_heats_only_inside_the_heating_season_and_cools_only_outside_it
 
 @pytest.mark.base
 @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_the_first_step_of_a_run_decides_before_anything_is_learned(seconds_per_timestep: int) -> None:
+    """A room 2 K too warm is cooled from the first pass on, with the first guess of the room's reaction."""
+    controller = Decision.controller(seconds_per_timestep).component
+    assert isinstance(controller, AirConditionerController)
+    assert Decision.signal(Decision.inputs(26.0, False), controller.initial_state(), seconds_per_timestep) < 0.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
 @pytest.mark.parametrize(("mode", "is_heating_season"), [(Mode.COOLING, True), (Mode.HEATING, False)])
 def test_a_change_of_season_stops_the_unit_at_once(mode: Mode, is_heating_season: bool, seconds_per_timestep: int) -> None:
     """A unit that started one step ago stops, although the overlapping band, heating to 22 and cooling to 20 °C, would keep it on.
@@ -226,7 +235,7 @@ def test_a_change_of_season_stops_the_unit_at_once(mode: Mode, is_heating_season
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("set_temperature_in_celsius", "hysteresis_in_kelvin"), [(23.0, 1.0), (25.0, 1.5)])
+@pytest.mark.parametrize(("set_temperature_in_celsius", "hysteresis_in_kelvin"), [(23.0, 1.0), (25.0, 0.5)])
 def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
     set_temperature_in_celsius: float, hysteresis_in_kelvin: float
 ) -> None:
@@ -314,13 +323,16 @@ def test_a_forced_pass_repeats_the_last_free_decision_and_the_step_keeps_it() ->
     controller = step.component
     assert isinstance(controller, AirConditionerController)
     stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([controller, *step.sources.values()]))
+    learned = controller.initial_state().room
     for air_in_celsius, force_convergence in ((25.0, False), (20.0, True)):
         for name, value in Decision.inputs(air_in_celsius, False).items():
             stsv.values[step.sources[name].global_index] = value
         controller.i_simulate(0, stsv, force_convergence)
+        if not force_convergence:
+            learned = controller.state_of_last_free_pass.room
         assert stsv.values[controller.operation_modulating_signal_channel.global_index] == -0.4
     controller.i_save_state()
-    assert controller.state_at_step_start[:4] == (Mode.COOLING, 0.4, 1.0, 60.0)
+    assert controller.state_at_step_start == state_of(Mode.COOLING, 0.4, 1.0, 60.0)._replace(room=learned)
 
 
 @pytest.mark.base
@@ -338,6 +350,7 @@ def test_the_signal_carries_the_direction(mode: Mode, expected: float) -> None:
     [
         ("hysteresis_in_kelvin", 0.0),
         ("hysteresis_in_kelvin", float("nan")),
+        ("hysteresis_in_kelvin", 1.01),  # beside open windows a heating unit would never stop
         ("ramp_time_to_full_power_at_one_kelvin_s", 0.0),
         ("ramp_time_to_full_power_at_one_kelvin_s", -1800.0),
         ("ramp_time_to_full_power_at_one_kelvin_s", float("inf")),
@@ -371,13 +384,13 @@ class Learning:
 @pytest.mark.parametrize(
     ("passes", "expected_in_kelvin_per_watt"),
     [
-        ([(23.0, 0.0)], 0.001),  # the first pass reads the step before
-        ([(23.0, 0.0), (26.0, 0.0)], 0.001),  # one pair of this step says nothing yet
         ([(23.0, 0.0), (26.0, 0.0), (25.2, -1000.0)], 0.0008),  # cooling
         ([(23.0, 0.0), (18.0, 0.0), (19.0, 2000.0)], 0.0005),  # heating
         ([(23.0, 0.0), (26.0, -1000.0), (26.8, 0.0)], 0.0008),  # a unit that stops teaches as much
         ([(23.0, 0.0), (26.0, 0.0), (25.9, -40.0)], 0.001),  # too small a difference
         ([(23.0, 0.0), (26.0, 0.0), (26.1, -1000.0)], 0.001),  # something else warmed the room
+        ([(20.0, 0.0), (21.0, 0.0), (21.000000000000004, 1000.0)], 1e-9),  # open windows hold the air, but for its last digit
+        ([(20.0, 0.0), (21.0, 0.0), (20.999999999999996, 1000.0)], 1e-9),  # and so when that digit falls
         ([(23.0, 0.0), (26.0, 0.0), (25.2, -1000.0), (24.6, -1500.0)], 0.0012),  # the last two passes count
     ],
 )
@@ -473,7 +486,7 @@ class SolvedStep:
         stsv.values[:] = [first_guess] * len(stsv.values)
         for name, source in self.sources.items():
             stsv.values[source.global_index] = self.held_values[name]
-        # The first pass reads the air and the heat of the step before, and these two the controller compares with each other.
+        # The first pass reads the air and the heat of the step before, so the two have to belong together.
         state = self.controller.state_at_step_start
         greatest_power_in_watt = self.heating_power_in_watt if state.mode == Mode.HEATING else 2000.0
         stsv.values[self.unit.thermal_power_generation_channel.global_index] = (

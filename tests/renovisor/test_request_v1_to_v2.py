@@ -63,7 +63,7 @@ class TestTheMockupUnderBothSchemaVersions:
     ARRAY: ClassVar[str] = "pv-azimuth_180_tilt_30-PVSystem"
 
     #: Per file, the fields whose value differs, by component: the v1 translator's value and today's. The array's 12030 W
-    #: are what v1's share of the roof came to on this house; the array's station is a label no computation reads.
+    #: are what v1's share of the roof came to on this house.
     DIFFERENCES: ClassVar[Mapping[str, Mapping[str, Mapping[str, Tuple[Any, Any]]]]] = MappingProxyType(
         {
             "package.energy_system.yaml": {
@@ -77,7 +77,7 @@ class TestTheMockupUnderBothSchemaVersions:
                 "HeatingCurveController": {"heat_distribution_system_type": EMITTER, "emitter_design_load_in_watt": RATING, **DESIGN_POINT},
                 "MoreAdvancedHeatPumpHPLibControllerSH": {"heat_distribution_system_type": EMITTER},
                 "MoreAdvancedHeatPumpHPLib": {"flow_temperature_in_celsius": (52.0, 45.0)},
-                "PVSystem": {"power_in_watt": (12029.54, 12030.0), "share_of_maximum_pv_potential": (0.6, 1.0), "location": ("IE", "AACHEN")},
+                "PVSystem": {"power_in_watt": (12029.54, 12030.0), "share_of_maximum_pv_potential": (0.6, 1.0)},
             },
             "baseline.energy_system.yaml": {},
         }

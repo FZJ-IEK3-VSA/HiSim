@@ -4183,9 +4183,6 @@
                   "time": {
                     "type": "integer"
                   },
-                  "location": {
-                    "type": "string"
-                  },
                   "module_name": {
                     "type": "string"
                   },
@@ -4228,9 +4225,6 @@
                   },
                   "load_module_data": {
                     "type": "boolean"
-                  },
-                  "source_weight": {
-                    "type": "integer"
                   },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [

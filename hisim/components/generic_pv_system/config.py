@@ -146,7 +146,6 @@ class PVSystemConfig(ConfigBase):
     component_id: ComponentID
     #: The year the array is simulated in.
     time: int = 2019
-    location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
     #: The generic PVWatts inverter of the whole array, or the database row of a microinverter, one per
@@ -176,7 +175,6 @@ class PVSystemConfig(ConfigBase):
     #: the default module does not. State 0 for an array whose losses are known and counted elsewhere.
     system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT, "minimum": 0.0})
     load_module_data: bool = False
-    source_weight: int = 0
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the array up in the device database instead.
     device_co2_footprint_in_kg: Optional[float] = None

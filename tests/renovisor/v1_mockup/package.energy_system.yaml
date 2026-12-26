@@ -55,7 +55,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
     config:
-      location: IE
       azimuth: 180.0
       tilt: 30.0
       share_of_maximum_pv_potential: 0.6

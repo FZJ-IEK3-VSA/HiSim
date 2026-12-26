@@ -83,9 +83,6 @@ class PVSystem(cp.PhysicsComponent):
     ----------
     time : int, optional
         Simulation timeline. The default is 2019.
-    location : str, optional
-        Object Location with temperature and solar data.
-        The default is "Aachen".
     power : float, optional
         Power in kWp to be provided by the PV System.
         The default is 10E3.
@@ -105,9 +102,6 @@ class PVSystem(cp.PhysicsComponent):
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
         Panel tilt from horizontal. The default is 90°.
-    source_weight : int, optional
-        Weight of component, relevant if there is more than one PV System,
-        defines hierachy in control. The default is 1.
     name : str, optional
         Name of pv panel within simulation. The default is 'PVSystem'
 

@@ -38,7 +38,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
     config:
-      location: AACHEN                                      # as the twin writes it; documentation only (G11)
       azimuth: {$param: azimuth_in_degree}
       tilt: {$param: tilt_in_degree}
       power_in_watt: {$param: power_in_watt}

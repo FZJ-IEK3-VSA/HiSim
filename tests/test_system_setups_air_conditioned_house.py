@@ -1,15 +1,13 @@
 """Test for the air_conditioned_house energy system.
 
-This module checks that the weather and PV components agree on their location and runs
-the system for one day with the KPI and cost post-processing switched on, verifying that
-a complete KPI collection comes out the other side.
+It runs the system for one day with the KPI and cost post-processing switched on and
+checks that a complete KPI collection comes out.
 """
 
 import json
 from pathlib import Path
 import pytest
 from hisim.calculation_scope import CalculationScope
-from hisim.energy_system import load_energy_system
 from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
@@ -39,22 +37,6 @@ class ExpectedKpis:
         "Self-sufficiency rate according to solar htw berlin",
         "Self-consumption rate according to solar htw berlin",
     )
-
-
-@pytest.mark.base
-def test_weather_and_pv_share_the_same_location() -> None:
-    """Catches the weather station and PV system drifting onto different locations.
-
-    Both components must point at Seville so the PV irradiance geometry matches
-    the weather data read by the simulation.
-    """
-    model = load_energy_system(ENERGY_SYSTEM_YAML)
-    weather_config = model.components["Weather"].config
-    pv_config = model.components["PVSystem"].config
-    assert weather_config is not None
-    assert pv_config is not None
-    assert weather_config["location"] == "Seville"
-    assert pv_config["location"] == weather_config["location"]
 
 
 @pytest.mark.system_setups

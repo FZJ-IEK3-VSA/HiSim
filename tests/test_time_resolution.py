@@ -710,7 +710,6 @@ def run_cluster_house(
 
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
-    my_photovoltaic_system_config.location = weather_location
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
             roof_area_in_m2=my_building_information.roof_area_in_m2,

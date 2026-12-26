@@ -29,7 +29,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2021
-      location: Seville
       module_name: Hanwha HSL60P6-PA-4-250T [2013]
       integrate_inverter: true
       inverter_name: ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_
@@ -40,7 +39,6 @@ components:
       share_of_maximum_pv_potential: 1.0
       system_loss_in_percent: 14.0
       load_module_data: false
-      source_weight: -1
       device_co2_footprint_in_kg: 522.8
       investment_costs_in_euro: 2143.24
       lifetime_in_years: 25.0

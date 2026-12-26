@@ -505,11 +505,10 @@ class PvSeriesInputs:
     any machine.
 
     What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
-    share of the rooftop potential (the series is a ratio, and the component multiplies), the source
-    weight, the location label, the ``time`` field, every cost, CO2, lifetime and subsidy
-    field, the component identity -- and ``weather_identity``, whose whole purpose was to get the
-    weather into the old configuration-JSON key and which :attr:`weather_artifact_key` now does
-    properly.
+    share of the rooftop potential (the series is a ratio, and the component multiplies), the ``time``
+    field, every cost, CO2, lifetime and subsidy field, the component identity -- and
+    ``weather_identity``, whose whole purpose was to get the weather into the old configuration-JSON key
+    and which :attr:`weather_artifact_key` now does properly.
 
     The simulated year and the timestep length are not fields either: they reach this key through
     :attr:`weather_artifact_key`, which covers both, and what remains of the simulated span is

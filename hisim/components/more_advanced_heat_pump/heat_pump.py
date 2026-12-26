@@ -23,8 +23,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import hydronics, log
-
-# Import modules from HiSim
 from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit

@@ -17,7 +17,6 @@ from typing import ClassVar, List, NamedTuple, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
 from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, OpexCostDataClass, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance

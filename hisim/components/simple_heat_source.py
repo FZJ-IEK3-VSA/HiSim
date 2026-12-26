@@ -1,7 +1,6 @@
 """ Generic Heat Source. """
 
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 import math
 import warnings
 from dataclasses import dataclass
@@ -12,7 +11,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 from pygfunction.media import Fluid
 
-# Import modules from HiSim
 from hisim import component as cp, loadtypes as lt
 from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, OpexCostDataClass
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset

@@ -11,7 +11,6 @@ from dataclasses_json import dataclass_json
 from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, TransportationDeviceSets, TravelRouteSets
 from pylpg.lpgpythonbindings import JsonReference
 
-# Owned
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.component import OpexCostDataClass
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig

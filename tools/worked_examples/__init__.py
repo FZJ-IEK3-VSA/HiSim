@@ -11,8 +11,8 @@ hand-edited. Run this tool after every workbook change::
     python tools/convert_worked_examples.py --list-unreviewed
 
 **This package must not import `hisim`.** Its dependencies are deliberately limited to `openpyxl`
-and `PyYAML`, because the drift check runs in a bare CI job that installs nothing else
-(`.github/workflows/worked-examples.yml`); the examples themselves are checked against the engine
+and `PyYAML`, because the drift check runs in a CI job that does not install HiSim
+(`.github/workflows/quality.yml`); the examples themselves are checked against the engine
 by the normal test suite, not by this tool. The dependency between the two runs one way only:
 `tests/test_worked_examples.py` imports the fingerprint protocol and the workbook-discovery
 predicate from here, so each has a single owner, and nothing here imports anything from `tests/`.

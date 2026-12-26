@@ -124,7 +124,7 @@ def test_metrics_and_evaluation_on_synthetic_heat_pump_house() -> None:
         "states": {
             "PV": {"ElectricityOutput": {"role": "electric_output_power", "performance_ratio": 0.60}},
             "Battery": {"StateOfCharge": {"role": "state_of_charge", "equivalent_full_cycles": 400.0}},
-            "Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 3.0}},
+            "Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 2.1, "maximum_occupants": 3.0}},
         }
     }
     full_year_inputs = replace(base, run_hours=8760.0, seconds_per_timestep=900, kpis=KpiFinder(SankeySystems.kpi_document(kpis)), statistics=stats)
@@ -137,6 +137,11 @@ def test_metrics_and_evaluation_on_synthetic_heat_pump_house() -> None:
     assert by_metric[("Battery", "battery_round_trip_percent")].status == "ok"
     assert by_metric[("Battery", "equivalent_full_cycles_per_a")].status == "above"
     assert by_metric[("Building", "underheating_degree_hours")].status == "above"
+    solar = SankeySystems.heat_pump_with_defrost_and_solar_thermal()
+    tank = GraphBuilder.build(solar).node("DHWStorage")
+    taps_kwh = -sum(f.value_kwh for f in tank.flows if f.label == "DHWStorage.Taps")
+    assert taps_kwh > 0 and Metrics.hot_water_per_person(tank, replace(solar, statistics=stats)) == pytest.approx(taps_kwh / 3.0)
+    assert Metrics.hot_water_per_person(tank, solar) is None
 
     # Sub-year (1 week = 168 h): ratios (SPF, PV PR, round trip) are still judged; annual metrics are skipped.
     week_inputs = replace(full_year_inputs, run_hours=168.0)

@@ -24,6 +24,7 @@ from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, 
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 from hisim.postprocessing.energy_balance.figure.labels import LabelPlacer, Overlap, OverlapCheck, PlacedLabel, Shape, TextBlock, TextMeasure
+from hisim.postprocessing.energy_balance.figure.panel import PanelBuilder, PanelLayout
 from hisim.postprocessing.energy_balance.figure.parameters import Adjustments, ConnectorParams, FrameRule, LayoutConstants, ParameterBuilder, Parameters, TextSizes
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
@@ -70,6 +71,9 @@ class Layout:
         canvas: The axes limits (x0, x1, y0, y1), in u.
         caption: The caption lines.
         rounds: How many rounds the search ran.
+        warnings: The numbered warnings.
+        panel_sections: The sections of the data panel.
+        panel: The placed texts of the band below the diagram.
     """
 
     title: str
@@ -83,6 +87,7 @@ class Layout:
     rounds: int = 0
     warnings: List[SankeyWarning] = field(default_factory=list)
     panel_sections: List[DataPanelSection] = field(default_factory=list)
+    panel: PanelLayout = field(default_factory=lambda: PanelLayout(0.0, 0.0))
 
     @property
     def nothing_to_draw(self) -> bool:
@@ -591,8 +596,9 @@ class PlacementSearch:
         if not graph.nodes:
             empty = Parameters(1.0, 0.0, [], [])
             return Layout(title, graph, empty, None, [], [], (0.0, 10.0, 0.0, 5.0))
-        initial_order = [d.component for d in pinned.diagrams] if pinned is not None else [n.name for n in graph.nodes]
-        warnings = WarningsCollector.collect(graph, inputs, style, component_order=initial_order)
+        # The numbers of the warnings stand in the diagram too, so they follow the diagrams' order from the first round on.
+        order = [d.component for d in pinned.diagrams] if pinned is not None else [edge.placed for edge in ParameterBuilder.sub_diagram_order(graph)]
+        warnings = WarningsCollector.collect(graph, inputs, style, component_order=order)
         context = TextContext(graph, inputs, style, measure, constants, tuple(warnings))
         sizes = PlacementSearch.text_sizes(context, {name: (s.title, s.color) for name, s in styles.items()})
         adjustments = Adjustments()
@@ -612,15 +618,24 @@ class PlacementSearch:
             if (adjustments.signature(), PlacementSearch.label_signature(previous)) == before:
                 break
         assert layout is not None  # the loop runs at least once
+        layout.warnings = warnings
+        layout.panel_sections = DataPanelBuilder.build(graph, inputs, style, layout.parameters.kwh_per_unit)
+        PlacementSearch.add_panel(layout, measure, constants)
         if layout.overlaps:
             layout.faults.append(Fault("overlap", f"{len(layout.overlaps)} overlaps left" + ("" if pinned is not None else f" after {layout.rounds} rounds")))
         inflated = any(f.inflated for d in layout.parameters.diagrams for f in d.flows)
         layout.caption = FigureTexts.caption(graph, inputs, layout.parameters.kwh_per_unit, inflated, constants)
-        layout.warnings = WarningsCollector.collect(
-            graph, inputs, style, component_order=[d.component for d in layout.parameters.diagrams]
-        )
-        layout.panel_sections = DataPanelBuilder.build(graph, inputs, style, layout.parameters.kwh_per_unit)
         return layout
+
+    @staticmethod
+    def add_panel(layout: Layout, measure: TextMeasure, constants: LayoutConstants) -> None:
+        """Place the band below the diagram, widen the canvas evenly where the band needs more, and add its overlaps to the findings."""
+        x0, x1, y0, y1 = layout.canvas
+        layout.panel = PanelBuilder.build(layout.panel_sections, layout.warnings, (x1 - x0) * constants.px_per_unit, measure)
+        widening = (layout.panel.width_px / constants.px_per_unit - (x1 - x0)) / 2
+        if widening > constants.tolerance:
+            layout.canvas = (x0 - widening, x1 + widening, y0, y1)
+        layout.overlaps = [*layout.overlaps, *layout.panel.overlaps()]
 
     @staticmethod
     def draw(inputs: SankeyInputs, parameters: Parameters, constants: Optional[LayoutConstants] = None, style: Optional[SankeyStyle] = None) -> Layout:

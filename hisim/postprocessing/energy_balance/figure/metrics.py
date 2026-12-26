@@ -397,16 +397,20 @@ class Metrics:
 
     @staticmethod
     def hot_water_per_person(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
-        """Return a DHW tank's tap heat per mean occupant over the run (§7.1)."""
+        """Return a hot-water tank's heat to the taps per person of the household over the run, in kWh, or None without either.
+
+        The household counts with its size, not with the people at home on average: who is out draws hot water as well. The size is
+        the most people at home at once. Example: 1,500 kWh in a household of two, 1.3 of them at home on average, are 750 kWh each.
+        """
         taps_kwh = -sum(
             f.value_kwh
             for f in node.flows_where(is_input=False, kind=FlowKind.BOUNDARY, carrier=lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.value)
         )
         occ_entries = inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value)
-        mean_occ = sum(float(e.get("mean_occupants") or 0.0) for _, _, e in occ_entries)
-        if taps_kwh <= 0.0 or mean_occ <= 0.0:
+        persons = sum(float(e.get("maximum_occupants") or 0.0) for _, _, e in occ_entries)
+        if taps_kwh <= 0.0 or persons <= 0.0:
             return None
-        return taps_kwh / mean_occ
+        return taps_kwh / persons
 
     @staticmethod
     def equivalent_full_cycles(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:

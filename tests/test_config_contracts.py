@@ -210,10 +210,8 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120",),
+        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
         "AirConditionerControllerConfig": ("standard",),
-        "SimpleAirConditionerConfig": ("standard",),
-        "SimpleAirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
         "NightSetbackConfig": ("standard",),
@@ -280,8 +278,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": ("for_device", "for_building_load"),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -388,8 +384,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": (),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -709,10 +703,6 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     )
     from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerControllerConfig
     from hisim.components.generic_heat_pump import GenericHeatPumpConfig, GenericHeatPumpControllerConfig
-    from hisim.components.simple_air_conditioner import (
-        SimpleAirConditionerConfig,
-        SimpleAirConditionerControllerConfig,
-    )
     from hisim.components.heat_distribution_system import (
         HeatDistributionConfig,
         HeatDistributionControllerConfig,
@@ -786,8 +776,6 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "DistrictHeatingControllerConfig": DistrictHeatingControllerConfig,
         "AirConditionerConfig": AirConditionerConfig,
         "AirConditionerControllerConfig": AirConditionerControllerConfig,
-        "SimpleAirConditionerConfig": SimpleAirConditionerConfig,
-        "SimpleAirConditionerControllerConfig": SimpleAirConditionerControllerConfig,
         "SolarThermalSystemConfig": SolarThermalSystemConfig,
         "SolarThermalSystemControllerConfig": SolarThermalSystemControllerConfig,
         "NightSetbackConfig": NightSetbackConfig,

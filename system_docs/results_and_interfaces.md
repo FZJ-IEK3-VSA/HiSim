@@ -82,7 +82,7 @@ steps of §5.
 
 | Interface | Defined in | Read by |
 |---|---|---|
-| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, the result JSON |
+| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, `component_connections.json` |
 | KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine |
 | Configuration field names and preset names | the `ConfigBase` dataclasses and their `@preset` class methods | every `*.energy_system.yaml` and assembly file, the RenoVisor translator (`hisim/renovisor/translate.py`), `hisim energy-system describe` |
 | Component class paths | `MAIN_CLASS` and the module path of the class | the `class:` key of every energy-system file and assembly |
@@ -106,38 +106,6 @@ Rules:
   `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` with `hisim energy-system schema`;
   `tests/test_energy_system_schema.py` and `tests/assemblies/test_assembly_format.py` fail otherwise. A change under which existing
   files can no longer be read raises `EnergySystemFile.SCHEMA_VERSION`, the one number of all energy-system and assembly files.
-
-### The KPIs of the building sizer's file
-
-With the option `WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER` a run writes `<building>_kpi_config_for_building_sizer.json`, 24
-values for a program outside this repository. A run without a `Building` writes none, because most values are divided by the
-building's conditioned floor area `A` in m2.
-
-"Annualized" in a name means "for the simulated period": energy and its costs are the sums of the period, and an investment
-counts with its share, `investment / lifetime * simulated part of a year`, without interest. Only a run of a whole year gives
-a yearly value.
-
-| Name | Value |
-|---|---|
-| `self_sufficiency_rate_electricity_in_percent` | `100 - 100 * electricity from grid / electricity consumption` |
-| `self_sufficiency_rate_all_energy_in_percent` | the same for electricity, gas and other fuels, weighted by consumption; other fuels count as bought |
-| `total_upfront_net_investment_costs_in_euro` | the whole investment minus subsidies, not spread over the lifetime |
-| `annualized_total_costs_in_euro_per_m2` | (maintenance + investment + energy costs) / A |
-| `annualized_energy_costs_in_euro_per_m2` | (electricity + gas + other heating fuels) / A |
-| `annualized_electricity_costs_in_euro_per_m2`, `annualized_gas_costs_in_euro_per_m2` | the costs of grid electricity / A, of grid gas / A |
-| `annualized_heat_costs_in_euro_per_m2` | the costs of the other heating fuels / A |
-| `annualized_maintenance_costs_in_euro_per_m2` | maintenance / A |
-| `annualized_investment_costs_in_euro_per_m2`, `annualized_net_investment_costs_in_euro_per_m2` | the investment / A before subsidies, after subsidies |
-| `annualized_total_co2_emissions_in_kg_per_m2` | (devices + electricity + gas + other heating fuels) / A |
-| `annualized_co2_emissions_for_devices_in_kg_per_m2` | the emissions of making the devices, spread over their lifetimes, / A |
-| `annualized_energy_co2_emissions_in_kg_per_m2` | (electricity + gas + other heating fuels) / A |
-| `annualized_electricity_co2_emissions_in_kg_per_m2`, `annualized_gas_co2_emissions_in_kg_per_m2` | the emissions of grid electricity / A, of grid gas / A |
-| `annualized_heat_co2_emissions_in_kg_per_m2` | the emissions of the other heating fuels / A |
-| `annualized_purchased_energy_consumption_in_kwh_per_m2` | (electricity from grid + gas from grid + other fuels) / A |
-| `annualized_electricity_to_grid_in_kwh_per_m2`, `annualized_electricity_from_grid_in_kwh_per_m2` | the electricity fed into the grid / A, taken from it / A |
-| `minimum_indoor_temperature_in_celsius`, `maximum_indoor_temperature_in_celsius` | the lowest and the highest indoor air temperature |
-| `deviation_from_min_indoor_temperature_in_celsius_hour` | the sum over the time steps of (20 °C - indoor temperature) * hours, while the building is colder |
-| `deviation_from_max_indoor_temperature_in_celsius_hour` | the sum over the time steps of (indoor temperature - 25 °C) * hours, while the building is warmer |
 
 ## 5. Renaming a public name
 

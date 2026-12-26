@@ -1,12 +1,14 @@
 """Static asset-class lookup tables mapping RenoVisor vocabulary to HiSim cost-database classes."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
+from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import ComponentType, GasSupply, Units
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import Placement
+from hisim.renovisor.energy_management import EnergyManagement, EnergyManagerOwner
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.vocabulary import HeatGenerator, ThermalElement
@@ -302,13 +304,16 @@ class TwinEquipment:
     it. The meters have no block that dates them. Every row without a stated year is at mid-life
     (:class:`UnknownAge`, for its own asset class), never before the construction year.
 
-    Owner decision of 2026-09-28 (renovisorissues #77): the energy-management controller is part
-    of the battery system (``part_of``). It stays a cost subject of its own, but a costless one --
+    The energy-management controller is part of the battery system where the house has a battery
+    (:meth:`owner_of`). It stays a cost subject of its own, but a costless one --
     no investment, maintenance or renewal cost of its own
     (:attr:`~hisim.economics.bridge.EconomicContext.costless_subjects`), for a kept battery as for
     a new one -- and it carries the battery's measure where the package installs the battery. It
     follows the battery's life: dated with the battery's installation year, renewed on the
     battery's service life and replaced when the battery is, so it has no due years of its own.
+    A heating control that is an energy management system (``temperature_control_system``) brings the controller too.
+    Without either it is a device of its own, bought by the measure
+    ``optimize_behaviour_for_self_consumption_of_pv`` at the price of the class ``ENERGY_MANAGEMENT_SYSTEM``.
     """
 
     @dataclass(frozen=True)
@@ -322,25 +327,11 @@ class TwinEquipment:
             dated_by: The ``house`` block whose ``installation_year`` it shares when the request
                 states one, or ``None`` when no block dates it; either way an unstated year is the
                 :class:`UnknownAge` mid-life year.
-            part_of: The device measure whose system the equipment is part of, or ``None``: such
-                equipment costs nothing of its own and carries that measure's id where the
-                package carries the measure out.
         """
 
         component_class: str
         measure_id: Optional[str]
         dated_by: Optional[str]
-        part_of: Optional[str] = None
-
-    #: The note a piece of equipment that is part of a device's system carries, by that device's
-    #: measure (renovisorissues #77).
-    PART_OF_NOTES: ClassVar[Dict[str, str]] = {
-        "battery_system": (
-            "part of the battery system: the energy-management controller comes with the battery, "
-            "is renewed with it and costs nothing of its own (no investment, maintenance or renewal "
-            "cost); its row states its dates and no money"
-        ),
-    }
 
     #: Every row, in the order the register lists them.
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
@@ -349,10 +340,39 @@ class TwinEquipment:
         Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
-        Equipment(
-            component_class="L2GenericEnergyManagementSystem",
-            measure_id=None,
-            dated_by="battery",
-            part_of="battery_system",
-        ),
+        Equipment(component_class=EnergyManagement.COMPONENT_CLASS, measure_id=EnergyManagement.MEASURE, dated_by=None),
     )
+
+    @staticmethod
+    def owner_of(equipment: Equipment, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Optional[EnergyManagerOwner]:
+        """Return the system that brings a piece of equipment with it, or None when the equipment is a purchase of its own.
+
+        Only the energy manager can be part of another system (:meth:`EnergyManagement.owner`).
+
+        Args:
+            equipment: The row.
+            house: The house model of the twin the equipment is in.
+            controls: The options of that house's ``temperature_control_system``, or None without one.
+        """
+        return EnergyManagement.owner(house, controls) if equipment.component_class == EnergyManagement.COMPONENT_CLASS else None
+
+    @classmethod
+    def costless_parts(cls, twin: Any, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Dict[str, CostlessPart]:
+        """Return the equipment of a twin that another system brings with it, each with why it costs nothing.
+
+        The energy manager is one where a battery or a heating control brings it, whether the house keeps that system or the
+        package installs it. The engine sets its costs to zero and renews it on the life of the system it is part of, so it has
+        no due years of its own. A battery itself is priced as bought: only its controller is costless.
+
+        Args:
+            twin: The realized twin of the calculation, or None in a test without twins, which has no such part.
+            house: The house model of the twin.
+            controls: The options of the house's ``temperature_control_system``, or None without one.
+        """
+        parts: Dict[str, CostlessPart] = {}
+        for equipment in cls.ALL if twin is not None else ():
+            owner = cls.owner_of(equipment, house, controls)
+            installed = None if owner is None else twin.cost_facts(equipment.component_class)
+            if owner is not None and installed is not None:
+                parts[installed[0]] = CostlessPart(reason=owner.note, lifetime_of_asset_class=owner.asset_class)
+        return parts

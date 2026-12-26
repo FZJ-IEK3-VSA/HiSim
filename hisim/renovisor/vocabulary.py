@@ -315,8 +315,7 @@ class Country(str, Enum):
 
     It selects the weather (``Weather.for_location``) and the TABULA country. ``ES`` is in the
     request schema and HiSim has houses, weather and most prices for it, but does not simulate
-    closed shutters and air conditioning in its summer yet, so a Spanish request is
-    refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
+    closed roller shutters in its summer yet, so a Spanish request is refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
     """
 
     IE = "IE"
@@ -361,7 +360,7 @@ class EnergyEffect(str, Enum):
     ``NONE`` -- the measure changes no energy use, so pricing it without a simulation target is exact: a facade
     render, a consumer unit, an assessment. ``NOT_SIMULATED`` -- it does change energy use, but HiSim has no physics
     for it yet, so its cost is counted and its effect on energy use is left out: hydraulic balancing lowers the use,
-    an air conditioner raises it. Every economics-only measure states one of the two; there is no default, because a
+    a dehumidifier raises it. Every economics-only measure states one of the two; there is no default, because a
     forgotten statement would hide the missing effect.
     """
 

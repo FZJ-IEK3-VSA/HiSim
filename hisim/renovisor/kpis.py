@@ -1370,7 +1370,7 @@ class KpiSchema:
                 KpiField.GENERATOR_REACH.value,
                 f"{HeatingAdequacySources.REQUIRED_SUPPLY}, {HeatingAdequacySources.MAXIMAL_SUPPLY} and "
                 f"{HeatingAdequacySources.CANNOT_REACH}: realized.energy_system.yaml, the heating curve's supply on the "
-                "design day against the heat pump's compressor maximal outlet at the design temperature or the "
+                "design day against the heat pump's maximal_space_heating_supply_temperature_in_celsius or the "
                 "boiler's maximal_flow_temperature_in_celsius (flag (a) of the emitter spec); "
                 + "; ".join(
                     f"{leaf}: all_kpis.json '{name}'"

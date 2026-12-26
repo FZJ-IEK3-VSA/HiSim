@@ -1,6 +1,6 @@
 """The heat and cooling devices of Sankey PR 5a declare their energy ports, and one step of each books them.
 
-Complete Sankey spec, PR 5a: the generic heat pump, the air conditioner, the simple air conditioner, the idealized
+Complete Sankey spec, PR 5a: the generic heat pump, the air conditioner, the idealized
 electric heater and the simple heat source state the energy they take, give and reject as energy ports. A device that
 heats and cools publishes the two directions of its heat to the building as two non-negative outputs (decision D20 of
 ``roadmap/fluid_loops_spec.md``), and the outside air as its source while heating and its sink while cooling, two
@@ -8,7 +8,7 @@ boundary nodes (owner decision Q-M of ``roadmap/complete_energy_sankeys_spec.md`
 heat from a "heat source" node of its own (Q-O). Each
 class is driven here for one step with fake inputs, and its published ports are summed: consumption minus production
 must be zero, as the energy balance requires in every step of a run. ``tests/test_energy_balance_heat_and_cooling.py``
-runs the three setups that use the first three; the heater and the heat source run in no recorded setup.
+runs the three setups that use the first two; the heater and the heat source run in no recorded setup.
 
 The simple heat source supplies a brine loop, which carries no energy output: the balance derives its heat from the
 loop's flow and temperatures with the brine's specific heat (``LoopFluid.BRINE``), so the test does the same.
@@ -23,7 +23,6 @@ from hisim import loadtypes as lt
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig
 from hisim.components.generic_heat_pump import GenericHeatPump, GenericHeatPumpConfig
 from hisim.components.idealized_electric_heater import IdealizedElectricHeater, IdealizedHeaterConfig
-from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
 from hisim.components.simple_heat_source import SimpleHeatSource, SimpleHeatSourceConfig
 from hisim.energy_port import LoopFluid, LoopQuantity
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
@@ -110,7 +109,12 @@ def test_the_air_conditioner_books_both_directions_and_the_air(signal: float, ou
     }
     values = closing_step(
         conditioner,
-        {AirConditioner.ModulatingPowerSignal: signal, AirConditioner.OutdoorAirTemperature: outside_in_celsius},
+        {
+            AirConditioner.ModulatingPowerSignal: signal,
+            AirConditioner.RequestedPartLoadRatio: 1.0,
+            AirConditioner.OutdoorAirTemperature: outside_in_celsius,
+            AirConditioner.TemperatureIndoorAir: 22.0,
+        },
     )
     delivered = values[AirConditioner.ThermalPowerDelivered]
     assert values[AirConditioner.HeatDeliveredInWatt] == max(0.0, delivered)
@@ -120,32 +124,6 @@ def test_the_air_conditioner_books_both_directions_and_the_air(signal: float, ou
     assert values[AirConditioner.ElectricalPowerConsumptionForCoolingInWatt] == (
         values[AirConditioner.ElectricalPowerConsumption] if signal < 0.0 else 0.0
     )
-
-
-def test_the_simple_air_conditioner_rejects_the_heat_it_draws_and_its_electricity() -> None:
-    """Cooling 2 kW at 32 °C outside and 26 °C inside rejects 2 kW plus the Carnot-scaled electricity to the air.
-
-    Catches heat rejected without the electricity and a cooling output of the wrong sign.
-    """
-    conditioner = OneStep(SimpleAirConditioner(OneStep.parameters(), SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")))
-    assert conditioner.ports() == {
-        SimpleAirConditioner.ElectricalPowerConsumption: Roles.ELECTRICITY_IN,
-        SimpleAirConditioner.HeatDrawnForCoolingInWatt: Roles.COOLING_IN,
-        SimpleAirConditioner.HeatToAmbientInWatt: Roles.AMBIENT_OUT,
-    }
-    values = closing_step(
-        conditioner,
-        {
-            SimpleAirConditioner.ModulatingPowerSignal: -1.0,
-            SimpleAirConditioner.TemperatureOutside: 32.0,
-            SimpleAirConditioner.TemperatureIndoorAir: 26.0,
-        },
-    )
-    assert values[SimpleAirConditioner.HeatDrawnForCoolingInWatt] == 2000.0
-    assert values[SimpleAirConditioner.HeatToAmbientInWatt] == pytest.approx(
-        2000.0 + values[SimpleAirConditioner.ElectricalPowerConsumption], rel=1e-12
-    )
-    assert values[SimpleAirConditioner.ElectricalPowerConsumption] > 0.0
 
 
 @pytest.mark.parametrize("thermal_power_set_in_watt", [3000.0, -2000.0, 0.0])
@@ -227,10 +205,6 @@ def test_the_simple_heat_source_gives_the_brine_loop_the_heat_it_takes_from_the_
         (
             lambda: AirConditioner(OneStep.parameters(), AirConditionerConfig.preset_samsung_ac120("AirConditioner")),
             {"HeatFromAmbientInWatt": "ambient heat source", "HeatToAmbientInWatt": "ambient heat sink"},
-        ),
-        (
-            lambda: SimpleAirConditioner(OneStep.parameters(), SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")),
-            {"HeatToAmbientInWatt": "ambient heat sink"},
         ),
         (
             lambda: IdealizedElectricHeater(OneStep.parameters(), IdealizedHeaterConfig.preset_standard("IdealizedHeater")),

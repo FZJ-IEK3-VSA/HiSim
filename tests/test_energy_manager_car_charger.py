@@ -77,7 +77,7 @@ def test_a_charger_the_setup_connected_is_not_fed_a_second_time() -> None:
     Catches a house with two cars that is refused because both chargers would be connected twice.
     """
     manager, chargers = CarHouse.manager(), [CarHouse.charger("Charger_1"), CarHouse.charger("Charger_2")]
-    for charger, rank in zip(chargers, (5, 7)):
+    for charger, rank in zip(chargers, (5, 7), strict=True):
         CarHouse.connect(manager, charger, rank)
     for charger in chargers:
         CarHouse.connect_automatically(manager, charger)

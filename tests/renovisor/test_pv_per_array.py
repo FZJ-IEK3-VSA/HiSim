@@ -576,7 +576,7 @@ class TestTheIrishSolarGrant:
                 )
             ])
         facts = {name: ComponentCostFacts(asset_class=ComponentType.PV, size=size, size_unit=Units.KILOWATT) for name, size in sizes.items()}
-        for name, price_in_euro in zip(list(facts), quoted_prices_in_euro):
+        for name, price_in_euro in zip(list(facts), quoted_prices_in_euro, strict=False):
             if price_in_euro is not None:
                 facts[name].purchase_cost_override_in_euro = UncertainValue.exact(price_in_euro)
                 facts[name].override_source = "a quote"

@@ -552,7 +552,7 @@ def _route_through_corridors(
             chain.append(virtual)
         chain.append(target)
         legs = []
-        for leg_source, leg_target in zip(chain, chain[1:]):
+        for leg_source, leg_target in zip(chain, chain[1:], strict=False):
             legs.append(len(segments))
             segments.append((leg_source, leg_target, amount))
         legs_of_ribbon.append(legs)

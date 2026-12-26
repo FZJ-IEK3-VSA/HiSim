@@ -1840,7 +1840,7 @@ def _write_array(state: _TranslationState, installation: PvInstallation, array: 
             provenance=write_provenance.pv_array_value(array, "installation_year"), instance=array.name,
         )
     if array.face is not None:
-        for (name, role), angle_in_degree in zip(ArrayRoles.ORIENTATION.items(), array.face):
+        for (name, role), angle_in_degree in zip(ArrayRoles.ORIENTATION.items(), array.face, strict=True):
             state.writer.write(
                 role, angle_in_degree, source=array.record_path, note="the face the array's record names",
                 provenance=write_provenance.pv_array_value(array, name), instance=array.name,

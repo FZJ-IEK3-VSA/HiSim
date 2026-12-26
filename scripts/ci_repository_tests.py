@@ -72,7 +72,7 @@ class RepositoryTests:
                 continue
             for keyword in node.keywords:
                 if keyword.arg == "overrides" and isinstance(keyword.value, ast.Dict):
-                    entries = zip(keyword.value.keys, keyword.value.values)
+                    entries = zip(keyword.value.keys, keyword.value.values, strict=True)
                     yield {key.value: fields for key, fields in entries if isinstance(key, ast.Constant) and isinstance(key.value, str)}
 
     @classmethod
@@ -80,7 +80,7 @@ class RepositoryTests:
         """Return whether the fields of one entry, ``{"tags": [...], ...}``, hold the tag."""
         if not isinstance(fields, ast.Dict):
             return False
-        tags = [value for key, value in zip(fields.keys, fields.values) if isinstance(key, ast.Constant) and key.value == "tags"]
+        tags = [value for key, value in zip(fields.keys, fields.values, strict=True) if isinstance(key, ast.Constant) and key.value == "tags"]
         return any(isinstance(node, ast.Constant) and node.value == cls.TAG for value in tags for node in ast.walk(value))
 
     @classmethod

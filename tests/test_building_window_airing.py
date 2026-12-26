@@ -787,7 +787,7 @@ class HotWeekResolution:
             maximum_indoor_air_in_celsius=max(indoor_air_temperatures),
             partially_open_steps=partially_open_steps,
             fully_open_steps=fully_open_steps,
-            window_changes=sum(before != after for before, after in zip(windows, windows[1:])),
+            window_changes=sum(before != after for before, after in zip(windows, windows[1:], strict=False)),
         )
 
 

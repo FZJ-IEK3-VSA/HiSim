@@ -713,7 +713,7 @@ def _fact_inputs(fact: str, ctx: "SizingContext", fact_sources: Optional[Mapping
                 f"the many read of '{fact}' names the providers {', '.join(provider)} but carries {value!r}; a many "
                 "read carries one value per provider"
             )
-        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values))
+        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values, strict=True))
     return ((f"{provider}.{fact}" if provider else fact, value),)
 
 

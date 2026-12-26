@@ -699,7 +699,7 @@ class OneDaySnapshot:
                 continue
             differing_timesteps = [
                 timestep
-                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector))
+                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector, strict=True))
                 if not cls.values_match(expected, actual)
             ]
             if not differing_timesteps:

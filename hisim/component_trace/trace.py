@@ -513,7 +513,7 @@ class PythonReplayTarget(ReplayTarget):
 def agree(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bool:
     """:func:`same_float` that also compares lists and dicts element by element."""
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(agree(x, y, rel_tol, abs_tol) for x, y in zip(a, b))
+        return len(a) == len(b) and all(agree(x, y, rel_tol, abs_tol) for x, y in zip(a, b, strict=True))
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(agree(a[key], b[key], rel_tol, abs_tol) for key in a)
     return same_float(a, b, rel_tol, abs_tol)

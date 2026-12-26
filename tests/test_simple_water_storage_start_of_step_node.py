@@ -82,7 +82,7 @@ def test_every_circuit_is_booked_on_the_start_temperature() -> None:
             t0_c=t0, inflows=inflows, ua_w_per_k=ua, t_amb_c=t_amb, dt_s=dt, heat_capacity_j_per_k=capacity,
             heat_drawn_w=drawn_w,
         )
-        for inflow, heat_in_j in zip(inflows, step.heat_in_j_per_inflow):
+        for inflow, heat_in_j in zip(inflows, step.heat_in_j_per_inflow, strict=True):
             assert heat_in_j == (
                 hydronics.circuit_power_w(
                     mass_flow_kg_per_s=inflow.mass_flow_kg_per_s, t_supply_c=inflow.temperature_c, t_return_c=t0

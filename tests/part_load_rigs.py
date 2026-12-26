@@ -198,7 +198,7 @@ class BoilerRig:
             "return_dhw_c": (boiler.water_input_temperature_dhw_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
         }
         stsv, fakes = Rig.wire(boiler, list(names.values()))
-        return boiler, stsv, dict(zip(names, fakes))
+        return boiler, stsv, dict(zip(names, fakes, strict=True))
 
     @classmethod
     def charge(
@@ -277,7 +277,7 @@ class BoilerControllerRig:
             "heating_season": (controller.heating_season_channel, lt.LoadTypes.ANY, lt.Units.ANY),
         }
         stsv, fakes = Rig.wire(controller, list(names.values()))
-        return controller, stsv, dict(zip(names, fakes))
+        return controller, stsv, dict(zip(names, fakes, strict=True))
 
     @staticmethod
     def set_inputs(
@@ -318,7 +318,7 @@ class AllInputsRig:
         """
         channels = [(component_input, lt.LoadTypes.ANY, lt.Units.ANY) for component_input in component.inputs]
         stsv, fakes = Rig.wire(component, channels)
-        return stsv, {component_input.field_name: fake for component_input, fake in zip(component.inputs, fakes)}
+        return stsv, {component_input.field_name: fake for component_input, fake in zip(component.inputs, fakes, strict=True)}
 
     @staticmethod
     def step(

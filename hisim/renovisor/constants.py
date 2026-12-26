@@ -419,7 +419,7 @@ class GradeScale(Generic[Grade]):
             )
         if self.limits[0] < 0.0:
             raise ValueError(f"the limits of a grade scale are never negative; got {self.limits}")
-        if any(lower >= upper for lower, upper in zip(self.limits, self.limits[1:])):
+        if any(lower >= upper for lower, upper in zip(self.limits, self.limits[1:], strict=False)):
             raise ValueError(f"the limits of a grade scale must be strictly ascending; got {self.limits}")
 
     def grade(self, degree_hours: float) -> Grade:
@@ -437,14 +437,14 @@ class GradeScale(Generic[Grade]):
         """
         if not math.isfinite(degree_hours) or degree_hours < 0.0:
             raise ValueError(f"degree-hours to grade must be finite and never negative; got {degree_hours!r}")
-        for limit, grade in zip(self.limits, self.grades):
+        for limit, grade in zip(self.limits, self.grades, strict=True):
             if degree_hours <= limit:
                 return grade
         return self.worst
 
     def describe(self) -> str:
         """Return the scale as one phrase, e.g. ``5 <= 50, 4 <= 100, 3 <= 250, 2 <= 500, else 1``."""
-        bands = ", ".join(f"{grade} <= {limit:g}" for limit, grade in zip(self.limits, self.grades))
+        bands = ", ".join(f"{grade} <= {limit:g}" for limit, grade in zip(self.limits, self.grades, strict=True))
         return f"{bands}, else {self.worst}"
 
 

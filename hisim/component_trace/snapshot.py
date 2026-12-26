@@ -166,7 +166,7 @@ class StateSnapshot:
             converted = [cls._scalar(item) for item in items]
             if not isinstance(value, set) and all(item is not cls._NOT_SCALAR for item in converted):
                 if isinstance(value, dict):
-                    return {str(key): item for key, item in zip(value.keys(), converted)} if all(isinstance(k, str) for k in value) else cls._NOT_SCALAR
+                    return {str(key): item for key, item in zip(value.keys(), converted, strict=True)} if all(isinstance(k, str) for k in value) else cls._NOT_SCALAR
                 return converted
             # A container of objects is prepared data far more often than state, and digesting it at every call costs
             # more than the step; a step that mutates one shows in a shuffled replay of its trace.

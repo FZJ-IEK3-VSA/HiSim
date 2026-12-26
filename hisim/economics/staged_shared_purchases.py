@@ -50,7 +50,7 @@ class SharedPurchases:
         """
         bought_in: Dict[int, Set[str]] = {}
         quoted_in: Dict[int, Set[str]] = {}
-        for stage, bought, quoted in zip(stages, bought_by_stage, quoted_by_stage):
+        for stage, bought, quoted in zip(stages, bought_by_stage, quoted_by_stage, strict=True):
             bought_in.setdefault(stage.from_year, set()).update(bought)
             quoted_in.setdefault(stage.from_year, set()).update(quoted)
         shares: Dict[Tuple[int, str, ComponentType], ComponentCostFacts] = {
@@ -64,7 +64,7 @@ class SharedPurchases:
                 replace(item, facts=SharedPurchases._with_share_of(item.facts, shares.get((stage.from_year, item.subject, item.facts.asset_class))))
                 for item in stage.inputs.cost_facts
             ]
-            changed = any(new.facts is not old.facts for new, old in zip(cost_facts, stage.inputs.cost_facts))
+            changed = any(new.facts is not old.facts for new, old in zip(cost_facts, stage.inputs.cost_facts, strict=True))
             result.append(replace(stage, inputs=replace(stage.inputs, cost_facts=cost_facts)) if changed else stage)
         return tuple(result)
 

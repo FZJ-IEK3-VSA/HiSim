@@ -170,8 +170,8 @@ class CiSplit:
         units = [cls.unit_of(item) for item in items]
         distinct = list(dict.fromkeys(units))
         assignment = cls.plan(distinct, seconds, default_seconds, group.count)
-        kept = [(item, unit) for item, unit in zip(items, units) if assignment[unit] == group.index]
-        deselected = [item for item, unit in zip(items, units) if assignment[unit] != group.index]
+        kept = [(item, unit) for item, unit in zip(items, units, strict=True) if assignment[unit] == group.index]
+        deselected = [item for item, unit in zip(items, units, strict=True) if assignment[unit] != group.index]
         first_seen = {unit: position for position, unit in enumerate(distinct)}
         kept.sort(key=lambda pair: (-seconds.get(pair[1], default_seconds), first_seen[pair[1]]))
         return [item for item, _ in kept], deselected

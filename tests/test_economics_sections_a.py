@@ -360,7 +360,7 @@ class TestXyLinesAndLabels:
         placed = _declutter_labels([(10.0, 100.0, "a"), (10.0, 102.0, "b"), (10.0, 103.0, "c")])
         assert [label for _x, _y, label in placed] == ["a", "b", "c"]
         heights = [y for _x, y, _label in placed]
-        assert all(later - earlier >= 11.0 for earlier, later in zip(heights, heights[1:]))
+        assert all(later - earlier >= 11.0 for earlier, later in zip(heights, heights[1:], strict=False))
 
     def test_decluttering_never_moves_a_label_horizontally(self):
         """A label that moved off its line's end point would stop naming that line."""
@@ -416,7 +416,7 @@ class TestGanttBridgeAndTornado:
             """Euro to user units: the axis spans 0..1,400 over the 580-unit plot area."""
             return 150 + value * (580 / 1400)
 
-        for (_label, band), (x1, x2) in zip(anchors, whiskers):
+        for (_label, band), (x1, x2) in zip(anchors, whiskers, strict=True):
             assert x1 == pytest.approx(to_x(band.minimum), abs=0.1)
             assert x2 == pytest.approx(to_x(band.maximum), abs=0.1)
             assert x1 < to_x(band.best_estimate) < x2

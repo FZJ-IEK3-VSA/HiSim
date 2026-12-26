@@ -224,7 +224,7 @@ def seasonal_share(verbose: bool = False) -> float:
     defrost_heat = np.zeros(len(raw))
     delivered_heat = np.zeros(len(raw))
     for index, (temperature, humidity, pressure, weight) in enumerate(
-        zip(temperature_in_celsius, humidity_in_percent, pressure_in_pascal, load_in_kelvin)
+        zip(temperature_in_celsius, humidity_in_percent, pressure_in_pascal, load_in_kelvin, strict=True)
     ):
         if weight <= 0.0:
             continue

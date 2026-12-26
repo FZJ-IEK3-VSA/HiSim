@@ -221,5 +221,5 @@ class PlanSideFigures:
             return None
         if len(set(heat_by_year)) == 1:
             return heat_by_year[0]
-        discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year))
+        discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year, strict=True))
         return parameters.annuity_factor() * discounted

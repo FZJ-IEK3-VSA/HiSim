@@ -294,7 +294,7 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     """A buffer that a whole step's draw ends at 12 °C, and at 30 °C without it, with the room at 20 °C, gets 0.556.
 
     ``(30 − 20) / (30 − 12) = 0.556``: the largest fraction that keeps the buffer at the room's temperature. The
-    valve opens for heating on the building's positive demand in the heating season.
+    valve opens for heating because the room, at 19 °C in this pass, is below its set point in the heating season.
     """
     controller_class = heat_distribution_system.HeatDistributionController
     controller = controller_class(
@@ -327,7 +327,7 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
 def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
     """Catches a forced pass that holds the last ratio, or decides afresh, instead of applying the floor rule to its held state.
 
-    A free pass opens the valve for heating. A forced pass then sees no demand, which would close a free valve, and a
+    A free pass opens the valve for heating. A forced pass then sees a room at 25 °C, which would close a free valve, and a
     buffer that a whole step's draw ends at 16 °C, 30 °C without it, with the room at 20 °C. It keeps the held state 1
     and cuts the draw by the floor rule on this pass's temperatures: ``(30 − 20) / (30 − 16) = 0.714``.
     """

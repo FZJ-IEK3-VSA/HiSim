@@ -7,23 +7,21 @@ This module contains the following classes:
 
 """
 
-# Generic/Built-in
 import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, ClassVar, Dict, List, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
 
 import hisim.loadtypes as lt
-
-# Owned
 from hisim import component as cp, log, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -134,8 +132,8 @@ class GenericHeatPumpConfig(ConfigBase):
 class GenericHeatPumpControllerConfig(ConfigBase):
     """Configuration of the generic heat pump's controller.
 
-    The thermostat in front of the machine: it watches the building's indoor air
-    temperature and switches the heat pump to heating below
+    The thermostat in front of the machine: it watches the temperature of the
+    building's thermal mass, not of its indoor air, and switches the heat pump to heating below
     :attr:`temperature_air_heating_in_celsius`, to cooling above
     :attr:`temperature_air_cooling_in_celsius`, and off inside the band between them. The
     named default is :meth:`preset_standard`::
@@ -150,12 +148,12 @@ class GenericHeatPumpControllerConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.generic_heat_pump.GenericHeatPumpController"
 
     component_id: ComponentID
-    #: Indoor air temperature below which the machine heats, in °C.
+    #: Temperature of the building's thermal mass below which the machine heats, in °C.
     temperature_air_heating_in_celsius: float = 19.0
-    #: Indoor air temperature above which the machine cools, in °C. Only read in ``mode`` 2.
+    #: Temperature of the building's thermal mass above which the machine cools, in °C. Only read in ``mode`` 2.
     temperature_air_cooling_in_celsius: float = 24.0
     #: Half-width of the hysteresis band around either setpoint, in kelvin: the machine
-    #: keeps running until the air is this far past the temperature that started it.
+    #: keeps running until the thermal mass is this far past the temperature that started it.
     offset_in_celsius: float = 0.5
     #: Which control law runs: 1 heats only, 2 heats and cools.
     mode: int = 2
@@ -817,37 +815,26 @@ class GenericHeatPumpControllerMode(str, Enum):
     COOLING = "cooling"
 
 
-@dataclass
-class GenericHeatPumpControllerState:
-    """The controller's mode and the inputs it sampled at the end of the previous step.
-
-    The controller decides each step on the temperature and electricity balance committed at the
-    end of the previous step, and samples this step's values for the next decision. Keeping both
-    in one state means ``i_save_state`` commits the whole memory and ``i_restore_state`` resets
-    every pass of a step to the same starting point.
-    """
+class GenericHeatPumpControllerState(NamedTuple):
+    """Everything the controller remembers."""
 
     #: Whether the heat pump is off, heating or cooling.
-    mode: GenericHeatPumpControllerMode = GenericHeatPumpControllerMode.OFF
-    #: The building thermal-mass temperature sampled in the last pass, in °C; None before the first sample.
-    temperature_mean_in_celsius: Optional[float] = None
-    #: The electricity balance (production minus consumption) sampled in the last pass, in W: positive is
-    #: surplus and negative is grid import; None before the first sample.
-    electricity_input_in_watt: Optional[float] = None
+    mode: GenericHeatPumpControllerMode
+    #: The step the last pass belongs to; -1 before the first one.
+    timestep: int
 
 
-class GenericHeatPumpController(cp.L1ControllerComponent):
-    """Heat Pump Controller.
+class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControllerState], cp.L1ControllerComponent):
+    """Switches the generic heat pump by the temperature of the building's thermal mass: to heating, off and, in mode 2, to cooling.
 
-    It takes data from other
-    components and sends signal to the heat pump for
-    activation or deactivation.
+    In mode 2 the electricity balance also shifts the band for heating. The controller decides on the temperature of the
+    current step. The first pass of a step goes on in the mode of the step before. The next pass shows the temperature this
+    leads to: if it lies outside the band, the controller switches, and stays with that for the rest of the step. For
+    example, the heat pump of a house is off and starts below 18 °C. The house would end the step at 17.9 °C, so the heat
+    pump is switched on in this step.
 
-    Like :class:`hisim.components.air_conditioner.AirConditionerController`, it samples the
-    building's thermal-mass temperature and the electricity balance once per step and decides
-    the next step on the sample committed at the end of the previous step. Every pass of a step
-    therefore sends the same signal, and the result does not depend on how the step's iteration
-    starts.
+    Switching at most once per step makes the result independent of how the passes start. Otherwise the heat of a running heat
+    pump would take the temperature back into the band, the next pass would switch it off again, and the passes would swing.
 
     Parameters
     ----------
@@ -871,6 +858,13 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
 
     # Outputs
     State = "State"
+
+    #: What the heat pump reads for each mode.
+    SIGNAL_OF_MODE: ClassVar[Dict[GenericHeatPumpControllerMode, float]] = {
+        GenericHeatPumpControllerMode.OFF: 0.0,
+        GenericHeatPumpControllerMode.HEATING: 1.0,
+        GenericHeatPumpControllerMode.COOLING: -1.0,
+    }
 
     # Similar components to connect to:
     # 1. Building
@@ -963,9 +957,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         The function sets important constants and parameters for the calculations and refuses a
         control-law mode other than 1 or 2.
         """
-        self.state = GenericHeatPumpControllerState()
-        self.previous_state = replace(self.state)
-
         # Configuration
         self.temperature_set_heating_in_celsius = temperature_air_heating_in_celsius
         self.temperature_set_cooling_in_celsius = temperature_air_cooling_in_celsius
@@ -977,14 +968,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Prepare the simulation."""
         pass
 
-    def i_save_state(self) -> None:
-        """Commit the state the last pass of the previous step left, for every pass of this step."""
-        self.previous_state = replace(self.state)
-
-    def i_restore_state(self) -> None:
-        """Start the pass from the committed state, discarding what an earlier pass of this step wrote."""
-        self.state = replace(self.previous_state)
-
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Doublecheck."""
         pass
@@ -993,64 +976,40 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Write important variables to report."""
         return self.heatpump_controller_config.get_string_dict()
 
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Send this step's signal, decided on the committed state, and sample the inputs for the next step.
+    def initial_state(self) -> GenericHeatPumpControllerState:
+        """Return the state before the first step: the heat pump is off."""
+        return GenericHeatPumpControllerState(mode=GenericHeatPumpControllerMode.OFF, timestep=-1)
 
-        The decision reads only :attr:`previous_state`, so every pass of a step sends the same
-        signal and forced convergence changes nothing. The temperature and electricity balance
-        this pass reads are stored in the working state, and the last pass's values are what the
-        next step decides on.
+    def decide(
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: GenericHeatPumpControllerState
+    ) -> GenericHeatPumpControllerState:
+        """Return the mode of this pass, which differs from that of the step before once the building left the band.
+
+        Args:
+            timestep: The step.
+            stsv: The values of the pass.
+            state: The state at the end of the step before.
+
+        Returns:
+            The mode with the step it was decided in.
         """
-        decided_state = self.decide(self.previous_state)
-        self.state = replace(
-            decided_state,
-            temperature_mean_in_celsius=stsv.get_input_value(self.temperature_mean_channel),
-            electricity_input_in_watt=stsv.get_input_value(self.electricity_input_channel),
-        )
-        if decided_state.mode == GenericHeatPumpControllerMode.HEATING:
-            state = 1
-        elif decided_state.mode == GenericHeatPumpControllerMode.COOLING:
-            state = -1
-        elif decided_state.mode == GenericHeatPumpControllerMode.OFF:
-            state = 0
-        else:
-            raise ValueError(
-                f"{self.component_name}: unknown heat pump controller mode {decided_state.mode!r}."
-            )
-        stsv.set_output_value(self.state_channel, state)
-
-    def decide(self, committed_state: GenericHeatPumpControllerState) -> GenericHeatPumpControllerState:
-        """Return this step's mode decided from the state committed at the end of the previous step.
-
-        Before the first sample the controller stays as it is. The returned state keeps the
-        committed samples; :meth:`i_simulate` replaces them with the values of the current pass.
-
-        Raises:
-            ValueError: If the configured control mode is neither 1 nor 2.
-        """
-        _validated_heat_pump_control_mode(self.mode)
-        if (
-            committed_state.temperature_mean_in_celsius is None
-            or committed_state.electricity_input_in_watt is None
-        ):
-            return replace(committed_state)
-
-        decided_mode = committed_state.mode
+        last_pass = self.state_of_last_free_pass
+        if last_pass.timestep != timestep:  # the building comes later in the pass, so its temperature is still that of the step before
+            return state._replace(timestep=timestep)
+        if last_pass.mode != state.mode:  # switched in an earlier pass of this step
+            return last_pass
+        temperature_mean_in_celsius = stsv.get_input_value(self.temperature_mean_channel)
         if self.mode == 1:
-            decided_mode = self.conditions(
-                committed_state.mode, committed_state.temperature_mean_in_celsius
-            )
-        elif self.mode == 2:
-            decided_mode = self.smart_conditions(
-                committed_state.mode,
-                committed_state.temperature_mean_in_celsius,
-                committed_state.electricity_input_in_watt,
-            )
+            mode = self.conditions(state.mode, temperature_mean_in_celsius)
         else:
-            raise ValueError(
-                f"{self.component_name}: unknown heat pump controller mode {self.mode!r}."
+            mode = self.smart_conditions(
+                state.mode, temperature_mean_in_celsius, stsv.get_input_value(self.electricity_input_channel)
             )
-        return replace(committed_state, mode=decided_mode)
+        return GenericHeatPumpControllerState(mode=mode, timestep=timestep)
+
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: GenericHeatPumpControllerState) -> None:
+        """Send the mode to the heat pump: 1 heats, -1 cools, 0 is off."""
+        stsv.set_output_value(self.state_channel, self.SIGNAL_OF_MODE[state.mode])
 
     def conditions(
         self,
@@ -1084,8 +1043,8 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Return the heat-or-cool mode, widening the heating band on a negative electricity balance.
 
         ``electricity_input_in_watt`` is the meter's balance, production minus consumption.
-        The widening currently triggers on a negative (grid import) balance; the sign
-        convention is tracked separately.
+        The band widens on a negative balance, so while the house takes electricity from the grid,
+        and not on a surplus of its own production.
         """
         smart_offset_upper_in_celsius = 3
         smart_offset_lower_in_celsius = 0.5

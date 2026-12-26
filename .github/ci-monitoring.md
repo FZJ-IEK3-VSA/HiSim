@@ -25,8 +25,8 @@ predates this monitoring.
 
 Pull requests whose changes are metadata-only (for example root or roadmap Markdown, `.github/*.md`,
 or beads) still register about ten lightweight path-gate and summary jobs, which report green, but
-run zero simulation, test, or linter jobs. `docs/**` still runs the Sphinx docs build, and
-`system_docs/**` still runs the pytest matrix because tests read those documents. `scripts/ci_changes.py` is the single source of that path decision;
+run no simulation and no linter. `docs/**` still runs the Sphinx docs build. `scripts/ci_changes.py` is the single
+source of that path decision. Only `tests (pants)` runs on every pull request and takes from its cache what the change cannot affect;
 the workflow-level path triggers stay unfiltered so branch-protection checks never stall in `Expected`.
 
 The billing endpoint (`/actions/runs/{id}/timing`) is deliberately not consulted. This
@@ -85,8 +85,8 @@ main, start the failed workflow there by hand; the check passes on the next push
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
-request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
-request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
+request. Now no job waits for the full years to start: on a pull request each of the 16 jobs of
+`tests-pants.yml` runs its share of them after its other tests, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
 four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use

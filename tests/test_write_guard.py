@@ -31,7 +31,7 @@ from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.write_guard import CalculationDirectories, CalculationDirectoryError, GuardMode, StrayWriteError, WriteGuard
@@ -43,11 +43,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 @pytest.fixture(name="clean_provider")
 def fixture_clean_provider() -> Iterator[None]:
     """Start and end every test with a fresh result path provider and logger."""
-    ResultPathProviderSingleton.reset()
-    log.logger.reset()
+    ResultPathProvider.reset_ambient()
+    log.current_logger().reset()
     yield
-    ResultPathProviderSingleton.reset()
-    log.logger.reset()
+    ResultPathProvider.reset_ambient()
+    log.current_logger().reset()
 
 
 @pytest.mark.base
@@ -227,7 +227,7 @@ def test_two_calculations_get_two_result_directories(
     assert directories[1] == directories[0] + "_2"
     assert all(os.path.isdir(directory) for directory in directories)
     # The provider does not carry the calculation's directory into the next one.
-    assert ResultPathProviderSingleton().claimed_directory is None
+    assert ResultPathProvider.current().claimed_directory is None
 
 
 @pytest.mark.base
@@ -237,7 +237,7 @@ def test_the_logger_writes_nothing_before_it_knows_the_result_directory(tmp_path
     with CalculationScope.open("test", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE) as guard:
         log.information("before the result directory is known")
         assert not guard.stray_writes
-        log.logger.setup(str(tmp_path / "run"))
+        log.current_logger().setup(str(tmp_path / "run"))
         log.information("after")
     written = (tmp_path / "run" / "hisim_simulation.log").read_text(encoding="utf-8")
     assert "before the result directory is known" in written
@@ -320,19 +320,19 @@ def test_a_nested_scope_joins_the_running_calculation(tmp_path: Path, clean_prov
     del clean_provider
     outer, inner = tmp_path / "outer", tmp_path / "inner"
     with CalculationScope.open("outer", run_directory=outer, mode=GuardMode.ENFORCE) as guard:
-        log.logger.setup(str(outer))
+        log.current_logger().setup(str(outer))
         with CalculationScope.open("inner", run_directory=inner, mode=GuardMode.ENFORCE) as nested:
             assert nested is guard
-            assert ResultPathProviderSingleton().get_result_directory_name() == str(outer)
-            assert log.logger.logging_path == str(outer)
-            assert not log.logger.before_result_dir_created
+            assert ResultPathProvider.current().get_result_directory_name() == str(outer)
+            assert log.current_logger().logging_path == str(outer)
+            assert not log.current_logger().before_result_dir_created
             inner.mkdir()
             (inner / "inner.txt").write_text("allowed", encoding="utf-8")
         assert str(inner.resolve()) in guard.directories.result_directories
         assert guard.directories.result_directory() == str(outer.resolve())
         # The outer calculation goes on as it was.
-        assert ResultPathProviderSingleton().get_result_directory_name() == str(outer)
-        assert log.logger.logging_path == str(outer)
+        assert ResultPathProvider.current().get_result_directory_name() == str(outer)
+        assert log.current_logger().logging_path == str(outer)
         assert WriteGuard.active() is guard
 
 

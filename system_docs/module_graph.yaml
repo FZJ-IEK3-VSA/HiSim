@@ -20,7 +20,7 @@ forbid_private_names_across_groups: true
 
 groups:
   leaves:
-    description: plain helpers, vocabularies, the window offset lookup and the calculation-state reset registry (calculation_state), importing nothing outside this group
+    description: plain helpers, vocabularies, the window offset lookup and the calculation-state survey (calculation_state), importing nothing outside this group
     modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.calculation_state, hisim.window_offset]
     may_import: []
   physics_constants:

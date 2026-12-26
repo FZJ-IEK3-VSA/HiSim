@@ -4,7 +4,7 @@ A calculation -- one run of ``hisim_main``, of ``run_energy_system`` or of the R
 ``Calculation`` -- may write in exactly two kinds of place (owner decision of 2026-09-26, bead
 hisim-renovisor-translator-epc.23):
 
-* **its result directory**, the fresh directory :class:`~hisim.result_path_provider.ResultPathProviderSingleton`
+* **its result directory**, the fresh directory :class:`~hisim.result_path_provider.ResultPathProvider`
   hands out for it (or the directory its caller named: a RenoVisor job directory, a test's
   directory). Nothing the next calculation needs may live there, so the caller can delete it whole
   once it has copied what it wants. A result directory below ``hisim/inputs`` is refused: the

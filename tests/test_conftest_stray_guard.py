@@ -169,15 +169,15 @@ _SELFTEST_MODULES = {
     ),
     "test_result_dir.py": (
         "from pathlib import Path\n\nimport pytest\n\n"
-        "from hisim.result_path_provider import ResultPathProviderSingleton\n\n"
+        "from hisim.result_path_provider import ResultPathProvider\n\n"
         "pytestmark = pytest.mark.base\n\n"
         "def test_writes_into_result_dir():\n"
         "    results = Path(__file__).resolve().parent.parent / 'selftest_results'\n"
-        "    ResultPathProviderSingleton().base_path = results\n"
+        "    ResultPathProvider.current().base_path = results\n"
         "    results.mkdir()\n"
         "    (results / 'output.csv').write_text('x')\n\n"
         "def test_after_the_provider_moved_on():\n"
-        "    ResultPathProviderSingleton().base_path = None\n"
+        "    ResultPathProvider.current().base_path = None\n"
     ),
 }
 

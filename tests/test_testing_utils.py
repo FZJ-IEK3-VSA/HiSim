@@ -4,17 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
 from tests.testing_utils import TestingUtils
 
 
 class _RecordingProvider:
-    """A stub stand-in for ResultPathProviderSingleton used to assert call orchestration.
+    """A stub stand-in for ResultPathProvider used to assert call orchestration.
 
     TestingUtils.get_result_directory drives its provider through
-    reset -> () -> configure -> get_result_directory_name. Each call starts with
-    reset() (clearing last_instance) and then constructs a fresh instance, which
-    records the configure() arguments and counts get_result_directory_name() calls.
+    reset_ambient -> current -> configure -> get_result_directory_name.
     """
 
     last_instance: "_RecordingProvider | None" = None
@@ -26,9 +24,14 @@ class _RecordingProvider:
         type(self).last_instance = self
 
     @classmethod
-    def reset(cls) -> None:
+    def reset_ambient(cls) -> None:
         """Reset the recorded last instance."""
         cls.last_instance = None
+
+    @classmethod
+    def current(cls) -> "_RecordingProvider":
+        """Return a fresh stub instance."""
+        return cls()
 
     def configure(self, **kwargs) -> None:
         """Record the configure call arguments."""
@@ -52,7 +55,7 @@ class _NoneDirectoryProvider(_RecordingProvider):
 @pytest.mark.base
 def test_get_result_directory_drives_injected_provider() -> None:
     """get_result_directory drives the provider through reset -> configure -> get."""
-    _RecordingProvider.reset()
+    _RecordingProvider.reset_ambient()
     directory = TestingUtils.get_result_directory(
         test_name="my_isolated_test", provider=_RecordingProvider
     )
@@ -69,7 +72,7 @@ def test_get_result_directory_drives_injected_provider() -> None:
 @pytest.mark.base
 def test_get_result_directory_raises_when_directory_is_none() -> None:
     """A provider returning None for the directory name triggers ValueError."""
-    _NoneDirectoryProvider.reset()
+    _NoneDirectoryProvider.reset_ambient()
     with pytest.raises(ValueError, match="Result directory could not be determined"):
         TestingUtils.get_result_directory(test_name="whatever", provider=_NoneDirectoryProvider)
 
@@ -85,7 +88,7 @@ def test_get_result_directory_raises_when_directory_is_none() -> None:
 @pytest.mark.base
 def test_get_result_directory_detects_test_name_when_omitted() -> None:
     """When test_name is None the helper falls back to detect_test_name()."""
-    _RecordingProvider.reset()
+    _RecordingProvider.reset_ambient()
     TestingUtils.get_result_directory(provider=_RecordingProvider)
 
     instance = _RecordingProvider.last_instance
@@ -105,7 +108,7 @@ def test_get_result_directory_default_provider_builds_test_path() -> None:
     try:
         directory = TestingUtils.get_result_directory(test_name=test_name)
     finally:
-        # Avoid leaking global singleton state into other tests.
-        ResultPathProviderSingleton.reset()
+        # Avoid leaking ambient provider state into other tests.
+        ResultPathProvider.reset_ambient()
 
     assert directory.endswith(str(Path("results") / "test" / test_name))

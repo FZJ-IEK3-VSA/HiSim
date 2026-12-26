@@ -171,8 +171,8 @@ Each `*.energy_system.yaml` describes one house or test rig: its components, wha
 
 ### Where a run may write (`hisim/write_guard.py`, `hisim/calculation_scope.py`)
 Every calculation -- `hisim_main`, `run_energy_system`, the RenoVisor run, the economics
-CLI -- runs inside `CalculationScope.open`: a fresh result directory from `ResultPathProviderSingleton`
-(reset at the end of every calculation; flat/deep directories are created exclusively, so two runs in
+CLI -- runs inside `CalculationScope.open`: a fresh result directory from `ResultPathProvider`
+(each calculation has its own; flat/deep directories are created exclusively, so two runs in
 the same second get two; a second simulator claiming its own directory in one calculation is refused),
 and a `sys.addaudithook` write guard that fails the run on any write outside the directories of the
 calculation's registry, `CalculationDirectories`. The scope creates the registry; the result path

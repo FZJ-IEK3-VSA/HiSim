@@ -38,8 +38,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 leaves may import physics_constants. The YAML is the authority; the table is a reading aid. The allowed edges must be
 acyclic.
 
-`calculation_state` is a leaf (bead hisim-renovisor-translator-epc.23): the survey and reset registry for
-per-calculation in-memory state, importing only `log`, so every owner group can register its reset at import time.
+`calculation_state` is a leaf (beads hisim-renovisor-translator-epc.23, hisim-retire-global-logger-and-path-provider-9d4e): the AST-enforced survey of process-wide in-memory state (stdlib-only, no reset registry).
 
 ## The rules
 

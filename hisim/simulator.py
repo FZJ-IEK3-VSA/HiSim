@@ -24,7 +24,7 @@ from hisim import postprocessingoptions
 from hisim.loadtypes import OutputAggregation
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.write_guard import CalculationDirectories
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
@@ -163,7 +163,7 @@ class Simulator:
             if self._force_log_connections:
                 my_simulation_parameters.log_connections = True
             self._simulation_parameters = my_simulation_parameters
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -269,7 +269,7 @@ class Simulator:
         if self._simulation_parameters is not None:
             if self._force_log_connections:
                 self._simulation_parameters.log_connections = True
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -624,16 +624,15 @@ class Simulator:
     def prepare_simulation_directory(self):
         """Prepares the simulation directory, creating it if necessary.
 
-        If no result directory is set, uses one from ResultPathProviderSingleton or
+        If no result directory is set, uses one from ResultPathProvider or
         builds a flat result path.
 
-        The path provider is a process-wide singleton, so a second simulation run in the same
-        process would otherwise find the *first* run's directory still configured there and adopt
-        it — silently overwriting the first run's artifacts, which is what happens when one script
-        runs a reference setup and then a variant. A configuration the provider marks as
-        simulator-derived therefore belongs to a previous ``Simulator`` and is dropped here, while
-        a directory a caller chose deliberately (a test, the HPC harness, RenoVisor) is still
-        honoured as it always was.
+        When several simulations run in one process outside a CalculationScope, a second run
+        would otherwise find the first run's simulator-derived directory still configured on the
+        ambient provider and adopt it — silently overwriting the first run's artifacts. A
+        configuration the provider marks as simulator-derived therefore belongs to a previous
+        ``Simulator`` and is dropped here, while a directory a caller chose deliberately (a test,
+        the HPC harness, RenoVisor) is still honoured as it always was.
 
         Raises:
             ValueError: If the result path provider does not return a directory.
@@ -644,18 +643,18 @@ class Simulator:
             or len(self._simulation_parameters.result_directory) == 0
             or self._simulation_parameters.result_directory == ""
         ):
-
-            if ResultPathProviderSingleton().configured_by_simulator:
+            provider = ResultPathProvider.current()
+            if provider.configured_by_simulator:
                 # Left over from an earlier in-process run: it names that run's setup module and
                 # carries that run's timestamp. Dropping the instance also refreshes the timestamp.
                 log.information(
                     "Discarding the result path of a previous in-process simulation run "
-                    f"({ResultPathProviderSingleton().get_result_directory_name()}); this run "
+                    f"({provider.get_result_directory_name()}); this run "
                     "derives its own."
                 )
-                ResultPathProviderSingleton.reset()
+                provider = ResultPathProvider.reset_current()
             # check if result path is already set somewhere manually
-            result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+            result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
             if result_directory is not None:
                 self._simulation_parameters.result_directory = result_directory
                 log.information(
@@ -664,10 +663,10 @@ class Simulator:
             else:
                 # if not, build a flat result path itself; claiming it makes it unique even for two
                 # runs of the same module started within the same second
-                ResultPathProviderSingleton().configure_for_simulator_run(
+                provider.configure_for_simulator_run(
                     module_directory=self.module_directory, model_name=self.module_filename
                 )
-                result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+                result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
                 if result_directory is None:
                     raise ValueError("Result path provider did not return a result directory.")
                 self._simulation_parameters.result_directory = result_directory
@@ -768,7 +767,7 @@ class Simulator:
 
         # prepare logging and simulation directory
         self.prepare_simulation_directory()
-        log.logger.setup(self._simulation_parameters.result_directory)
+        log.current_logger().setup(self._simulation_parameters.result_directory)
 
         flagfile = os.path.join(self._simulation_parameters.result_directory, "finished.flag")
         if self._simulation_parameters.skip_finished_results and os.path.exists(flagfile):

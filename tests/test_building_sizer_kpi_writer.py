@@ -144,7 +144,7 @@ def _data_transfer(result_directory: Path, kpi_collection: Dict[str, Any]) -> Po
 @pytest.fixture(name="log_into_tmp_path")
 def fixture_log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the log file HiSim writes alongside its printed lines inside the test's directory."""
-    monkeypatch.setattr(log.logger, "logging_path", str(tmp_path))
+    monkeypatch.setattr(log.current_logger(), "logging_path", str(tmp_path))
 
 
 @pytest.mark.base

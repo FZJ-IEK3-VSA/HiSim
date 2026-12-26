@@ -181,9 +181,9 @@ def shuffled_order() -> Tuple[str, ...]:
 def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A calculation's four outputs and its warn-once log lines do not depend on what ran before it."""
     # Earlier tests on the same pytest-xdist worker may call ``log.information(...)`` outside a
-    # simulation, leaving lines in the process-wide ``log.logger.log_buffer`` that would flush
+    # simulation, leaving lines in the process-wide ``log.current_logger().log_buffer`` that would flush
     # only into ``cold_forward:A``'s log.
-    log.logger.reset()
+    log.current_logger().reset()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment_cache"))
     documents = requests()
 

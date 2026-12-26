@@ -2,14 +2,16 @@
 # flake8: noqa
 # noqa: D400, D415, D413, D407
 # pylint: skip-file
-""" Logging functionality for all of HiSim. """
+"""Logging functionality for all of HiSim."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import sys
 from datetime import datetime, timezone
 from enum import IntEnum
 from pathlib import Path
-from typing import ClassVar, TextIO
+from typing import ClassVar, Iterator, TextIO
 
 LOGGING_DEFAULT_LEVEL: int = 3
 
@@ -34,24 +36,17 @@ class LogPrio(IntEnum):
             LogPrio.INFORMATION: "IFO",
             LogPrio.DEBUG: "DBG",
             LogPrio.PROFILE: "PRF",
-            LogPrio.TRACE: "TRC"
+            LogPrio.TRACE: "TRC",
         }
         return prio_strings.get(prio, "???")
 
 
 class Logger:
-    """Class that handles the logging.
+    """The log of one calculation, or of the process outside every calculation.
 
-    A logger is created the first time this module is imported
-    in a kernel. Every time a simulation is started, the logger has to be set up for that
-    simulation using the setup() function. Every time a simulation ends, it should be reset with
-    the reset() function.
-
-    Until setup() names the run's result directory, messages are printed and buffered, and written
-    nowhere: setup() writes the buffer into the result directory. The logger used to write them to
-    ``../logs/`` relative to whatever the working directory was, which put a log file beside the
-    repository (or anywhere else) on every run -- a stray write the calculation's write guard
-    (``hisim.write_guard``) refuses.
+    Each calculation (:meth:`hisim.calculation_scope.CalculationScope.open`) has a logger of its own, bound by
+    :func:`scoped_logger`. Until :meth:`setup` names the run's result directory, messages are printed and kept in a
+    buffer; :meth:`setup` writes the buffer into the result directory.
 
     Every message carries the time it was logged, in UTC as the lines of a CI log do, on the console and in the log
     file. Example: ``IFO:2026-12-22 16:08:31 Finished postprocessing``.
@@ -60,19 +55,32 @@ class Logger:
     #: How the time in front of a message is written, for ``strftime``.
     TIME_FORMAT: ClassVar[str] = "%Y-%m-%d %H:%M:%S"
 
-    # --------------------------------------------------------------------------------------------
-    # ----- member variables ---------------------------------------------------------------------
-    # --------------------------------------------------------------------------------------------
+    #: The directory of the log files; ``None`` until :meth:`setup` names it.
+    logging_path: str | None
+    #: Messages of a higher :class:`LogPrio` number are dropped.
+    logging_level: int
+    #: True until :meth:`setup` has written the buffers.
+    before_result_dir_created: bool
+    #: The messages waiting for :meth:`setup`.
+    log_buffer: str
+    #: The messages of the profile file waiting for :meth:`setup`.
+    profile_buffer: str
 
-    logging_path: str | None = None
-    logging_level: int = LOGGING_DEFAULT_LEVEL
-    before_result_dir_created: bool = True
-    log_buffer: str = ""
-    profile_buffer: str = ""
+    #: The running calculation's logger, bound by :func:`scoped_logger`.
+    _active: ClassVar[contextvars.ContextVar[Logger | None]] = contextvars.ContextVar("hisim_active_logger", default=None)
+    #: The logger of the process outside every calculation, created when it is first asked for.
+    _ambient: ClassVar[Logger | None] = None
 
-    # --------------------------------------------------------------------------------------------
-    # ----- setup functions ----------------------------------------------------------------------
-    # --------------------------------------------------------------------------------------------
+    @classmethod
+    def ambient(cls) -> Logger:
+        """Return the logger outside every calculation."""
+        if cls._ambient is None:
+            cls._ambient = cls()
+        return cls._ambient
+
+    def __init__(self) -> None:
+        """Create a logger with the default level, no directory and empty buffers."""
+        self.reset()
 
     def setup(self, logging_path: str) -> None:
         """Create actual logging path and files and move the buffered logs there.
@@ -80,16 +88,12 @@ class Logger:
         Args:
             logging_path: The output directory. Get from simulation parameters.
         """
-        # safety checks
         if not self.before_result_dir_created:
             print("WARNING! Logging seems to be already initialized.")
-        # set path and make folder if it does not exist
         self.logging_path = logging_path
         if not Path(logging_path).exists():
             Path(logging_path).mkdir(parents=True, exist_ok=True)
-        # write buffered logs to files
-        for filename, buffer in [["hisim_simulation", self.log_buffer],
-                                 ["profiling_timeuse", self.profile_buffer]]:
+        for filename, buffer in [["hisim_simulation", self.log_buffer], ["profiling_timeuse", self.profile_buffer]]:
             file_path = str(Path(logging_path) / (filename + ".log"))
             # OSError only: a write guard's StrayWriteError (hisim.write_guard) must reach the
             # calculation at the write that strayed, not be printed away here.
@@ -98,29 +102,25 @@ class Logger:
                     filestream.write(buffer)
             except OSError as error:
                 print(f"The log file {file_path} could not be appended: {error}")
-        # turn off buffering and clear buffers
         self.before_result_dir_created = False
         self.log_buffer = ""
         self.profile_buffer = ""
 
     def reset(self) -> None:
-        """Resets the logger at the end of a simulation to prepare it for the next one.
-
-        This is necessary because the logger gets initialized only once per kernel, when
-        log.py is first imported.
-        """
+        """Put the logger back to the state it was created in."""
         self.logging_path = None
-        self.logging_level: int = LOGGING_DEFAULT_LEVEL
-        self.before_result_dir_created: bool = True
-        self.log_buffer: str = ""
-        self.profile_buffer: str = ""
+        self.logging_level = LOGGING_DEFAULT_LEVEL
+        self.before_result_dir_created = True
+        self.log_buffer = ""
+        self.profile_buffer = ""
 
-    # --------------------------------------------------------------------------------------------
-    # ----- logger class actual logging function -------------------------------------------------
-    # --------------------------------------------------------------------------------------------
-
-    def log(self, prio: int, message: str, logging_message_path: str|None = None,
-            use_profile_file: bool = False) -> None:
+    def log(
+        self,
+        prio: int,
+        message: str,
+        logging_message_path: str | None = None,
+        use_profile_file: bool = False,
+    ) -> None:
         """Write and print a log message.
 
         If the parameter logging_message_path is not provided, the instance attribute
@@ -141,10 +141,8 @@ class Logger:
             else:
                 self.log_buffer += message + "\n"
             return
-        # if logging path doesn't exist: create directory
         if not Path(logging_message_path).exists():
             Path(logging_message_path).mkdir(parents=True, exist_ok=True)
-        # log to file if possible
         filename = "profiling_timeuse.log" if use_profile_file else "hisim_simulation.log"
         file_path = str(Path(logging_message_path) / filename)
         # OSError only, as in setup(): a StrayWriteError propagates from the write that strayed.
@@ -155,13 +153,41 @@ class Logger:
             print(f"The log file {file_path} could not be appended: {error}")
 
 
-# --------------------------------------------------------------------------------------------
-# ----- create the logger object and define the module-level functions -----------------------
-# --------------------------------------------------------------------------------------------
+def current_logger() -> Logger:
+    """Return the running calculation's logger, or the one outside every calculation."""
+    return Logger._active.get() or Logger.ambient()
 
 
-# this gets executed once per kernel when the module is first imported
-logger: Logger = Logger()
+@contextlib.contextmanager
+def scoped_logger(*, inherit_ambient: bool = False) -> Iterator[Logger]:
+    """Bind a new logger for the ``with`` block and give the previous one back at its end.
+
+    Example: a calculation takes over what was logged while its parameters were read, so the lines stand in its log file.
+
+    A thread does not see the logger of the block that started it. Start it with ``contextvars.copy_context().run``;
+    otherwise its lines go to the logger outside, and from there into the log of the next calculation.
+
+    Args:
+        inherit_ambient: Take over the level and the waiting messages of the logger outside every calculation. The logger
+            outside starts anew then, with the default level. One that writes into a directory was used by an earlier run:
+            nothing is taken over from it, and it lets go of that directory.
+
+    Yields:
+        The new logger.
+    """
+    fresh = Logger()
+    outside = Logger.ambient()
+    if inherit_ambient and outside.before_result_dir_created:
+        fresh.logging_level = outside.logging_level
+        fresh.log_buffer = outside.log_buffer
+        fresh.profile_buffer = outside.profile_buffer
+    if inherit_ambient:
+        outside.reset()
+    token = Logger._active.set(fresh)
+    try:
+        yield fresh
+    finally:
+        Logger._active.reset(token)
 
 
 def console(message: str, *, error: bool = False, stream: TextIO | None = None) -> None:
@@ -179,42 +205,43 @@ def console(message: str, *, error: bool = False, stream: TextIO | None = None) 
         print(message, file=sys.stderr if error else sys.stdout)
 
 
-def error(message: str, logging_message_path: str|None = None) -> None:
+def error(message: str, logging_message_path: str | None = None) -> None:
     """Log an error message."""
-    logger.log(LogPrio.ERROR, message, logging_message_path, False)
+    current_logger().log(LogPrio.ERROR, message, logging_message_path, False)
 
 
-def warning(message: str, logging_message_path: str|None = None) -> None:
+def warning(message: str, logging_message_path: str | None = None) -> None:
     """Log a warning message."""
-    logger.log(LogPrio.WARNING, message, logging_message_path, False)
+    current_logger().log(LogPrio.WARNING, message, logging_message_path, False)
 
 
-def information(message: str, logging_message_path: str|None = None) -> None:
-    """Log a information message."""
-    logger.log(LogPrio.INFORMATION, message, logging_message_path, False)
+def information(message: str, logging_message_path: str | None = None) -> None:
+    """Log an information message."""
+    current_logger().log(LogPrio.INFORMATION, message, logging_message_path, False)
 
 
-def trace(message: str, logging_message_path: str|None = None) -> None:
+def trace(message: str, logging_message_path: str | None = None) -> None:
     """Log a trace message."""
-    logger.log(LogPrio.TRACE, message, logging_message_path, False)
+    current_logger().log(LogPrio.TRACE, message, logging_message_path, False)
 
 
-def debug(message: str, logging_message_path: str|None = None) -> None:
+def debug(message: str, logging_message_path: str | None = None) -> None:
     """Log a debug message."""
-    logger.log(LogPrio.DEBUG, message, logging_message_path, False)
+    current_logger().log(LogPrio.DEBUG, message, logging_message_path, False)
 
 
-def profile(message: str, logging_message_path: str|None = None) -> None:
+def profile(message: str, logging_message_path: str | None = None) -> None:
     """Log a profile message."""
-    logger.log(LogPrio.PROFILE, message, logging_message_path, False)
-    logger.log(LogPrio.PROFILE, message, logging_message_path, True)
+    active = current_logger()
+    active.log(LogPrio.PROFILE, message, logging_message_path, False)
+    active.log(LogPrio.PROFILE, message, logging_message_path, True)
 
 
-def log(prio: int, message: str, logging_message_path: str|None = None) -> None:
+def log(prio: int, message: str, logging_message_path: str | None = None) -> None:
     """Write and print a log message."""
-    logger.log(prio, message, logging_message_path)
+    current_logger().log(prio, message, logging_message_path)
 
 
-def log_profile_file(message: str, logging_message_path: str|None = None) -> None:
+def log_profile_file(message: str, logging_message_path: str | None = None) -> None:
     """Write log message to logfile."""
-    logger.log(LogPrio.PROFILE, message, logging_message_path, True)
+    current_logger().log(LogPrio.PROFILE, message, logging_message_path, True)

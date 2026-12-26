@@ -10,7 +10,7 @@ finds the test.
 Files git already ignores (__pycache__, *.pyc, caches, logs, the various results/ and
 tests/test/ dirs - see .gitignore) are intentionally not flagged: they can never reach
 an MR. The default result dir <repo>/results is NOT gitignored, so it is excluded
-explicitly via the ResultPathProviderSingleton.
+explicitly via the ResultPathProvider.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from typing import Optional, Set
 import pytest
 
 from hisim.caching import CacheSettings
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from tests import ci_split
 from tests.job_markers import JobMarkerCheck
 from tests.lpg_session import LpgSession
@@ -145,7 +145,7 @@ def _result_dir() -> Path:
     even when a test never configured it, and every run directory it builds (e.g.
     ``results/test/<name>``) lives beneath it - so excluding ``base_path`` covers them all.
     """
-    base_path = ResultPathProviderSingleton().base_path or str(REPO_ROOT / "results")
+    base_path = ResultPathProvider.current().base_path or str(REPO_ROOT / "results")
     return Path(base_path).resolve()
 
 
@@ -200,7 +200,7 @@ def _compute_stray(before: Set[str], after: Set[str], result_dir: Path) -> list[
         before: porcelain status lines captured before the test ran.
         after: porcelain status lines captured after the test ran.
         result_dir: the allowed result directory (resolved), typically
-            ``ResultPathProviderSingleton().base_path``.
+            ``ResultPathProvider.current().base_path``.
 
     Returns:
         The stray status lines, sorted lexicographically (mirrors the original fixture
@@ -338,7 +338,7 @@ def guard_against_stray_files(
             f"Re-run the module alone to find it:\n  pytest {module_path}\n\n"
             f"{_concurrent_modules_text(ledger, window, end)}"
             f"{_stray_file_diagnostics(stray_status_lines=stray, result_dir=result_dir)}\n\n"
-            f"Write into the ResultPathProviderSingleton result directory (or tmp_path), "
+            f"Write into the ResultPathProvider result directory (or tmp_path), "
             f"or add a legitimate output location to .gitignore.",
             pytrace=False,
         )
@@ -349,7 +349,7 @@ def _record_result_dir(request: pytest.FixtureRequest) -> Iterator[None]:
     """Remember, per test and without a subprocess, the result directory it was allowed to write to.
 
     The module guard excludes every one of them, as the per-test guard did, even when a later test
-    of the module points the ``ResultPathProviderSingleton`` elsewhere.
+    of the module points the ``ResultPathProvider`` elsewhere.
     """
     window: _ModuleWindow = request.getfixturevalue("guard_against_stray_files")
     yield

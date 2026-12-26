@@ -2,26 +2,28 @@
 
 Single source of truth for all result and artifact paths in the project.
 
-A run is configured once via :meth:`ResultPathProviderSingleton.configure` (or the legacy
-:meth:`ResultPathProviderSingleton.set_important_result_path_information`). The :class:`RunMode`
+A run is configured once via :meth:`ResultPathProvider.configure` (or the legacy
+:meth:`ResultPathProvider.set_important_result_path_information`). The :class:`RunMode`
 selects a sensible default directory layout, and individual artifacts (csv files, plots, KPIs,
 reports, ...) are addressed through the typed :class:`ArtifactCategory` enum so callers no longer
 hand-join path strings.
 
-The thread-safe :class:`SingletonMeta` metaclass that makes the provider a singleton lives here
-too; the provider is its only user.
+Each calculation (:meth:`hisim.calculation_scope.CalculationScope.open`) has a provider of its own,
+bound by :meth:`ResultPathProvider.scoped`, so no directory passes from one calculation to the next.
 """
 
+from __future__ import annotations
+
+import contextlib
+import contextvars
 import sys
 import os
 import re
 import datetime
 import enum
 from pathlib import Path
-from threading import Lock
-from typing import Any, Dict, Optional, Union
+from typing import ClassVar, Iterator, Optional, Union
 
-from hisim.calculation_state import PROVIDER_RESET, register_per_calculation_reset
 from hisim.write_guard import CalculationDirectories
 
 
@@ -92,63 +94,29 @@ class ArtifactCategory(enum.Enum):
     CACHE = "cache"
 
 
-# https://refactoring.guru/design-patterns/singleton/python/example#example-1
-class SingletonMeta(type):
+class ResultPathProvider:
 
-    """A metaclass for a thread-safe implementation of Singleton.
+    """The result directory of one calculation and the places of its files below it.
 
-    Its one user is :class:`ResultPathProviderSingleton` below, which is a legitimate
-    singleton: a run has exactly one result directory, and every writer has to agree on
-    it.
+    :meth:`current` returns the running calculation's provider. Outside every calculation it returns the one outside,
+    which a test or a script sets up before it starts a calculation. Example: ``current().configure(...)`` followed by
+    ``CalculationScope.open(...)`` runs in the directory so chosen; the next calculation gets a new provider.
+
+    A thread does not see the provider of the calculation that started it, unless it is started with
+    ``contextvars.copy_context().run``.
     """
 
-    _instances: Dict[Any, Any] = {}
-
-    _lock: Lock = Lock()
-    # We now have a lock object that will be used to synchronize threads during first access to the Singleton.
-
-    def __call__(cls, *args, **kwargs):
-        """Possible changes to the value of the `__init__` argument do not affect the returned instance."""
-        # Fast path, EAFP single lookup: once the singleton has been created the instance
-        # already exists, so one ``cls._instances[cls]`` access returns it without taking
-        # the lock. The earlier form probed the dict twice (``cls not in cls._instances``
-        # then ``cls._instances[cls]``), recomputing ``hash(cls)`` and re-probing the slot
-        # each time; ``try``/``except`` with no exception raised is near-zero cost in
-        # CPython, so this halves the per-call dict work. The ``KeyError`` branch is taken
-        # exactly once per class -- the same as plain double-checked locking -- because
-        # ``super().__call__()`` always returns a real instance (never ``None``).
-        try:
-            return cls._instances[cls]
-        except KeyError:
-            # Now, imagine that the program has just been launched. Since there's no
-            # Singleton instance yet, multiple threads can simultaneously reach this
-            # point almost at the same time. The first of them will acquire the lock
-            # and proceed further, while the rest will wait here.
-            with cls._lock:
-                # The first thread to acquire the lock, reaches this conditional,
-                # goes inside and creates the Singleton instance. Once it leaves the
-                # lock block, a thread that might have been waiting for the lock
-                # release may then enter this section. But since the Singleton field
-                # is already initialized, the thread won't create a new object.
-                if cls not in cls._instances:
-                    instance = super().__call__(*args, **kwargs)
-                    cls._instances[cls] = instance
-                return cls._instances[cls]
-
-
-class ResultPathProviderSingleton(metaclass=SingletonMeta):
-
-    """ResultPathProviderSingleton class.
-
-    According to your storing options and your input information a result path is created.
-    It is the single source of truth for the run's root directory as well as for all artifact
-    sub-paths below it.
-    """
+    #: The running calculation's provider, bound by :meth:`scoped`.
+    _active: ClassVar[contextvars.ContextVar[Optional["ResultPathProvider"]]] = contextvars.ContextVar(
+        "hisim_active_result_path_provider", default=None
+    )
+    #: The provider outside every calculation, created when it is first asked for.
+    _ambient: ClassVar[Optional["ResultPathProvider"]] = None
 
     def __init__(
         self,
-    ):
-        """Initialize the class."""
+    ) -> None:
+        """Create a provider nobody has set up yet."""
         # Default base path is the package directory (e.g. hisim-privat), the parent of the hisim/ package.
         self.base_path: Optional[Path] = Path(__file__).resolve().parent.parent / "results"
         self.run_mode: RunMode = RunMode.SINGLE
@@ -177,26 +145,57 @@ class ResultPathProviderSingleton(metaclass=SingletonMeta):
         self.directory_adopted: bool = False
 
     @classmethod
-    def reset_if_stale(cls) -> None:
-        """Drop what an earlier calculation left behind, keep what a caller configured for the next one.
-
-        A configuration a previous simulator derived from its own setup module, or a directory a
-        previous calculation claimed or adopted, belongs to that calculation and is dropped. A
-        configuration a caller made deliberately and nothing has used yet -- a test choosing its
-        directory, a building-sizer harness choosing a hash layout -- is kept for the calculation
-        about to start. :class:`hisim.calculation_scope.CalculationScope` calls this as it opens.
-        """
-        provider = cls()
-        if provider.configured_by_simulator or provider.claimed_directory is not None:
-            cls.reset()
+    def current(cls) -> "ResultPathProvider":
+        """Return the running calculation's provider, or the one outside every calculation."""
+        active = cls._active.get()
+        if active is not None:
+            return active
+        if cls._ambient is None:
+            cls._ambient = cls()
+        return cls._ambient
 
     @classmethod
-    def reset(cls) -> None:
-        """Drop the singleton instance so the next access starts fresh.
+    @contextlib.contextmanager
+    def scoped(cls) -> Iterator["ResultPathProvider"]:
+        """Bind a provider for the ``with`` block and give the previous one back at its end.
 
-        Useful for unit tests to avoid global state leaking between test cases.
+        The block takes over the provider outside every calculation, once: the next block gets a new one. A provider that
+        a simulator set up for itself, or whose directory an earlier run already used, is not taken over, because its
+        directory holds another run's results. In both cases the provider outside starts anew, so a simulator that runs
+        without a calculation afterwards gets a directory of its own.
+
+        Yields:
+            The bound provider.
         """
-        SingletonMeta._instances.pop(cls, None)  # pylint: disable=protected-access
+        outside = cls._ambient
+        cls._ambient = None
+        if outside is not None and not outside.configured_by_simulator and outside.claimed_directory is None:
+            bound = outside
+        else:
+            bound = cls()
+        token = cls._active.set(bound)
+        try:
+            yield bound
+        finally:
+            cls._active.reset(token)
+
+    @classmethod
+    def reset_current(cls) -> "ResultPathProvider":
+        """Replace the current provider with a new one and return it.
+
+        Inside a calculation the provider outside stays as it is.
+        """
+        fresh = cls()
+        if cls._active.get() is not None:
+            cls._active.set(fresh)
+        else:
+            cls._ambient = fresh
+        return fresh
+
+    @classmethod
+    def reset_ambient(cls) -> None:
+        """Forget the provider outside every calculation; the next access creates a new one."""
+        cls._ambient = None
 
     def configure(
         self,
@@ -524,6 +523,3 @@ def check_path_length(path: str) -> None:
         raise NameError(
             f"The path {path} exceeds the limit of 256 characters which is the limit for Windows. Please make your path shorter."
         )
-
-
-register_per_calculation_reset(PROVIDER_RESET, ResultPathProviderSingleton.reset_if_stale)

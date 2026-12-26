@@ -19,7 +19,7 @@ from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
@@ -124,8 +124,8 @@ class PostProcessingOptionTestFramework:
         )
         ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
 
-        log.logger.reset()
-        log.logger.setup(run_directory)
+        log.current_logger().reset()
+        log.current_logger().setup(run_directory)
         files_before_postprocessing = _file_signatures_below(run_directory)
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
@@ -205,8 +205,8 @@ class PostProcessingOptionTestFramework:
             post_processing_options=list(options),
         )
         ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
-        log.logger.reset()
-        log.logger.setup(run_directory)
+        log.current_logger().reset()
+        log.current_logger().setup(run_directory)
         postprocessing_main.PostProcessor().run(ppdt=ppdt)
         return Path(run_directory)
 
@@ -262,8 +262,8 @@ def _prepare_case(
     simulator.description = description
 
     simulator.prepare_simulation_directory()
-    log.logger.reset()
-    log.logger.setup(simulation_parameters.result_directory)
+    log.current_logger().reset()
+    log.current_logger().setup(simulation_parameters.result_directory)
     simulator.prepare_calculation()
     simulator.connect_all_components()
 
@@ -353,12 +353,12 @@ def _result_directory_for(option: PostProcessingOptions) -> str:
 
 
 def _result_directory_for_prefix(prefix: str) -> str:
-    ResultPathProviderSingleton.reset()
-    ResultPathProviderSingleton().configure(
+    ResultPathProvider.reset_ambient()
+    ResultPathProvider.current().configure(
         run_mode=RunMode.TEST,
         test_name=f"{prefix}_{uuid4().hex}",
     )
-    result_directory = ResultPathProviderSingleton().get_result_directory_name()
+    result_directory = ResultPathProvider.current().get_result_directory_name()
     if result_directory is None:
         raise ValueError("Result directory could not be determined for postprocessing option test.")
     return str(result_directory)

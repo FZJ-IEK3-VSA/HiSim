@@ -25,7 +25,7 @@ import pytest
 from hisim import log
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from tests.postprocessing_option_test_framework import (
     PreparedPostProcessingCase,
     SETUP_MODULE_NAME,
@@ -79,8 +79,8 @@ def _post_process(case: PreparedPostProcessingCase, options: List[PostProcessing
         post_processing_options=options,
     )
     ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
-    log.logger.reset()
-    log.logger.setup(run_directory)
+    log.current_logger().reset()
+    log.current_logger().setup(run_directory)
     postprocessing_main.PostProcessor().run(ppdt=ppdt)
     return Path(run_directory)
 
@@ -123,5 +123,5 @@ def _clean_up(directories: List[Path]) -> None:
             shutil.rmtree(directory)
         except OSError as exc:
             warnings.warn(f"Could not remove test result directory {directory}: {exc}", stacklevel=2)
-    ResultPathProviderSingleton.reset()
-    log.logger.reset()
+    ResultPathProvider.reset_ambient()
+    log.current_logger().reset()

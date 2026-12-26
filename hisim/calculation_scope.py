@@ -1,20 +1,17 @@
-"""One calculation's lifetime: a fresh result directory, the registry of where it may write, and a guard.
+"""One calculation's lifetime: a fresh result directory, logger, write registry, and guard.
 
-Every entry point that runs a calculation -- ``hisim_main``, ``run_energy_system``
-(and with it ``hisim energy-system run``), the RenoVisor ``Calculation`` and the economics CLI's
-writing commands -- opens exactly one :meth:`CalculationScope.open` around the whole of it. The
-scope does four things (bead hisim-renovisor-translator-epc.23, owner decisions of 2026-09-26):
+Every entry point that runs a calculation -- ``hisim_main``, ``run_energy_system`` (and with it
+``hisim energy-system run``), the RenoVisor ``Calculation`` and the economics CLI's writing
+commands -- opens exactly one :meth:`CalculationScope.open` around the whole of it. The scope does
+four things:
 
-1. **A fresh result directory.** :class:`~hisim.result_path_provider.ResultPathProviderSingleton` is
-   process-global, and a worker that runs several calculations in one process must never hand the
-   second one the first one's directory. At the start of the scope the provider drops what an
-   earlier calculation left in it (:meth:`~hisim.result_path_provider.ResultPathProviderSingleton.reset_if_stale`),
-   and keeps a configuration a caller made *for this calculation* that nothing has used yet (a test
-   choosing its directory, a building-sizer harness choosing a hash layout). At the end of the
-   scope -- however it ends -- the provider is reset again, so a configuration is used by exactly
-   one calculation. The logger, module-global as well, is reset with it. A directory the caller
-   names (a RenoVisor job directory) is adopted into the provider, so the provider answers with it
-   for the whole calculation.
+1. **A result path provider and a logger of its own.** Both are bound for the length of the scope
+   (:meth:`~hisim.result_path_provider.ResultPathProvider.scoped`, :func:`~hisim.log.scoped_logger`), so nothing
+   passes from one calculation to the next. What a caller set up before the scope is taken over once: a provider
+   configured for this calculation, the logging level and the messages logged so far. The logger outside starts anew,
+   also when a run outside every calculation left it with a directory. A directory the caller names
+   (``run_directory``, a RenoVisor job directory) becomes the provider's answer for the whole calculation.
+   A thread started inside the scope does not see them, unless it is started with ``contextvars.copy_context().run``.
 
 2. **The registry.** The scope creates the calculation's
    :class:`~hisim.write_guard.CalculationDirectories`, the one list of the directories it may write
@@ -25,14 +22,12 @@ scope does four things (bead hisim-renovisor-translator-epc.23, owner decisions 
 
 3. **The write guard.** :class:`~hisim.write_guard.WriteGuard` refuses every write outside the
    registry's directories for the length of the scope; see that module for the rules.
-4. **The in-memory state.** :mod:`hisim.calculation_state` surveys process-wide mutable state and
-   holds the per-calculation reset registry; :func:`~hisim.calculation_state.reset_per_calculation_state`
-   runs every registered reset once at the start of a top-level scope, while the end-of-scope
-   ``finally`` keeps resetting the result path provider and logger. :class:`~hisim.write_guard.WriteGuard`
-   and its library redirects are scoped by ``try/finally`` inside :meth:`~hisim.write_guard.WriteGuard.calculation`.
+
+4. **The list of in-memory state.** :mod:`hisim.calculation_state` lists every process-wide state under ``hisim/``. The
+   part that belongs to one calculation is bound here and by :meth:`~hisim.write_guard.WriteGuard.calculation`.
 
 A scope opened inside another is the same calculation: it registers its directory with the running
-calculation's registry and changes nothing else -- no in-memory state is reset.
+calculation's registry and changes nothing else -- its provider, logger and guard stay unchanged.
 
 **The contract the caller relies on:** everything a calculation writes lands in its result directory
 or in the cache directories, and nothing a later calculation needs is in the result directory -- the
@@ -46,8 +41,7 @@ from typing import Iterator, Optional, Sequence, Union
 
 from hisim import log
 from hisim.caching.settings import CacheSettings
-from hisim.calculation_state import reset_per_calculation_state
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.write_guard import CalculationDirectories, GuardMode, WriteGuard
 
 
@@ -97,20 +91,14 @@ class CalculationScope:
             running.directories.add_cache_directories(cache_directories)
             yield running
             return
-        # One reset point for every registered per-calculation item (see hisim.calculation_state).
-        reset_per_calculation_state()
         directories = CalculationDirectories()
-        try:
-            # contextlib drives this generator to its end on exit and on error alike, so the guard's
-            # own exit always runs.
-            with WriteGuard.calculation(  # pylint: disable=contextmanager-generator-missing-cleanup
-                label=label, directories=directories, mode=mode
-            ) as guard:
-                directories.add_cache_directories(cache_directories)
-                if run_directory is not None:
-                    ResultPathProviderSingleton().adopt_directory(run_directory)
-                yield guard
-        finally:
-            # The existing end-of-calculation reset stays: a process may never open another scope.
-            ResultPathProviderSingleton.reset()
-            log.logger.reset()
+        # contextlib drives this generator to its end on exit and on error alike, so all three are released.
+        with (  # pylint: disable=contextmanager-generator-missing-cleanup
+            log.scoped_logger(inherit_ambient=True),
+            ResultPathProvider.scoped() as provider,
+            WriteGuard.calculation(label=label, directories=directories, mode=mode) as guard,
+        ):
+            directories.add_cache_directories(cache_directories)
+            if run_directory is not None:
+                provider.adopt_directory(run_directory)
+            yield guard

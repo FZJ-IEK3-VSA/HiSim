@@ -66,13 +66,13 @@ controller (#941).
   or a port that is not finite (owner decision 6 of epic hisim-energy-sankeys-9uoo). A new or changed energy-moving component
   declares its ports and gets a test that runs it and reads the balance report, as
   `tests/test_energy_balance_generators.py` does for the generators. Today the generators, the electricity devices,
-  the occupancy, the water storages and the distribution system behind a buffer declare ports
+  the occupancy, the water storages and the distribution system declare ports
   (`tests/test_energy_balance_storages.py`, hydronic stage E), and so do the electric car and its battery, the
   electrolyzers, the hydrogen tank, the fuel cell, both CHPs and the transformer (`tests/test_energy_balance_car.py`,
   `tests/test_energy_balance_hydrogen.py`), the generic heat pump and the air conditioner
   (`tests/test_energy_balance_heat_and_cooling.py`), the idealized heater and the ground collector (one step each in
   `tests/test_energy_ports_heat_and_cooling.py`, since no recorded setup uses them) and the building
-  (`tests/test_energy_balance_building.py`); the distribution system without a buffer (hisim-pnw7) and the rest
+  (`tests/test_energy_balance_building.py`); the rest
   follow with the complete Sankey spec's §9.
 - **An exact step is preferred to a fine one.** Where a law has a closed-form solution over a step with constant
   inputs, use it: `MixedNode.step` solves `C dT/dt = Σ m_i c (T_i - T) - UA (T - T_amb)` exactly, so its heat

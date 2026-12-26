@@ -542,8 +542,8 @@ class BuildingDescription:
     #: wall and the roof, so in every TABULA row the factor is 1; a twentieth less or more leaves room for rounded areas.
     SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA: ClassVar[Range] = Range(0.95, 1.05)
     #: How many times the conductance U · A of the wall and the roof together the sky-facing surfaces may have. In every
-    #: TABULA row the factor is 1; a tenth more leaves room for rounded U-values.
-    MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE: ClassVar[float] = 1.1
+    #: TABULA row the factor is 1; a tenth less or more leaves room for rounded U-values.
+    SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE: ClassVar[Range] = Range(0.9, 1.1)
     #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
     #: is no home. Every TABULA row has 2.5 m.
     ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
@@ -622,8 +622,8 @@ class BuildingDescription:
             ValueError: If solar windows have an area and the window element has none, the window element has an area
                 and no solar window is stated, the solar windows are much larger than the window element
                 (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), the sky-facing surfaces have less or more area than the
-                wall and the roof (:attr:`SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA`) or more conductance
-                (:attr:`MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE`), or the air volume over the floor area
+                wall and the roof (:attr:`SKY_FACING_AREA_PER_WALL_AND_ROOF_AREA`) or less or more conductance
+                (:attr:`SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE`), or the air volume over the floor area
                 is no room height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
         """
         start = f"The description of the building {building!r} contradicts itself:"
@@ -653,11 +653,13 @@ class BuildingDescription:
             )
         element_conductance_in_watt_per_kelvin = sum(element.area_in_m2 * element.u_value_in_watt_per_m2_per_kelvin for element in elements)
         surface_conductance_in_watt_per_kelvin = sum(surface.area_in_m2 * surface.u_value_in_watt_per_m2_per_kelvin for surface in surfaces)
-        if surface_conductance_in_watt_per_kelvin > self.MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE * element_conductance_in_watt_per_kelvin:
+        conductance_range = self.SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE
+        least, most = conductance_range.minimum, conductance_range.maximum
+        if not least * element_conductance_in_watt_per_kelvin <= surface_conductance_in_watt_per_kelvin <= most * element_conductance_in_watt_per_kelvin:
             raise ValueError(
                 f"{start} the conductances (area times U-value) of sky_facing_surfaces add up to {surface_conductance_in_watt_per_kelvin:g} W/K, but those "
-                f"of wall and roof to {element_conductance_in_watt_per_kelvin:g} W/K. The surfaces are parts of the wall and the roof, so the sum may be at "
-                f"most {self.MAXIMUM_SKY_FACING_CONDUCTANCE_PER_WALL_AND_ROOF_CONDUCTANCE:g} times as large."
+                f"of wall and roof to {element_conductance_in_watt_per_kelvin:g} W/K. The surfaces are parts of the wall and the roof, so the sum must be "
+                f"{least:g} to {most:g} times as large."
             )
         room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
         lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum

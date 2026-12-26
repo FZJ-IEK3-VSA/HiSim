@@ -311,13 +311,16 @@ def test_t12_shared_interface_parity(swept: List[BuiltComponent]) -> None:
         layer_numbers.append(int(match.group(1)))
     assert sorted(layer_numbers) == list(range(1, stratified.layers.number_of_layers + 1))
 
-    # Both classes expose the two lower-pocket outputs.
-    for pocket_output in (
+    # Both classes expose the two lower-pocket outputs and the three smooth charge-control outputs.
+    for shared_output in (
         SimpleDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius,
         SimpleDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
+        SimpleDHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius,
+        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius,
+        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
     ):
-        assert pocket_output in mixed_outputs
-        assert pocket_output in stratified_outputs
+        assert shared_output in mixed_outputs
+        assert shared_output in stratified_outputs
 
     # 3. Fluid loops: identical declarations.
     mixed_loops = [(ps.loop.name, ps.loop.carrier, ps.loop.fluid, ps.loop.supplies, ps.loop.pumps, ps.loop.may_cool) for ps in mixed.port_sets()]
@@ -644,14 +647,25 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
     for entry in swept:
         by_class.setdefault(entry.component_class.__name__, []).append(entry.component)
 
-    # 1. Backup controllers stay on the upper pocket (WaterTemperatureAtStartOfStepInCelsius / EndOfStep) on both classes.
+    # 1. Backup controllers keep on/off hysteresis on the upper pocket (WaterTemperatureAtStartOfStepInCelsius) and
+    #    wire their part-load rule to the smooth charge-control outputs on both cylinder classes (D13).
     backup_controllers = (
-        ("GenericBoilerController", "WaterTemperatureInputFromDHWStorage", "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"),
-        ("MoreAdvancedHeatPumpHPLibControllerDHW", "WaterTemperatureInputFromDHWStorage", "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"),
-        ("DistrictHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None),
-        ("ElectricHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None),
+        (
+            "GenericBoilerController",
+            "WaterTemperatureInputFromDHWStorage",
+            "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius",
+            "WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius",
+        ),
+        (
+            "MoreAdvancedHeatPumpHPLibControllerDHW",
+            "WaterTemperatureInputFromDHWStorage",
+            "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius",
+            "WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius",
+        ),
+        ("DistrictHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None, None),
+        ("ElectricHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None, None),
     )
-    for controller_name, start_input, end_input in backup_controllers:
+    for controller_name, start_input, end_input, without_input in backup_controllers:
         candidates = [c for c in by_class[controller_name] if "SimpleDHWStorage" in c.default_connections]
         assert candidates, f"No {controller_name} variant with DHW connections found"
         for controller in candidates:
@@ -659,7 +673,24 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
                 mapping = {c.target_input_name: c.source_output_name for c in controller.default_connections[storage_name]}
                 assert mapping[start_input] == StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius
                 if end_input is not None:
-                    assert mapping[end_input] == StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius
+                    assert mapping[end_input] == StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius
+                if without_input is not None:
+                    assert mapping[without_input] == (
+                        StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius
+                    )
+
+    # Heat pump's coarse-step DHW trajectory COP reads the smooth charge-control start/end temperatures on both classes.
+    hp_with_dhw = [c for c in by_class["MoreAdvancedHeatPumpHPLib"] if "SimpleDHWStorage" in c.default_connections]
+    assert hp_with_dhw
+    for hp in hp_with_dhw:
+        for storage_name in ("SimpleDHWStorage", "StratifiedDHWStorage"):
+            hp_map = {c.target_input_name: c.source_output_name for c in hp.default_connections[storage_name]}
+            assert hp_map["DHWStorageTemperatureAtStartOfStepInCelsius"] == (
+                StratifiedDHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius
+            )
+            assert hp_map["DHWStorageTemperatureAtEndOfStepInCelsius"] == (
+                StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius
+            )
 
     # 2. Solar controller & collector wire to the lower pocket on both DHW classes.
     collector = by_class["SolarThermalSystem"][0]

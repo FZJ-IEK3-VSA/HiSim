@@ -2693,8 +2693,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Get default connections from DHW storage."""
         return [
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
+            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
         ]
 
     def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:

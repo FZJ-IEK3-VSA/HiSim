@@ -8,17 +8,10 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt, log, utils
-from hisim.components.air_conditioner import (
-    AirConditioner,
-    AirConditionerConfig,
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerRatingPoint,
-    RatingCurve,
-    SplitUnitSize,
-)
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.economics.adapter import FactsExtractors
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, SplitUnitSize, SplitUnitSizes
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 
@@ -104,7 +97,7 @@ def test_a_point_measured_at_part_load_holds_at_its_own_power() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("size", AirConditionerConfig.SPLIT_UNIT_SIZES, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
+@pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
 def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
     """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""
     config = AirConditionerConfig(
@@ -284,7 +277,7 @@ def test_a_unit_without_heating_points_cannot_heat() -> None:
 )
 def test_a_unit_without_a_stated_minimum_takes_that_of_the_nearest_size(nominal_cooling_power_in_watt: float, expected: float) -> None:
     """Between two sizes equally near the smaller counts, and beyond the table its ends."""
-    assert AirConditionerConfig.split_unit_of_size(nominal_cooling_power_in_watt).minimum_power_share == pytest.approx(expected)
+    assert SplitUnitSizes.nearest_to(nominal_cooling_power_in_watt).minimum_power_share == pytest.approx(expected)
 
 
 @pytest.mark.base

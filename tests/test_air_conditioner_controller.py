@@ -14,12 +14,12 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerConfig,
     AirConditionerControllerMode,
     AirConditionerControllerState,
-    AirConditionerRatingPoint,
     RoomReaction,
 )
 from hisim.components.building import Building
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests import functions_for_testing as fft
 from tests.test_building_window_airing import AiredBuilding
 from tests.test_energy_ports_hydrogen_and_chp import OneStep

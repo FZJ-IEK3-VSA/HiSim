@@ -8,10 +8,11 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint, SplitUnitSizes
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,7 @@ class CoolingUnit:
         compressor. Example: 1300 W / 3500 W = 0.37 for a unit of 3.5 kW of any kind. Every unit from 7.1 kW on has the share of
         7.1 kW, 0.32, so one of 12 kW runs down to 3.9 kW.
         """
-        return AirConditionerConfig.split_unit_of_size(self.nominal_cooling_power_in_watt).minimum_power_share
+        return SplitUnitSizes.nearest_to(self.nominal_cooling_power_in_watt).minimum_power_share
 
     @classmethod
     def is_simulated(cls, options: Optional[Mapping[str, Any]]) -> bool:

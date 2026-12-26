@@ -274,9 +274,6 @@ class Units(str, enum.Enum):
     CELSIUS = "°C"
     KELVIN = "K"
 
-    # Temperature change per power
-    KELVIN_PER_WATT = "K/W"
-
     # Degrees
     DEGREES = "Degrees"
 
@@ -347,7 +344,6 @@ class OutputAggregation(str, enum.Enum):
             {
                 Units.CELSIUS,
                 Units.KELVIN,
-                Units.KELVIN_PER_WATT,
                 Units.ANY,
                 Units.METER_PER_SECOND,
                 Units.DEGREES,

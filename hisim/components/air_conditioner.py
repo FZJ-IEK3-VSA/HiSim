@@ -95,8 +95,8 @@ class AirConditionerConfig(ConfigBase):
     #: The efficiency at the minimum power over that at full power, dimensionless, while cooling and while heating. In between
     #: the efficiency lies on the straight line. 1 is a unit whose efficiency does not depend on its power. Sizable like the
     #: minimum power share, from the same unit.
-    cooling_efficiency_ratio_at_minimum_power: Sizable[float] = sized_field(rule=COOLING_EFFICIENCY_RATIO_LAW, unit=Units.FRACTION)
-    heating_efficiency_ratio_at_minimum_power: Sizable[float] = sized_field(rule=HEATING_EFFICIENCY_RATIO_LAW, unit=Units.FRACTION)
+    cooling_efficiency_ratio_at_minimum_power: Sizable[float] = sized_field(rule=COOLING_EFFICIENCY_RATIO_LAW, unit=Units.ANY)
+    heating_efficiency_ratio_at_minimum_power: Sizable[float] = sized_field(rule=HEATING_EFFICIENCY_RATIO_LAW, unit=Units.ANY)
     #: The unit's heating at full power at one or more outdoor temperatures, in rising order; empty for a unit that only cools.
     heating_points: List[AirConditionerRatingPoint] = field(default_factory=list)
     #: Air minus evaporating refrigerant temperature, in K: the upper end of the typical 8-12 K range of direct-expansion air
@@ -115,8 +115,9 @@ class AirConditionerConfig(ConfigBase):
         Raises:
             ValueError: If the unit has no cooling point, if the points of a list are not in strictly rising order of their
                 outdoor temperature, if a capacity or an efficiency is not finite and positive, if an efficiency is above the
-                Carnot limit of its point, if the minimum power share or the power share of a point is outside (0, 1], if an
-                efficiency ratio is not finite and positive, or if an approach or the minimum lift is outside its domain.
+                Carnot limit of its point, if the minimum power share or the power share of a point is outside (0, 1], if a
+                unit that runs only at full power has a point at part load, if an efficiency ratio is not finite and positive, or
+                if an approach or the minimum lift is outside its domain.
         """
         if not self.cooling_points:
             raise ValueError("An air conditioner needs at least one cooling point.")
@@ -138,6 +139,8 @@ class AirConditionerConfig(ConfigBase):
                     raise ValueError(f"The capacity and the efficiency of a {direction} point must be finite and positive, not {point}.")
                 if not 0.0 < point.power_share <= 1.0:
                     raise ValueError(f"The power share of a {direction} point lies above 0 and is at most 1, not {point}.")
+                if point.power_share < 1.0 and self.minimum_power_share == 1.0:
+                    raise ValueError(f"A unit that runs only at full power has no {direction} point at part load, as {point} is.")
         for direction, grades in (("cooling", self.cooling_quality_grades()), ("heating", self.heating_quality_grades())):
             if any(grade > 1.0 for grade in grades):
                 raise ValueError(f"A {direction} point is more efficient than a loss-free Carnot cycle; the quality grades are {grades}.")
@@ -157,11 +160,19 @@ class AirConditionerConfig(ConfigBase):
         Args:
             cooling_points: The unit's cooling at full power, at least one point.
         """
-        rating_in_celsius = cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
-        return min(
-            cooling_points,
-            key=lambda point: (abs(point.outdoor_temperature_in_celsius - rating_in_celsius), -point.outdoor_temperature_in_celsius),
-        ).capacity_in_watt
+        return cooling_points[cls.place_of_the_size([point.outdoor_temperature_in_celsius for point in cooling_points])].capacity_in_watt
+
+    @classmethod
+    def place_of_the_size(cls, outdoor_temperatures_in_celsius: Sequence[float]) -> int:
+        """Return the place in a list of cooling points of the one that gives the unit its size: the one nearest 35 °C outdoors.
+
+        Example: 2 for points at 20, 30 and 40 °C, because at the same distance the warmer point counts.
+
+        Args:
+            outdoor_temperatures_in_celsius: The outdoor temperatures of the cooling points, at least one, in any order.
+        """
+        distances = [(abs(temperature - cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS), -temperature) for temperature in outdoor_temperatures_in_celsius]
+        return distances.index(min(distances))
 
     def carnot_parameters(self) -> Dict[str, float]:
         """Return the two approaches and the minimum lift, each in K, as the arguments the Carnot law takes."""
@@ -306,9 +317,7 @@ class AirConditionerConfig(ConfigBase):
                 )
             ]
 
-        nominal_cooling_power_of_the_unit_in_watt = RatingCurve.value_at(
-            cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, entry["Outdoor temperature range - cooling"], entry["Cooling capacity W"]
-        )
+        nominal_cooling_power_of_the_unit_in_watt = entry["Cooling capacity W"][cls.place_of_the_size(entry["Outdoor temperature range - cooling"])]
         split_unit = SplitUnitSizes.nearest_to(nominal_cooling_power_of_the_unit_in_watt)
         return cls(
             component_id=ComponentID(name=name),
@@ -327,10 +336,11 @@ class AirConditioner(cp.PhysicsComponent):
     unit runs at it. The heat is the capacity at the current outdoor temperature times both; the electricity is the heat
     divided by the efficiency of a Carnot cycle between the two air temperatures of the pass
     (:class:`AirConditionerConfig`). For example, a unit of 2000 W asked for a share of -0.65 for the whole step takes 1300 W
-    from the room and, at an efficiency of 4, draws 325 W. The efficiency rises as the power share falls (:class:`RatingCurve`).
+    from the room and, at an efficiency of 4, draws 325 W. The efficiency also depends on the power share (:class:`RatingCurve`).
 
     The unit remembers nothing and calculates in every pass, a forced one included. It publishes its greatest cooling and
-    heating power at the current outdoor temperature and its minimum power share, all of which its controller reads.
+    heating power at the current outdoor temperature, its minimum power share and the heat it gives to the room, all of which its
+    controller reads.
 
     Its energy ports: it consumes electricity (``ElectricalPowerConsumption``). While it heats it takes heat from the outside
     air (``HeatFromAmbientInWatt``) and delivers the sum as space heating (``HeatDeliveredInWatt``); while it cools it draws

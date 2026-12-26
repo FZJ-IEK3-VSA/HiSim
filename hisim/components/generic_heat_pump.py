@@ -825,12 +825,13 @@ class GenericHeatPumpControllerState(NamedTuple):
 
 
 class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControllerState], cp.L1ControllerComponent):
-    """Switches the generic heat pump on and off by the temperature of the building's thermal mass.
+    """Switches the generic heat pump by the temperature of the building's thermal mass: to heating, off and, in mode 2, to cooling.
 
-    The controller decides on the temperature of the current step. The first pass of a step goes on in the mode of the step
-    before. The next pass shows the temperature this leads to: if it lies outside the band, the controller switches, and stays
-    with that for the rest of the step. For example, a house heated from 18 to 19 °C whose heat pump is off ends the step at
-    17.9 °C, so the heat pump is switched on in this step.
+    In mode 2 the electricity balance also shifts the band for heating. The controller decides on the temperature of the
+    current step. The first pass of a step goes on in the mode of the step before. The next pass shows the temperature this
+    leads to: if it lies outside the band, the controller switches, and stays with that for the rest of the step. For
+    example, the heat pump of a house is off and starts below 18 °C. The house would end the step at 17.9 °C, so the heat
+    pump is switched on in this step.
 
     Switching at most once per step makes the result independent of how the passes start. Otherwise the heat of a running heat
     pump would take the temperature back into the band, the next pass would switch it off again, and the passes would swing.
@@ -976,7 +977,7 @@ class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControlle
         return self.heatpump_controller_config.get_string_dict()
 
     def initial_state(self) -> GenericHeatPumpControllerState:
-        """Return a controller whose heat pump is off."""
+        """Return the state before the first step: the heat pump is off."""
         return GenericHeatPumpControllerState(mode=GenericHeatPumpControllerMode.OFF, timestep=-1)
 
     def decide(
@@ -988,9 +989,12 @@ class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControlle
             timestep: The step.
             stsv: The values of the pass.
             state: The state at the end of the step before.
+
+        Returns:
+            The mode with the step it was decided in.
         """
         last_pass = self.state_of_last_free_pass
-        if last_pass.timestep != timestep:  # the inputs still hold the values of the step before
+        if last_pass.timestep != timestep:  # the building comes later in the pass, so its temperature is still that of the step before
             return state._replace(timestep=timestep)
         if last_pass.mode != state.mode:  # switched in an earlier pass of this step
             return last_pass

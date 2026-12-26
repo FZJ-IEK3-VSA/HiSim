@@ -10,15 +10,10 @@ certificate at A-7/W52 and A7/W55 where the former COP plane missed by -34 % and
 """
 
 import math
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 import pytest
 
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
 from hisim.components.more_advanced_heat_pump.carnot_cop import (
     CarnotCopHeatPump,
     CarnotEfficiencyCop,
@@ -27,7 +22,9 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
     HeatSourceType,
     RelativeCapacityLaw,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, HeatPumpRunTimers
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers, HeatPumpStepConditions
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_laws import HeatPumpLawFit
 
@@ -60,7 +57,7 @@ class TestTheLaw:
     #: (brine at 0 °C), from the raw Keymark exports as prepared in hisim-x2mu. The errors are the ``carnot_raw``
     #: column of ``2026-10-21-heat-pump-keymark-benchmark/keymark_eval/summary.txt`` in the git tag
     #: ``measurements/heat-pump-model-rework``; the COP fit script and the prepared data set were not kept.
-    KEYMARK_POINTS = [
+    KEYMARK_POINTS: ClassVar = [
         (HeatSourceType.AIR, -7, 34, 2.970, 0.082),
         (HeatSourceType.AIR, 2, 30, 4.500, 0.082),
         (HeatSourceType.AIR, 7, 27, 6.160, 0.110),
@@ -278,7 +275,6 @@ class TestCapacityLaw:
         )
         answer = compressor.heating(source_temperature_in_celsius=-10.0, outlet_temperature_in_celsius=35.0)
         assert answer.thermal_power_in_watt == pytest.approx(9000.0)
-        assert compressor.maximal_outlet_temperature_in_celsius(-10.0, -10.0) == pytest.approx(75.0)
 
     @pytest.mark.parametrize(
         ("rating_source", "rating_outlet", "message"),
@@ -341,11 +337,11 @@ class TestTheMachine:
         with pytest.raises(ValueError, match="relative capacity law fell to 0 or below"):
             heat_pump.heating(source_temperature_in_celsius=-90.0, outlet_temperature_in_celsius=75.0)
 
-    def test_the_maximal_outlet_is_the_machines_own_limit_at_minus_ten(self) -> None:
-        """Catches a rating at -10 °C being refused: the capacity law has no such limit."""
+    def test_the_hot_water_outlet_constant_is_75(self) -> None:
+        """The compressor's hot-water ceiling stays 75 °C and is separate from the configured space-heating limit."""
         heat_pump = machine()
-        assert heat_pump.maximal_outlet_temperature_in_celsius(-10.0, -10.0) == pytest.approx(75.0)
-        assert heat_pump.maximal_outlet_temperature_in_celsius(7.0, 20.0) == pytest.approx(75.0)
+        assert CarnotCopHeatPump.MAXIMAL_HOT_WATER_OUTLET_TEMPERATURE_IN_CELSIUS == 75.0
+        assert not hasattr(heat_pump, "maximal_outlet_temperature_in_celsius")
 
     @pytest.mark.parametrize(
         ("outdoor", "outlet", "interim_hplib_median"),

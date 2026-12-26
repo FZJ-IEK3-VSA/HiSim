@@ -23,8 +23,6 @@ The following indicator families are produced:
   components (heat pumps, batteries, boilers, meters, ...), grouped under
   the tags defined in
   :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`.
-* **Costs and emissions** -- CAPEX/OPEX and emission figures aggregated per
-  building and per district.
 
 KPI definitions and units
 -------------------------
@@ -77,16 +75,7 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
   - ``Total energy self-sufficiency`` -- load-type-weighted self-sufficiency
     across electricity, gas, and other fuels.
 
-* **Costs** (unit ``EUR``): ``Investment costs for equipment ...``,
-  ``Maintenance costs ...``, ``Energy grid costs for simulated period``,
-  ``Total costs for simulated period``, and the ``Opex costs of ...``
-  entries reported by the meters, each aggregated per simulated period and,
-  for districts, summed across buildings.
-
-* **Emissions** (unit ``kg CO2-eq``): ``CO2 footprint for equipment ...``,
-  ``Total CO2 emissions for simulated period``, and the meter-reported
-  ``CO2 footprint of ... consumption from grid`` entries, again aggregated
-  per simulated period and per district.
+Costs and emissions are no KPIs: the lifecycle cost engine (:mod:`hisim.economics`) computes them.
 
 Component-specific KPIs (e.g. heat-pump seasonal performance, boiler output,
 meter totals) declare their own units in their
@@ -138,10 +127,10 @@ and
 The self-consumption and self-sufficiency rates follow the definitions for
 PV-battery systems in households published by HTW Berlin
 (https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf).
-Cost and emission figures are read from the ``investment_cost_co2_footprint``
-and ``operational_costs_co2_footprint`` CSV files written by the CAPEX/OPEX
-post-processing step and aggregated per simulated period (see
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.read_opex_and_capex_costs_from_results`).
+Carrier-spanning purchased energy consumption and overall energy self-sufficiency
+are aggregated from the meter KPIs (see
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_purchased_energy_and_self_sufficiency`).
+Cost and emission figures are produced exclusively by :mod:`hisim.economics`.
 
 Modules
 -------
@@ -149,7 +138,7 @@ Modules
 * :mod:`hisim.postprocessing.kpi_computation.compute_kpis` exposes
   :class:`~hisim.postprocessing.kpi_computation.compute_kpis.KpiGenerator`,
   the entry point that orchestrates the computation and sorts the results
-  for the report.
+  by building and tag.
 * :mod:`hisim.postprocessing.kpi_computation.kpi_preparation` provides
   :class:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation`,
   which filters the result data frame and implements the consumption,

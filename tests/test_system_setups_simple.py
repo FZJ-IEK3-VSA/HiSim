@@ -1,25 +1,24 @@
 """Test for simple system setups."""
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Iterator
 
 import pytest
 
-from hisim import hisim_main
-from hisim.result_path_provider import ResultPathProviderSingleton
-from hisim.simulationparameters import SimulationParameters
 from hisim import utils
-
+from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.executor import simulate_energy_system
+from hisim.result_path_provider import ResultPathProvider
+from hisim.simulationparameters import SimulationParameters
 from tests.testing_utils import TestingUtils
 
-
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
-SIMPLE_SYSTEM_SETUP_ONE_PATH: str = str(
-    REPO_ROOT / "system_setups" / "simple_system_setup_one.py"
+SIMPLE_SYSTEM_SETUP_ONE_PATH: Path = (
+    REPO_ROOT / "energy_systems" / "simple_system_setup_one.energy_system.yaml"
 )
-SIMPLE_SYSTEM_SETUP_TWO_PATH: str = str(
-    REPO_ROOT / "system_setups" / "simple_system_setup_two.py"
+SIMPLE_SYSTEM_SETUP_TWO_PATH: Path = (
+    REPO_ROOT / "energy_systems" / "simple_system_setup_two.energy_system.yaml"
 )
 
 
@@ -27,12 +26,12 @@ SIMPLE_SYSTEM_SETUP_TWO_PATH: str = str(
 def fixture_isolated_result_directory() -> Iterator[str]:
     """Provide a clean, deterministic, test-scoped result directory and tear it down afterwards.
 
-    ``TestingUtils.get_result_directory`` configures the global
-    :class:`ResultPathProviderSingleton` into ``RunMode.TEST`` and returns a path under
+    ``TestingUtils.get_result_directory`` configures the current
+    :class:`ResultPathProvider` into ``RunMode.TEST`` and returns a path under
     ``<repo>/results/test/<test_name>`` (which is gitignored). The directory is removed
     before the test (so stale artefacts from a previous run cannot mask a regression) and
     again after the test -- also on failure -- so artefacts do not accumulate under
-    ``results/``. The singleton is reset to its default ``RunMode.SINGLE`` state on both
+    ``results/``. The provider is replaced by a new one in ``RunMode.SINGLE`` on both
     setup and teardown so the TEST-mode configuration cannot leak into sibling tests (e.g.
     ``test_second_system_setup``) that rely on the provider's default behaviour.
 
@@ -42,16 +41,16 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     directory = TestingUtils.get_result_directory()
     # The simulator consumes the explicit ``result_directory`` set on the SimulationParameters
     # directly, so the (TEST-mode) provider is not consulted during the run. Reset it so the
-    # global state does not leak while the test body runs.
-    ResultPathProviderSingleton.reset()
+    # configuration does not leak while the test body runs.
+    ResultPathProvider.reset_ambient()
     # Remove stale results from a previous run instead of silently inheriting them.
     if Path(directory).is_dir():
         shutil.rmtree(directory)
     try:
         yield directory
     finally:
-        # Restore default global state and remove the directory even if the test failed.
-        ResultPathProviderSingleton.reset()
+        # Replace the provider and remove the directory even if the test failed.
+        ResultPathProvider.reset_ambient()
         if Path(directory).is_dir():
             shutil.rmtree(directory)
 
@@ -59,18 +58,18 @@ def fixture_isolated_result_directory() -> Iterator[str]:
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_first_system_setup(isolated_result_directory: str) -> None:
-    """Run the first simple system setup and assert it produced a valid result.
+    """Run the first simple energy system and assert it produced a valid result.
 
-    ``hisim_main.main`` runs the full simulation (time-stepping plus post-processing) and
-    returns ``None`` on success; any failure propagates as an exception. Beyond merely
-    "not raising", the test pins the concrete outcome: the configured result directory is
-    created, the simulator writes its ``finished.flag`` after post-processing completes,
-    and the plots-only post-processing emits at least one plot artifact in the configured
-    figure format. This turns a silent no-op-pass into a real check that
-    ``simple_system_setup_one`` actually produces a simulation result.
+    ``simulate_energy_system`` runs the full simulation (time-stepping plus post-processing);
+    any failure propagates as an exception. Beyond merely "not raising", the test pins the
+    concrete outcome: the configured result directory is created, the simulator writes its
+    ``finished.flag`` after post-processing completes, and the plots-only post-processing
+    emits at least one plot artifact in the configured figure format. This turns a silent
+    no-op-pass into a real check that ``simple_system_setup_one`` actually produces a
+    simulation result.
 
     ``one_day_only_with_only_plots`` enables only the line/carpet/single-day/monthly plot
-    options (no CSV export, PDF report or KPI computation), so the plot files are the
+    options (no CSV export or KPI computation), so the plot files are the
     authoritative artefacts to assert on for this configuration.
     """
     path = SIMPLE_SYSTEM_SETUP_ONE_PATH
@@ -81,9 +80,8 @@ def test_first_system_setup(isolated_result_directory: str) -> None:
     # Route results into the isolated, test-scoped directory provided by the fixture.
     sim_params.result_directory = isolated_result_directory
 
-    # main() returns None once the simulation and post-processing have completed; a
-    # failure would have raised before reaching this point.
-    hisim_main.main(path, sim_params)
+    with CalculationScope.open(label=str(path), run_directory=isolated_result_directory):
+        simulate_energy_system(path, sim_params)
 
     result_dir = Path(sim_params.result_directory)
     assert result_dir.is_dir(), f"Result directory was not created at {result_dir}"
@@ -104,22 +102,19 @@ def test_first_system_setup(isolated_result_directory: str) -> None:
 @pytest.mark.system_setups
 @utils.measure_execution_time
 def test_second_system_setup(isolated_result_directory: str) -> None:
-    """Run the second simple system setup and assert it produced a valid result.
+    """Run the second simple energy system and assert it produced a valid result.
 
-    Mirrors :func:`test_first_system_setup`: ``hisim_main.main`` runs the full simulation
-    (time-stepping plus post-processing) and returns ``None`` on success; any failure
-    propagates as an exception. Beyond merely "not raising", the test pins the concrete
-    outcome: the configured result directory is created, the simulator writes its
-    ``finished.flag`` after post-processing completes, and the plots-only post-processing
-    emits at least one plot artifact in the configured figure format. This turns a silent
-    no-op-pass into a real check that ``simple_system_setup_two`` actually produces a
-    simulation result.
+    Mirrors :func:`test_first_system_setup`: ``simulate_energy_system`` runs the full
+    simulation (time-stepping plus post-processing); any failure propagates as an exception.
+    Beyond merely "not raising", the test pins the concrete outcome: the configured result
+    directory is created, the simulator writes its ``finished.flag`` after post-processing
+    completes, and the plots-only post-processing emits at least one plot artifact in the
+    configured figure format. This turns a silent no-op-pass into a real check that
+    ``simple_system_setup_two`` actually produces a simulation result.
 
     The result directory is routed into the ``isolated_result_directory`` fixture so no
     artefacts leak outside the test-scoped results directory, and the setup path is taken
-    from the repo-rooted ``SIMPLE_SYSTEM_SETUP_TWO_PATH`` constant (the previous
-    ``"../system_setups/..."`` relative form depends on the process current working
-    directory and is fragile).
+    from the repo-rooted ``SIMPLE_SYSTEM_SETUP_TWO_PATH`` constant.
     """
     path = SIMPLE_SYSTEM_SETUP_TWO_PATH
 
@@ -129,9 +124,8 @@ def test_second_system_setup(isolated_result_directory: str) -> None:
     # Route results into the isolated, test-scoped directory provided by the fixture.
     sim_params.result_directory = isolated_result_directory
 
-    # main() returns None once the simulation and post-processing have completed; a
-    # failure would have raised before reaching this point.
-    hisim_main.main(path, sim_params)
+    with CalculationScope.open(label=str(path), run_directory=isolated_result_directory):
+        simulate_energy_system(path, sim_params)
 
     result_dir = Path(sim_params.result_directory)
     assert result_dir.is_dir(), f"Result directory was not created at {result_dir}"

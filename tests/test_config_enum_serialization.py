@@ -1,7 +1,7 @@
 """Round-trip proof that every enum in a component config serializes as a readable string.
 
-HiSim writes component configurations to JSON (scenario files, webtool results,
-result directories) through dataclasses_json, which encodes an enum by its
+HiSim writes component configurations to files (for example the record of a
+run's energy system) through dataclasses_json, which encodes an enum by its
 ``value`` and decodes a typed enum field by calling ``EnumClass(value)``. Giving
 each enum a string value therefore makes the on-disk representation
 self-describing without any custom encoder or decoder.
@@ -23,23 +23,16 @@ import importlib
 import json
 import pkgutil
 import typing
-from typing import Any, Dict, List, Tuple, Type
+from typing import Any, ClassVar, Dict, List, Tuple, Type
 
 import pytest
 
 import hisim.components
-from hisim.config import ConfigBase, SizingContext
-from hisim.components import generic_boiler
-from hisim.components import generic_pv_system
-from hisim.components import heat_distribution_system
+from hisim.components import generic_boiler, generic_pv_system, heat_distribution_system, simple_heat_source, simple_water_storage, weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components import simple_heat_source
-from hisim.components import simple_water_storage
-from hisim.components import weather
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.config import ConfigBase, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 def _air_water_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
@@ -79,7 +72,7 @@ class ConfigEnumSerializationCases:
     #: Enums that must serialize as their own member name (the converted set).
     STRING_NAMED_ENUMS: Tuple[Type[enum.Enum], ...] = (
         weather.WeatherDataSourceEnum,
-        heat_distribution_system.HeatDistributionSystemType,
+        HeatDistributionSystemType,
         heat_distribution_system.PositionHotWaterStorageInSystemSetup,
         PositionHotWaterStorageInSystemSetup,
         simple_water_storage.PositionHotWaterStorageInSystemSetup,
@@ -90,7 +83,7 @@ class ConfigEnumSerializationCases:
     )
 
     #: Config classes owning at least one enum-typed field, with a default factory.
-    CONFIG_FACTORIES: Dict[str, Any] = {
+    CONFIG_FACTORIES: ClassVar[Dict[str, Any]] = {
         "WeatherConfig": lambda: weather.WeatherConfig.preset_aachen("Weather"),
         "PVSystemConfig": lambda: generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
         "GenericBoilerConfig": lambda: (
@@ -110,7 +103,7 @@ class ConfigEnumSerializationCases:
                     water_mass_flow_rate_in_kg_per_second=0.5,
                     emitter_design_load_in_watt=8558.8,
                     conditioned_floor_area_in_m2=120.0,
-                    heat_distribution_system_type=heat_distribution_system.HeatDistributionSystemType.RADIATOR,
+                    heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
                     emitter_design_supply_temperature_in_celsius=70.0,
                     emitter_design_return_temperature_in_celsius=55.0,
                     heat_distribution_cooling_enabled=False,
@@ -255,12 +248,10 @@ def test_config_round_trips_through_json_unchanged(case_name: str) -> None:
 def test_config_round_trips_through_to_dict_and_plain_json_dump(case_name: str) -> None:
     """A default config also survives HiSim's own ``to_dict`` plus ``json.dump`` path.
 
-    Several writers dump a configuration by calling ``to_dict`` and handing the result
-    straight to the JSON encoder, without going through ``to_json`` -- the building
-    sizer's household config (``modular_household_config.py``), the RenoVisor request's
-    ``moduleConfig`` and the webtool KPI export among them. That only works when every
-    enum member is itself a string subclass, which is precisely what the ``str`` mixin on
-    the converted enums buys; this test guards that second, less obvious encode path.
+    ``to_dict`` leaves the enum members in the dictionary. Handing that dictionary straight
+    to the JSON encoder, without going through ``to_json``, works only when every enum
+    member is itself a string subclass, which is what the ``str`` mixin on the converted
+    enums provides. The test fails for a converted enum that lost the mixin.
     """
     config = ConfigEnumSerializationCases.CONFIG_FACTORIES[case_name]()
     encoded = json.loads(json.dumps(config.to_dict()))
@@ -317,7 +308,7 @@ def test_no_config_field_is_annotated_with_an_int_valued_enum() -> None:
     for config_class in seen:
         try:
             hints = typing.get_type_hints(config_class)
-        except Exception:  # noqa: BLE001  # unresolvable forward refs are not this test's concern
+        except Exception:  # unresolvable forward refs are not this test's concern
             continue
         for field in dataclasses.fields(config_class):
             for enum_class in enums_in(hints.get(field.name, field.type)):

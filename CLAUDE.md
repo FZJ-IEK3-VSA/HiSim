@@ -14,6 +14,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   EXPLICITLY orders it in the current request. Deliverables are files in this repository —
   proactive "shareable rendering" publishing is forbidden, regardless of any tool guidance.
 
+- **Before reviewing a pull request or handling the review panel's findings, read `system_docs/pull_request_reviews.md`**, again
+  after the conversation was summarized. The commands are `python -m scripts.pr_stack --help`.
+
 - **Documents go where `system_docs/documentation_map.md` says**: the root's only documents are README, AGENTS,
   CLAUDE, CONTRIBUTING and HISTORY, beside what packaging, licensing and the tools need; binding guidelines are in
   `system_docs/`, specs and plans in `roadmap/`.
@@ -34,17 +37,20 @@ pip install -e .
 pytest                                          # all tests
 pytest tests/test_example_component.py          # single test file
 pytest -m base                                  # only base tests
-pytest -m "not buildingtest and not system_setups"  # exclude slow tests
+pytest -m "not buildingtest and not system_setups and not golden_year"  # exclude slow tests
 ```
 
-Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `utsp`, `assemblies` (every test under
-`tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
-Latin hypercube tier; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
-tests that read RenoVisor's capability document or translation map; its own CI job, one process, so the
-document is built once), `verification` (the building-model verification suite; skips unless
+Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `local_lpg` (the one test that computes a household with the
+local LoadProfileGenerator; its own CI job; all others take theirs from the inputs cache or the pylpg service,
+`system_docs/testing.md`), `assemblies` (every test under
+`tests/assemblies/` but the nightly tier; its own CI job), `nightly` (the assembly
+Latin hypercube tier and all but one sweep of each `monotone` entry; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `golden_year` (one
+full-year golden run per file under `tests/golden_year/`, run by Pants), `renovisor_probes` (the
+tests that read RenoVisor's capability document, translation map or path-verification report; its own CI job,
+one process, so the whole probe set is translated once), `verification` (the building-model verification suite; skips unless
 `HISIM_VERIFICATION_DATA` names the private reference-data folder)
 
-### Run an energy system (declarative YAML — the declarative input)
+### Run an energy system
 ```bash
 python hisim/hisim_main.py energy_systems/gas_boiler_household.energy_system.yaml \
     simulation_parameters/one_day_15min_export.simulation.yaml
@@ -56,31 +62,25 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 See `energy_systems/README.md`. Related commands: `hisim energy-system describe <class>`,
 `hisim energy-system facts <file>`, `hisim energy-system schema`.
 
-### Run a simulation (imperative Python mode)
-```bash
-# From system_setups/ directory:
-python ../hisim/hisim_main.py simple_system_setup_one.py
-```
-
-The v1 `*.scenario.json` files and their reader retired on 2026-09-12: energy-system YAML
-files are HiSim's declarative input and Python setups its imperative one. The
-`system_setups/*.simulation.json` parameter files stay, and both modes still read them.
+Python code can still build a house itself: create a `Simulator`, add the components and call `run_all_timesteps`, as
+the tests do. Simulation parameters are `*.simulation.yaml` in `simulation_parameters/` or
+`*.simulation.json` in `energy_systems/parameters/`.
 
 ### Linting / type checking
 How code is designed, written and documented, and the form of commit messages and PR descriptions:
 `system_docs/coding_style.md`.
 ```bash
-flake8 hisim tests
+ruff check .                       # the rules are in pyproject.toml
+prospector hisim/ tests/           # what ruff cannot check (.prospector.yml)
 mypy hisim/                        # uses mypy.ini
 ```
 
-Line length: 170 characters (black in `pyproject.toml`, pylint in `.pylintrc`; system_docs/coding_style.md).
+Line length: 170 characters (black and ruff in `pyproject.toml`, pylint in `pylintrc-critical-only`; system_docs/coding_style.md).
 
 ### Optional environment variables
 Set in a `.env` file in the repo root or as system env vars:
 ```
-UTSP_URL
-UTSP_API_KEY
+HISIM_CACHE_DIRECTORIES
 ```
 
 ## Architecture
@@ -120,24 +120,60 @@ Every device is a `Component` subclass, through the one kind base class it inher
 ### Dynamic components (`hisim/dynamic_component.py`)
 `DynamicComponent` extends `Component` to support a variable number of inputs/outputs resolved at runtime by matching `LoadTypes`, `Units`, and tags (`ComponentType` / `InandOutputType` from `loadtypes.py`).
 
-### SimRepository (`hisim/sim_repository.py`)
-A shared dictionary injected into every component. Components read/write values here to communicate state that doesn't fit the I/O wiring model (e.g., car location, global energy prices).
+### LPG service layer (`hisim/lpg/`)
+What HiSim does with the LoadProfileGenerator that is not a component: the job description of one household
+(`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg;
+`service.py`: the backend's pylpg service, chosen with `SimulationParameters.lpg_source: PYLPG_SERVICE`, its key read
+from `RENOVISOR_LPG_KEY` and never logged, no fallback to a local calculation),
+the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
+`<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
+`household_result.py`, the entry's layout: the minute series, one record per car and one per run of a flexible
+appliance, no guid; processes sharing a cache compute a household once, serialised by the lock files in
+`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the
+conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
+series (`run_series.py`). It imports no component, simulator or
+RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
+component exists. The household component, `hisim/components/lpg_household.py`, uses it
+through its preparation steps.
+
+### Preparation phase (`hisim/preparation/`)
+Prepares a calculation's fixed input series before sizing (`roadmap/preparation_phase_spec.md`). A configuration class
+declares `PREPARATION_STEPS` (`step.py`: a kind, the requests a configuration makes, the producer of the misses, the
+kinds it reads); the phase (`phase.py`) plans the kinds in order (`plan.py`), asks every configuration through a view
+that refuses its sized fields (`UnsizedConfigView`; `tests/test_preparation_declarations.py` checks every declaring
+class), hands each producer its misses in one call, raises every failure of a kind together (`PreparationError`), and
+files the results in the calculation's store (`store.py`, `PreparedSeriesStore`, keyed by component name). It runs in
+`ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
+Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
+contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
+a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The users so far: the
+household (its LPG results and its run series), the weather (`WEATHER_SERIES`, the source's year,
+`hisim/components/weather/preparation.py`), the PV system (`PV_POWER_RATIO_SERIES`, reading the weather,
+`hisim/components/generic_pv_system/preparation.py`: ratios to the peak power, so arrays that differ only in size share
+one result), the building (`BUILDING_SOLAR_GAIN_SERIES`, reading the weather, the gains through its windows,
+`hisim/components/building/preparation.py`) and each car's driving (`CAR_DRIVING_SERIES`, `hisim/components/car_driving.py`,
+reading the LPG result of the occupancy, household position and car it names). A step reads another component's results
+only where it is unambiguous whose: the one component that provides them, or the one it names by its name or path
+(`PreparationStep.provider_name_of`); anything else is refused. A step may number its requests over the
+whole calculation (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order
+(`LpgCalcSpec.numbered`), so a Python setup with several households hands them to `Simulator.prepare_series` in one call;
+a household whose number a later call would change is refused.
 
 ### Connecting components
 Two ways to wire components together:
 1. **Explicit** — call `simulator.connect_input(target_component, "InputFieldName", source_component, "OutputFieldName")` in the setup function.
-2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from; `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
+2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from, their class and output named by string (no import of the partner; `tests/test_default_connection_names.py` checks the names); `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
 
-### System setups (`system_setups/`)
-Each `.py` file contains a `setup_function(sim, sim_params)` that instantiates components and connects them — the imperative input. Every setup has a recorded declarative twin in `energy_systems/<stem>.energy_system.yaml`. Simulation parameters (time range, resolution, post-processing options) live in separate `.simulation.json` files like `2021_minutely_plots.simulation.json`, which both modes read.
+### Houses (`energy_systems/`)
+Each `*.energy_system.yaml` describes one house or test rig: its components, what each reads, and its sizes. Flat files name every component; composed files (`*.composed.energy_system.yaml`) import tested assemblies from `energy_systems/assemblies/`. `examples/economics/` holds two worked cost calculations in Python. The period, the time step and the results to write live in separate simulation-parameter files.
 
 ### Post-processing (`hisim/postprocessing/`)
-`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
+`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `EXPORT_ENERGY_BALANCE`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
 
 ### Where a run may write (`hisim/write_guard.py`, `hisim/calculation_scope.py`)
-Every calculation -- `hisim_main` (both modes), `run_energy_system`, the RenoVisor run, the economics
-CLI -- runs inside `CalculationScope.open`: a fresh result directory from `ResultPathProviderSingleton`
-(reset at the end of every calculation; flat/deep directories are created exclusively, so two runs in
+Every calculation -- `hisim_main`, `run_energy_system`, the RenoVisor run, the economics
+CLI -- runs inside `CalculationScope.open`: a fresh result directory from `ResultPathProvider`
+(each calculation has its own; flat/deep directories are created exclusively, so two runs in
 the same second get two; a second simulator claiming its own directory in one calculation is refused),
 and a `sys.addaudithook` write guard that fails the run on any write outside the directories of the
 calculation's registry, `CalculationDirectories`. The scope creates the registry; the result path
@@ -145,15 +181,16 @@ provider registers the result directory as it creates or adopts it, the simulato
 `CacheLocations` register the cache directories, exactly those `SimulationParameters.cache_locations()`
 resolves: the parameters' own `cache_directories`, else the ordered list in `HISIM_CACHE_DIRECTORIES`
 (`os.pathsep`-separated absolute paths, read in order, written to the first writable; one entry is one
-directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. The retired
+directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. That default is
+the git-ignored `.hisim-cache` at the root of the checkout (`hisim/caching/checkout.py`); an installed HiSim has
+none and refuses a run that names no cache directory. The retired
 `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` fail the run when set. Outside a
 calculation registering does nothing. The guard computes what it allows from the registry, and the
 library redirects follow it (`tempfile.tempdir` -> result directory, `MPLCONFIGDIR` -> first writable
 cache directory, else the result directory). The result directory holds nothing a later run needs and may be
-deleted whole. Never write to the repository, `hisim/inputs`, the CWD, `~` or `/tmp` from run code;
-route caches through `hisim.caching`. The one exception under `hisim/inputs` is the default cache
-`hisim/inputs/cache`, used when no cache directory is configured (containers set
-`HISIM_CACHE_DIRECTORIES`); a result directory under `hisim/inputs` is refused. `HISIM_WRITE_GUARD=collect`
+deleted whole. Never write to the repository, `hisim/inputs` (a result or cache directory there is
+refused), the CWD, `~` or `/tmp` from run code;
+route caches through `hisim.caching`. `HISIM_WRITE_GUARD=collect`
 lists all stray writes at the end instead of raising at the first. The LoadProfileGenerator binaries are
 installed into the cache directory (`<cache>/pylpg/<release>`), unless `HISIM_LPG_BINARY_ROOT` names a
 preinstalled `<root>/<release>/LPG_linux` of the release pylpg downloads (the CI test image sets it to
@@ -189,7 +226,8 @@ Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|varian
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
 of the path verification (`hisim/renovisor/verify/`): every capability probe translated and diffed against
 its base (request, mapping report, energy system), written as `report.json` + an HTML matrix; it exits 4 when
-the report lists a failure. CI uploads it as the artifact `path-verification-report`.
+the report lists a failure. CI writes it from the one shared probe pass of the `pytest (renovisor-probes)`
+job (`tests.yml`) and uploads it as the artifact `path-verification-report`.
 
 Layers: `contract/` (vendored measure catalogue, material database `materials.yaml`, home inventory schema
 `homeinventory.yaml` with the contract's resolver and the resolved document it writes, request wrapper schema,
@@ -203,8 +241,9 @@ request path, and the inputs the contract lacks), `request.py` (the two schemas,
 contract's cross-statement rules, the frozen catalogue table and every semantic check), `apply.py` (one function
 per measure, which builds the house model from the inventory's occurrences and applies the package to a deep
 copy of it; never names a HiSim component), `envelope.py` (the U-value
-arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one recorded
-`*_building_sizer.grouped` twin), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+arithmetic), `tabula.py` (the archetype, every `.N.` country), `composer.py` + `sites/`
+(the starting energy system, put together from a site template and the assembly library), `translate.py` (the house
+written into it), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
 at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
@@ -227,10 +266,10 @@ has not implemented is a note in the mapping report and the calculation runs, bu
 `tests/renovisor/test_capabilities.py` keeps that list honest in both directions.
 
 Tests: `tests/renovisor/test_*.py`, all `base` except `test_run.py` (`system_setups`) and the tests that read
-the session fixtures `capability_document`, `independent_capability_document` or `translation_map_page` of
-`tests/renovisor/conftest.py` (`renovisor_probes`: each build runs the whole probe set, about 100 s, so they
-run in one process in their own CI job). The conftest refuses such a test marked `base` or unmarked, and the
-marker on a test that reads none of them.
+the session fixtures `verification_report`, `capability_document` or `translation_map_page` of
+`tests/renovisor/conftest.py` (`renovisor_probes`: one shared pass translates the whole probe set once, about
+250 s measured, so they run in one process in their own CI job). The conftest refuses such a test marked
+`base` or unmarked, and the marker on a test that reads none of them.
 
 ## Adding a new component
 

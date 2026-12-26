@@ -1,7 +1,10 @@
 # The assembly nightly tier (assemblies_spec.md §9.4, D24, lean v1 §13.1): the seeded Latin
-# hypercube sample of every assembly's parameter box, `pytest -m nightly
+# hypercube sample of every assembly's parameter box, and every `monotone` sweep but the one per
+# entry that pull requests run, `pytest -m nightly
 # tests/assemblies/test_library_contracts.py`, over the mock library under
-# tests/assemblies/mock_assemblies/library and the real one, energy_systems/assemblies/.
+# tests/assemblies/mock_assemblies/library and the real one, energy_systems/assemblies/. Since
+# 2026-12-14 also the heat pump's full-year defrost season test, `pytest -m nightly
+# tests/test_heat_pump_defrost_season.py` (bead hisim-heat-pump-model-rework-fpqz.3).
 #
 # WHEN. Daily at 02:00 UTC, and by hand (Actions > assemblies nightly > Run workflow), e.g. on a
 # branch that changes an assembly's parameter box. Until 2026-10-19 the tier was a job of
@@ -10,7 +13,8 @@
 # library", and the real library is on main since assemblies step 5 (owner decision 2026-10-19:
 # a nightly job of its own). A schedule runs on the default branch only, so the nightly run
 # tests main as it stands that night. The deterministic samples (defaults, boundaries, values,
-# variants) still run on every pull request, in the job `pytest (assemblies)` of tests.yml.
+# variants) and one sweep of each `monotone` entry still run on every test-relevant pull request
+# selected by scripts/ci_changes.py, in the job `pytest (assemblies)` of tests.yml.
 #
 # NO FORK GUARD. Neither trigger runs for a pull request, so no fork's code reaches the
 # self-hosted runners through this workflow.
@@ -46,7 +50,7 @@ jobs:
     # times the 26 to 28 minutes measured.
     timeout-minutes: 90
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -68,12 +72,42 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       # Every sample is one xdist_group, so loadgroup keeps the checks of one isolation run on
       # one worker, which makes the run once.
       - name: Assembly test contracts, nightly tier
+        id: contracts
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: >-
-          python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/test_library_contracts.py
+          python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/
           --samples 16 --seed 20261003
+          ${{ steps.lpg.outputs.pytest-args }} --lpg-counts-out results/lpg_newly_computed
+      # The heat pump's full-year defrost season test: a 60 s, a 900 s and a defrost-free 900 s year
+      # of the recorded heat-pump twin, about 10 to 15 minutes and 4.5 GB. It stretched one
+      # extendedbase shard of tests.yml from 17 to 51 minutes, so it runs here; two frosty January
+      # weeks of the same comparison stay in tests.yml. It runs even when the step above failed, so
+      # one failure does not hide the other, but stays skipped if setup/install failed.
+      - name: Heat-pump defrost season test, nightly tier
+        if: steps.contracts.outcome == 'success' || steps.contracts.outcome == 'failure'
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+        run: >-
+          python -m pytest -m nightly tests/test_heat_pump_defrost_season.py
+          ${{ steps.lpg.outputs.pytest-args }} --lpg-counts-out results/lpg_newly_computed
+      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: assemblies-nightly
       # This job's additions merged into the most recent shared entry and saved there, in this job:
       # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the
       # job failed; see the action for why that is safe.
@@ -90,3 +124,18 @@ jobs:
         with:
           mode: report
           scope: assemblies-nightly
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 10 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [assemblies-nightly]
+    if: always()
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "10"

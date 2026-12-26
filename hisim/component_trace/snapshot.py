@@ -16,8 +16,7 @@ What it keeps, each restored to its type:
 What it leaves out:
 
 - every attribute whose name starts with ``_``: state a component keeps in a ``_private`` attribute is not recorded,
-  so a replay of that component disagrees and blames the component (``TariffProvider`` keeps its billing-period peak in
-  ``_peak_so_far_in_kw`` and ``_saved_peak_in_kw``; bead hisim-tariff-peak-public-state-d8af renames them);
+  so a replay of that component disagrees and blames the component;
 - the wiring (inputs, outputs, the simulation parameters, the configuration, which no step changes), the attributes of
   :attr:`StateSnapshot.SKIPPED_NAMES`, caches named ``*_cache`` or ``*_memo``, and other components;
 - pandas tables, arrays of other dtypes, sets, dicts with a key that is not ``str``, containers of objects and
@@ -67,8 +66,7 @@ class StateSnapshot:
             "component_name",
             "component_id",
             "default_connections",
-            "simulation_repository",
-            "my_simulation_repository",
+            "prepared_series",
         }
     )
 
@@ -168,7 +166,7 @@ class StateSnapshot:
             converted = [cls._scalar(item) for item in items]
             if not isinstance(value, set) and all(item is not cls._NOT_SCALAR for item in converted):
                 if isinstance(value, dict):
-                    return {str(key): item for key, item in zip(value.keys(), converted)} if all(isinstance(k, str) for k in value) else cls._NOT_SCALAR
+                    return {str(key): item for key, item in zip(value.keys(), converted, strict=True)} if all(isinstance(k, str) for k in value) else cls._NOT_SCALAR
                 return converted
             # A container of objects is prepared data far more often than state, and digesting it at every call costs
             # more than the step; a step that mutates one shows in a shuffled replay of its trace.

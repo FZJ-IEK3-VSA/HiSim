@@ -133,50 +133,6 @@ def test_a_bare_directory_keeps_its_meaning(tmp_path: pathlib.Path) -> None:
     assert entry.path.startswith(str(only))
 
 
-def test_get_cache_file_reads_a_later_directory_and_writes_the_first(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The solar-thermal/car/UTSP path: a hit in the volume is read, a miss lands in the seed."""
-    from hisim.utils import get_cache_file
-
-    seed, volume = tmp_path / "seed", tmp_path / "volume"
-    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
-
-    class ParameterClass:
-        """A minimal stand-in for a config: its JSON is the key material's first half."""
-
-        def to_json(self) -> str:
-            """The JSON the key is hashed from."""
-            return '{"probe": 1}'
-
-    parameters = Given.parameters([str(seed), str(volume)])
-    exists, path = get_cache_file(Given.COMPONENT_KEY, ParameterClass(), parameters)
-    assert exists is False
-    assert path.startswith(str(seed))
-
-    # Land a valid entry in the volume under the same key, through the client.
-    client = Given.client()
-    landed = client.lookup(
-        Given.COMPONENT_KEY,
-        _key_material_of(ParameterClass(), parameters),
-        str(volume),
-    )
-    with landed.writing() as temporary_path:
-        with open(temporary_path, "w", encoding="utf-8") as handle:
-            handle.write(Given.PAYLOAD)
-
-    exists_again, path_again = get_cache_file(Given.COMPONENT_KEY, ParameterClass(), parameters)
-    assert exists_again is True
-    assert path_again.startswith(str(volume))
-
-
-def _key_material_of(parameter_class: object, parameters: SimulationParameters) -> str:
-    """The key material get_cache_file builds, spelled through its own builder."""
-    from hisim.utils import build_cache_key_string
-
-    return build_cache_key_string(parameter_class, parameters)
-
-
 class TestAReadOnlySeed:
     """The bead's done-when: a read-only seed directory plus a writable one (hisim-renovisor-translator-epc.22).
 

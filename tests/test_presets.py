@@ -40,8 +40,8 @@ from hisim.config import (
     law,
     preset,
     preset_provenance,
-    replace_config,
     presets_of,
+    replace_config,
     resolve_all,
     sized_field,
 )
@@ -606,11 +606,10 @@ def test_describe_config_covers_the_other_pilots_and_rejects_a_non_dataclass():
     assert tabula.parameters[0].name == "building_code"
     assert tabula.parameters[0].default is dataclasses.MISSING
     assert {parameter.name for parameter in tabula.parameters} >= {"number_of_apartments", "building_code"}
-    # The building sizes three fields: the weather provides two, the design temperature it is computed for and which
-    # weather it is computed against (D-21); its own TABULA row decides where its technical room is.
+    # The building sizes two fields: the weather provides the design temperature it is computed for (D-21); its own
+    # TABULA row decides where its technical room is.
     assert [field.name for field in building.sizable_fields] == [
         "heating_reference_temperature_in_celsius",
-        "weather_identity",
         "technical_room_location",
     ]
     assert "heating_load_in_watt" in building.facts_provided
@@ -652,13 +651,8 @@ def test_a_config_class_outside_the_kernel_resolves_through_resolve_all():
 
     building = BuildingConfig.preset_german_single_family_home("Building")
     storage = _StorageConfig.preset_standard("Tank")
-    # No weather in this scenario, so the two facts the building now reads are seeded by the test.
-    resolved = resolve_all(
-        [building, storage],
-        seed=SizingContext(
-            weather_identity="test weather", heating_reference_temperature_in_celsius=-7.0
-        ),
-    )
+    # No weather in this scenario, so the fact the building reads is seeded by the test.
+    resolved = resolve_all([building, storage], seed=SizingContext(heating_reference_temperature_in_celsius=-7.0))
     resolved_storage = next(config for config in resolved if isinstance(config, _StorageConfig))
     volume = cast(float, resolved_storage.volume_in_liter)  # resolved: nothing left to size
     assert volume > 0.0

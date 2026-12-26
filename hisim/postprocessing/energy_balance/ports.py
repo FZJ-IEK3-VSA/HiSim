@@ -52,8 +52,7 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 import numpy as np
 import pandas as pd
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.component import (
     Component,
     ComponentKindNotDeclaredError,
@@ -67,6 +66,7 @@ from hisim.component import (
 from hisim.config.channels import PortTypeCompatibility
 from hisim.contracts.port_energies import PeerKind
 from hisim.energy_port import EnergyPort, LoopQuantity, MeteredExchange
+from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
 
 
 @dataclass(frozen=True)
@@ -218,9 +218,7 @@ class LoopColumns:
         supply = np.asarray(supply_temperature_in_celsius, dtype=float)
         returned = np.asarray(return_temperature_in_celsius, dtype=float)
         power_in_watt = mass_flow * specific_heat_in_joule_per_kilogram_kelvin * (supply - returned)
-        return np.asarray(
-            power_in_watt * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR, dtype=float
-        )
+        return np.asarray(power_in_watt * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR, dtype=float)
 
     @staticmethod
     def refusal(mass_flow_in_kg_per_second: np.ndarray, seconds_per_timestep: float) -> Optional[hydronics.HydronicsError]:
@@ -311,6 +309,8 @@ class PortSeries:
     loop_columns: Optional[LoopColumns] = None
     #: For an input port, the output connected to the input as ``(component, output)``; None for any other port.
     reads: Optional[Tuple[str, str]] = None
+    #: The cooling part of an electricity port's flow per step, in kWh; None when the port names no cooling share.
+    cooling_kilowatt_hours: Optional[np.ndarray] = None
 
     @property
     def annual_kilowatt_hours(self) -> float:
@@ -522,6 +522,7 @@ class DeclaredPorts:
         wiring = Wiring(components, exempt, metered_carriers)
         declared = cls(index=results.index, exempt=exempt)
         columns = [column for column, output in enumerate(all_outputs) if output.energy_port is not None]
+        position_of = {(output.component_name, output.field_name): column for column, output in enumerate(all_outputs)}
         # only the declared columns are copied: the check costs what the ports are, not the whole table
         values = results.iloc[:, columns].to_numpy(dtype=float) if columns else np.empty((len(results), 0))
         for position, column in enumerate(columns):
@@ -535,15 +536,16 @@ class DeclaredPorts:
                 continue
             factor = EnergyPort.kilowatt_hours_per_step(output.unit, seconds_per_timestep, port.carrier)
             sign = -1.0 if port.negated else 1.0
-            series = PortSeries(
-                component=output.component_name,
-                channel=output.field_name,
-                unit=output.unit,
-                port=port,
-                peer=wiring.peer_of(output.component_name, output.field_name, port),
-                kilowatt_hours=values[:, position] * (factor * sign),
+            kilowatt_hours = values[:, position] * (factor * sign)
+            cooling_kwh, fault = read_cooling_kilowatt_hours(
+                output=output, port=port, kilowatt_hours=kilowatt_hours, factor=factor * sign, results=results, all_outputs=all_outputs, position_of=position_of
             )
-            declared.by_component.setdefault(output.component_name, []).append(series)
+            if fault is not None:
+                declared.column_faults.append(ReadingFault(*fault))
+            peer = wiring.peer_of(output.component_name, output.field_name, port)
+            declared.by_component.setdefault(output.component_name, []).append(
+                PortSeries(output.component_name, output.field_name, output.unit, port, peer, kilowatt_hours, cooling_kilowatt_hours=cooling_kwh)
+            )
         declared.add_input_ports(results, all_outputs, components, wiring, seconds_per_timestep)
         loops = wiring.loops(components)
         declared.add_loops(results, all_outputs, loops, seconds_per_timestep)
@@ -1368,12 +1370,7 @@ class Wiring:
             resolved[leg] = source
         return LoopColumns(**resolved), None
 
-    def loop_peer(
-        self,
-        component_name: str,
-        columns: LoopColumns,
-        ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]],
-    ) -> Optional[str]:
+    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]]) -> Optional[str]:
         """The other end of a loop, found from the wiring alone; None when there is none.
 
         The component that reads the loop's mass flow is the other end of the flow's owner, and the owner the

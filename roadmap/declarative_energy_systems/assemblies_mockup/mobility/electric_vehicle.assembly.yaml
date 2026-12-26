@@ -6,7 +6,7 @@
 # ElectricityTargetFromEMS}`), never the car battery (D21).
 #
 # Cross-boundary facts the format does not carry (dry-run gap G12), each †:
-#  - the car's driving profile is not wired: UtspLpgConnector publishes every car of its LPG household into the
+#  - the car's driving profile is not wired: LpgHousehold publishes every car of its LPG household into the
 #    SimRepository and the Car finds its own by car_name, so the `usage` need has no input to lower to;
 #  - the household name and the charging station set are the OCCUPANCY's (the LPG travel route set "for 10km
 #    Commuting Distance", the charging station "at Home with 11 kW"): the request's commuting distance and charging
@@ -40,7 +40,7 @@ components:
         household_name: CHR01_Couple_both_at_Work_HH1      # † the occupancy's household, written by the setup today (G12)
         car_name: {$param: car_name}
     # source_weight: the class default 1 (†, see above); occupancy_identity stays AUTO: Size.OCCUPANCY_IDENTITY from
-    # the site's UtspLpgConnector
+    # the site's LpgHousehold
     inputs:
       - {$port: usage}                                     # † see the port
   CarBattery:
@@ -60,8 +60,8 @@ components:
 
 interface:
   needs:
-    usage:       {into: [Car], partner: UtspLpgConnector}
-                 # † the Car declares no default connections from UtspLpgConnector: it reads its profile from the
+    usage:       {into: [Car], partner: LpgHousehold}
+                 # † the Car declares no default connections from LpgHousehold: it reads its profile from the
                  #   SimRepository by car_name, so this need lowers to a bare name the wiring refuses until G12 gives
                  #   the Car an input from the occupancy
     electricity: {carrier: electricity, outputs: [ChargeController.BatteryChargingPowerToEMS]}

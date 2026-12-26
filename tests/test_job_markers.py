@@ -30,15 +30,22 @@ pytestmark = pytest.mark.base
 
 
 @dataclass
+class StandInMarker:
+    """A marker as the check reads it: its name, as ``pytest.Mark`` offers."""
+
+    name: str
+
+
+@dataclass
 class StandInTest:
     """A collected test as the check sees it: its node id and the names of its markers."""
 
     nodeid: str
     marker_names: List[str] = field(default_factory=list)
 
-    def iter_markers(self) -> Iterator[pytest.Mark]:
-        """Return one ``pytest.Mark`` per marker name, as ``pytest.Item.iter_markers`` does."""
-        return iter(pytest.Mark(name, (), {}) for name in self.marker_names)
+    def iter_markers(self) -> Iterator[StandInMarker]:
+        """Return one marker per marker name, as ``pytest.Item.iter_markers`` does."""
+        return iter(StandInMarker(name) for name in self.marker_names)
 
 
 @dataclass
@@ -81,7 +88,7 @@ class Guide:
 
     @classmethod
     def markers_of_others(cls) -> Set[str]:
-        """Return the markers whose CI job is the catch-all ``pytest (others)``, ``{"mpc", "hpcharness", ...}``."""
+        """Return the markers whose CI job is the catch-all ``pytest (others)``, ``{"mpc", "upstream_history", ...}``."""
         return {name for markers, job in cls.rows() if job.startswith(cls.OTHERS_JOB) for name in markers}
 
 
@@ -137,7 +144,7 @@ class TestTheRule:
         tests = [
             StandInTest("t.py::none"),
             StandInTest("t.py::fine", ["base"]),
-            StandInTest("t.py::two", ["mpc", "utsp"]),
+            StandInTest("t.py::two", ["local_lpg", "mpc"]),
         ]
 
         with pytest.raises(pytest.UsageError) as refusal:
@@ -146,7 +153,7 @@ class TestTheRule:
         message = str(refusal.value)
         assert message.startswith("2 test(s) do not carry exactly one job marker")
         assert "t.py::none carries no job marker" in message
-        assert "t.py::two carries 2 job markers: 'mpc', 'utsp'" in message
+        assert "t.py::two carries 2 job markers: 'local_lpg', 'mpc'" in message
         assert "t.py::fine" not in message
 
 
@@ -202,6 +209,7 @@ class TestTheList:
         lines = ini["pytest"]["markers"].strip().splitlines()
         declared = {line.split(":", 1)[0].split("(", 1)[0].strip() for line in lines}
 
+        assert JobMarkers.NAMES.isdisjoint(JobMarkers.GROUP_NAMES)
         assert declared == JobMarkers.NAMES | JobMarkers.GROUP_NAMES
 
 

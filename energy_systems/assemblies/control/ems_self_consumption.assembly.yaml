@@ -1,11 +1,13 @@
 # The L2 energy manager maximising PV self-consumption (D11, D21). It observes the electricity outputs its class
 # declares dynamic default connections from and ranks what its class ranks, at the class's own weights (residents 1,
-# space heating 2, hot water 3, solar thermal 4, battery 6); it actuates only L1 set-point modifiers, the heat pump's
-# PV-mode power target (read by the heat pump's space-heating controller) and a battery's L1 controller, which commands the battery. It outputs the observed flows' sum, TotalElectricityToOrFromGrid, for its own decisions; the
-# grid's meter reads the devices' electricity ports itself and never that sum (a meter reads physics ports only), and a
-# meter observing that sum and a flow this manager observes is refused.
+# space heating 2, hot water 3, solar thermal 4, electric car 5, battery 6). It actuates only L1 controllers: set-point
+# modifiers, the heat pump's PV-mode power target (read by the heat pump's space-heating controller), a car's charge
+# controller and a battery's controller, which commands the battery. It outputs the observed flows' sum,
+# TotalElectricityToOrFromGrid, for its own decisions; the grid's meter reads the devices' electricity ports itself and
+# never that sum (a meter reads physics ports only), and a meter observing that sum and a flow this manager observes
+# is refused.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: control/ems_self_consumption
 description: Surplus controller maximising PV self-consumption (L2GenericEnergyManagementSystem).
@@ -23,6 +25,9 @@ parameters:
     {type: float, unit: CELSIUS, default: 10, range: {min: 0, max: 20},
      description: DHW cylinder set point raise on a PV surplus.}
      # range: no raise up to 20 K, within a cylinder's 60-80 °C ceiling
+  incentive_signals_are_on:
+    {type: bool, default: true,
+     description: Whether the energy manager sends set-point incentives on PV surplus.}
 
 components:
   EMS:
@@ -32,6 +37,7 @@ components:
       building_indoor_temperature_offset_in_kelvin: {$param: building_offset_in_kelvin}
       space_heating_water_storage_temperature_offset_value: {$param: space_heating_storage_offset_in_celsius}
       domestic_hot_water_storage_temperature_offset_value: {$param: dhw_storage_offset_in_celsius}
+      incentive_signals_are_on: {$param: incentive_signals_are_on}
 
 interface:
   needs:
@@ -61,5 +67,5 @@ tests:
     - {parameter: building_offset_in_kelvin, kpi: Self-consumption of electricity, direction: increasing}
       # a larger raise on surplus shifts at least as much heating into the surplus hours (a derived KPI)
   expect:
-    - {kpi: Priority for ElectricalPowerConsumptionFromUTSPConnector, member: EMS, min: 0, max: 0}
+    - {kpi: Priority for ElectricalPowerConsumptionFromHousehold, member: EMS, min: 0, max: 0}
       # the residents rank first, at the class's weight 1 (reported zero-based)

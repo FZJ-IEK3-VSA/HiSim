@@ -14,53 +14,18 @@ its outputs instead of keeping a copy.
 
 import math
 from dataclasses import dataclass
-from enum import Enum, unique
 from typing import ClassVar, List, Optional, Sequence, assert_never
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    L2ControllerComponent,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
-from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.weather import Weather
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
-
-
-@unique
-class HeatDistributionSystemType(str, Enum):
-    """Set Heating System Types.
-
-    Every member carries its own name as its value so that a serialized
-    configuration names the heating system explicitly instead of encoding it as
-    an integer. Only member identity is meaningful; no ordinal is used anywhere.
-    """
-
-    RADIATOR = "RADIATOR"
-    FLOORHEATING = "FLOORHEATING"
-    LOW_TEMPERATURE_RADIATOR = "LOW_TEMPERATURE_RADIATOR"
 
 
 @dataclass(frozen=True)
@@ -99,7 +64,7 @@ class EmitterDesign(Subcomponent):
     exponent: float
 
     @staticmethod
-    def exponent_of(heat_distribution_system_type: HeatDistributionSystemType) -> float:
+    def exponent_of(heat_distribution_system_type: lt.HeatDistributionSystemType) -> float:
         """Return the exponent of an emitter type's heat output over its temperature difference to the room.
 
         The exponent is the type's, whatever generator feeds the emitter (owner decision D11 of 2026-12-10): floor
@@ -113,18 +78,18 @@ class EmitterDesign(Subcomponent):
             The exponent, dimensionless.
         """
         match heat_distribution_system_type:
-            case HeatDistributionSystemType.FLOORHEATING:
+            case lt.HeatDistributionSystemType.FLOORHEATING:
                 return 1.1
-            case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
+            case lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
                 return 1.2
-            case HeatDistributionSystemType.RADIATOR:
+            case lt.HeatDistributionSystemType.RADIATOR:
                 return 1.3
             case _:
                 assert_never(heat_distribution_system_type)
 
     @staticmethod
     def at(
-        heat_distribution_system_type: HeatDistributionSystemType,
+        heat_distribution_system_type: lt.HeatDistributionSystemType,
         maximal_supply_temperature_in_celsius: float,
         maximal_return_temperature_in_celsius: float,
     ) -> "EmitterDesign":
@@ -150,7 +115,7 @@ class EmitterDesign(Subcomponent):
 
     @staticmethod
     def for_type_and_class(
-        heat_distribution_system_type: HeatDistributionSystemType, design_supply_class: lt.DesignSupplyClass
+        heat_distribution_system_type: lt.HeatDistributionSystemType, design_supply_class: lt.DesignSupplyClass
     ) -> "EmitterDesign":
         """Return the design point of an emitter type under a generator of a design-supply class.
 
@@ -177,15 +142,15 @@ class EmitterDesign(Subcomponent):
             Its design point.
         """
         match heat_distribution_system_type, design_supply_class:
-            case HeatDistributionSystemType.FLOORHEATING, _:
+            case lt.HeatDistributionSystemType.FLOORHEATING, _:
                 supply_and_return_in_celsius = (35.0, 28.0)
-            case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
+            case lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
                 supply_and_return_in_celsius = (55.0, 45.0)
-            case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
+            case lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
                 supply_and_return_in_celsius = (45.0, 35.0)
-            case HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
+            case lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
                 supply_and_return_in_celsius = (70.0, 55.0)
-            case HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
+            case lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
                 supply_and_return_in_celsius = (55.0, 45.0)
             case _:
                 raise ValueError(
@@ -268,7 +233,7 @@ class HeatingCurveControllerConfig(ConfigBase):
         HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
             SizingContext(
                 heating_load_in_watt=8000.0,
-                heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+                heat_distribution_system_type=lt.HeatDistributionSystemType.FLOORHEATING,
                 heating_reference_temperature_in_celsius=-7.0,
                 set_heating_temperature_in_celsius=20.0,
                 emitter_design_load_in_watt=8800.0,
@@ -297,9 +262,9 @@ class HeatingCurveControllerConfig(ConfigBase):
     #: The emitter the curve is drawn for, the heat-distribution controller's emitter type. A house without a
     #: heat-distribution controller, heated directly in its rooms, has no such fact: its curve uses
     #: :meth:`preset_direct_room_heating`, which pins the type.
-    heat_distribution_system_type: Sizable[HeatDistributionSystemType] = sized_field(
+    heat_distribution_system_type: Sizable[lt.HeatDistributionSystemType] = sized_field(
         rule=Size.HEAT_DISTRIBUTION_SYSTEM_TYPE,
-        value_type=HeatDistributionSystemType,
+        value_type=lt.HeatDistributionSystemType,
         note="a house without a heat-distribution controller uses the preset direct_room_heating, which pins it",
     )
     #: The outside temperature of the design day, on which the emitter runs at its design point, in °C.
@@ -379,10 +344,10 @@ class HeatingCurveControllerConfig(ConfigBase):
             The configuration, with the emitter type and its design point pinned, the rating's law set and every other
             field still ``AUTO``.
         """
-        radiator = EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
+        radiator = EmitterDesign.for_type_and_class(lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
         return cls(
             component_id=ComponentID(name=name),
-            heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
+            heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
             emitter_design_load_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT,
             emitter_design_supply_temperature_in_celsius=radiator.maximal_supply_temperature_in_celsius,
             emitter_design_return_temperature_in_celsius=radiator.maximal_return_temperature_in_celsius,
@@ -562,13 +527,13 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 HeatingCurveController.DailyAverageOutsideTemperature,
-                Weather.get_classname(),
-                Weather.DailyAverageOutsideTemperatures,
+                "Weather",
+                "DailyAverageOutsideTemperatures",
             ),
             ComponentConnection(
                 HeatingCurveController.PreviousThreeDaysAverageOutsideTemperature,
-                Weather.get_classname(),
-                Weather.PreviousThreeDaysAverageOutsideTemperature,
+                "Weather",
+                "PreviousThreeDaysAverageOutsideTemperature",
             ),
         ]
 
@@ -582,8 +547,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         return [
             ComponentConnection(
                 HeatingCurveController.EffectiveSetHeatingTemperatureInCelsius,
-                RoomThermostat.get_classname(),
-                RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetHeatingTemperatureInCelsius",
             )
         ]
 
@@ -831,25 +796,6 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             One line per configuration field.
         """
         return self.config.get_string_dict()
-
-    def get_cost_opex(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> OpexCostDataClass:
-        """Return no operating costs: the heating curve is control logic, not a device.
-
-        Returns:
-            The zero operating costs.
-        """
-        return OpexCostDataClass.get_default_opex_cost_data_class()
-
-    @staticmethod
-    def get_cost_capex(
-        config: HeatingCurveControllerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return no investment: the heating curve is control logic, not a device.
-
-        Returns:
-            The zero investment.
-        """
-        return CapexCostDataClass.get_default_capex_cost_data_class()
 
     @staticmethod
     def curve_column_of_building(

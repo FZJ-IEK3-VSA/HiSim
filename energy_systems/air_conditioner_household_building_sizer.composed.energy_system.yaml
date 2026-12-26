@@ -1,0 +1,62 @@
+# A house that is only cooled, by a split air conditioner, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
+#
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# It has no heating, no hot water, no PV system and no battery.
+
+schema_version: 6
+name: air_conditioner_household_building_sizer
+setup_kind: residential
+description: Air-conditioner household building-sizer system setup.
+
+components:
+  Building:
+    order: 1
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+    inputs:
+      - Weather
+      - RoomThermostat
+      - {$port: cooling}
+      - Household
+      - HeatingCurveController
+    ports:
+      cooling: {partner: AirConditioner}
+    observes: [{flow: HEAT_TO_BUILDING}]
+  Household:
+    order: 2
+    class: hisim.components.lpg_household.LpgHousehold
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_COMPUTED_PROFILE
+  Weather:
+    order: 3
+    class: hisim.components.weather.Weather
+    config:
+      location: Aachen
+      source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
+      data_source: DWD_TRY
+      heating_reference_temperature_in_celsius: -7.0
+  RoomThermostat:
+    order: 4
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+  HeatingCurveController:
+    order: 5
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
+      - RoomThermostat
+
+imports:
+  cooling:
+    order: 6
+    assembly: cooling/air_conditioner
+  grid:
+    order: 7
+    assembly: supply/electricity_grid

@@ -31,6 +31,7 @@ and a bug caught here can mislead a reader but can never corrupt a stored result
 import copy
 import dataclasses
 import re
+from typing import ClassVar
 
 import pytest
 
@@ -47,18 +48,12 @@ from hisim.economics.presentation_style import PresentationStyle, SequentialRamp
 from hisim.economics.reporting import ReportSections, build_lifecycle_report_html
 from hisim.economics.reporting.charts import _ChartGeometry, _monthly_burden_svg, _treemap_svg
 from hisim.economics.reporting.scaffold import ReportChapters, _ChapterContext
+from hisim.economics.reporting.sections_charts import _energy_balance_section_html, _monthly_burden_section_html, _points, _treemap_section_html
 from hisim.economics.reporting.summary import _band_str, _fmt
-from hisim.economics.reporting.sections_charts import (
-    _energy_balance_section_html,
-    _monthly_burden_section_html,
-    _points,
-    _treemap_section_html,
-)
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
 from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.views import CostDataError
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics_report_test_helpers import rects, rendered_sections
 
 pytestmark = pytest.mark.base
@@ -105,7 +100,7 @@ class TestTreemapSvg:
     """The area encoding of the cost-structure panels, asserted on the emitted rectangles."""
 
     #: Four tiles whose areas are 4:2:1:1, so the layout has something to be squarified about.
-    TILES = [
+    TILES: ClassVar = [
         ("Investment - HeatPump", 40000.0, "var(--g0)"),
         ("Energy - ELECTRICITY", 20000.0, "var(--g1)"),
         ("Maintenance - HeatPump", 10000.0, "var(--g2)"),
@@ -179,7 +174,8 @@ class TestMonthlyBurdenSvg:
         rectangles = rects(svg)
         assert rectangles, "the fixture books no recurring flow at all"
         zero_y = self._zero_line(svg)
-        above = [rect for rect in rectangles if rect[1] + rect[3] <= zero_y + 0.001]
+        # A bar's top and height are each printed with one decimal, so their sum may miss the line by 0.1.
+        above = [rect for rect in rectangles if rect[1] + rect[3] <= zero_y + 0.101]
         below = [rect for rect in rectangles if rect[1] >= zero_y - 0.001]
         assert above and below, "the fixture books no credit, so nothing tests the second baseline"
         assert len(above) + len(below) == len(rectangles), "a bar crossed the zero line"
@@ -298,7 +294,7 @@ DEVICE_ENERGY_FLOWS = {
     "PVSystem": {"PV_GENERATION": 9000.0},
     "ElectricityMeter": {"GRID_IMPORT": 5000.0, "GRID_EXPORT": 2500.0},
     "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3500.0},
+    "Household": {"HOUSEHOLD_ELECTRICITY": 3500.0},
 }
 
 

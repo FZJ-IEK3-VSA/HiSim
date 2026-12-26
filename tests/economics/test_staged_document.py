@@ -14,22 +14,21 @@ whose only price is one the fixture wrote.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, ClassVar, Dict
 
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
-from hisim.economics.staged_document import CostGroup, CostGroups, MeasureWithoutRowError, StagedDocument
+from hisim.economics.staged_document import CostGroup, MeasureWithoutRowError, StagedDocument
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -154,7 +153,7 @@ class TestTheSchema:
 
     #: One by_subject row edit per pairing the schema's descriptions promise, each breaking only it.
     #: ``priced`` edits a row with a lifetime, ``lifeless`` one with all four life fields null.
-    BROKEN_LIFE_PAIRINGS = [
+    BROKEN_LIFE_PAIRINGS: ClassVar = [
         ("priced", {"service_life_origin": None}),
         ("lifeless", {"service_life_origin": "cost_database"}),
         ("priced", {"installation_year": None, "installation_year_origin": None}),
@@ -231,7 +230,7 @@ class TestTheStacksAddUp:
         """Chart V3's curve and chart V1's columns are two views of one series."""
         evaluation = document[variant]
         running = 0.0
-        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"]):
+        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"], strict=True):
             running += annual["total_nominal_in_euro"]["best"]
             assert cumulative["nominal_in_euro"]["best"] == pytest.approx(running, abs=0.01)
 
@@ -245,11 +244,6 @@ class TestTheDocumentShape:
         assert document["groups"] == expected
         assert list(document["plan"]["by_group"]) == expected
         assert list(document["reference"]["by_group"]) == expected
-
-    def test_every_cost_category_has_a_group(self):
-        """A category added to the engine without a stack breaks the sums, so it breaks at import."""
-        for category in CostCategory:
-            assert isinstance(CostGroups.of(category), CostGroup)
 
     def test_measure_ids_are_stamped_from_the_mapping(self, document):
         """Chart V4 needs the measure that created each subject; the baseline's is null."""
@@ -378,8 +372,7 @@ class TestTheDocumentShape:
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
-        assert stages[0] == 1
-        assert stages[4] == 2
+        assert (stages[0], stages[4], stages[5]) == (1, 1, 2)
 
     def test_a_start_year_dates_every_row_and_leaves_the_weather_year_alone(self, tmp_path, parameters, database):
         """``calendar_year`` is ``plan_start_year + year`` on both evaluations; ``weather_year`` stays."""
@@ -508,7 +501,7 @@ class TestTheDocumentShape:
         """
         assert document["engine"]["economics_version"] == "cost-spec-v2"
         commit = document["engine"]["hisim_commit"]
-        assert commit is None or isinstance(commit, str) and commit.strip() == commit
+        assert commit is None or (isinstance(commit, str) and commit.strip() == commit)
 
     def test_the_document_states_schema_version_eight(self, document):
         """Version 8: every ``by_subject`` row's required ``source`` (``kpi_address_spec.md``).
@@ -528,15 +521,16 @@ class TestTheDocumentShape:
         ``max_amount_in_euro`` on every ``subsidies[]`` row; version 7 (2026-09-27, renovisorissues
         #59, hisim-ryw1) requires ``replaces_subjects`` on every ``by_subject`` row, and its
         reference renews the building fabric, so its reference totals are not a version 6's;
-        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row. A
+        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row;
+        version 14 (2026-12-21, renovisorissues #145) requires ``input_values``, ``input_sources`` and ``value_inputs``. A
         document of that shape stating an older version would tell a consumer it could skip what
         the later versions require.
         """
         import jsonschema
 
-        assert document["schema_version"] == 13
+        assert document["schema_version"] == 14
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 
@@ -613,23 +607,14 @@ class TestTheSourceOfARow:
     @pytest.mark.parametrize(
         "changes",
         [
-            {
-                "import_key": "heating",
-                "instance": None,
-                "path": (KpiAddressStep(import_key="heating", instance=None),),
-            },
-            {
-                "import_key": "heating",
-                "instance": "sys-1",
-                "path": (KpiAddressStep(import_key="heating", instance="sys-1"),),
-            },
+            {"import_key": "heating", "instance": None, "path": (KpiAddressStep(import_key="heating", instance=None),)},
+            {"import_key": "heating", "instance": "sys-1", "path": (KpiAddressStep(import_key="heating", instance="sys-1"),)},
             {"member": "Boiler2"},
-            {"assembly": "lib/boiler"},
             {"name": "Boiler2"},
         ],
-        ids=["import", "instance", "member", "assembly", "name"],
+        ids=["import", "instance", "member", "name"],
     )
-    def test_two_stages_differing_in_an_identity_field_are_refused(self, parameters, database, changes):
+    def test_two_stages_differing_in_the_place_are_refused(self, parameters, database, changes):
         """Catches one subject silently standing for two components across the stages.
 
         ``import`` and ``instance`` are the first step of the path, so they change with it.
@@ -640,6 +625,23 @@ class TestTheSourceOfARow:
 
         with pytest.raises(ValueError, match="The subject 'GenericBoiler' is two components across the stages"):
             StagedDocument(result, parameters, perspective)
+
+    def test_another_assembly_at_the_same_place_is_the_plans_and_not_the_references(self, parameters, database):
+        """A plan that exchanges the assembly of an import states the new one in its rows and the old one in the reference's.
+
+        Catches such a plan being refused, as every plan would be that replaces a heat generator, and a reference row that
+        names the assembly only the plan installs.
+        """
+        perspective = brownfield_perspective()
+        old = self._with_boiler_source(baseline_stage(), assembly="heating/gas_condensing_boiler")
+        new = self._with_boiler_source(envelope_stage(4), assembly="heating/pellet_boiler")
+        result = StagedEvaluator(database).evaluate([old, new], parameters, perspective)
+
+        document = StagedDocument(result, parameters, perspective).to_json()
+
+        for side, assembly in (("reference", old), ("plan", new)):
+            boiler = {row["subject"]: row for row in document[side]["by_subject"]}[SyntheticPlan.BOILER_SUBJECT]
+            assert boiler["source"] == assembly.inputs.component_sources[SyntheticPlan.BOILER_SUBJECT].to_dict()
 
     def test_two_stages_differing_only_below_the_first_step_of_the_path_are_refused(self, parameters, database):
         """Catches the comparison reading only ``import``/``instance`` and missing a deeper path step."""
@@ -956,11 +958,11 @@ class TestBandOrder:
             [baseline_stage(), heat_pump_stage(3)], parameters, perspective
         )
         horizon = parameters.observation_period_in_years
-        result.comparison.cumulative_discounted_savings_in_euro = {
-            "low": [-100.0] * (horizon + 1),
-            "best_estimate": [250.0] * (horizon + 1),
-            "high": [700.0] * (horizon + 1),
-        }
+        result.comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=[-100.0] * (horizon + 1),
+            best_estimate=[250.0] * (horizon + 1),
+            high=[700.0] * (horizon + 1),
+        )
         written = StagedDocument(result, parameters, perspective).write(tmp_path / "wide.json")
         for row in written["comparison"]["cumulative_delta"]:
             assert row["discounted_in_euro"] == {"min": -700.0, "best": -250.0, "max": 100.0}
@@ -988,21 +990,13 @@ class TestSupportIsStatedOnce:
 
     #: Share of the eligible cost the synthetic grant pays.
     GRANT_RATE = 0.3
+    #: How an awarded soft loan's note begins: the scheme's display name (`always_eligible_scheme`).
+    SOFT_LOAN_NOTE_START = f"Synthetic scheme {SyntheticPlan.SOFT_LOAN_SCHEME}; "
 
     @staticmethod
     def _stages():
         """The three-stage synthetic plan: baseline, envelope in year 0, heat pump in year 4."""
         return [baseline_stage(), envelope_stage(0), heat_pump_stage(4)]
-
-    @pytest.fixture(name="shim_database", scope="class")
-    def fixture_shim_database(self, tmp_path_factory):
-        """The synthetic database plus a heat-pump entry carrying a 25 % legacy flat share.
-
-        The retired shim's share, still in the data: nothing may read it for a price.
-        """
-        return write_database(
-            str(tmp_path_factory.mktemp("shim_cost_database")), heat_pump_legacy_flat_subsidy_share=0.25
-        )
 
     def _write(self, database, parameters, catalog, path, stages=None, perspective=None) -> Dict[str, Any]:
         """Price a plan (the synthetic three stages by default) with subsidies on and write it."""
@@ -1024,9 +1018,14 @@ class TestSupportIsStatedOnce:
             financing=FinancingPlan(term_in_years=20, subsidized_by_scheme_id=SyntheticPlan.SOFT_LOAN_SCHEME),
         )
 
-    def test_without_a_catalogue_no_year_books_support(self, shim_database, parameters, tmp_path):
+    @pytest.fixture
+    def database_with_heat_pump(self, tmp_path):
+        """Synthetic database carrying a priced heat-pump entry so no-catalogue runs price a real device."""
+        return write_database(str(tmp_path / "db_with_hp"), with_heat_pump_entry=True)
+
+    def test_without_a_catalogue_no_year_books_support(self, database_with_heat_pump, parameters, tmp_path):
         """No catalogue: every year's Subsidies stack is zero and the NPV carries no grant."""
-        document = self._write(shim_database, parameters, None, tmp_path / "no_catalogue.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "no_catalogue.json")
 
         for variant in ("reference", "plan"):
             for year in document[variant]["annual"]:
@@ -1040,21 +1039,21 @@ class TestSupportIsStatedOnce:
             assert all(row["status"] == "undetermined" for row in document[variant]["subsidies"])
 
     def test_without_a_catalogue_the_plan_equals_one_priced_with_subsidies_off(
-        self, shim_database, parameters
+        self, database_with_heat_pump, parameters
     ):
         """What "priced with subsidy_mode NONE" means, stated as an equality of NPVs."""
         stages = self._stages()
-        with_mode_on = StagedEvaluator(shim_database).evaluate(
+        with_mode_on = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=True)
         )
-        with_mode_off = StagedEvaluator(shim_database).evaluate(
+        with_mode_off = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=False)
         )
         assert with_mode_on.plan.total_npv_in_euro == with_mode_off.plan.total_npv_in_euro
 
-    def test_without_a_catalogue_the_parameters_block_says_none(self, shim_database, parameters, tmp_path):
+    def test_without_a_catalogue_the_parameters_block_says_none(self, database_with_heat_pump, parameters, tmp_path):
         """The echo is a statement about the run, even when the caller passed a FULL perspective."""
-        document = self._write(shim_database, parameters, None, tmp_path / "echo.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "echo.json")
         assert document["parameters"]["subsidy_mode"] == "none"
         assert document["parameters"]["subsidy_catalog"] is None
 
@@ -1166,7 +1165,7 @@ class TestSupportIsStatedOnce:
         for stage, year in ((1, 0), (2, 4)):
             assert loans[stage]["amount_in_euro"]["best"] < 0.0, "the repayment grant is support"
             assert [booking["year"] for booking in loans[stage]["amount_by_year_in_euro"]] == [year]
-            assert loans[stage]["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+            assert loans[stage]["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         grants = {
             row["stage"]: row["amount_in_euro"]["best"]
             for row in plan["subsidies"]
@@ -1268,10 +1267,10 @@ class TestSupportIsStatedOnce:
         assert len(loans) == 2
         first, second = loans
         assert first["amount_in_euro"]["best"] < 0.0
-        assert first["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+        assert first["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         assert second["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
         assert second["amount_by_year_in_euro"] == []
-        assert second["note"] == StagedDocument.LOAN_STATED_ONCE_NOTE
+        assert second["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.LOAN_STATED_ONCE_NOTE
 
     def test_loan_terms_that_book_no_grant_state_a_zero_and_say_why(self, database, parameters, tmp_path):
         """An awarded non-cash benefit is a zero band with a note, never the null of a question.
@@ -1281,16 +1280,12 @@ class TestSupportIsStatedOnce:
         """
         catalog = grant_and_soft_loan_catalog(self.GRANT_RATE, repayment_grant_rate=0.2)
         document = self._write(database, parameters, catalog, tmp_path / "terms.json")
-        loans = [
-            row
-            for row in document["plan"]["subsidies"]
-            if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME
-        ]
+        loans = [row for row in document["plan"]["subsidies"] if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME]
         assert loans
         for row in loans:
             assert row["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
             assert row["amount_by_year_in_euro"] == []
-            assert row["note"] == StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
+            assert row["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
 
     def test_a_reduced_vat_award_states_a_zero_and_says_why(self):
         """The same rule for the other benefit that books no cash of its own."""
@@ -1385,7 +1380,8 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
     """
 
     @pytest.fixture(name="selling", scope="class")
-    def fixture_selling(self, tmp_path_factory):
+    @classmethod
+    def fixture_selling(cls, tmp_path_factory):
         """The selling plan's staged result and its written document, read back from disk."""
         directory = tmp_path_factory.mktemp("selling_plan")
         database = write_database(str(directory / "database"))
@@ -1398,10 +1394,7 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
             apply_subsidies=False,
         )
         perspective = brownfield_perspective()
-        stages = [
-            baseline_stage(),
-            heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH),
-        ]
+        stages = [baseline_stage(), heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH)]
         result = StagedEvaluator(database).evaluate(stages, parameters, perspective)
         path = directory / StagedDocument.FILE_NAME
         StagedDocument(result, parameters, perspective).write(path)
@@ -1597,11 +1590,7 @@ class TestACostlessPartKeepsItsRow:
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import (  # pylint: disable=import-outside-toplevel
-            ComponentCostFacts,
-            ExistingAsset,
-            ExistingAssetRegister,
-        )
+        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1663,10 +1652,7 @@ class TestACostlessPartKeepsItsRow:
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
         from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.serialization import (  # pylint: disable=import-outside-toplevel
-            facts_from_json,
-            facts_to_json,
-        )
+        from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         facts = ComponentCostFacts(

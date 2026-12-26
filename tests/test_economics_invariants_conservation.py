@@ -8,8 +8,10 @@ of annuities and NPVs. Allocation properties are in
 
 import random
 from typing import List, Optional, Tuple
+
 import numpy_financial as npf
 import pytest
+
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -30,13 +32,7 @@ from hisim.economics.subsidies import (
     SubsidyScheme,
     TaxCreditBenefit,
 )
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -176,7 +172,7 @@ def conservation_parameters(rng: Optional[random.Random] = None) -> EconomicPara
             interest_rate=0.05,
             general_price_escalation_rate=0.0,
             investment_price_escalation_rate=0.0,
-            energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+            energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         )
     return EconomicParameters(
         price_basis_year=2024,

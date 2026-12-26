@@ -10,26 +10,26 @@ finds the test.
 Files git already ignores (__pycache__, *.pyc, caches, logs, the various results/ and
 tests/test/ dirs - see .gitignore) are intentionally not flagged: they can never reach
 an MR. The default result dir <repo>/results is NOT gitignored, so it is excluded
-explicitly via the ResultPathProviderSingleton.
+explicitly via the ResultPathProvider.
 """
 from __future__ import annotations
 
 import json
 import os
 import subprocess
-import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterator
 from typing import Optional, Set
 
 import pytest
 
 from hisim.caching import CacheSettings
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from tests import ci_split
 from tests.job_markers import JobMarkerCheck
+from tests.lpg_session import LpgSession
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
@@ -38,12 +38,11 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 def _isolate_cache_environment() -> Iterator[None]:
     """Clears every ``HISIM_CACHE_*`` variable, so the suite runs the same on every machine.
 
-    ``SimulationParameters.cache_locations()`` and ``hisim.utils.get_cache_file`` read these variables on
-    every call; a developer with ``HISIM_CACHE_DIRECTORIES`` in a ``.env`` or exported shell would otherwise
-    have cache paths land outside pytest's ``tmp_path``, and one with a retired ``HISIM_CACHE_DIR`` left
-    over would see every run refused. Every name in ``CacheSettings.Variables`` is cleared, the retired
-    ones included. Tests that exercise a variable set it themselves with ``monkeypatch.setenv``, which
-    applies after this fixture.
+    ``SimulationParameters.cache_locations()`` reads these variables on every call; a developer with
+    ``HISIM_CACHE_DIRECTORIES`` in a ``.env`` or exported shell would otherwise have cache paths land outside
+    pytest's ``tmp_path``, and one with a retired ``HISIM_CACHE_DIR`` left over would see every run refused. Every
+    name in ``CacheSettings.Variables`` is cleared, the retired ones included. Tests that exercise a variable set
+    it themselves with ``monkeypatch.setenv``, which applies after this fixture.
 
     The fixture builds its own ``MonkeyPatch`` instead of requesting the ``monkeypatch`` fixture.
     Requesting it would instantiate the shared function-scoped instance before every later fixture,
@@ -52,20 +51,40 @@ def _isolate_cache_environment() -> Iterator[None]:
     stray-file guard runs its ``git status`` outside every function-scoped fixture anyway, through a
     ``subprocess.run`` it bound at import.)
     """
+    preserved_sandbox_cache = (
+        os.environ.get(CacheSettings.Variables.DIRECTORIES) if not (REPO_ROOT / ".git").exists() else None
+    )
     patcher = pytest.MonkeyPatch()
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
+    if not (REPO_ROOT / ".git").exists() and preserved_sandbox_cache:
+        patcher.setenv(CacheSettings.Variables.DIRECTORIES, preserved_sandbox_cache)
     yield
     patcher.undo()
 
 
-# Make scripts/ importable so tests can ``from hpc_harness import ...`` at the module top.
-# The hpc_harness package uses absolute ``hpc_harness.*`` imports internally, so it must be
-# reachable as a top-level package rather than as ``scripts.hpc_harness``.
-_SCRIPTS_DIR = str(REPO_ROOT / "scripts")
-if _SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPTS_DIR)
+@pytest.fixture(autouse=True)
+def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[None]:
+    """In a sandbox without a git checkout, run the tests that write next to a path relative to ``tests/`` from there."""
+    name = Path(str(request.path)).name
+    if not (REPO_ROOT / ".git").exists() and (
+        name.startswith("test_system_setups_")
+        or name in (
+            "test_air_conditioner_household_building_sizer.py",
+            "test_ledger_completeness_runs.py",
+            "test_write_guard.py",
+        )
+    ):
+        previous = Path.cwd()
+        os.chdir(REPO_ROOT / "tests")
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+    else:
+        yield
+
 
 STATUS_DESCRIPTIONS: dict[str, str] = {
     "??": "untracked",
@@ -118,7 +137,7 @@ def _result_dir() -> Path:
     even when a test never configured it, and every run directory it builds (e.g.
     ``results/test/<name>``) lives beneath it - so excluding ``base_path`` covers them all.
     """
-    base_path = ResultPathProviderSingleton().base_path or str(REPO_ROOT / "results")
+    base_path = ResultPathProvider.current().base_path or str(REPO_ROOT / "results")
     return Path(base_path).resolve()
 
 
@@ -173,7 +192,7 @@ def _compute_stray(before: Set[str], after: Set[str], result_dir: Path) -> list[
         before: porcelain status lines captured before the test ran.
         after: porcelain status lines captured after the test ran.
         result_dir: the allowed result directory (resolved), typically
-            ``ResultPathProviderSingleton().base_path``.
+            ``ResultPathProvider.current().base_path``.
 
     Returns:
         The stray status lines, sorted lexicographically (mirrors the original fixture
@@ -285,6 +304,9 @@ def guard_against_stray_files(
     window = _ModuleWindow(module=module_path, start=time.time(), worker=worker)
     if ledger is not None:
         _write_window(ledger, window, end=None)
+    if not (REPO_ROOT / ".git").exists():
+        yield window
+        return
     before = _git_status()
     yield window
     after = _git_status()
@@ -308,7 +330,7 @@ def guard_against_stray_files(
             f"Re-run the module alone to find it:\n  pytest {module_path}\n\n"
             f"{_concurrent_modules_text(ledger, window, end)}"
             f"{_stray_file_diagnostics(stray_status_lines=stray, result_dir=result_dir)}\n\n"
-            f"Write into the ResultPathProviderSingleton result directory (or tmp_path), "
+            f"Write into the ResultPathProvider result directory (or tmp_path), "
             f"or add a legitimate output location to .gitignore.",
             pytrace=False,
         )
@@ -319,7 +341,7 @@ def _record_result_dir(request: pytest.FixtureRequest) -> Iterator[None]:
     """Remember, per test and without a subprocess, the result directory it was allowed to write to.
 
     The module guard excludes every one of them, as the per-test guard did, even when a later test
-    of the module points the ``ResultPathProviderSingleton`` elsewhere.
+    of the module points the ``ResultPathProvider`` elsewhere.
     """
     window: _ModuleWindow = request.getfixturevalue("guard_against_stray_files")
     yield
@@ -328,12 +350,18 @@ def _record_result_dir(request: pytest.FixtureRequest) -> Iterator[None]:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Registers the hooks of the CI split and of the job-marker check.
+    """Registers the hooks of the CI split, of the job-marker check and of the LoadProfileGenerator's rules.
 
     The CI split (``tests/ci_split.py``) groups modules under loadgroup and writes durations and plan. The
     job-marker check (``tests/job_markers.py``) fails the collection when a test carries no job marker of
-    ``system_docs/testing.md`` §2, or more than one.
+    ``system_docs/testing.md`` §2, or more than one. The LPG's rules (``tests/lpg_session.py``) make the backend's pylpg
+    service the source of the session's households and refuse a local computation outside the one smoke test.
     """
+    lpg_session = LpgSession(config)
+    patcher = pytest.MonkeyPatch()
+    lpg_session.install(patcher)
+    config.add_cleanup(patcher.undo)
+    config.pluginmanager.register(lpg_session, LpgSession.PLUGIN_NAME)
     config.pluginmanager.register(ci_split.CiSplitPlugin(config), "hisim_ci_split")
     config.pluginmanager.register(JobMarkerCheck(), JobMarkerCheck.PLUGIN_NAME)
 
@@ -354,6 +382,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     And those of the CI split, ``--ci-group``, ``--ci-durations-out`` and ``--ci-split-plan`` (``tests/ci_split.py``).
     """
     ci_split.add_options(parser)
+    LpgSession.add_options(parser)
     group = parser.getgroup("assemblies", "assembly test contracts (assemblies_spec.md §9.4)")
     group.addoption(
         "--assembly-library",

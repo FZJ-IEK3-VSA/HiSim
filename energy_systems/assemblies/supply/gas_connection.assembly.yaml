@@ -4,20 +4,26 @@
 # declares for it, written explicitly (D30): GenericBoiler's EnergyDemandSh and EnergyDemandDhw, whose EnergyPort names
 # natural gas. That feed is the fuel link, and the meter the fuel port's balance peer.
 #
-# The meter's gas_loadtype stays with its preset's law, copied from the energy_carrier fact of the one provider of that
-# fact in the file, the burner, as in the twin, which writes no line for it (D28: overrides only). A second
-# energy_carrier provider of any value, a second burner of the same fuel included, leaves the law no one provider to
-# read, and sizing refuses the file (§5.1, D30).
+# The meter reads its gas from the burner bound to it, through the law of its preset. A file with one burner states
+# nothing for it; in a file with several, the expansion writes the bound one into the meter's `sizing_sources`.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: supply/gas_connection
-description: Natural-gas grid connection with its meter.
+description: Natural-gas grid connection with its meter, or a tank of liquefied petroleum gas behind the same meter.
+
+parameters:
+  gas_supply:
+    {type: enum, values: [NETWORK, LPG_TANK], default: NETWORK,
+     description: "Where the gas comes from; a tank of liquefied petroleum gas is billed and its CO2 counted as that gas."}
+     # the burner, the metered energy and the gas_loadtype stay those of natural gas; only the lifecycle cost engine reads it
 
 components:
   GasMeter:
     class: hisim.components.gas_meter.GasMeter
     preset: standard
+    config:
+      gas_supply: {$param: gas_supply}
     inputs:
       - {$port: connection}                                 # one feed per consuming output of every bound consumer
 
@@ -41,5 +47,5 @@ tests:
     - {output: GasMeter.CumulativeProduction, unit: WATT_HOUR, min: 0, max: 1200000}       # zero here
   monotone: []                                              # no numeric parameter: nothing to sweep
   expect:
-    - {kpi: Total gas consumption, member: GasMeter, min: 85, max: 120}
-      # 100.7 kWh measured: the boiler partner's day (1 January, Aachen), the boiler assembly's own figure
+    - {kpi: Total gas consumption, member: GasMeter, min: 71, max: 101}
+      # 84.6 kWh measured: the boiler partner's day (1 January, Aachen), the boiler assembly's own figure

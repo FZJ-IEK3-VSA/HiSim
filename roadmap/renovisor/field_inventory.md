@@ -23,7 +23,7 @@ This file holds the raw survey. The requirements document quotes only the headli
 
 | # | Field | Status | HiSim counterpart / note |
 |---|---|---|---|
-| 1 | `location.country_code` | used | `weather.LocationEnum`; `IE = ("Dublin", "NSRDB_15min", …, "165308_53.37_-6.26_2019.csv")`. Also the TABULA country prefix. |
+| 1 | `location.country_code` | used | `weather.LocationEnum`; `IE = ("Dublin", "open_meteo", …, "dublin_53.37_-6.26_2019.csv")`. Also the TABULA country prefix. |
 | 2 | `location.region` | no consumer | One weather station per country code. 44 `LocationEnum` entries, 1 of them Irish. |
 | 3 | `location.eircode_or_postcode` | no consumer | Not used for weather, TABULA or tariffs. |
 | 4 | `building_config.general.tabula_building_type` | used | TABULA code segment. IE rows: 48 `SFH`, 51 `TH`, 19 `AB`, 6 hybrid; **0 `MFH`** (124 rows total). |

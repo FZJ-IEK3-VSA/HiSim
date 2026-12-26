@@ -29,13 +29,13 @@ components:
     config:
       volume_heating_water_storage_in_liter: {$param: volume_in_liter}   # the lean stack declares LITER here
     inputs:
-      - {$port: hot_water_demand}                          # bare UTSPConnector: WaterConsumption
+      - {$port: hot_water_demand}                          # bare Household: WaterConsumption
       - {$port: circuit}                                   # bare generator: WaterTemperatureFromHeatGenerator, WaterMassFlowRateFromHeatGenerator
       - {$port: solar_coil}                                # WaterTemperature/MassFlowFromSecondaryHeatGenerator (D20)
 
 interface:
   needs:
-    hot_water_demand: {into: [DHWStorage], partner: [UtspLpgConnector]}   # SimpleDHWStorage's default connections
+    hot_water_demand: {into: [DHWStorage], partner: [LpgHousehold]}   # SimpleDHWStorage's default connections
     circuit:          {circuit: dhw, member: DHWStorage}
                       # binds heating.dhw: supply leg and pump are the generator's, the return leg
                       # (WaterTemperatureToHeatGenerator) is this cylinder's, read by the heat pump; the DHW L1 reads

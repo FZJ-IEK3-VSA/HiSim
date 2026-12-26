@@ -21,12 +21,11 @@ from typing import ClassVar, Dict, List
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system
-from hisim.components.dual_circuit_system import HeatingMode
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
+from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
@@ -241,24 +240,35 @@ def test_the_on_off_boiler_controller_commands_the_ratio_that_ends_the_buffer_at
 
 
 @pytest.mark.parametrize(
-    ("actual_hot_water_ratio", "expected_space_heating_ratio"),
+    ("is_modulating", "actual_hot_water_ratio", "expected_space_heating_ratio", "expected_remainder_signal"),
     [
-        (0.5, 0.25625),  # the raising ratio, 0.5 (35.025 − 34) / (36 − 34), fits into the 0.5 left
-        (0.8, 0.2),  # the raising ratio does not fit: the 0.2 left of the step
+        # On/off: the hot-water charge runs r_hw of the step, leaving 1 − r_hw for the remainder.
+        (False, 0.5, 0.25625, 1.0),  # the raising ratio 0.5 (35.025 − 34) / (36 − 34) fits into the 0.5 left
+        (False, 0.8, 0.2, 1.0),  # the raising ratio does not fit: the 0.2 left of the step
+        # Modulating at full signal (2-20 kW, p_min = 0.1): ratio >= 0.1 runs the whole step, leaving no remainder;
+        # ratio < 0.1 cycles at 2 kW (tau = r / 0.1 < 1), leaving 1 - tau for the space-heating remainder.
+        (True, 0.5, 0.0, 0.0),
+        (True, 0.8, 0.0, 0.0),
+        (True, 0.05, 0.25625, 1.0),  # tau = 0.5, leaves 0.5 of the step so 0.25625 fits
+        (True, 0.08, 0.2, 1.0),  # tau = 0.8, leaves 0.2 of the step, capping the raising ratio at 0.2
     ],
 )
 def test_the_rest_of_a_hot_water_step_charges_the_buffer_within_the_budget(
-    actual_hot_water_ratio: float, expected_space_heating_ratio: float
+    is_modulating: bool,
+    actual_hot_water_ratio: float,
+    expected_space_heating_ratio: float,
+    expected_remainder_signal: float,
 ) -> None:
-    """A hot-water step whose charge ends at the tank's aim leaves 1 − r_hw of the step to the space-heating charge.
+    """A hot-water step leaves the space-heating charge the time the hot-water charge does not run.
 
-    The tank starts at 50 °C and ends at 60.03 °C, inside its band, so the hot-water ratio keeps its actual ratio. The
-    buffer starts at 30 °C; after a 0.5 charge it ends at 36 °C, at 34 °C without the boiler, so the raising ratio is
-    ``0.5 (35.025 − 34) / (36 − 34) = 0.25625``, limited to the rest of the step. The remainder runs at signal 1 with
-    the 5 K lift from the buffer's 30 °C to the 35 °C supply temperature.
+    The tank starts at 50 °C and ends at 60.03 °C, inside its band, so the hot-water ratio keeps its actual ratio.
+    The buffer starts at 30 °C; after a 0.5 charge it ends at 36 °C, at 34 °C without the boiler, so the raising ratio is
+    ``0.5 (35.025 − 34) / (36 − 34) = 0.25625``, limited to the rest of the step. An on/off hot-water charge at 0.5
+    leaves 0.5 of the step; a modulating one at full signal and 0.5 runs the whole step at 10 kW, leaving none. The
+    remainder runs at signal 1 with the 5 K lift from the buffer's 30 °C to the 35 °C supply temperature.
     """
     outputs = ControllerPass.outputs(
-        ControllerPass.boiler_controller(HeatingMode.DOMESTIC_HOT_WATER),
+        ControllerPass.boiler_controller(HeatingMode.DOMESTIC_HOT_WATER, is_modulating=is_modulating),
         {
             Boiler.C.WaterTemperatureInputFromDHWStorage: 50.0,
             Boiler.C.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: 60.03,
@@ -274,8 +284,10 @@ def test_the_rest_of_a_hot_water_step_charges_the_buffer_within_the_budget(
     assert outputs[Boiler.C.OperatingMode] == HeatingMode.DOMESTIC_HOT_WATER.value
     assert outputs[Boiler.C.RequestedPartLoadRatioDhw] == actual_hot_water_ratio
     assert outputs[Boiler.C.RequestedPartLoadRatioSh] == pytest.approx(expected_space_heating_ratio)
-    assert outputs[Boiler.C.ControlSignalForSpaceHeatingRemainder] == 1.0
-    assert outputs[Boiler.C.TemperatureDeltaForSpaceHeatingRemainderInKelvin] == pytest.approx(5.0)
+    assert outputs[Boiler.C.ControlSignalForSpaceHeatingRemainder] == expected_remainder_signal
+    assert outputs[Boiler.C.TemperatureDeltaForSpaceHeatingRemainderInKelvin] == pytest.approx(
+        5.0 if expected_remainder_signal > 0.0 else 0.0
+    )
 
 
 def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> None:

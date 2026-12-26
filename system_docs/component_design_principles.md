@@ -14,7 +14,7 @@ component whose class inherits none or more than one.
 
 | Kind | Examples | Reads | Sends | Decides |
 |---|---|---|---|---|
-| Data source | weather, CSV loader, UTSP/LPG connector | nothing from other components | data, to anyone | nothing |
+| Data source | weather, CSV loader, LPG connector | nothing from other components | data, to anyone | nothing |
 | Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller; never an L2 signal, except the listed exception of bead hisim-building-band-exception-b896 (the `Building`'s read of the room thermostat's band and the heating curve's season) | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
 | L1 controller | heat pump controller, boiler controller, heat distribution controller | data sources, sensor values of physics, signals of L2 controllers | commands to exactly one device | on/off, mode, set point and run fraction of its device |
 | L2 controller | energy management system, PtX energy management, heating curve, room thermostat | anything except meters | incentive signals to L1 controllers, never to a device | coordination between devices: priorities, prices, set-point shifts; the room band (`RoomThermostat`) |
@@ -33,11 +33,10 @@ component whose class inherits none or more than one.
 - No L2 signal reaches a physics component, except the listed exception of bead hisim-building-band-exception-b896: the
   `Building` reads two L2 signals, the `RoomThermostat`'s band and the `HeatingCurveController`'s `HeatingSeason`. Both
   serve its theoretical demand (which drives `HeatDistribution`'s delivery until PR 3 of hisim-component-physics-4g9.37;
-  the season decides whether it heats or cools) and its window-opening rule (the cooling set point, outside the heating
-  season); the band also feeds its comfort KPIs and report. The exception closes when PR 3 and
-  hisim-airing-books-no-heat-uws3 remove those uses: after PR 3 the L1 valve controller decides on the season whether
-  to heat, the window rule's use goes with uws3, and the KPIs read the thermostat's and the curve's published columns
-  (B11).
+  the season decides whether it heats or cools) and its window-opening rule (the band; the season, outside which the windows
+  stay shut beside a cooling device); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: after PR 3
+  the L1 valve controller decides on the season whether to heat, the KPIs read the thermostat's and the curve's
+  published columns (B11), and the window rule, which still reads both inside the building, needs another place.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
 - Nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 (for example
@@ -60,7 +59,7 @@ component whose class inherits none or more than one.
 
 1. **A component is a black box.** Others see it only through its wired inputs and outputs (and, at
    configuration time, through the sizing contributions it declares). No component imports another's model to
-   compute with, reads its config or state, or uses the SimRepository to bypass the wiring.
+   compute with, reads its config or state, or bypasses the wiring through side channels.
 2. **Interfaces carry port quantities, not model internals.** Allowed: mass flows, temperatures at a defined
    port or sensor, heat and power, on/off and mode signals, set points and incentive signals. Not allowed: model
    coefficients of another component (slopes, UA, heat capacity, time constants), linearisations, "what if"
@@ -85,11 +84,11 @@ component whose class inherits none or more than one.
 7. **Shared mechanisms stay generic.** Helpers such as `MixedNode.step` or the part-load iteration know nothing
    about a particular component.
 8. **Units are in the names** (AGENTS.md, "Guidelines for coding").
-9. **The SimRepository shares data that exists before the time loop.** Whole series for a precomputation (the
-   weather's year for the PV system and the building's solar gains), profiles (the occupancy's driving profiles
-   for the cars) and their digests for chained cache keys. The producer declares the keys as class constants and
-   writes them in `i_prepare_simulation`; readers use those constants. A value that changes from step to step goes
-   through a port, never through the repository.
+9. **Fixed input series go through the preparation phase, never side channels.** A component that computes from
+   fixed inputs or another component's precomputed series (as the PV system does from the weather's) declares a
+   preparation step (`PREPARATION_STEPS`, `roadmap/preparation_phase_spec.md` §4.2) and reads the finished result from
+   `self.prepared_series` in `i_prepare_simulation`. Static parameters shared across components go through sizing
+   contributions (`SIZING_CONTRIBUTIONS`); any value that changes from step to step goes through a wired port.
 10. **One sign convention per port kind.** Every port kind has one sign convention, stated in its output's
     description (for example: positive means energy into the component). A signed net value never goes into an
     output whose name means one direction ("production", "consumption"). Existing outputs are aligned when they

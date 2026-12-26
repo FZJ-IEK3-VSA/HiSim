@@ -72,8 +72,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 import yaml
 
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
-
+from tests.economics.synthetic_stages import engine_default_source, human_judgement_provenance
 from tests.worked_example_runners import (
     EXAMPLE_YEAR,
     SYNTHETIC_COUNTRY,
@@ -86,13 +88,7 @@ from tests.worked_example_runners import (
     _subsidy_values,
     _tariff_values,
 )
-from tools.worked_examples.attestation import (
-    EnforcementMode,
-    FingerprintFormat,
-    content_for_fingerprint,
-    fingerprint_of,
-    read_enforcement_mode,
-)
+from tools.worked_examples.attestation import EnforcementMode, FingerprintFormat, content_for_fingerprint, fingerprint_of, read_enforcement_mode
 from tools.worked_examples.cli import find_workbooks
 
 pytestmark = [pytest.mark.base, pytest.mark.worked_examples]
@@ -215,7 +211,7 @@ def check_attestation(example: Dict[str, Any], mode: EnforcementMode) -> None:
         )
     if mode is EnforcementMode.ERROR:
         pytest.fail(message)
-    warnings.warn(UnreviewedWorkedExampleWarning(message))
+    warnings.warn(UnreviewedWorkedExampleWarning(message), stacklevel=2)
 
 
 # --------------------------------------------------------------------------- group runners
@@ -247,8 +243,10 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "publication_year": 2024,
                 "retrieved": "2026-08-12",
                 "kind": "EXPERT_ESTIMATE",
+                "author": "human",
                 "notes": "Round numbers invented for the worked-example library; never a research input.",
-            }
+            },
+            engine_default_source(),
         ]
     }
     prices = {
@@ -262,17 +260,21 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "co2_price_exposure": SyntheticCarbonData.CO2_PRICE_EXPOSURE,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_worked_example"],
                 "notes": "Zero prices: every worked example brings its own tariff contract.",
             }
         ]
     }
+    prices["entries"][0]["provenance"] = human_judgement_provenance(
+        prices["entries"][0], EnergyPriceEntry.provenance_keys_for(EnergyCarrier.ELECTRICITY), "src_worked_example"
+    )
     co2_paths = {
         "countries": {
             SYNTHETIC_COUNTRY: {
                 SyntheticCarbonData.PRICE_PATH_NAME: {
                     "points": SyntheticCarbonData.PRICE_PATH_POINTS,
                     "source_ids": ["src_worked_example"],
+                    "evidence_class": "judgement",
+                    "author": "human",
                 }
             }
         }

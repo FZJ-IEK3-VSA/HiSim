@@ -49,7 +49,7 @@ class EmitterTwin:
 
     #: The twin's building heating load, in W: the standard single-family house at its design day; :meth:`run` checks
     #: it against the building.
-    HEATING_LOAD_IN_WATT: ClassVar[float] = 7780.7522
+    HEATING_LOAD_IN_WATT: ClassVar[float] = 7727.0123
 
     #: The twin's room set temperature for heating, in °C; :meth:`run` checks it against the building.
     SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0
@@ -80,7 +80,7 @@ class EmitterTwin:
         model = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
         components = model["components"]
         for entry in components.values():
-            if str(entry.get("class", "")).endswith("UtspLpgConnector"):
+            if str(entry.get("class", "")).endswith("LpgHousehold"):
                 entry.setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
         if distribution_rating_in_watt is not None:
             components["HeatDistributionController"].setdefault("config", {})["emitter_design_load_in_watt"] = distribution_rating_in_watt

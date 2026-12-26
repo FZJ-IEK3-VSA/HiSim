@@ -1,8 +1,9 @@
 # TABULA measure code -> contract measure. One entry per code a selectable
 # refurbished row (variant 002 or 003 of a band HiSim can place a request in)
-# uses; the build fails on a code without an entry and on an entry without a
-# code. `measure` is a measure id of the vendored measures.yaml or one of the
-# rules `by_roof_type` (Code_RoofType: UC -> rolled_out_attic_insulation,
+# uses, the rows of a country HiSim still refuses included; the build fails on
+# a code without an entry and on an entry without a code. `measure` is a
+# measure id of the vendored measures.yaml or one of the rules `by_roof_type`
+# (Code_RoofType: UC -> rolled_out_attic_insulation,
 # FR -> warm_roof_insulation, TR -> rafter_insulation) and
 # `by_cellar_condition` (Code_CellarCond: N -> basement_ceiling_insulation,
 # - -> solid_ground_floor_insulation). `material` is a materials.yaml asp_id
@@ -52,6 +53,14 @@ codes:
     measure: by_roof_type
   "NL.Roof.Ins.02":
     measure: by_roof_type
+  "ES.Roof.Insulation.01":
+    measure: by_roof_type
+  "ES.Roof.Insulation.03":
+    measure: by_roof_type
+  "ES.Roof.Insulation.05":
+    measure: by_roof_type
+  "ES.Roof.Insulation.06":
+    measure: by_roof_type
 
   # Walls.
   "IE.Wall.Fill Bead 5cm.01":
@@ -98,6 +107,23 @@ codes:
     measure: external_insulation
   "NL.Wall.Ins.02":
     measure: external_insulation
+  "ES.Wall.ExteriorInsulation.01":
+    measure: external_insulation
+  "ES.Wall.ExteriorInsulation.03":
+    measure: external_insulation
+  "ES.Wall.ExteriorInsulation.04":
+    measure: external_insulation
+  "ES.Wall.ExteriorInsulation.05":
+    measure: external_insulation
+  "ES.Wall.ExteriorInsulation.06":
+    measure: external_insulation
+  "ES.Wall.InteriorInsulation.01":
+    measure: internal_dry_lining_insulation
+  "ES.Wall.InteriorInsulation.03":
+    measure: internal_dry_lining_insulation
+  "ES.Wall.InsulationCavity.01":
+    measure: cavity_wall_insulation
+    options: { fill_extent_in_percent: 100 } # the code names no material
 
   # Floors: by Code_CellarCond, except the code that names the position.
   "IE.Floor.70mm rigid phenolic board.01":
@@ -116,6 +142,10 @@ codes:
     measure: by_cellar_condition
   "NL.Floor.Ins.02":
     measure: by_cellar_condition
+  "ES.Floor.Insulation.05":
+    measure: by_cellar_condition
+  "ES.Floor.Insulation.06":
+    measure: by_cellar_condition
 
   # Windows: panes and low-E from the code where it says, else from the U-value.
   "IE.Window.PVC air 2G lowE  hard c.15, 16mm gap.01":
@@ -131,6 +161,14 @@ codes:
   "NL.Window.Ins.01":
     measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
   "NL.Window.Ins.02":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  # ES.Window.DoubleWindow.01 and ES.Window.RollerShutterBox.01 have no entry: HiSim's corrections
+  # (hisim/inputs/housing/tabula_corrections.yaml) give those rows the window of the usual refurbishment.
+  "ES.Window.WindowReplacement.01":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  "ES.Window.WindowReplacement.02":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  "ES.Window.WindowReplacement.03":
     measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
 
   # Doors.

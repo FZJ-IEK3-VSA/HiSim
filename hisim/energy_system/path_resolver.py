@@ -25,6 +25,8 @@ import os
 import re
 from typing import Any, Dict, Iterable, Mapping, Optional
 
+from hisim.caching.checkout import CheckoutCache
+from hisim.caching.settings import CacheSettings
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 
 
@@ -33,8 +35,8 @@ class PathVariable(str, enum.Enum):
     """The well-known variable names an energy-system file may reference.
 
     These are the roots a default :class:`PathResolver` registers, so that a file written
-    on one machine resolves on another without editing: the HiSim inputs tree, the UTSP result
-    directory, the input cache directory and the process working directory. The enum exists so
+    on one machine resolves on another without editing: the HiSim inputs tree, the input cache
+    directory and the process working directory. The enum exists so
     the names are spelled once and referenced symbolically from the component save and load hooks
     instead of being repeated as bare strings.
 
@@ -43,7 +45,6 @@ class PathVariable(str, enum.Enum):
     """
 
     INPUTS = "inputs"
-    UTSP_RESULTS = "utsp_results"
     CACHE = "cache"
     CWD = "cwd"
 
@@ -77,7 +78,7 @@ class PathResolver:
     def __init__(self, roots: Optional[Mapping[str, str]] = None) -> None:
         """Builds a resolver over the given roots, or over the HiSim defaults when omitted.
 
-        When ``roots`` is ``None`` the registry is populated with the four
+        When ``roots`` is ``None`` the registry is populated with the three
         :class:`PathVariable` entries taken from :data:`hisim.utils.HISIMPATH` and
         :func:`os.getcwd`. When it is given, it fully replaces the defaults — this is what
         tests and embedding applications use to point the variables at temporary directories.
@@ -104,7 +105,7 @@ class PathResolver:
         the HiSim inputs tree take effect immediately.
 
         The load direction never uses this method; it uses the resolver carried by the build
-        context, so that an embedding application can point ``${utsp_results}`` somewhere else
+        context, so that an embedding application can point ``${inputs}`` somewhere else
         for one particular run.
 
         Returns:
@@ -116,23 +117,25 @@ class PathResolver:
     def get_default_roots(cls) -> Dict[str, str]:
         """Returns the default variable-to-directory mapping of a HiSim installation.
 
-        The mapping covers every member of :class:`PathVariable`: ``inputs`` and ``cache``
-        come from the packaged inputs tree, ``utsp_results`` from the HiSim results directory,
-        and ``cwd`` from the process working directory at the moment this method is called.
+        ``inputs`` is the packaged inputs tree and ``cwd`` the process working directory at the moment this method is
+        called. ``cache`` is the first directory of ``HISIM_CACHE_DIRECTORIES``, else the checkout's ``.hisim-cache``; it
+        is absent where neither exists.
         It is recomputed on every call rather than cached in a module-level constant, so a
         test that changes the working directory gets a resolver that reflects that change.
 
         Returns:
-            A fresh dict mapping the four well-known variable names to absolute directories.
+            A fresh dict mapping the well-known variable names to absolute directories.
         """
         from hisim.utils import HISIMPATH  # local: keeps importing this package free of pandas
 
-        return {
+        roots = {
             PathVariable.INPUTS.value: str(HISIMPATH["inputs"]),
-            PathVariable.UTSP_RESULTS.value: str(HISIMPATH["utsp_results"]),
-            PathVariable.CACHE.value: str(HISIMPATH["cache_dir"]),
             PathVariable.CWD.value: os.getcwd(),
         }
+        cache_directory = next(iter(CacheSettings.from_environment().directories), CheckoutCache.directory())
+        if cache_directory is not None:
+            roots[PathVariable.CACHE.value] = cache_directory
+        return roots
 
     def register(self, name: str, path: str) -> None:
         """Adds or replaces a variable in this resolver's registry.
@@ -140,7 +143,7 @@ class PathResolver:
         Use this to make a run-specific or project-specific directory addressable by
         reference, for instance a directory of measured load profiles that ships outside the
         HiSim package. Registering a name that already exists replaces its root, which is the
-        intended way for an embedding application to redirect ``${utsp_results}`` at runtime.
+        intended way for an embedding application to redirect ``${inputs}`` at runtime.
 
         Args:
             name: Variable name as it appears inside ``${...}`` in the file.

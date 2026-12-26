@@ -1,0 +1,1776 @@
+{
+  "batch": "2026-12-22_ie_heat_generators",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Ireland, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-main-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-main-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-main/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/ie-main/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page.\n2. **Official Irish sources first**: SEAI, CSO, CRU, Revenue, ESB Networks, Gas Networks Ireland, EPA, SCSI. Then Irish consumer guides, then Irish firms that sell the job. Then British pages, then German or Dutch cost studies. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date. Use one rate for all prices in pounds.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to. This holds for the VAT rules above all.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT or dividing by a size. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate`, `vat_reduced_rate`, `vat_second_reduced_rate` | the three VAT rates in force in December 2026, as fractions |\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, and until when it holds |\n| `vat_other_fuels` | VAT rate on heating oil, pellets and wood chips for a household |\n| `vat_heat_pump`, `vat_solar_panels` | VAT rate on supplying and installing a heat pump system, and solar panels on a dwelling, in December 2026 |\n| `carbon_tax_natural_gas_in_euro_per_kwh` | natural gas carbon tax in December 2026 per kWh of gross calorific value, without VAT |\n| `carbon_tax_kerosene_in_euro_per_kwh` | carbon tax on kerosene for heating in December 2026 per kWh of net calorific value, without VAT |\n| `carbon_charge_heating_in_euro_per_tonne` | the carbon charge per tonne of CO2 behind those two rates |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels in Ireland; say whether Ireland uses the exemption for countries with a carbon tax, and until when |\n| `euro_per_pound` | exchange rate with its date; null if no price in pounds is used |\n\nThe carbon tax changed during 2026 and differs by fuel. Take the rate in force in December 2026 from Revenue, for example from <https://www.revenue.ie/en/companies-and-charities/excise-and-licences/energy-taxes/natural-gas-carbon-tax/rate-of-tax.aspx> and Revenue's mineral oil tax pages.\n\n### 1b. 8 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | SEAI's factor for electricity consumption, the newest year it states: CO2 from generation in Ireland per kWh available for final consumption |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value, about 11,000 kWh a year | combustion only, per kWh of gross calorific value, SEAI's newest value |\n| `HEATING_OIL` | kerosene delivered to a household, 1,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value for the blend sold at the pump |\n| `PELLETS` | wood pellets, bulk or bagged, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district or group heating network, household, per kWh of heat | emissions at the heat sources of Irish networks per kWh of heat delivered, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nSEAI's quarterly *Domestic Fuels, Comparison of Energy Costs* (<https://www.seai.ie/publications/Domestic-Fuel-Cost-Comparison.pdf>), its method note (<https://www.seai.ie/publications/Fuel-Cost-Comparison-Methodology.pdf>) and its conversion factors (<https://www.seai.ie/data-and-insights/seai-statistics/conversion-factors>) come first. Check which calorific value and which taxes each figure contains, and whether a fixed charge is in it. For the supply chain of wood fuels, use the UK government's greenhouse gas conversion factors for company reporting, newest year, the well-to-tank factors of bioenergy, converted to net calorific value; mention what the Irish BER method (DEAP) says.\n\nFields per carrier:\n\n- `price_with_carbon_tax_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `carbon_tax_in_euro_per_kwh`: the carbon tax in that price, **with the VAT on it**. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own carbon tax: leave both in, and name the diesel tax in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the carbon price itself, from the paths in 1d.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network, meter, and levies charged per customer, such as the PSO levy. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, excise and levies in `working_price_in_euro_per_kwh`, as a fraction of it. The carbon tax of gas and kerosene is not in it, because it is not in that price.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the carbon price of the paths in 1d on top of the working price. The paths are for heating fuels. Emissions under the older system ETS1 are not in it, because their price is already in the working price; the carbon of wood counts as no emission. It is exactly 0 for `DIESEL`, whose carbon tax stays in the price. For `DISTRICT_HEATING`, look for how the heat of Irish networks is made and how much of the fuel is outside ETS1, and give a band.\n\n### 1c. Price escalation, one rate for each of the 8 carriers\n\n`rate_per_year`: the average nominal yearly change of `working_price_in_euro_per_kwh` from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price. Look for official projections first (SEAI National Energy Projections, CRU, EirGrid, ESRI, European Commission), then the longest Irish price statistics.\n\n### 1d. Carbon price paths for household heating fuels (natural gas and kerosene)\n\nEUR per tonne of CO2, nominal, without VAT, for 2026, 2028, 2030, 2035, 2040 and 2045, in three paths: `low`, `central` and `high`. Each is what a household pays in total: the Irish carbon tax as long as it applies, then ETS2, or both if the law lets both apply. Look up what the law and the government say about the tax after 2026, how the tax and ETS2 fit together, and what official projections and the price-stability rules of ETS2 say. The band of each point is the range you would call reasonable for that path.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any grant**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference house, the same for every item**: a two-storey semi-detached house built around 1980 with 110 m2 of floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched and tiled roof of 75 m2 over an unheated attic with 55 m2 of floor, 10 windows with 20 m2 in all, a front door of 2 m2, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection and a design heat load of 8 kW. For the two basement items, assume the same house with an unheated basement: 55 m2 of ceiling and 70 m2 of wall. **For heat generators, one kW is one kW of the 8 kW design heat load**: divide the whole job by 8, even if the device on sale is larger.\n\n### SEAI's median costs come first\n\nSEAI publishes the median cost of the jobs it paid grants for, from 23,412 upgrades completed from January to June 2026: <https://seai.ie/sites/default/files/publications/Median-costs-of-individual-energy-upgrades.pdf>. Seven of its tables belong to items below: external wall insulation, internal wall insulation, attic insulation, heat pump, windows, doors and solar PV.\n\n- Take the row \"Semi-D / End Terrace\" and divide by the reference house's size, unless a page states the usual size of the jobs behind the median; then use that and say so.\n- Before you use a table, read SEAI's grant pages and contractor documents: what does the job contain (for example a cylinder, new radiators, ventilation, the number of doors), which quality does it ask for (for example the U-value of the windows), and does the cost include VAT? Correct what differs from our item and say how.\n- `best_estimate` rests on the corrected median. Compare it with at least one other page of 2025 or 2026 and say how far they are apart.\n- The medians of the other house types, and other pages, show how far the band has to reach.\n\nFor items SEAI does not cover: Irish pages, then British cost studies. If neither prices the job, derive it from a German or Dutch cost study with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices; state the shares). These indices compare what is paid, so do not correct for the VAT rate a second time. A price of an earlier year moves to 2026 with a published CSO price index; show the factor.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT. These sentences are quoted from pages of the Irish tax office, Revenue, opened on 22 December 2026. Look at the pages yourself.\n\n- **Rates** (<https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx>): from 1 January 2026 the standard rate is 23 %, the reduced rate 13.5 % and the second reduced rate 9 %.\n- **Construction work** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/construction-services/construction-servcies.pdf>): the reduced rate applies to \"renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services; and the supply and installation, maintenance and repair of fixtures\". The standard rate applies to \"The supply of all other building materials\", to \"The supply of scaffolding, the hire of scaffolding, and the hire and erection of scaffolding\" and to \"The supply of fittings, the installation of fittings, and the supply and installation of fittings\". Decide from the page whether scaffolding is taxed apart when one contractor sells the whole job.\n- **Fixtures** (<https://revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/fixtures-and-fittings/fixtures-and-fittings.pdf>): \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" The list in its appendix 1 names among others attic insulation, boilers, central heating systems, doors, heaters, water tanks and windows.\n- **Two-thirds rule** (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>): \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" The page gives all costs without VAT. **Check this rule for every device**, state the share of goods you used, and give the rate that follows for your typical price. The cost of the goods is what the contractor pays for them.\n- **Heat pumps** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/heat-pump-heating-systems/heat-pump-heating-systems.pdf>): \"From 1 January 2025, the supply and installation of a low emission heat pump heating system is taxable at the second reduced rate.\" It \"can include key equipment such as heating controls, radiators, underfloor heating emitters and the associated pipework where required to facilitate the effective/efficient operation of a heat pump.\"\n- **Solar panels** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part03-taxable-transactions-goods-ica-services/Services/solar-panels.pdf>): \"From 1 May 2023, the zero rate applies to the supply and installation of solar panels on or adjacent to immoveable goods, being private dwellings.\" The zero rate also \"applies to ancillary equipment supplied and installed with the solar panels as part of the same supply and install contract for the solar panels, such as the wiring, the controller, the combiner box, the batteries, etc.\"\n\nA rate that depends on what is sold in the same contract: the item says which contract it is.\n\n### Service life\n\nLook for a published table of service lives for building parts and devices (the Irish cost-optimal study for the EU, the German building ministry's table BBSR \"Nutzungsdauern von Bauteilen\", or VDI 2067) and give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece: `WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`; and for `ELECTRICITY_METER` and `GAS_METER`, which the network operator maintains and the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example per m2 of floor area or per kW;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- Count everything the job installs, to the job boundary above: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **`PV`**: the modules, one inverter, the mounting frame and the cables of the system of the item, per kW of peak power. No battery and no second inverter. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **`VENTILATION_SYSTEM`**: the unit with its heat exchanger, all ducts, silencers, valves, insulation and fixings of the whole house. Look first for a figure per m2 of floor area for complete ventilation systems in homes, for example in the list of life-cycle data for construction of the Swiss building authorities (KBOB, *Ökobilanzdaten im Baubereich*), and multiply it by 110 m2.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 30 items, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\n### Heat generators, unit: kW of design heat load\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system, sold as one supply-and-install contract; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with flue and connection to the existing controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing kerosene boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the heat interface unit and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with panel heaters or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting, connection and the notice to the network operator; no battery\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed **in the same contract as a solar system**. Say in the reasoning which VAT rate applies if it is added later on its own\n11. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections\n12. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger and an immersion heater, replacing an old one\n13. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the cylinder\n\n### Heat distribution, unit: m2 of floor area of the house\n\n14. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: water-based floor heating in all rooms, laid as a low system **on top of the existing floors**, with carrier board, levelling layer, manifolds and the pipes to them; the floor covering is not in the price\n15. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n16. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. Sold on its own, not with a heat pump\n\n### Meters and control, unit: one\n\n17. `ELECTRICITY_METER`: what the household pays once when ESB Networks changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n18. `GAS_METER`: what the household pays once when Gas Networks Ireland changes its gas meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Building envelope, unit: m2 of the element\n\nAssume the thickness that reaches the U-value SEAI's grants ask for and **state it in the reasoning**.\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render, scaffolding, and the changes at sills, pipes and roof edge\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with vapour control and plasterboard, skimmed, sockets and radiators moved and put back\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between and below the rafters from inside with membrane and plasterboard; the covering stays; m2 of roof slope\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off **and renewing** the roof covering; m2 of roof slope\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the old covering is taken off and **laid again**; m2 of roof slope\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on, with ventilation at the eaves kept open and pipes and tank insulated\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or a crawl space that can be entered\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n29. `EXTERIOR_DOOR`: a new insulated front door with frame, the old one removed; m2 of door\n\n### Whole-house ventilation, unit: one system for the reference house\n\n30. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms, fitted into the existing house, with commissioning; filters and servicing are maintenance\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_carbon_tax_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_carbon_tax_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/ie-main/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the carbon tax and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 1250,
+        "best_estimate": 1725,
+        "max": 2400
+      },
+      "sources_read": [
+        "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+        "src_web_bordgaisenergy_home_help_how_much_does_a_heat_pump_installat",
+        "src_web_bordgaisenergy_home_heat_pump_guide",
+        "src_web_seai_grants_home_energy_grants_individual_grants_heat_pump_s"
+      ],
+      "reasoning": "SEAI median for a semi-detached house 16,741, before grant, as invoiced to homeowners. SEAI’s grant pays the unit and separately up to 2,000 for radiators and pipework; SEAI’s standard asks for a suitable cylinder, and Bord Gáis Energy sells a 4 kW unit with a 200 l cylinder, VAT included, for 17,200 (18,200 on its other page) without radiators. Taken out: cylinder with fitting 1,900, and 1,050 as the average share of radiator and pipe work over all jobs. 16,741 - 2,950 = 13,800, / 8 = 1,725. Bord Gáis less the cylinder: 15,300 or 1,910 per kW, 11 % higher. Band: 10,000 for a simple swap to 19,200 for a large unit with electrical work and difficult placing. SEAI does not say how many jobs held a cylinder.",
+      "second_estimate": {
+        "value": {
+          "min": 1200,
+          "best_estimate": 1720,
+          "max": 2150
+        },
+        "sources_read": [
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+          "src_web_bordgaisenergy_home_help_how_much_does_a_heat_pump_installat",
+          "src_web_bordgaisenergy_home_heat_pump_guide",
+          "src_web_plumbersinireland_guides_heat_pumps_and_plumbing",
+          "src_web_plumbersinireland_cost_guide",
+          "src_web_seai_grants_home_energy_grants_heat_pump_systems",
+          "src_web_seai_publications_domestic_technical_standards_and_specifica",
+          "src_web_seai_grants_supports_for_contractors_beh_contractors_code_of"
+        ],
+        "reasoning": "SEAI median, semi-detached, January to June 2026: EUR 16,741. SEAI's grant bundle pays separately for radiators, so some jobs contain them; its technical standard describes the hot-water cylinder as part of the system, and the Bord Gais offer for a 100 m2 semi-detached house (EUR 17,200 or 18,200 with VAT) contains a 200-litre cylinder and no radiators. Taken out: cylinder EUR 2,000 (Irish price fitted 1,500 to 2,500) and EUR 980 for an average of about three new radiators or a small buffer (200 to 450 each). 16,741 - 2,980 = 13,760; / 8 = 1,720 per kW. The Bord Gais offer without cylinder, 15,200 to 16,200, is 10 to 18 % higher. Band: cheap jobs in houses with few changes (about EUR 9,600) and dear ones (about EUR 17,200, from offers up to 18,000). How many jobs contained radiators is not published. VAT is contained: contractors' invoices must show it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.01,
+        "best_estimate": 0.018,
+        "max": 0.026
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_home_heating_heat_pump_service"
+      ],
+      "reasoning": "Service 150 to 250 a year (Selectra) plus about 50 for repairs: 250 of 13,800.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.016,
+          "max": 0.025
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor",
+          "src_web_selectra_energy_guides_home_heating_heat_pump_service"
+        ],
+        "reasoning": "EUR 220 a year in the State's cost-optimal study; Selectra gives EUR 150 to 250 for a service in 2026. 220 / 13,760 = 0.016.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE table for heat pump systems: 18 to 25 years; lower end for hard running near the coast.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 22
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor",
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "The State's cost-optimal study uses 15 years; the German table for heating systems gives 18 to 25.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 130,
+        "best_estimate": 400,
+        "max": 480
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube",
+        "src_web_mitsubishielectric_pdf_download_full_4531"
+      ],
+      "reasoning": "Kind 1: KBOB figure for an air-water heat pump of 7 kW, production 3,180 kg CO2e per device, which is the size for this house; / 8 kW = 398, with short pipes about 400. Low end: manufacturer declaration by TM65 of a 129 kg outdoor unit, 821 kg for A1 to C4 without leakage.",
+      "second_estimate": {
+        "value": {
+          "min": 110,
+          "best_estimate": 175,
+          "max": 450
+        },
+        "sources_read": [
+          "src_web_mitsubishielectric_pdf_download_full_4888",
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 2. Manufacturer's declaration for a monobloc of 8.5 kW with packaged cylinder: 1,400 kg CO2e for A1 to A3. Less about 180 kg for the cylinder (45 kg steel and insulation), plus about 180 kg for pipes, cables, base and controls = 1,400; / 8 = 175 per kW. KBOB publishes 3,180 kg for the production of a 7 kW device (454 per kW), which is the upper end; it covers the device only, not the job, and a much heavier one.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HEAT_PUMP@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.09,
+        "best_estimate": 0.09,
+        "max": 0.09
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_3"
+      ],
+      "reasoning": "9 %, one supply-and-install contract; the two-thirds rule does not matter here.",
+      "second_estimate": {
+        "value": {
+          "min": 0.09,
+          "best_estimate": 0.09,
+          "max": 0.09
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_3"
+        ],
+        "reasoning": "9 % on a supply-and-install contract. The two-thirds rule does not change it, since the rate is set for the whole system.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 312,
+        "best_estimate": 438,
+        "max": 625
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_boilers_gas_boiler_replacement",
+        "src_web_calorgas_blog_home_energy_new_gas_boiler_cost_ireland"
+      ],
+      "reasoning": "Irish pages: Selectra 2,500 to 5,000 supplied and fitted in 2026, Calor 2,500 to 4,500 for a standard replacement, Bord Gáis 3,000 to 5,000 (quoted by Selectra). Best 3,500 for a like-for-like boiler with flue, flush and removal; / 8.",
+      "second_estimate": {
+        "value": {
+          "min": 275,
+          "best_estimate": 375,
+          "max": 565
+        },
+        "sources_read": [
+          "src_web_plumbersinireland_guides_boiler_buying_guide",
+          "src_web_bordgaisenergy_home_services_gas_oil_boiler_comparison",
+          "src_web_calorgas_blog_home_energy_new_gas_boiler_cost_ireland"
+        ],
+        "reasoning": "Irish prices for a like-for-like swap, fitted: heat-only boiler EUR 2,200 to 3,200 with labour and VAT (PlumbersInIreland, 2026), Bord Gais EUR 2,999 to 3,500, Calor EUR 2,500 to 4,500. EUR 3,000 with flushing and flue; / 8 = 375. Band 2,200 to 4,500. Calor and Bord Gais do not say whether VAT is contained; prices for households are taken as with VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.028,
+        "best_estimate": 0.046,
+        "max": 0.07
+      },
+      "sources_read": [
+        "src_web_calorgas_blog_home_energy_new_gas_boiler_cost_ireland"
+      ],
+      "reasoning": "Yearly service 100 to 200, best 130 plus 30 repairs = 160 of 3,500.",
+      "second_estimate": {
+        "value": {
+          "min": 0.027,
+          "best_estimate": 0.037,
+          "max": 0.055
+        },
+        "sources_read": [
+          "src_web_plumbersinireland_guides_boiler_buying_guide",
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor"
+        ],
+        "reasoning": "Annual service EUR 80 to 120 in Ireland and EUR 120 in the cost-optimal study; 110 / 3,000 = 0.037.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 12,
+        "best_estimate": 18,
+        "max": 24
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: gas boilers 18 to 24 years, survey value 18; UK guides say 10 to 15.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer",
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor"
+        ],
+        "reasoning": "German table: 18 years (18 to 24 in a second source column). The Irish cost-optimal study uses 15.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 28,
+        "best_estimate": 45,
+        "max": 85
+      },
+      "sources_read": [
+        "src_web_mitsubishielectric_pdf_download_full_4531",
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "No declaration for a boiler was opened. Mitsubishi Electric assumes 300 kg CO2e for a gas boiler; plus flue and fittings 60 = 360, / 8 = 45. KBOB gives 2.55 kg per m2 for a general heat generator of 30 W/m2 = 85 per kW, the high end.",
+      "second_estimate": {
+        "value": {
+          "min": 30,
+          "best_estimate": 85,
+          "max": 110
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube",
+          "src_web_oneclicklca_en_material_gas_boiler_for_domestic_hot_water_67"
+        ],
+        "reasoning": "Method 1. KBOB: heat generator for a load of 30 W/m2 of floor area, production 2.55 kg per m2, that is 2.55 / 0.030 = 85 per kW. Check by weight: a declared boiler of 79 kg has 417 kg CO2e, 5.3 per kg; a wall-hung boiler of 40 kg with flue gives about 240 kg or 30 per kW, the lower end.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 50 to 55 % of the price without VAT, below two-thirds. Example: price 3,080 without VAT, boiler and parts about 1,600.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_calorgas_blog_home_energy_new_gas_boiler_cost_ireland",
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Boilers are on Revenue's list of fixtures. Goods: a boiler costs EUR 900 to 2,500 in shops; about 1,450 without VAT for contractor and flue of 2,643 is 55 %, below two thirds.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 338,
+        "best_estimate": 506,
+        "max": 675
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_boilers_oil_boiler",
+        "src_web_service_media_681252d39d4e0567311216eb_cost_of_installing_he"
+      ],
+      "reasoning": "Selectra, Ireland: 2,700 to 5,400 fitted; boiler 1,600 to 3,200 plus 1,100 to 2,200 for the work. Middle 4,050, / 8. Tank stays. Delta-ee for the UK government (2018): 2,770 pounds without VAT for a like-for-like 24 kW boiler; x 1.1941 x 1.135 = 3,754 at 2018 prices, consistent.",
+      "second_estimate": {
+        "value": {
+          "min": 340,
+          "best_estimate": 469,
+          "max": 675
+        },
+        "sources_read": [
+          "src_web_plumbersinireland_guides_boiler_buying_guide",
+          "src_web_selectra_energy_guides_boilers_oil_boiler",
+          "src_web_bordgaisenergy_home_services_gas_oil_boiler_comparison"
+        ],
+        "reasoning": "Fitted prices: EUR 3,000 to 4,500 with labour and VAT (PlumbersInIreland, 2026), 2,700 to 5,400 (Selectra), 2,500 to 4,500 (Bord Gais). EUR 3,750 / 8 = 469. The tank stays. Band 2,700 to 5,400.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.024,
+        "best_estimate": 0.04,
+        "max": 0.06
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_boilers_oil_boiler"
+      ],
+      "reasoning": "Service 90 to 160 a year, plus nozzle and small repairs 35: 160 of 4,050.",
+      "second_estimate": {
+        "value": {
+          "min": 0.025,
+          "best_estimate": 0.035,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_boilers_oil_boiler",
+          "src_web_bordgaisenergy_home_services_gas_oil_boiler_comparison"
+        ],
+        "reasoning": "A service costs EUR 90 to 160 in Ireland (Selectra), 150 to 200 at Bord Gais; 130 / 3,750 = 0.035.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 13,
+        "best_estimate": 18,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: oil boilers 15 to 20 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "German table: 15 to 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 40,
+        "best_estimate": 75,
+        "max": 115
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3 between KBOB 85 per kW for a general heat generator and the gas boiler: about 130 kg of steel, castings and stainless steel x 2.8 to 3.6, flue and burner: about 600 kg CO2e, / 8.",
+      "second_estimate": {
+        "value": {
+          "min": 70,
+          "best_estimate": 105,
+          "max": 135
+        },
+        "sources_read": [
+          "src_web_grant_professional_products_oil_fired_boilers_grant_vortex_e",
+          "src_web_oneclicklca_en_material_gas_boiler_for_domestic_hot_water_67",
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 2. Grant Vortex external boiler of 15 to 26 kW: 152 kg. At 5.3 kg CO2e per kg, from the declaration of a 79 kg condensing boiler, 803 kg, plus 40 kg for flue and pipes = 843; / 8 = 105. KBOB's general heat generator gives 85 per kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.OIL_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 57 % of the price without VAT, below two-thirds. Example: 3,570 without VAT, boiler to the trade and flue about 2,050.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_boilers_oil_boiler",
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Boilers are fixtures. Goods: EUR 1,600 to 3,200 for the device; about 1,900 without VAT of 3,304 is 58 %, below two thirds. A dear boiler in a simple swap can pass the limit.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 1100,
+        "best_estimate": 1940,
+        "max": 3000
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_boilers_biomass_boiler",
+        "src_web_less_home_improvements_boilers_biomass_boiler_cost",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "Selectra, Ireland: boiler 3,000 to 25,000, usual brands 5,000 to 15,000, plus fitting 1,500 to 4,000; middle about 10,000 + 2,750 = 12,750. UK official scheme data, April 2025 to March 2026, mostly pellet: median 15,800 pounds fully installed, typical 12,000 to 19,000; x 1.1941 = 18,870; no VAT is charged there, with 13.5 % 21,400; less a buffer tank of 1,900 = 19,500. These boilers are larger than 8 kW. Best between the two, 15,500, / 8.",
+      "second_estimate": {
+        "value": {
+          "min": 1200,
+          "best_estimate": 2200,
+          "max": 3300
+        },
+        "sources_read": [
+          "src_web_less_home_improvements_boilers_biomass_boiler_cost",
+          "src_web_selectra_energy_guides_boilers_biomass_boiler",
+          "src_web_renewableenergyhub_main_biomass_boiler_information_biomass_b",
+          "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+        ],
+        "reasoning": "Two sources that differ. British official statistics: median GBP 15,800 for 86 biomass jobs, April 2025 to March 2026, typically 12,000 to 19,000, mostly pellets, no VAT due. 15,800 x 1.1941 x 1.135 = EUR 21,410; less a buffer tank of EUR 1,650 = 19,760 or 2,470 per kW. Selectra for Ireland: boiler EUR 5,000 to 12,000 (Grant) or 5,000 to 15,000 (Woodco), installation 1,500 to 4,000, about EUR 12,000 to 14,000 in the middle, plus flue and store, or 1,600 to 1,900 per kW. EUR 17,600 / 8 = 2,200. Band: a small Irish boiler with hopper to a dear Continental one. VAT of the Irish prices is not stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.021,
+        "max": 0.035
+      },
+      "sources_read": [],
+      "reasoning": "Service, sweeping and wearing parts about 325 a year of 15,500.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.016,
+          "max": 0.025
+        },
+        "sources_read": [
+          "src_web_renewableenergyhub_main_biomass_boiler_information_biomass_b"
+        ],
+        "reasoning": "GBP 200 to 250 a year for a small pellet boiler = EUR 239 to 299; 280 / 17,600 = 0.016.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14,
+        "best_estimate": 18,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: pellet boilers 15 to 20 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_boilers_biomass_boiler",
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "German table: 15 to 20 years; Selectra says about 20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 90,
+        "best_estimate": 150,
+        "max": 260
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: boiler and burner 250 kg steel x 2.8, controls 60, hopper and feed 80 kg = 220, stainless flue 40 kg x 2.7: about 1,150 kg, / 8 = 145, rounded. KBOB factors.",
+      "second_estimate": {
+        "value": {
+          "min": 130,
+          "best_estimate": 220,
+          "max": 350
+        },
+        "sources_read": [
+          "src_web_oneclicklca_en_material_gas_boiler_68d69e0ed0e6df35260f8afe",
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3 with one declared factor. Boiler 300 kg x 5.1 kg CO2e per kg (declaration of a 178 kg boiler: 913 kg) = 1,540; store and flue of 65 kg galvanised steel x 3.64 = 237; total 1,777; / 8 = 222. The weights are own estimates. KBOB's general heat generator, 85 per kW, does not cover a pellet store.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PELLET_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.23
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "Close to the limit of the two-thirds rule: goods about 8,800 of 13,650 without VAT = 64 %, so 13.5 %. With a costly boiler and little work 23 % applies.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Boilers and flues are fixtures. Goods: boiler, store and flue about 55 to 65 % of the price without VAT, below two thirds, but close to it for dear devices.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 2000,
+        "best_estimate": 3200,
+        "max": 5000
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_boilers_biomass_boiler",
+        "src_web_service_media_681252d39d4e0567311216eb_cost_of_installing_he",
+        "src_web_less_home_improvements_boilers_biomass_boiler_cost"
+      ],
+      "reasoning": "No page prices a chip boiler for a house; Delta-ee says they are rarely used in domestic installations. Derived from the pellet boiler: a chip boiler of the smallest size on sale is far larger than 8 kW; added are the agitator and auger and a dry store of several m3. 15,500 + 10,000 = 25,600, / 8. Selectra shows up to 25,000 for the boiler plus 4,000 fitting for the upper brands (ETA, KWB), which sell chip boilers. This price rests on pages for biomass boilers in general.",
+      "second_estimate": {
+        "value": {
+          "min": 2100,
+          "best_estimate": 3200,
+          "max": 4400
+        },
+        "sources_read": [
+          "src_web_renewableenergyhub_main_biomass_boiler_information_biomass_b",
+          "src_web_selectra_energy_guides_boilers_biomass_boiler",
+          "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+        ],
+        "reasoning": "Renewable Energy Hub (UK): chip boiler GBP 10,000 to 20,000 plus installation 4,000 to 6,000, with 5 % VAT; middle 20,000 x 1.1941 / 1.05 x 1.135 = EUR 25,800 or 3,230 per kW. Selectra for Ireland: makers of chip boilers (HDG, ETA, KWB) EUR 8,000 to 25,000 plus installation up to 4,000, that is up to EUR 29,000. A chip store and conveyor come on top of the cheaper devices. EUR 25,600 / 8 = 3,200. Such boilers are hardly sold for a load of 8 kW, so the price per kW is high.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.011,
+        "best_estimate": 0.02,
+        "max": 0.035
+      },
+      "sources_read": [],
+      "reasoning": "Service, sweeping, wearing parts of the feed: about 510 a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.018,
+          "max": 0.03
+        },
+        "sources_read": [
+          "src_web_renewableenergyhub_main_biomass_boiler_information_biomass_b"
+        ],
+        "reasoning": "The British page gives only GBP 50 to 100 a year; with moving parts, ash and inspections as for pellets and more, about EUR 460 a year is taken, or 0.018.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: solid fuel boilers 15 to 25 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "As for pellet boilers in the German table, 15 to 20 years; it has no own line for chips.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 160,
+        "best_estimate": 260,
+        "max": 420
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: boiler 500 kg steel x 2.8 = 1,400, feed 150 kg = 420, timber store 150, flue 110 = 2,080 kg, / 8.",
+      "second_estimate": {
+        "value": {
+          "min": 250,
+          "best_estimate": 420,
+          "max": 700
+        },
+        "sources_read": [
+          "src_web_oneclicklca_en_material_gas_boiler_68d69e0ed0e6df35260f8afe",
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Boiler with feeder 600 kg x 5.1 = 3,060, store and conveyor 80 kg steel x 3.64 = 290; total 3,350; / 8 = 420. The weights are own estimates; the factor is that of a declared 178 kg boiler.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOOD_CHIP_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.23
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "Goods about 60 to 66 % of the price without VAT because of the building work for the store: 13.5 %; otherwise 23 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_renewableenergyhub_main_biomass_boiler_information_biomass_b",
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Goods are 15,000 of 20,000 at shop prices, 75 %; at the contractor's cost about 60 to 65 %, just below two thirds. If the goods exceed two thirds, 23 % applies to the whole job, the upper end.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 300,
+        "best_estimate": 720,
+        "max": 1250
+      },
+      "sources_read": [
+        "src_web_usdn_uploads_cms_documents_161214_connecting_existing_buildi",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "No Irish page states what a household pays. BuroHappold for London (2016): domestic unit with meter, installation and testing 2,200 to 2,500 pounds; connecting a gas-heated home 4,600 to 6,800 pounds in all, building pipes included. 2,350 pounds x 1.1941 x about 1.4 for ten years of prices = 3,900, plus 1,850 for the branch pipe, removing the boiler and making good = 5,750, / 8. High end: the whole connection cost at today’s prices; low end: a connection fee kept small by the network. The price factor is an estimate; no Irish index was applied to a British price. The price rests on one opened page.",
+      "second_estimate": {
+        "value": {
+          "min": 150,
+          "best_estimate": 500,
+          "max": 1080
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor",
+          "src_web_cso_public_api_restful_pxstat_data_cube_api_readdataset_wpm2",
+          "src_web_cso_en_releasesandpublications_ep_p_wpi_wholesalepriceindexo",
+          "src_web_cso_en_releasesandpublications_ep_p_wpi_wholesalepriceindexo_2",
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_3",
+          "src_web_cambridgeshire_residents_climate_change_energy_and_environme",
+          "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+        ],
+        "reasoning": "No Irish connection price for an existing house was found. The State's cost-optimal study (prices of the third quarter of 2022) gives EUR 9,850 for efficient district heating and EUR 8,650 for a gas boiler, both with radiators, controls and cylinder, in a semi-detached house. The difference, 1,200 x 1.083 = 1,300, plus a boiler job of 2,700 to 3,000 leaves about EUR 4,000 for interface unit, meter and connection; / 8 = 500. CSO material prices: 141 in August 2022, 144.8 in June 2023 and September 2024, then +0.9 % and +4.5 % in the years to October 2025 and 2026: factor 1.083 from 2022 and 1.054 from 2023. IWU's German function for a complete district heating job, 1,134.24 x 110^-0.487 = EUR 115 per m2 or 12,650, x 0.684 = 8,650, is the upper end; it contains more pipework. Lower end: the connection fee of the British network Swaffham Prior, GBP 1,000 = EUR 1,194. Networks often charge the household nothing at first and recover the cost in the standing charge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.008,
+        "best_estimate": 0.018,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_seai_publications_seai_commissioned_report_viability_retrofi"
+      ],
+      "reasoning": "SEAI report: 90 a year for the maintenance of one unit, plus a little for the meter: about 100 of 5,750.",
+      "second_estimate": {
+        "value": {
+          "min": 0.02,
+          "best_estimate": 0.0375,
+          "max": 0.06
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor",
+          "src_web_seai_publications_seai_commissioned_report_viability_retrofi"
+        ],
+        "reasoning": "EUR 150 a year inside the building in the cost-optimal study; SEAI's report on Carlinn Hall uses EUR 90 a year for the unit. 150 / 4,000 = 0.0375.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.008,
+          "best_estimate": 0.018,
+          "max": 0.06
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, but keep a hydrogen price",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: district heating substations 15 to 18 years; units in homes may last longer.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "German table: 15 to 18 years for the transfer station; the pipe lasts far longer.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 15,
+        "best_estimate": 32,
+        "max": 70
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: unit of 25 kg steel, copper, brass x 2.7 plus electronics about 100 kg; 15 m of insulated branch pipe about 130 kg; fittings 25: 255 kg, / 8.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 31,
+          "max": 70
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Unit with plate exchanger, pump and case 25 kg x 4.0 = 100; 12 m of insulated twin pipe about 45 kg steel and plastic x 3.1 = 140; fittings 10; total 250; / 8 = 31. Own weights; factors of KBOB for steel, copper and polyethylene.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DISTRICT_HEATING@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 45 % of the price without VAT, below two-thirds. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Heating system fixed in the building. Goods: unit, meter and pipe about 50 % of the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 310,
+        "best_estimate": 490,
+        "max": 680
+      },
+      "sources_read": [
+        "src_web_myjobquote_costs_electric_boiler",
+        "src_web_checkatrade_blog_cost_guides_new_boiler_cost",
+        "src_web_selectra_energy_guides_home_heating_storage_heaters",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "The price is for an electric boiler on the existing radiators. MyJobQuote, UK 2026: 2,500 to 4,500 pounds supplied and installed, average 3,500; Checkatrade: about 3,000 for an electric combi. 3,500 / 1.20 x 1.135 x 1.1941 = 3,950, / 8 = 494. Removal of the old boiler and the new circuit are in the installed price. Panel heaters in all rooms cost about the same: Delta-ee 2,450 to 5,115 pounds without VAT for a flat. No Irish price for this job; Selectra prices storage heaters at 100 to 500 each plus 100 to 300 fitting.",
+      "second_estimate": {
+        "value": {
+          "min": 140,
+          "best_estimate": 320,
+          "max": 565
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_boilers_electric_boiler",
+          "src_web_energyefficiency_p_6028"
+        ],
+        "reasoning": "The price is for an electric boiler in place of the gas boiler; radiators and pipes stay. Selectra: device EUR 600 to 2,500, installation 500 to 1,500; middle 1,550 + 1,000 = EUR 2,550; / 8 = 320. EnergyEfficiency.ie gives EUR 800 to 3,000. A device of 9 kW needs its own circuit, which is contained; a stronger house connection is not. Upper end EUR 4,500: premium device at 3,000 plus 1,500. Panel heaters would need new circuits in every room.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.003,
+        "best_estimate": 0.01,
+        "max": 0.025
+      },
+      "sources_read": [],
+      "reasoning": "Check of safety devices now and then, repairs: 40 a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.015,
+          "max": 0.04
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor"
+        ],
+        "reasoning": "The study sets EUR 0 for storage heaters. A water-filled boiler needs occasional checks and parts; EUR 40 a year is estimated, 40 / 2,550 = 0.016, rounded 0.015.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 12,
+        "best_estimate": 18,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: electric flow heaters 19 to 20 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor"
+        ],
+        "reasoning": "The cost-optimal study uses 20 years for direct electric heating.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 7,
+        "best_estimate": 15,
+        "max": 35
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: boiler of 20 kg x 4 = 80, cable and circuit 25, pipes 15 = 120 kg, / 8. KBOB: 2.58 kg CO2e per kg for an electric storage heater, which would be far heavier.",
+      "second_estimate": {
+        "value": {
+          "min": 6,
+          "best_estimate": 13,
+          "max": 40
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Device 25 kg of steel, copper and electronics x 3.4 = 85; cable 15 m, 4 kg copper and PVC x 2.3 = 9; valves 10; total 104; / 8 = 13. Own weights, KBOB factors. The upper end is a set of panel heaters.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRIC_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 50 to 55 % of the price without VAT, below two-thirds. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_boilers_electric_boiler",
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Boilers and heaters are fixtures. Goods: 1,550 with 23 % VAT is 1,260 of 2,247 without VAT, 56 %, below two thirds.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 312,
+        "best_estimate": 460,
+        "max": 750
+      },
+      "sources_read": [
+        "src_web_gov_publications_technical_feasibility_low_carbon_heating_do",
+        "src_web_selectra_energy_guides_boilers_gas_boiler_replacement",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "Not on sale. The four large British makers announced in 2021 that hydrogen-ready boilers cost no more than gas boilers (seen in search only). The Scottish Government study adds 153 pounds to the gas boiler: 183 euro. Gas boiler here 3,500 + 180 = 3,680, / 8 = 460. The high end allows for small series and new pipework. Rests on one study for the surcharge and one page for the gas boiler.",
+      "second_estimate": {
+        "value": {
+          "min": 275,
+          "best_estimate": 390,
+          "max": 700
+        },
+        "sources_read": [
+          "src_web_gasworld_story_hydrogen_ready_boilers_will_cost_no_more_than",
+          "src_web_which_reviews_boilers_article_hydrogen_boilers_everything_yo",
+          "src_web_seai_publications_low_carbon_heating_and_cooling_technologie",
+          "src_web_plumbersinireland_guides_boiler_buying_guide"
+        ],
+        "reasoning": "Boilers for pure hydrogen are not on sale. The four largest British boiler makers promised that a hydrogen-ready boiler will cost no more than a gas boiler, if sold in equal numbers. So the gas boiler price of EUR 375 per kW, plus EUR 12 per kW that SEAI's Heat Study gives for changing pipework and boiler to hydrogen (2019 prices, 14 today) = 390. The upper end is an estimate for small numbers.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.035,
+        "best_estimate": 0.06,
+        "max": 0.09
+      },
+      "sources_read": [
+        "src_web_gov_publications_technical_feasibility_low_carbon_heating_do"
+      ],
+      "reasoning": "The Scottish study raises running costs by 50 % over a gas boiler for the catalyst: about 225 a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.027,
+          "best_estimate": 0.037,
+          "max": 0.055
+        },
+        "sources_read": [
+          "src_web_plumbersinireland_guides_boiler_buying_guide"
+        ],
+        "reasoning": "As for a gas boiler: EUR 115 a year / 3,120.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.027,
+          "best_estimate": 0.037,
+          "max": 0.09
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, but keep a hydrogen price",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 10,
+        "best_estimate": 16,
+        "max": 20
+      },
+      "sources_read": [
+        "src_web_gov_publications_technical_feasibility_low_carbon_heating_do"
+      ],
+      "reasoning": "Study for Scotland: 15 years; gas boiler here 18.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "As for a gas boiler; no experience exists.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 28,
+        "best_estimate": 47,
+        "max": 90
+      },
+      "sources_read": [
+        "src_web_mitsubishielectric_pdf_download_full_4531"
+      ],
+      "reasoning": "As the gas boiler, plus catalyst and sensors.",
+      "second_estimate": {
+        "value": {
+          "min": 30,
+          "best_estimate": 85,
+          "max": 115
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Taken as a gas boiler: KBOB 85 per kW; no declaration for a hydrogen boiler was found.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.HYDROGEN_HEATER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "As for the gas boiler: goods 55 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. As for a gas boiler: fixture, goods about 55 %.",
+        "agrees": true
+      }
+    }
+  ]
+}

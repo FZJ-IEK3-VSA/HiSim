@@ -1,10 +1,10 @@
-schema_version: 3
+schema_version: 6
 name: renovisor_d56beac7a31fe7bb
 setup_kind: residential
 description: RenoVisor translator 3.0.0 from base household_gas_building_sizer.grouped.energy_system.yaml
 components:
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     constructor:
       for_tabula_code:
         building_code: IE.N.SFH.05.Gen.ReEx.001.001
@@ -22,7 +22,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -35,8 +35,8 @@ components:
       set_heating_temperature_in_celsius: 21.0
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household:
@@ -51,12 +51,10 @@ components:
         location: IE
         heating_reference_temperature_in_celsius: -3.0
     config:
-      predictive_control: false
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
     config:
-      location: IE
       azimuth: 180.0
       tilt: 30.0
       power_in_watt: 0
@@ -105,7 +103,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - CondensingGasBoiler
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
@@ -154,14 +152,14 @@ variants:
                 tags:
                   - ELECTRICITY_PRODUCTION
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
               - from: PVSystem.ElectricityOutput
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
           BatteryController:
             class: hisim.components.controller_l1_battery.BatteryController
@@ -193,29 +191,29 @@ variants:
                 tags:
                   - MINIMUM_CHARGING_POWER
                 weight: 999
-              - from: PVSystem.ElectricityOutput
-                component_type: PV
-                tags:
-                  - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 component_type: RESIDENTS
                 tags:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 1
                 dispatch: {}
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
       metered_directly:
         components:
           ElectricityMeter:
             class: hisim.components.electricity_meter.ElectricityMeter
             preset: standard
             inputs:
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
               - from: PVSystem.ElectricityOutput
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

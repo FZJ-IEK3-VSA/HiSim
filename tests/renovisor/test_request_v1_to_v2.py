@@ -13,29 +13,30 @@ translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1
 kept beside it, since the v1 translator no longer exists (structural base-twin updates such as new components or
 variant options are mirrored into ``package.energy_system.yaml`` so the comparison stays focused on translator
 differences). The v2 form is the vendored mockup of
-renovisorissues ``d44f78b``. Three differences are allowed in both files and none else: the
-document's ``name``, the hash of the request body, which differs because the body does; the
-translator version its ``description`` names (3.0.0 then, :data:`TRANSLATOR_VERSION` now); and the
-emitters' design-supply class, which every translation writes since bead
-hisim-emitter-design-point-by-generator-f3c5 and the v1 translator did not (the baseline's radiators
-``CONVENTIONAL`` for its gas boiler, the package's new floor heating ``LOW_TEMPERATURE`` for its heat
-pump since bead hisim-renovisor-kept-emitter-design-point-f080). Since contract ``a2dc2f4`` the
-package's PV is a fourth: the roof share is gone from the contract, and the v2 mockup states the
-array as one face record of 12 030 W, the power v1's 60 % share came to on this house (12 029.54 W,
-which HiSim's roof-area law gave at sizing), where the v1 file states the share.
+renovisorissues ``d44f78b``. Both are compared by the sized configuration of every component, and
+:attr:`TestTheMockupUnderBothSchemaVersions.DIFFERENCES` lists what may differ: the package's low-temperature
+radiators are written as themselves, where the v1 translator wrote floor heating; its heat pump is rated at its
+emitters' design flow temperature, where the v1 translator had a floor of 52 °C; and the array states a power of
+12 030 W, where the v1 file states the share of the roof that came to it. The baseline differs in nothing but
+the array: a house without photovoltaics has none, where the v1 file has one of 0 W.
 """
 
+import dataclasses
+from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Tuple
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, Iterable, Mapping, Tuple
 
 import pytest
 import yaml
 
-from hisim.renovisor import TRANSLATOR_VERSION
+from hisim.energy_system.assemblies.twins import COMPOSED_TWINS
+from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import translate
+from hisim.renovisor.translate import TranslatedSystem, translate
 from hisim.renovisor.whitelist import Whitelist
 
 
@@ -46,67 +47,83 @@ class TestTheMockupUnderBothSchemaVersions:
     #: The directory holding the v1 mockup and the v1 translator's two files for it.
     V1_DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent / "v1_mockup"
 
-    #: The recorded twins both translations ran against.
-    BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
+    #: The package's emitters, their rating at 20 °C, which depends on their kind since the house is set to 21 °C, and
+    #: their design point: v1's value and today's.
+    EMITTER: ClassVar[Tuple[str, str]] = ("FLOORHEATING", "LOW_TEMPERATURE_RADIATOR")
+    RATING: ClassVar[Tuple[Any, Any]] = (pytest.approx(14010.8, abs=0.1), pytest.approx(13419.9, abs=0.1))
+    DESIGN_POINT: ClassVar[Mapping[str, Tuple[float, float]]] = {
+        "emitter_design_supply_temperature_in_celsius": (35.0, 45.0),
+        "emitter_design_return_temperature_in_celsius": (28.0, 35.0),
+    }
 
-    #: The key of a translated file that differs with the request body: its content hash.
-    NAME_KEY: ClassVar[str] = "name"
+    #: The package's one array, by the roof face the mockup names.
+    ARRAY: ClassVar[str] = "pv-azimuth_180_tilt_30-PVSystem"
 
-    #: The key naming the translator version, and the version the v1 files were written by.
-    DESCRIPTION_KEY: ClassVar[str] = "description"
-    V1_TRANSLATOR_VERSION: ClassVar[str] = "3.0.0"
-
-    #: The heat-distribution controller's field the v1 translator predates: the emitters' design-supply class, which
-    #: every translation writes since bead hisim-emitter-design-point-by-generator-f3c5 (#1369), per emitter origin
-    #: since bead hisim-renovisor-kept-emitter-design-point-f080 (owner decision 2026-12-12).
-    DESIGN_SUPPLY_CLASS_PATH: ClassVar[Tuple[str, str, str]] = (
-        "components",
-        "HeatDistributionController",
-        "config",
+    #: Per file, the fields whose value differs, by component: the v1 translator's value and today's. The array's 12030 W
+    #: are what v1's share of the roof came to on this house.
+    DIFFERENCES: ClassVar[Mapping[str, Mapping[str, Mapping[str, Tuple[Any, Any]]]]] = MappingProxyType(
+        {
+            "package.energy_system.yaml": {
+                "HeatDistributionController": {"heating_system": EMITTER, "emitter_design_load_in_watt": RATING},
+                "HeatDistributionSystem": {
+                    "heating_system": EMITTER,
+                    "emitter_design_load_in_watt": RATING,
+                    "water_mass_flow_rate_in_kg_per_second": (0.43, 0.3),
+                    **DESIGN_POINT,
+                },
+                "HeatingCurveController": {"heat_distribution_system_type": EMITTER, "emitter_design_load_in_watt": RATING, **DESIGN_POINT},
+                "MoreAdvancedHeatPumpHPLibControllerSH": {"heat_distribution_system_type": EMITTER},
+                "MoreAdvancedHeatPumpHPLib": {"flow_temperature_in_celsius": (52.0, 45.0)},
+                "PVSystem": {"power_in_watt": (12029.54, 12030.0), "share_of_maximum_pv_potential": (0.6, 1.0)},
+            },
+            "baseline.energy_system.yaml": {},
+        }
     )
-    DESIGN_SUPPLY_CLASS_FIELD: ClassVar[str] = "emitter_design_supply_class"
 
     @classmethod
-    def translated(cls, with_package: bool) -> Dict[str, Any]:
-        """Return the v2 mockup's translation, with its package or as its baseline, as parsed YAML."""
+    def translated(cls, with_package: bool) -> TranslatedSystem:
+        """Return the v2 mockup's translation, with its package or as its baseline."""
         document = ContractFiles.request_mockup()
         if not with_package:
             document["package"]["measures"] = []
         request = Request.parse(document)
         whitelist = Whitelist.load()
-        applied = apply(request, request.measures, whitelist)
-        return dict(yaml.safe_load(translate(request, applied, cls.BASE_FILES, whitelist).yaml_text))
+        return translate(request, apply(request, request.measures, whitelist), whitelist)
 
-    #: The PV system's config in a translated file, and the v1 share and the v2 power that stand for one array.
-    PV_CONFIG_PATH: ClassVar[Tuple[str, str, str]] = ("components", "PVSystem", "config")
-    V1_SHARE: ClassVar[Tuple[str, float]] = ("share_of_maximum_pv_potential", 0.6)
-    V2_POWER: ClassVar[Tuple[str, float]] = ("power_in_watt", 12030.0)
+    @staticmethod
+    def fields_of(configs: Iterable[Tuple[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """Return every component's configuration by component and field, enum members as their names, without the component's address."""
+        table: Dict[str, Dict[str, Any]] = {}
+        for name, config in configs:
+            fields = dataclasses.asdict(config)
+            del fields["component_id"]
+            table[name] = {key: value.name if isinstance(value, Enum) else value for key, value in fields.items()}
+        return table
 
-    @classmethod
-    def recorded(cls, file_name: str) -> Dict[str, Any]:
-        """Return one of the v1 translator's files for the v1 mockup, as parsed YAML."""
-        return dict(yaml.safe_load((cls.V1_DIRECTORY / file_name).read_text(encoding="utf-8")))
+    @pytest.mark.parametrize(
+        ("with_package", "file_name", "names"),
+        [
+            (True, "package.energy_system.yaml", "household_heatpump_building_sizer"),
+            (False, "baseline.energy_system.yaml", "household_gas_building_sizer"),
+        ],
+    )
+    def test_every_component_is_configured_as_the_v1_translator_did(self, with_package: bool, file_name: str, names: str) -> None:
+        """Every component's sized configuration is that of the v1 file, but for the listed fields.
 
-    @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
-    def test_the_energy_system_is_the_v1_translators_but_for_its_name(self, with_package: bool, file_name: str) -> None:
-        """Every key of the file is the v1 translator's, but the name, the translator version, one newer field and the PV.
-
-        The newer field is the emitters' design-supply class, which the v1 translator did not write; the package's PV
-        states its power where the v1 file states a roof share.
+        The components are compared under the names of the v1 file. A house without photovoltaics has no array today,
+        where the v1 file has one of 0 W.
         """
-        v2 = self.translated(with_package)
-        v1 = self.recorded(file_name)
-        assert v2.pop(self.NAME_KEY) != v1.pop(self.NAME_KEY)
-        assert v2.pop(self.DESCRIPTION_KEY) == v1.pop(self.DESCRIPTION_KEY).replace(self.V1_TRANSLATOR_VERSION, TRANSLATOR_VERSION)
-        controller_config = v2
-        for key in self.DESIGN_SUPPLY_CLASS_PATH:
-            controller_config = controller_config[key]
-        # The package's new floor heating is designed for its heat pump, the baseline's radiators for its gas boiler.
-        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == ("LOW_TEMPERATURE" if with_package else "CONVENTIONAL")
-        if with_package:
-            v1_pv, v2_pv = (document[self.PV_CONFIG_PATH[0]][self.PV_CONFIG_PATH[1]][self.PV_CONFIG_PATH[2]] for document in (v1, v2))
-            assert (v1_pv.pop(self.V1_SHARE[0]), v2_pv.pop(self.V2_POWER[0])) == (self.V1_SHARE[1], self.V2_POWER[1])
-        assert v2 == v1
+        system = self.translated(with_package)
+        rename = {**COMPOSED_TWINS[names].rename, self.ARRAY: "PVSystem"}
+        today = self.fields_of((rename.get(name, name), config) for name, _, config in RealizedTwin.of(system.model).components)
+        v1 = self.fields_of((name, config) for name, _, config in RealizedTwin.of(load_energy_system(self.V1_DIRECTORY / file_name)).components)
+        if not with_package:
+            assert v1.pop("PVSystem")["power_in_watt"] == 0
+        assert set(today) == set(v1)
+        differing = {
+            name: {key: (v1[name][key], value) for key, value in fields.items() if v1[name][key] != value} for name, fields in today.items()
+        }
+        assert {name: fields for name, fields in differing.items() if fields} == self.DIFFERENCES[file_name]
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:
         """The v1 body is a v1 body: one problem, ``schema_version.unsupported``, accepting 2."""

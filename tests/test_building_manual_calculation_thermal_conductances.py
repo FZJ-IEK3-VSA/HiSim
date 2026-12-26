@@ -5,11 +5,11 @@ Therefore some functions must be adjusted which are tested here before.
 """
 import numpy as np
 from pytest import mark
+
+from hisim import utils
 from hisim.components import building
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-
 
 # # in case you want to check on all TABULA buildings -> run test over all building_codes
 # d_f = pd.read_csv(
@@ -27,6 +27,8 @@ from hisim import utils
 #         my_residence = building.Building(
 #             config=my_residence_config, my_simulation_parameters=my_simulation_parameters)
 #         log.information(building_code)
+
+
 @mark.buildingtest
 @utils.measure_execution_time
 def test_building_thermal_conductance_calculation() -> None:
@@ -53,7 +55,6 @@ def test_building_thermal_conductance_calculation() -> None:
     my_residence_config.building_heat_capacity_class = building_heat_capacity_class
     # No weather component takes part in this test; the identity only has to be set for the building to be
     # buildable, and a description is more honest than a fake station name.
-    my_residence_config.weather_identity = "no weather component in this test"
     # The design outside temperature is the weather's (D-21) and there is no weather here either,
     # so the number the building has always been computed against is stated on the config.
     my_residence_config.heating_reference_temperature_in_celsius = -7.0

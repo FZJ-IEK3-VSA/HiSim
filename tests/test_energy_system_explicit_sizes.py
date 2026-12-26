@@ -1,8 +1,8 @@
 """Tests that a size written into an energy-system file reaches the component unchanged.
 
 A battery and a heat pump are sized by the system around them when their preset leaves the size
-``AUTO``: the battery from the photovoltaic peak power beside it, the heat pump from the heating
-load of the building it heats. A caller who knows the device writes the size into the entry's
+``AUTO``: the battery from the household's yearly consumption and the photovoltaic peak power
+beside it, the heat pump from the heating load of the building it heats. A caller who knows the device writes the size into the entry's
 sparse ``config:`` block instead, for example::
 
     MoreAdvancedHeatPumpHPLib:
@@ -22,40 +22,40 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, Sequence, Tuple
 
 import pytest
-import yaml
 
 from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.config import SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError
 from hisim.energy_system import EnergySystemErrorId, EnergySystemSizingError, expand_groups
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import InstallationLocation
+from hisim.simulationparameters import SimulationParameters
 
 
 class PinnedTwin:
     """Loads the recorded heat-pump twin, optionally with pinned sizes, and configures it.
 
     The twin is edited as plain YAML data rather than as text, so the test does not depend on the
-    file's formatting. It does depend on where the two entries sit, and names it here: the heat
-    pump is a top-level component, the battery sits in the ``ems_with_battery`` option of the
-    ``electricity_management`` variant. A re-recording that moves either fails the edit with a
-    ``KeyError`` naming the missing key.
+    file's formatting. Both the heat pump and the battery are top-level components; a re-recording
+    that moves either fails the edit with a ``KeyError`` naming the missing key.
     """
 
-    #: The recorded grouped twin of the heat-pump building-sizer setup.
+    #: The canonical composed file of the heat-pump building-sizer setup.
     TWIN: ClassVar[Path] = (
         Path(__file__).resolve().parents[1]
         / "energy_systems"
-        / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+        / "household_heatpump_building_sizer.composed.energy_system.yaml"
     )
 
-    #: Entry names in the twin.
-    HEAT_PUMP: ClassVar[str] = "MoreAdvancedHeatPumpHPLib"
-    BATTERY: ClassVar[str] = "Battery"
-    BUFFER: ClassVar[str] = "SimpleHotWaterStorage"
-    PV: ClassVar[str] = "PVSystem"
+    #: Entry names in the expanded composed file.
+    HEAT_PUMP: ClassVar[str] = "heating-HeatPump"
+    BATTERY: ClassVar[str] = "battery-battery-Battery"
+    BUFFER: ClassVar[str] = "heating-Buffer"
+    PV: ClassVar[str] = "pv-pv_system-PVSystem"
 
     @classmethod
     def configure(
@@ -76,14 +76,23 @@ class PinnedTwin:
         Returns:
             The configured system: every configuration built and sized.
         """
-        document = yaml.safe_load(cls.TWIN.read_text(encoding="utf-8"))
+        expanded_imports, _ = expand_imports(load_energy_system(cls.TWIN), AssemblyResolver.default())
+        components = dict(expanded_imports.components)
+        # The fixture is about the explicit sizes, not the local generator: use the shipped profile
+        # and the year its sizing fact sums, so the test stays offline and deterministic.
+        household = components["Household"]
+        components["Household"] = household.model_copy(
+            update={"config": {**household.config, "data_acquisition_mode": "USE_PREDEFINED_PROFILE"}}
+        )
         if heat_pump:
-            document["components"][cls.HEAT_PUMP].setdefault("config", {}).update(heat_pump)
+            entry = components[cls.HEAT_PUMP]
+            components[cls.HEAT_PUMP] = entry.model_copy(update={"config": {**entry.config, **heat_pump}})
         if battery:
-            option = document["variants"]["electricity_management"]["options"]["ems_with_battery"]
-            option["components"][cls.BATTERY].setdefault("config", {}).update(battery)
-        expanded, _ = expand_groups(load_energy_system(yaml.safe_dump(document, sort_keys=False)))
-        return configure_energy_system(expanded)
+            entry = components[cls.BATTERY]
+            components[cls.BATTERY] = entry.model_copy(update={"config": {**entry.config, **battery}})
+        updated = expanded_imports.model_copy(update={"components": components})
+        expanded, _ = expand_groups(updated)
+        return configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
 
     @staticmethod
     def facts_read(configured: ConfiguredSystem, consumer: str, fact: str) -> Sequence[Any]:
@@ -148,7 +157,7 @@ class TestExplicitSizes:
         """Catches a battery built with one stated size and the other from its PV law, a C-rate nobody chose.
 
         Before the owner's decision of 2026-10-15 a capacity pinned alone kept the inverter power the
-        array gives (15 kWh with 11 136 W on this twin). Now the kernel refuses it, naming both fields,
+        law gives (15 kWh with 7 500 W on this twin). Now the kernel refuses it, naming both fields,
         the value stated and the remedy, at the battery's entry.
         """
         field_name, value = stated
@@ -162,18 +171,23 @@ class TestExplicitSizes:
         assert caught.value.problem.endswith("state both or neither.")
 
     def test_without_pins_both_devices_are_sized_by_their_laws(self) -> None:
-        """Regression: the recorded twin still sizes the heat pump from the building and the battery from the PV."""
+        """Regression: the recorded twin still sizes the heat pump from the building and the battery from its facts."""
         configured = PinnedTwin.configure()
 
         heating_loads = PinnedTwin.facts_read(configured, PinnedTwin.HEAT_PUMP, "heating_load_in_watt")
         assert len(heating_loads) == 1
         assert configured.config_of(PinnedTwin.HEAT_PUMP).set_thermal_output_power_in_watt == heating_loads[0]
-        # The battery's laws sum the peak power of every array it is sized to.
+        # The battery's capacity reads the shipped CHR01 consumption (2,972 kWh/a -> 16.28 kWh -> 16.5 kWh)
+        # and sums every array's peak power (22.27 kWp -> 33.4 kWh cap); consumption drives it here.
+        consumption = PinnedTwin.facts_read(
+            configured, PinnedTwin.BATTERY, "household_electricity_consumption_in_kwh_per_year"
+        )
         pv_power_in_watt = sum(PinnedTwin.facts_read(configured, PinnedTwin.BATTERY, "pv_peak_power_in_watt"))
+        assert len(consumption) == 1 and consumption[0] > 0
         assert pv_power_in_watt > 0
         battery = configured.config_of(PinnedTwin.BATTERY)
-        assert battery.custom_battery_capacity_generic_in_kilowatt_hour == round(pv_power_in_watt * 1e-3, 2)
-        assert battery.custom_pv_inverter_power_generic_in_watt == round(pv_power_in_watt * 0.5, 2)
+        assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 16.5
+        assert battery.custom_pv_inverter_power_generic_in_watt == 8_250.0
 
 
 @pytest.mark.base
@@ -199,18 +213,29 @@ class TestBothSizesInAPythonSetup:
         """Catches ``config.resolve`` against a hand-built context accepting a battery stated in part."""
         config = self.battery(custom_pv_inverter_power_generic_in_watt=5000.0)
         with pytest.raises(ConfigSizingError, match="custom_pv_inverter_power_generic_in_watt = 5000.0 is stated"):
-            config.resolve(SizingContext(pv_peak_power_in_watt=(10000.0,)))
+            config.resolve(
+                SizingContext(
+                    household_electricity_consumption_in_kwh_per_year=4_000.0,
+                    pv_peak_power_in_watt=(10000.0,),
+                    technical_room_location=InstallationLocation.UNHEATED_SPACE,
+                )
+            )
 
     def test_both_stated_or_neither_is_sized(self) -> None:
         """Regression: both sizes stated stay as written; neither stated follows the laws."""
+        context = SizingContext(
+            household_electricity_consumption_in_kwh_per_year=4_000.0,
+            pv_peak_power_in_watt=(8_000.0,),
+            technical_room_location=InstallationLocation.UNHEATED_SPACE,
+        )
         both = self.battery(
             custom_battery_capacity_generic_in_kilowatt_hour=10.0, custom_pv_inverter_power_generic_in_watt=5000.0
-        ).resolve(SizingContext(pv_peak_power_in_watt=(8000.0,)))
-        neither = self.battery().resolve(SizingContext(pv_peak_power_in_watt=(8000.0,)))
+        ).resolve(context)
+        neither = self.battery().resolve(context)
 
         assert both.custom_battery_capacity_generic_in_kilowatt_hour == 10.0
         assert both.custom_pv_inverter_power_generic_in_watt == 5000.0
         assert (
             neither.custom_battery_capacity_generic_in_kilowatt_hour,
             neither.custom_pv_inverter_power_generic_in_watt,
-        ) == (8.0, 4000.0)
+        ) == (12.0, 6000.0)

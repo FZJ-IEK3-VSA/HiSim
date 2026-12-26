@@ -1,8 +1,7 @@
 """Gas meter module providing a DynamicComponent-based gas meter.
 
 The GasMeter tracks gas production and consumption per timestep, accumulates the
-running totals in GasMeterState, and supplies OPEX/CAPEX and KPI data for the
-post-processing cost and emission computation.
+running totals in GasMeterState, and supplies the KPIs of the gas used.
 """
 
 from dataclasses import dataclass
@@ -11,38 +10,15 @@ from typing import ClassVar, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import dynamic_component
-from hisim import loadtypes as lt
-from hisim.component import ComponentInput, ComponentOutput, OpexCostDataClass, CapexCostDataClass
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    SizingLaw,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.config.channels import (
-    DispatchRule,
-    DynamicConnectionChannel,
-    PortTypeCompatibility,
-    ResolvedDynamicConnection,
-)
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim import component as cp, dynamic_component, loadtypes as lt
+from hisim.component import ComponentInput, ComponentOutput
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -50,9 +26,8 @@ from hisim.energy_port import EnergyPort, MeteredExchange
 class GasMeterConfig(ConfigBase):
     """Configuration dataclass for the GasMeter component.
 
-    Holds the component identity, the gas this meter measures (``GAS`` or
-    ``GREEN_HYDROGEN``) and the optional CAPEX/emission parameters the cost post-processing
-    reads. The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
+    Holds the component identity, and the gas this meter measures (``GAS`` or
+    ``GREEN_HYDROGEN``). The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
     a meter measures whatever the generator beside it burns, so :data:`CARRIER_LAW` copies
     the carrier off that generator's configuration instead of the author stating it twice.
     Pinning ``gas_loadtype`` is still allowed and is what a system with no converted
@@ -69,28 +44,19 @@ class GasMeterConfig(ConfigBase):
     CARRIER_LAW: ClassVar[SizingLaw] = Size.ENERGY_CARRIER
 
     component_id: ComponentID
-    #: CO2 footprint of investment in kg. ``None`` lets postprocessing look the device up in
-    #: the cost database, which is what every meter in the repository does.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: The gas this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     gas_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)
+    #: Where the gas comes from. A tank of LPG is billed and counted as LPG by the lifecycle cost engine; the metered
+    #: energy is the same.
+    gas_supply: lt.GasSupply = lt.GasSupply.NETWORK
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "GasMeterConfig":
         """The gas meter of a household, measuring whatever its generator burns.
 
-        The only preset the class has, and it fixes nothing: the capex fields keep their
-        ``None`` defaults, so post-processing looks the device up in the cost database, and
+        The only preset the class has, and it fixes nothing:
         ``gas_loadtype`` stays ``AUTO`` so :data:`CARRIER_LAW` copies it from the generator.
         There are deliberately no ``gas``/``hydrogen`` presets pinning a carrier, because a
         preset that pins one is a second place to state a fact the generator already states.
@@ -201,7 +167,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: GasMeterConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initialize the component."""
         self.grid_energy_balancer_config = config
@@ -260,7 +226,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
             load_type=self.gas_loadtype,
             unit=lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.GasFromGrid} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.gas_to_grid_channel: cp.ComponentOutput = self.add_output(
@@ -315,7 +280,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
 
         Both channels this meter declares wildcard the load type, because they are class-level
         declarations and a class cannot know which gas the instance in a given household was
-        configured for. The instance does know: :meth:`get_cost_opex` prices and books emissions
+        configured for. The instance does know: the cost engine prices and books emissions
         for ``gas_loadtype`` alone. Nothing between the two would notice a green-hydrogen
         feed arriving at a meter configured for natural gas — the numbers would be summed, priced
         as natural gas and reported without a word — so the mismatch is refused here, where the
@@ -370,17 +335,12 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[dynamic_component.DynamicComponentConnection]:
         """Get gas heater default connections."""
 
-        from hisim.components.generic_boiler import (  # pylint: disable=import-outside-toplevel
-            GenericBoiler,
-        )
-
         dynamic_connections = []
-        gas_heater_class_name = GenericBoiler.get_classname()
+        gas_heater_class_name = "GenericBoiler"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=GenericBoiler,
                 source_class_name=gas_heater_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandSh,
+                source_component_field_name="EnergyDemandSh",
                 source_load_type=self.gas_loadtype,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
@@ -389,9 +349,8 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=GenericBoiler,
                 source_class_name=gas_heater_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandDhw,
+                source_component_field_name="EnergyDemandDhw",
                 source_load_type=self.gas_loadtype,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
@@ -552,41 +511,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         self.state.cumulative_production_in_watt_hour = cumulative_production_in_watt_hour
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of gas costs and revenues."""
-        total_energy_from_grid_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.GasFromGrid:
-                    total_energy_from_grid_in_kwh = postprocessing_results.iloc[:, index].sum() * 1e-3
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        if self.gas_loadtype == lt.LoadTypes.GAS:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
-            gas_cost_in_euro_per_kwh = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-        elif self.gas_loadtype == lt.LoadTypes.GREEN_HYDROGEN:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
-            gas_cost_in_euro_per_kwh = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-
-        opex_cost_per_simulated_period_in_euro = total_energy_from_grid_in_kwh * gas_cost_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_energy_from_grid_in_kwh * co2_footprint_in_kg_per_kwh
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_energy_from_grid_in_kwh,
-            loadtype=self.gas_loadtype,
-            kpi_tag=KpiTagEnumClass.GAS_METER
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[ComponentOutput],
@@ -620,48 +544,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         )
         list_of_kpi_entries.append(total_energy_consumption_in_kwh_entry)
 
-        # try to get opex costs
-        opex_costs = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        opex_costs_in_euro_entry = KpiEntry(
-            name="Opex costs of gas consumption from grid",
-            unit="Euro",
-            value=opex_costs.opex_energy_cost_in_euro,
-            tag=KpiTagEnumClass.GAS_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex_costs_in_euro_entry)
-        co2_footprint_in_kg_entry = KpiEntry(
-            name="CO2 footprint of gas consumption from grid",
-            unit="kg",
-            value=opex_costs.co2_footprint_in_kg,
-            tag=KpiTagEnumClass.GAS_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_in_kg_entry)
-
         return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(config: GasMeterConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.GAS_METER
-        kpi_tag = (
-            KpiTagEnumClass.GAS_METER
-        )
-        unit = lt.Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
 
 
 @dataclass

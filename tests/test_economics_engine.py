@@ -12,18 +12,14 @@ canonical-definition pins are in `test_economics_engine_actors.py`.
 from typing import Optional
 
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.results import AnywayBasisKinds, LifecycleCostResult
+from hisim.economics.results import AnywayBasisKinds, AnywayCredit
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -99,7 +95,7 @@ def zero_rate_parameters(horizon: int = 10) -> EconomicParameters:
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
         co2_price_scenario="none",
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         feed_in_escalation_rate=0.0,
         country="DE",
         price_basis_year=2024,
@@ -468,42 +464,33 @@ class TestBrownfieldAndStatusQuo:
         )
         ledger = ProvenanceLedger()
         result = evaluator.evaluate(inputs, perspective, ledger)
-        assert result.anyway_share_by_subject == {"HeatPump": 0.3}
+        assert list(result.anyway_credits) == ["HeatPump"]
+        record = result.anyway_credits["HeatPump"]
+        assert record.share == 0.3
         credit = -result.npv_by_category[CostCategory.ANYWAY_COST_CREDIT].best_estimate
-        assert result.anyway_basis_by_subject["HeatPump"] == pytest.approx(credit / 0.3)
+        assert record.basis_in_euro == pytest.approx(credit / 0.3)
+        assert record.credit_in_euro == pytest.approx(credit)
         # What the basis *is*, not only what it is worth: a like-for-like replacement here, and
         # the non-energy share of the measure on the Q7 coupled-cost branch. The captions word
         # the multiplication from this rather than calling both by the name of one.
-        assert result.anyway_basis_kind_by_subject == {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE}
+        assert record.basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
         details = [record.detail or "" for record in ledger.records]
         assert any("anyway credit = 30% x like-for-like cost" in detail for detail in details), details
 
-    def test_an_anyway_basis_without_its_share_is_refused_by_the_result(self, database):
-        """The three anyway maps are one fact split three ways, and a stored file can corrupt it.
-
-        A basis under a subject that booked no share would be rendered against a share that is
-        not there, and a kind without its basis names a quantity the report cannot show. Neither
-        is legitimate input, so the record refuses to exist rather than the caption discovering it.
-        """
-        params = zero_rate_parameters(horizon=20)
-        inputs = EvaluationInputs(
-            simulation_year=2024,
-            simulated_period_fraction=1.0,
-            cost_facts=[SubjectCostFacts("HeatPump", make_facts(16000.0, 18.0))],
-        )
-        perspective = Perspective(
-            id="brownfield", installation_context=InstallationContext.BROWNFIELD, subsidy_mode=SubsidyMode.none()
-        )
-        result = EconomicEvaluator(database, params).evaluate(inputs, perspective)
-        fields = {name: getattr(result, name) for name in vars(result)}
-        fields["anyway_basis_by_subject"] = {"HeatPump": 9000.0}
-        with pytest.raises(ValueError, match="no share"):
-            LifecycleCostResult(**fields)
-        fields["anyway_share_by_subject"] = {"HeatPump": 0.3}
-        fields["anyway_basis_by_subject"] = {}
-        fields["anyway_basis_kind_by_subject"] = {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE}
+    def test_an_illegal_anyway_credit_combination_cannot_be_built(self):
+        """Verify AnywayCredit computes credit_in_euro on the fly and refuses invalid domains or kind-without-basis."""
+        assert AnywayCredit(share=0.3, basis_in_euro=9000.0).credit_in_euro == pytest.approx(2700.0)
+        assert AnywayCredit(share=0.3).credit_in_euro is None
         with pytest.raises(ValueError, match="no basis"):
-            LifecycleCostResult(**fields)
+            AnywayCredit(share=0.3, basis_kind=AnywayBasisKinds.LIKE_FOR_LIKE)
+        with pytest.raises(ValueError, match="unknown"):
+            AnywayCredit(share=0.3, basis_in_euro=9000.0, basis_kind="bogus")
+        for bad_share in (0.0, -0.1, 1.5, float("nan")):
+            with pytest.raises(ValueError, match="share"):
+                AnywayCredit(share=bad_share, basis_in_euro=9000.0)
+        for bad_basis in (-1.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="basis_in_euro"):
+                AnywayCredit(share=0.3, basis_in_euro=bad_basis)
 
     def test_an_anyway_share_outside_the_unit_interval_is_refused(self):
         """A share of 0, a negative one or one above 1 is a data error, named at the asset."""
@@ -593,13 +580,13 @@ class TestRegisteredAssetWithoutADatabaseEntry:
     """Issue #25c: a replaced asset the database cannot price must be declared, not guessed."""
 
     @staticmethod
-    def _inputs(override=None) -> EvaluationInputs:
+    def _inputs(override=None, removal=None) -> EvaluationInputs:
         """A heat pump replacing a registered WINDTURBINE — a class no shipped device file has.
 
         The asset class is chosen precisely because `CostDatabase` has no entry for it, which is
         the situation a register hits when a technology leaves the catalog. `override` is the
         escape hatch the register is supposed to use in that case: the like-for-like replacement
-        price the engine can no longer look up.
+        price the engine can no longer look up. `removal` is the removal cost it must then state too.
         """
         asset = ExistingAsset(
             asset_class=ComponentType.WINDTURBINE,
@@ -607,6 +594,7 @@ class TestRegisteredAssetWithoutADatabaseEntry:
             size_unit=Units.KILOWATT,
             installation_year=2023,  # 1 year old at the 2024 basis year: well inside any threshold
             replacement_cost_override_in_euro=override,
+            removal_cost_in_euro=removal,
             replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
         )
         return EvaluationInputs(
@@ -640,7 +628,7 @@ class TestRegisteredAssetWithoutADatabaseEntry:
         """The designed escape hatch keeps working, fallback service life and all."""
         evaluator = EconomicEvaluator(database, zero_rate_parameters(horizon=20))
         result = evaluator.evaluate(
-            self._inputs(override=UncertainValue.exact(9000.0)), self._perspective()
+            self._inputs(override=UncertainValue.exact(9000.0), removal=UncertainValue.exact(0.0)), self._perspective()
         )
         # Age 1 of the 20-year fallback life -> 19/20 of the declared price is still on the books.
         assert result.sunk_cost_written_off_in_euro.best_estimate == pytest.approx(9000.0 * 19.0 / 20.0)

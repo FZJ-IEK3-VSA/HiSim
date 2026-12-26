@@ -19,12 +19,8 @@ from typing import Any
 
 import pytest
 
+from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode
 from hisim.config import ComponentID, DisplayConfig
-from hisim.components.controller_l2_ptx_energy_management_system import (
-    PtxOperationMode,
-    PTXController,
-    PTXControllerConfig,
-)
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -69,10 +65,8 @@ def test_default_display_config_mutation_does_not_propagate() -> None:
     second = PTXController(my_simulation_parameters=sim_params, config=config)
 
     first.my_display_config.pretty_name = "first"
-    first.my_display_config.display_in_webtool = True
 
     assert second.my_display_config.pretty_name is None
-    assert second.my_display_config.display_in_webtool is False
 
 
 @pytest.mark.base
@@ -80,7 +74,7 @@ def test_explicit_display_config_is_respected() -> None:
     """An explicitly passed DisplayConfig is used as-is."""
     config = _make_config()
     sim_params = _make_sim_params()
-    explicit = DisplayConfig(pretty_name="custom", display_in_webtool=True)
+    explicit = DisplayConfig(pretty_name="custom")
 
     controller = PTXController(
         my_simulation_parameters=sim_params,

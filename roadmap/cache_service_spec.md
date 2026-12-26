@@ -14,7 +14,7 @@ fails because of the cache service.
 ```
 component ──▶ CacheClient.get_or_compute(key, compute_fn)
                  │
-                 ├─ 1. local file cache (inputs/cache, atomic writes)      hit ▶ return
+                 ├─ 1. local file cache (.hisim-cache, atomic writes)      hit ▶ return
                  ├─ 2. remote GET /cache/{key}                             hit ▶ store locally, return
                  ├─ 3. compute_fn()  ── local atomic write ── best-effort PUT /cache/{key}
                  ▼
@@ -162,7 +162,9 @@ enums by value) is the `dto_json` key material above. Rules:
 
 `utils.get_cache_file` keeps its current hashing (config JSON + sim-parameter key) as the
 legacy path for not-yet-migrated components; each producer extraction moves its component to
-the DTO scheme.
+the DTO scheme. *(Amended 2026-12-17, bead `hisim-caching-hi1.11`: once all callers migrated
+to `CacheClient.lookup_producer` or `utils.get_cache_entry`, `utils.get_cache_file` and
+`utils.build_cache_key_string` were retired and `portalocker` was dropped.)*
 - **Residual staleness risk** — a dynamic import that escapes the AST closure (banned by the
   producer lint) or nondeterminism not routed through a DTO field — is backstopped twice: the
   golden tests on main catch changed results, and the server's 409 rule (§2.1) flags any key
@@ -178,7 +180,9 @@ A new package at the same layer as `hisim/config/`: imported by components and b
 imports nothing from components or the simulator. All cache behavior — local paths, atomic
 writes, key construction, remote tiers, dataset retrieval, configuration — lives here.
 `utils.get_cache_file` becomes a thin delegating wrapper (kept for backward compatibility,
-same signature, same `(exists, path)` return).
+same signature, same `(exists, path)` return) *(retired 2026-12-17 under bead
+`hisim-caching-hi1.11`; its successor `utils.get_cache_entry` was deleted on 2026-12-22 with its last caller, the LPG
+connector's own cache)*.
 
 ```
 hisim/caching/
@@ -288,6 +292,10 @@ for the process lifetime. `internal`/`external` skip probing and pin one endpoin
 variables.
 
 ## 6. Curated-dataset retrieval (`datasets.py`)
+
+*Superseded for the LPG on 2026-12-22 (`roadmap/preparation_phase_spec.md`, D5, D7, D24):* LPG profiles come from the
+backend's pylpg service or the local LPG, so `get_pregenerated_lpg_profile` and the LPG part of the prewarm command are
+not built, here and in phase 3 of §10. The weather part stands.
 
 Typed retrieval functions, one per dataset kind, used by the weather component and the LPG
 connector instead of hard-coded repo paths:
@@ -402,7 +410,7 @@ version coupling.
    + LPG connector switched to retrieval functions; then shrink the in-repo weather data.
 4. **CI integration** — OIDC validation on the server, `id-token: write` + token fetch in the
    golden workflows, main-branch-only write policy. (Independently useful regardless of phases
-   2–3: `actions/cache` on `inputs/cache` remains worthwhile for PR-branch runs, which are
+   2–3: `actions/cache` on `.hisim-cache` remains worthwhile for PR-branch runs, which are
    read-only against the service.)
 
 Each phase is independently shippable and independently reversible (`HISIM_CACHE_NETWORK=off`

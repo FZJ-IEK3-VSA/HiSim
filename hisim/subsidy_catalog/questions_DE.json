@@ -174,6 +174,7 @@
       "answer_kind": "CHOICE",
       "options": [
         "NATURAL_GAS",
+        "LPG",
         "HEATING_OIL",
         "PELLETS",
         "WOOD_CHIPS",
@@ -187,6 +188,7 @@
       "option_labels": {
         "de": {
           "NATURAL_GAS": "Erdgas",
+          "LPG": "Flüssiggas",
           "HEATING_OIL": "Heizoel",
           "PELLETS": "Pellets",
           "WOOD_CHIPS": "Hackschnitzel",
@@ -195,6 +197,7 @@
         },
         "en": {
           "NATURAL_GAS": "Natural gas",
+          "LPG": "Liquefied petroleum gas (LPG)",
           "HEATING_OIL": "Heating oil",
           "PELLETS": "Pellets",
           "WOOD_CHIPS": "Wood chips",

@@ -57,14 +57,14 @@ added attribute), never a changed number.
 """
 
 import dataclasses
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 import pandas
 import pytest
 
 from hisim import utils
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingModelParameters
+from hisim.config import ComponentID
 from tests import building_golden_support as golden_support
 
 
@@ -81,7 +81,7 @@ class TabulaHousingCatalogue:
     #: Column of the housing CSV holding the TABULA building variant codes.
     BUILDING_CODE_COLUMN: str = "Code_BuildingVariant"
     #: CSV dialect of the housing file, mirroring the production read in ``building.py``.
-    CSV_READ_OPTIONS: Dict[str, Any] = {
+    CSV_READ_OPTIONS: ClassVar[Dict[str, Any]] = {
         "decimal": ",",
         "sep": ";",
         "encoding": "cp1252",
@@ -140,7 +140,7 @@ class CharacterizationConfigs:
         "DE.DistrictMZLerch.G.EFH.SyAv.001.011",
     )
     #: Config field overrides per variant name, applied on top of the minimal config.
-    OVERRIDE_VARIANTS: Dict[str, Dict[str, Any]] = {
+    OVERRIDE_VARIANTS: ClassVar[Dict[str, Dict[str, Any]]] = {
         "explicit_envelope_u_values_and_areas": {
             "floor_u_value_in_watt_per_m2_per_kelvin": 0.25,
             "floor_area_in_m2": 100.0,
@@ -210,11 +210,6 @@ class CharacterizationConfigs:
             door_u_value_in_watt_per_m2_per_kelvin=None,
             door_area_in_m2=None,
             enable_opening_windows=False,
-            device_co2_footprint_in_kg=None,
-            investment_costs_in_euro=None,
-            lifetime_in_years=None,
-            maintenance_costs_in_euro_per_year=None,
-            subsidy_as_percentage_of_investment_costs=None,
         )
 
     @classmethod
@@ -390,7 +385,7 @@ class BuildingModelParametersCharacterization:
         attribute_names = golden_payload[cls.ATTRIBUTE_NAMES_SECTION]
         return {
             attribute_name: value
-            for attribute_name, value in zip(attribute_names, row)
+            for attribute_name, value in zip(attribute_names, row, strict=True)
             if value != cls.absent_sentinel()
         }
 

@@ -8,11 +8,19 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
-  gate decides: on every pull request against `main`, `golden-check.yml` runs the one-week pairs and
-  `golden-year.yml` the full-year pairs, both at once and beside the rest of CI. Each runs at two step lengths,
-  60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`, `full_year_900s`), because the
-  part-load rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. A stacked pull request gets
-  neither until it is retargeted to `main`; dispatching both workflows on its branch checks it earlier.
+  gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
+  labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
+  pairs of three weeks: January (heating), July (cooling, solar heat) and October (the heating season switching
+  off and on), and `golden-year-in-pants.yml` the full-year pairs, both at once and beside the rest of CI. January,
+  October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
+  rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
+  pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  when their turn comes. A fork pull
+  request never runs `golden-year-in-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
+  only re-check those committed values on a fork rather than live code; that accepted coverage loss
+  (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live week tier of `golden-check.yml`, while branches
+  with push access and nightly `main` run the live full-year tier. `golden-year-in-pants.yml` takes a run the pull request
+  cannot have changed from the shared Pants cache; `golden-year.yml` computes every full year anew, nightly on `main`.
 - **A changed output that no golden KPI shows is still a result change** when the change intends it, for example
   a new output column or a component's time series that changed shape. Say so in the PR description as well.
 
@@ -33,21 +41,22 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
    | gas + solar, 60 s | 358.7 -> 400.6 | 2761.5 -> 2719.9 | 426 -> 673 |
 
 3. **The goldens are blessed only in CI.** Dispatch `.github/workflows/golden-update.yml` on the pull request's
-   branch, with a reason that names the PR ("#942: the solar controller stops the pump at its own 80 °C
-   maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch. Review
-   its per-KPI diff against the deltas the PR description announced, then merge it into the branch, so the
-   result change and its goldens reach `main` together. Why: a golden written on another machine differs in the
-   last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
+   branch — pick that branch under *Use workflow from* in the Run workflow dialog; the reason text does not
+   choose the branch — with a reason that names the PR ("#942: the solar controller stops the pump at its own
+   80 °C maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch,
+   naming the branch it ran on. Review its per-KPI diff against the deltas the PR description announced, then
+   merge it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
+   on another machine differs in the last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
    - Never commit a golden written by a local run. `scripts/golden_update.py` may run locally to inspect what a
      bless would write, with `--golden-dir` pointing at a scratch directory: by default it writes into the
      committed `golden_references/`. Nothing it writes is committed.
-   - `force_rewrite` is only for retiring a KPI, clearing accumulated noise or repairing an unreadable golden.
-     A normal bless is sticky: it rewrites only the KPIs that moved beyond the tolerance.
+   - Leave `force_rewrite` **unticked** for a normal bless: only KPIs beyond the gate's tolerance are rewritten.
+     Tick it only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
+     value (float noise in every golden) and drops KPIs the runs no longer produce.
    - A pull request stacked on a re-blessed parent is blessed again on its own branch when its own change moves
      results.
-4. **A changed setup or configuration is re-recorded.** When a Python setup or a component's configuration
-   changes, run `python scripts/record_all_setups.py` and commit the re-recorded twins under `energy_systems/`;
-   `energy-system-freshness.yml` fails a pull request against `main` whose twins are stale.
+4. **A changed configuration is changed in the houses too.** When a field of a component is renamed or removed, edit the
+   files under `energy_systems/` that state it; a file with an unknown field is refused.
 5. **The other side is told** when the change moves what RenoVisor shows (§5).
 
 ## 3. The tolerance policy
@@ -67,23 +76,24 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 ## 4. Public interfaces
 
-These names are read outside the code that defines them: by RenoVisor, the recorded twins and
+These names are read outside the code that defines them: by RenoVisor, the energy-system files and
 assemblies, and the golden references. Renaming one is a result change in the sense of §2, with the extra
 steps of §5.
 
 | Interface | Defined in | Read by |
 |---|---|---|
-| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, the webtool JSON |
-| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine, the webtool |
+| Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, `component_connections.json` |
+| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine |
 | Configuration field names and preset names | the `ConfigBase` dataclasses and their `@preset` class methods | every `*.energy_system.yaml` and assembly file, the RenoVisor translator (`hisim/renovisor/translate.py`), `hisim energy-system describe` |
 | Component class paths | `MAIN_CLASS` and the module path of the class | the `class:` key of every energy-system file and assembly |
-| The energy-system file format | `schema_version` 3 (flat) and 4 (with assemblies), `hisim/energy_system/loader.py`; the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |
+| The energy-system file format | `schema_version` 6, with or without assemblies (`EnergySystemFile.SCHEMA_VERSION` in `hisim/energy_system/model.py`); the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |
 | RenoVisor's payloads | `result.json`, `mapping_report.json`, `problems.json`, `translator_error.json`, the capability document and the exit codes of `python -m hisim.renovisor` (`hisim/renovisor/how_to_use.md`) | the RenoVisor backend and frontend |
 
 Rules:
 
 - **A public name is referenced through its class constant**, never repeated as a string literal (AGENTS.md,
-  "Guidelines for coding"), so a rename inside HiSim's Python code is one edit. The files that spell the name --
+  "Guidelines for coding"), so a rename inside HiSim's Python code is one edit; only default connections name their
+  partner by string, and `tests/test_default_connection_names.py` fails when such a name no longer exists. The files that spell the name --
   energy-system files, assemblies, goldens -- are renamed as §5 says.
 - **A new public name follows the naming rules from the start**: units in the name (AGENTS.md), `space_heating`
   not `sh` (`coding_style.md` §5). Existing names that break a rule are renamed only in a planned migration, not
@@ -95,7 +105,7 @@ Rules:
 - **The committed schemas follow the code.** A change to the format regenerates
   `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` with `hisim energy-system schema`;
   `tests/test_energy_system_schema.py` and `tests/assemblies/test_assembly_format.py` fail otherwise. A change under which existing
-  files can no longer be read is a new `schema_version`, as the assemblies were (version 4).
+  files can no longer be read raises `EnergySystemFile.SCHEMA_VERSION`, the one number of all energy-system and assembly files.
 
 ## 5. Renaming a public name
 
@@ -103,7 +113,7 @@ A rename is one pull request that does all of the following:
 
 1. Renames the name at its definition and in every reader inside HiSim: the class constants, the energy-system
    files and assemblies, RenoVisor's bindings (`hisim/renovisor/kpis.py`, the translator), tests.
-2. Re-records the twins (`scripts/record_all_setups.py`) and re-blesses the goldens (§2, step 3). A renamed KPI
+2. Re-blesses the goldens (§2, step 3). A renamed KPI
    shows in the gate as one KPI missing and one new; the PR description lists the pairs.
 3. Tells the RenoVisor side when they read the name, directly or through a payload: an issue in renovisorissues
    (https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues) labelled `from:hisim`, `heads-up` and

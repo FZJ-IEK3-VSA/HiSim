@@ -1,21 +1,19 @@
 """Contains all the chart classes."""
 
 import datetime
-from dataclasses import dataclass
 import gc
 import math
+from dataclasses import dataclass
 from typing import Callable, ClassVar, List, Tuple
+
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib import dates as mdates
 import numpy as np
 import pandas as pd
+from matplotlib import dates as mdates
 
-from hisim import log
-from hisim import loadtypes as lt
+from hisim import loadtypes as lt, log, utils
 from hisim.postprocessing.chartbase import AxisUnit, Chart, ChartFontsAndSize
-from hisim import utils
-from hisim.postprocessing.report_image_entries import ReportImageEntry
 from hisim.simulationparameters import FigureFormat
 
 mpl.rcParams["agg.path.chunksize"] = 10000
@@ -39,7 +37,7 @@ class CarpetXAxis:
     title: str
 
 
-class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class Carpet(Chart, ChartFontsAndSize):
     """Class for carpet plots."""
 
     def __init__(
@@ -117,14 +115,14 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
             ]
             return CarpetXAxis(
                 boundaries=[float(boundary) for boundary in boundaries],
-                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:])],
+                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:], strict=False)],
                 labels=names,
                 title="Month of the year",
             )
         step_in_days = max(1, math.ceil(number_of_days / cls.MAXIMUM_DAY_TICKS))
         columns = range(0, number_of_days, step_in_days)
         return CarpetXAxis(
-            boundaries=[float(column) for column in range(0, number_of_days + 1)],
+            boundaries=[float(column) for column in range(number_of_days + 1)],
             label_positions=[column + 0.5 for column in columns],
             labels=[cls.date_of_day(window_start, column).strftime("%d %b") for column in columns],
             title="Day",
@@ -154,7 +152,7 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         Returns:
             The tick positions, bottom to top, and their labels.
         """
-        eighths = range(0, 9)
+        eighths = range(9)
         return (
             [timesteps_per_day * eighth / 8 for eighth in eighths],
             [f"{24 - 3 * eighth:02d}:00" for eighth in eighths],
@@ -162,7 +160,7 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
 
     def plot(
         self, xdims: int, data_in_self_units: pd.Series, window_start: datetime.datetime
-    ) -> ReportImageEntry | None:
+    ) -> str | None:
         """Make a carpet plot: one column per day of the run, one row per timestep of the day.
 
         Each column starts at midnight, which the window contract of the simulation parameters
@@ -177,8 +175,8 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
             window_start: The first moment of the run, which names the days on the x axis.
 
         Returns:
-            ReportImageEntry or None -- None when the data cannot be reshaped
-            into entire days.
+            File path of the written image, or ``None`` when the data cannot be
+            reshaped into entire days.
         """
         log.trace("starting carpet plots")
         self.ensure_output_dir()
@@ -234,18 +232,10 @@ class Carpet(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         log.trace("finished carpet plot: " + self.filepath)
         plt.savefig(self.filepath2)
         plt.close()
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2
 
 
-class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class Line(Chart, ChartFontsAndSize):
     """Makes a line chart."""
 
     # @utils.measure_memory_leak
@@ -275,7 +265,7 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         )
 
     @utils.measure_memory_leak
-    def plot(self, data_in_self_units: pd.Series) -> ReportImageEntry:
+    def plot(self, data_in_self_units: pd.Series) -> str:
         """Make a line plot.
 
         Args:
@@ -284,6 +274,9 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
                 °C, kg/s). The unit is dynamic and may be rescaled during
                 plotting. The series index is a ``DatetimeIndex`` used as the
                 time axis.
+
+        Returns:
+            The path of the figure's file.
         """
 
         mpl.use("Agg")
@@ -324,18 +317,10 @@ class Line(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         # hundreds-to-thousands of plots produced in a parametric study.
         del time_index
         gc.collect(2)
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2
 
 
-class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
+class BarChart(Chart, ChartFontsAndSize):
     """Makes the monthly bar chart of one output: twelve bars, January to December.
 
     The y axis names the quantity and how a bar was formed from the month's time steps, by the
@@ -387,7 +372,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
             component_name: The component the output belongs to.
             units: The output's unit.
             directory_path: The result directory.
-            output_description: The output's description, for the report.
+            output_description: The output's description.
             figure_format: The image format.
             path_checker: Validates path lengths; the result path provider's check by default.
             aggregation: How the monthly values were formed (the output's declared aggregation);
@@ -426,7 +411,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
         quantity = AxisUnit.QUANTITIES.get(self.declared_units, "Value")
         return f"{quantity}, {self.AGGREGATION_LABELS[self.aggregation]} [{shown_units}]"
 
-    def plot(self, data_in_self_units: pd.Series) -> ReportImageEntry:
+    def plot(self, data_in_self_units: pd.Series) -> str:
         """Plot the bar chart.
 
         Args:
@@ -435,7 +420,7 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
                 rescaled with an SI prefix while plotting.
 
         Returns:
-            The report entry of the written image.
+            The file path of the written image.
         """
         self.ensure_output_dir()
 
@@ -471,12 +456,4 @@ class BarChart(Chart, ChartFontsAndSize):  # noqa: too-few-public-methods
 
         plt.savefig(self.filepath2)
         plt.close()
-        return ReportImageEntry(
-            category=None,
-            output_description=self.output_description,
-            component_output_folder_path=self.component_output_folder_path,
-            file_path=self.filepath2,
-            unit=self.units,
-            component_name=self.component_name,
-            output_type=self.output_type,
-        )
+        return self.filepath2

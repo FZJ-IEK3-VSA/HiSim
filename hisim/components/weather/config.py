@@ -1,10 +1,10 @@
 """The weather configuration: which station, which data set, which reader.
 
-Holds :class:`WeatherConfig`, the catalogue of stations :class:`LocationEnum` names, the sizing
-fact ``weather_identity`` that every component whose result depends on the weather copies into its
-own configuration, and the sizing fact ``heating_reference_temperature_in_celsius``, the outside
+Holds :class:`WeatherConfig`, the catalogue of stations :class:`LocationEnum` names, and the sizing
+fact ``heating_reference_temperature_in_celsius``, the outside
 design condition the place is heated for, which the building and the two generator-side readers
-size from. :class:`WeatherDataSourceEnum`, which names the reader, lives in
+size from. It declares the weather's preparation step, whose functions are in
+:mod:`hisim.components.weather.preparation`. :class:`WeatherDataSourceEnum`, which names the reader, lives in
 :mod:`hisim.components.weather.calculation` and is imported from there; the package ``__init__``
 explains why.
 """
@@ -12,14 +12,16 @@ explains why.
 import os
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import PurePath
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import utils
+from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSourceFiles
-from hisim.config import ConfigBase, ComponentID, FactContribution, constructor, preset
+from hisim.components.weather.preparation import WeatherSeriesStep
+from hisim.config import ComponentID, ConfigBase, FactContribution, constructor, preset
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 class LocationEnum(Enum):
@@ -272,10 +274,10 @@ class LocationEnum(Enum):
     )
     IE = (
         "Dublin",
-        "NSRDB_15min",
-        "Dublin",
-        "165308_53.37_-6.26_2019.csv",
-        WeatherDataSourceEnum.NSRDB_15MIN,
+        "open_meteo",
+        "ireland",
+        "dublin_53.37_-6.26_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
     )
     SI = (
         "Ljubljana",
@@ -328,10 +330,10 @@ class LocationEnum(Enum):
     )
     NL = (
         "Amsterdam",
-        "NSRDB_15min",
-        "Amsterdam",
-        "469536_52.37_4.90_2019.csv",
-        WeatherDataSourceEnum.NSRDB_15MIN,
+        "open_meteo",
+        "netherlands",
+        "amsterdam_52.37_4.9_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
     )
     BG = (
         "Sofia",
@@ -348,6 +350,86 @@ class LocationEnum(Enum):
         "Denver_Intl_AP",
         "725650TYCST.epw",
         WeatherDataSourceEnum.EPW,
+    )
+    #: The eleven Spanish provinces from Bilbao to Barcelona, one station each, named by the ISO 3166-2 code with an
+    #: underscore (``ES-BI`` is ``ES_BI``). Open-Meteo's hourly weather of 2019, CC BY 4.0; origin and checks are in
+    #: ``inputs/weather/open_meteo/README.md``.
+    ES_BI = (
+        "Bilbao airport",
+        "open_meteo",
+        "spain",
+        "bilbao-airport_43.298_-2.906_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_SS = (
+        "San Sebastian airport",
+        "open_meteo",
+        "spain",
+        "san-sebastian-airport_43.357_-1.792_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_VI = (
+        "Vitoria airport",
+        "open_meteo",
+        "spain",
+        "vitoria-airport_42.883_-2.724_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_NA = (
+        "Pamplona airport",
+        "open_meteo",
+        "spain",
+        "pamplona-airport_42.77_-1.646_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_LO = (
+        "Logrono airport",
+        "open_meteo",
+        "spain",
+        "logrono-airport_42.452_-2.331_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_HU = (
+        "Huesca airfield",
+        "open_meteo",
+        "spain",
+        "huesca-airfield_42.084_-0.325_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_Z = (
+        "Zaragoza airport",
+        "open_meteo",
+        "spain",
+        "zaragoza-airport_41.661_-1.004_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_L = (
+        "Lleida",
+        "open_meteo",
+        "spain",
+        "lleida_41.626_0.598_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_T = (
+        "Reus airport",
+        "open_meteo",
+        "spain",
+        "reus-airport_41.15_1.179_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_GI = (
+        "Girona airport",
+        "open_meteo",
+        "spain",
+        "girona-airport_41.912_2.763_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_B = (
+        "Barcelona airport",
+        "open_meteo",
+        "spain",
+        "barcelona-airport_41.293_2.07_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
     )
 
 
@@ -375,50 +457,6 @@ class WeatherConfig(ConfigBase):
     #: series to the next -- so it is stated and never computed: no table lookup, no law, and
     #: no default, which is why a weather nobody gave a design temperature cannot be built.
     heating_reference_temperature_in_celsius: float
-    #: Whether the component publishes its 24 h forecast for predictive controllers to read.
-    predictive_control: bool = False
-
-    def identity(self) -> str:
-        """Return a short string that says which weather this configuration reads: station, data set, file.
-
-        Example: ``"Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center"``.
-        Components whose cached results depend on the weather (PV, building) store this string in their
-        own configuration, sized from the weather through the sizing engine, so that their cache keys
-        include which weather they were computed with.
-
-        It is a readable string rather than a hash because it is written into every recorded energy-system
-        file. For a file under the repository's inputs directory the path relative to that directory is
-        kept -- the machine-specific prefix says nothing about the data, but the directories below the
-        inputs root are where the dataset families live (two of the shipped families could hold files of
-        the same name), so dropping them would let two different datasets share one identity. A file
-        outside the inputs directory contributes only its basename.
-
-        Returns:
-            str: ``<location>/<data source>/<inputs-relative path or basename>``.
-        """
-        inputs_directory = os.path.abspath(utils.get_input_directory())
-        source = os.path.abspath(str(self.source_path))
-        if self._is_under(inputs_directory, source):
-            relative = os.path.relpath(source, inputs_directory)
-        else:
-            relative = os.path.basename(source)
-        return f"{self.location}/{self.data_source.value}/{PurePath(relative).as_posix()}"
-
-    @staticmethod
-    def identity_facts(config: "WeatherConfig", ctx: Any) -> Dict[str, Any]:
-        """Provide :meth:`identity` as the sizing fact ``weather_identity``.
-
-        Registered in :attr:`SIZING_CONTRIBUTIONS`; the sizing engine calls it with the resolved config.
-
-        Args:
-            config: this weather configuration.
-            ctx: the sizing context; unused.
-
-        Returns:
-            Dict[str, Any]: ``{"weather_identity": config.identity()}``.
-        """
-        del ctx
-        return {"weather_identity": config.identity()}
 
     @staticmethod
     def design_temperature_facts(config: "WeatherConfig", ctx: Any) -> Dict[str, Any]:
@@ -428,11 +466,7 @@ class WeatherConfig(ConfigBase):
         config and hands the number on to the building, the heat-distribution controller and the
         heat pump, each of which reads it as a sized field.
 
-        The value is the field's own, verbatim. It is a separate contribution from
-        :meth:`identity_facts` rather than a second fact of that one because the two answer
-        different questions -- which weather data a result was computed with, and what design
-        condition the place is heated for -- and a compute function named after identity that also
-        returned a temperature would be misnamed.
+        The value is the field's own, verbatim.
 
         Args:
             config: this weather configuration.
@@ -447,32 +481,23 @@ class WeatherConfig(ConfigBase):
             "heating_reference_temperature_in_celsius": config.heating_reference_temperature_in_celsius
         }
 
-    #: Every scenario has exactly one weather, so the bare facts ``weather_identity`` and
-    #: ``heating_reference_temperature_in_celsius`` bind to these contributions without any
-    #: consumer naming a source.
+    #: Every scenario has exactly one weather, so the bare fact ``heating_reference_temperature_in_celsius`` binds
+    #: to this contribution without any consumer naming a source.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("weather_identity",), compute=identity_facts),
         FactContribution(
             facts=("heating_reference_temperature_in_celsius",), compute=design_temperature_facts
         ),
     )
 
-    @staticmethod
-    def _is_under(directory: str, path: str) -> bool:
-        """Whether ``path`` lies inside ``directory``, both absolute.
-
-        Args:
-            directory: the absolute directory.
-            path: the absolute path to test.
-
-        Returns:
-            bool: True if ``path`` is ``directory`` or below it. False when the two are on different
-            drives, where ``os.path.commonpath`` raises instead of answering.
-        """
-        try:
-            return os.path.commonpath([directory, path]) == directory
-        except ValueError:
-            return False
+    #: The weather's one preparation step: the series of the source's whole year, keyed by the producer's code and inputs and filed in the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.WEATHER_SERIES,
+            requests_of=WeatherSeriesStep.requests_of,
+            produce_missing=WeatherSeriesStep.produce_missing,
+            key_module=calculation,
+        ),
+    )
 
     @preset(note="the repository's reference climate")
     @classmethod
@@ -559,15 +584,14 @@ class WeatherConfig(ConfigBase):
         What is *stored* is not always what was named, because the readers disagree about it.
         ``DWD_TRY`` and ``NSRDB`` open ``<source_path>.dat`` themselves — and a ``DWD_TRY`` station
         may have a ``.csv`` beside the ``.dat`` — so for those two the stored path is the stem and a
-        trailing ``.dat`` or ``.csv`` comes off. The four sub-hourly readers (``NSRDB_15MIN``,
-        ``DWD_10MIN``, ``DWD_15MIN``, ``ERA5``) open the stored path as it stands and need the
+        trailing ``.dat`` or ``.csv`` comes off. The readers of the other files (``NSRDB_15MIN``,
+        ``DWD_10MIN``, ``DWD_15MIN``, ``ERA5``, ``OPEN_METEO``) open the stored path as it stands and need the
         extension kept. Which source does which is written down once, in
         :attr:`hisim.components.weather.calculation.WeatherSourceFiles.SUFFIXES`, and read from there
         rather than restated here.
 
         The ``location`` of the result is the file's own stem. It is a label — it names the region a
-        run is reported under and it goes into :meth:`identity`, hence into the cache keys of every
-        component sized from the weather — and for a file outside the catalogue the only honest label
+        run is reported under — and for a file outside the catalogue the only honest label
         the call carries is the file's name.
 
         Args:

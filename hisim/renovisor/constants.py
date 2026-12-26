@@ -63,7 +63,9 @@ class Placement(str, Enum):
 
 
 class LayerDefaults:
-    """How thick an insulation layer is when the request states no thickness.
+    """How thick an insulation layer usually is, which a request without a thickness gets unless its grant needs more or its boards end sooner.
+
+    Both exceptions are :class:`hisim.renovisor.grant_thickness.GrantThickness`'s.
 
     ``thickness_in_mm`` is an ``advanced`` option (``experts`` until contract ``a2dc2f4``) of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
@@ -100,10 +102,10 @@ class LayerDefaults:
 
     #: The measures whose default the specification proposes and the owner has still to review, with
     #: the words their ``defaulted`` line adds after the value (calculation-request.md §7.7).
-    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = {
-        measure_id: "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner"
-        for measure_id in ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
-    }
+    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = dict.fromkeys(
+        ("internal_thermal_plaster_insulation", "room_in_roof_insulation"),
+        "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner",
+    )
 
     # Source: translator-implementation-spec.md §4, "option defaults: air_barrier true". The
     # option has no HiSim target either way, so the default only decides what the report says.
@@ -227,7 +229,7 @@ class RoofDefaults:
 
 
 class DesignTemperatures:
-    """The outside design temperature a heating system is sized for, per country.
+    """The outside design temperature a heating system is sized for, per country with one weather station.
 
     HiSim's weather owns this fact (``WeatherConfig.heating_reference_temperature_in_celsius``,
     a required constructor argument since HiSim #771) and hands it to the building and the
@@ -246,7 +248,9 @@ class DesignTemperatures:
     #:   (I.S. EN 12831 national annex / SEAI heat pump sizing guidance). TO BE REVIEWED
     #: * ``NL``: -10.0 -- the Dutch design temperature (NEN 5060 / ISSO 51). TO BE REVIEWED
     #:
-    #: ES has no entry: it has no TABULA typology and is refused before the weather is built.
+    #: ES has no entry: its design temperatures are one per region
+    #: (:attr:`hisim.renovisor.weather_regions.WeatherRegions.BY_COUNTRY`), and Spain is refused until its summers are
+    #: simulated (``SemanticChecks.NOT_SERVED_YET``).
     BY_COUNTRY: ClassVar[Dict[str, float]] = {"IE": -3.0, "NL": -10.0}
 
 
@@ -262,8 +266,10 @@ class BatteryLaw:
     """How a battery's two pinned numbers follow from the one the request states."""
 
     # Source: hisim/components/advanced_battery_bslib.py — the class's own C-rate of 0.5 means
-    # an inverter of 500 W per kilowatt hour of capacity. Pinning both keeps them consistent
-    # when the request pins the capacity; it is a HiSim law, not an estimate. It is also the rule
+    # an inverter of 500 W per kilowatt hour of capacity (the inverter law follows the rounded
+    # capacity, owner decision 2026-12-19). Pinning both keeps them consistent when the request
+    # pins the capacity; it is a HiSim law, not an estimate. The translator leaves the class's
+    # consumption-and-PV capacity law untouched by always writing both numbers. It is also the rule
     # measures.yaml states for the battery_system measure at contract 882a8c1: "power from the
     # capacity at the usual 0.5 C, which is the same rule HiSim applies when power is left unset".
     INVERTER_WATT_PER_KILOWATT_HOUR: ClassVar[float] = 500.0
@@ -300,9 +306,9 @@ class OccupancyMode(str, Enum):
 
         The energy-system file carries enum member names, so the translator writes the name
         rather than the member: ``USE_PREDEFINED_PROFILE`` reads a shipped profile from disk and
-        ``USE_LOCAL_LPG`` computes one with the binary in the image.
+        ``USE_COMPUTED_PROFILE`` computes one with the binary in the image.
         """
-        return "USE_PREDEFINED_PROFILE" if self is OccupancyMode.PREDEFINED_CHR01 else "USE_LOCAL_LPG"
+        return "USE_PREDEFINED_PROFILE" if self is OccupancyMode.PREDEFINED_CHR01 else "USE_COMPUTED_PROFILE"
 
 
 class PredefinedHousehold:
@@ -313,7 +319,7 @@ class PredefinedHousehold:
     silently into an empty reference and only ``Name``/``Guid.StrVal`` round-trips.
     """
 
-    # Source: utspclient.helpers.lpgdata.Households.CHR01_Couple_both_at_Work — the only
+    # Source: pylpg.lpgdata.Households.CHR01_Couple_both_at_Work — the only
     # household HiSim ships a precomputed profile for (hisim/utils.py).
     NAME: ClassVar[str] = "CHR01 Couple both at Work"
     GUID: ClassVar[str] = "516a33ab-79e1-4221-853b-967fc11cc85a"
@@ -413,7 +419,7 @@ class GradeScale(Generic[Grade]):
             )
         if self.limits[0] < 0.0:
             raise ValueError(f"the limits of a grade scale are never negative; got {self.limits}")
-        if any(lower >= upper for lower, upper in zip(self.limits, self.limits[1:])):
+        if any(lower >= upper for lower, upper in zip(self.limits, self.limits[1:], strict=False)):
             raise ValueError(f"the limits of a grade scale must be strictly ascending; got {self.limits}")
 
     def grade(self, degree_hours: float) -> Grade:
@@ -431,14 +437,14 @@ class GradeScale(Generic[Grade]):
         """
         if not math.isfinite(degree_hours) or degree_hours < 0.0:
             raise ValueError(f"degree-hours to grade must be finite and never negative; got {degree_hours!r}")
-        for limit, grade in zip(self.limits, self.grades):
+        for limit, grade in zip(self.limits, self.grades, strict=True):
             if degree_hours <= limit:
                 return grade
         return self.worst
 
     def describe(self) -> str:
         """Return the scale as one phrase, e.g. ``5 <= 50, 4 <= 100, 3 <= 250, 2 <= 500, else 1``."""
-        bands = ", ".join(f"{grade} <= {limit:g}" for limit, grade in zip(self.limits, self.grades))
+        bands = ", ".join(f"{grade} <= {limit:g}" for limit, grade in zip(self.limits, self.grades, strict=True))
         return f"{bands}, else {self.worst}"
 
 
@@ -456,8 +462,9 @@ class ComfortGrades:
       alone made 331 and 729 (decision of 2026-09-23, after the controller fix hisim-q1rm).
     * ``comfort.cooling`` and ``summer_heat_protection`` grade the same quantity, the degree-hours
       above 26 °C (DIN 4108-2, summer climate region B), on the same scale: :attr:`SUMMER` *is*
-      :attr:`SUMMER_HEAT_PROTECTION`, so the two grades agree by construction. No RenoVisor house
-      has active cooling, so this is summer overheating of the free-floating building. Its last
+      :attr:`SUMMER_HEAT_PROTECTION`, so the two grades agree by construction. In a house
+      without an air conditioner it is the overheating of the building alone, whose occupants open the windows; in one
+      with an air conditioner it is what the unit and, in the heating season, the open windows leave over. Its last
       limit is 1200 K·h/a, DIN 4108-2's requirement for homes: 1 means "would fail it".
 
     A value on a limit takes the better grade. Every limit here is HiSim's proposal, chosen with

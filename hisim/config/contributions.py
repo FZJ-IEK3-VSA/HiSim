@@ -33,7 +33,7 @@ class FactContribution:
     feature is off, and a consumer reading such a null fact fails hard with a
     "provided as null by X" attribution. ``compute`` receives the (by then fully
     resolved) config and the context view, a :class:`~hisim.config.context.ContributionContext` that carries the
-    facts it reads and the repository of the run being sized, and must return exactly the declared keys.
+    facts it reads and the prepared series of the calculation being sized, and must return exactly the declared keys.
 
     Which consumer reads which provider is deliberately *not* declared here: every
     declaring instance is addressable as ``"<instance name>.<fact>"``, a bare fact binds
@@ -56,6 +56,11 @@ class FactContribution:
     compute: Callable[[Any, SizingContext], Mapping[str, Any]]
     reads: Tuple[str, ...] = ()
     on_demand: bool = False
+    #: The kinds of prepared results of its own configuration the contribution reads
+    #: (``hisim.preparation.step.PreparedKind`` members; typed ``Any`` because this layer imports nothing of the
+    #: preparation package). The engine refuses the contribution before computing it when the sizing was given no
+    #: prepared series holding them.
+    prepared: Tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         """Validates the declared fact names against the SizingContext registry.
@@ -75,16 +80,11 @@ class FactContribution:
 def declared_facts_of(config_class: type) -> Tuple[str, ...]:
     """Lists the sizing facts one config class declares it computes, in declaration order.
 
-    Three places need this answer and used to derive it three times: the engine's provider table
-    (``SizingFactEngine.register``), the machine-readable class description
-    (``hisim.config.introspection``) and the recorder's per-system provider lookup
-    (``hisim.energy_system.recording.configs.FactProviders``). One of them collected the names in a
-    list and the others in a set, so a class declaring the same fact in two contributions counted
-    twice in one and once in the others. Deriving it once removes that disagreement.
+    The engine's provider table (``SizingFactEngine.register``) and the machine-readable class description
+    (``hisim.config.introspection``) both read it here, so they count a fact named twice the same way.
 
     Duplicates are collapsed — two contributions may legitimately name the same fact — and the
-    declaration order is kept, because that order is what an author reads in the source and what a
-    recorded file has to reproduce byte for byte on every machine.
+    declaration order is kept, because that order is what an author reads in the source.
 
     Example: a class declaring ``FactContribution(facts=("roof_area_in_m2", "number_of_apartments"))``
     and ``FactContribution(facts=("roof_area_in_m2",))`` yields

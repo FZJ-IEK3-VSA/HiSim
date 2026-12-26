@@ -40,7 +40,7 @@ Consequence: `BuildingConfig.description: Optional[BuildingDescription]`, writte
 
 **D3 — No partial overrides of the new quantities on a TABULA building in YAML** (owner, 2026-11-26). Every such override
 would be one more "configured or row" branch. Consequence: in Python,
-`dataclasses.replace(BuildingDescription.from_tabula(config), ...)` is the way; a key of the description written flat
+`dataclasses.replace(TabulaBuildingDerivation(config).description, ...)` is the way; a key of the description written flat
 beside `building_code` is an unknown key and refused (R4).
 
 **D4 — `building_heat_capacity_class` becomes `Optional`: mandatory and one of its five names with a code, refused with
@@ -97,9 +97,12 @@ goldens; a discrete flip is a visible failure to decide on.
 **D12 — The solar windows need not add up to the window element's area** (owner, 2026-12-02). In the catalogue the
 per-direction window areas differ from the reference window area for 630 of the 2974 codes (§7), the default
 single-family house among them; a rule that demands the sum would refuse them as TABULA buildings. Whether the
-catalogue's two areas should agree is examined apart from this spec. Consequence: no cross-field rule in §4.3;
+catalogue's two areas should agree is examined apart from this spec. Consequence: no rule in §4.3 ties the two;
 `window.area_in_m2` (transmission) and `solar_windows` (solar gains) are two independent statements for both
 specifications.
+
+*Amendment (Noah Pflugradt, 2026-12-26):* the two still need not add up, but an explicit description that clearly
+contradicts itself is refused at once (R9). The margins are wide enough for every TABULA row.
 
 **D13 — The new refusals apply to TABULA codes too** (owner, 2026-12-02). A TABULA code that R7 (D7) or the ranges of
 §4.2 refuse is refused like a written description, although it has numbers in the golden today. Such a code computed a
@@ -164,8 +167,8 @@ completion and no check inside the block; b3b.37 is no dependency of PR 2.
   building specified so is a TABULA building.
 - **Explicit building specification**: a `description` block, a building description written in full by hand. A building
   specified so is an explicit building.
-- **TABULA building derivation**: `BuildingDescription.from_tabula(config)`, which turns a TABULA building specification
-  into a building description.
+- **TABULA building derivation**: `TabulaBuildingDerivation(config)`, which turns a TABULA building specification
+  into a building description, its `description`.
 - **Model parameters**: what `BuildingModelParameters` computes from a building description, the same for both
   specifications: conductances, capacities, maximum demand.
 - **Realized record**: `realized.energy_system.yaml`, the file a run writes about what it built
@@ -189,7 +192,7 @@ TABULA building specification                      explicit building specificati
           │                                                      │
           ▼                                                      │
 TABULA building derivation                                       │
-BuildingDescription.from_tabula(config):                         │
+TabulaBuildingDerivation(config).description:                    │
 row lookup, scaling, U weighting, b rule,                        │
 door estimate, windows per direction, class table                │
           │                                                      │
@@ -201,8 +204,8 @@ door estimate, windows per direction, class table                │
 ```
 
 - The TABULA building derivation is today's pipeline (`get_building_from_tabula`, `get_building_area_parameters`,
-  `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), behind one
-  function that returns a `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
+  `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), in one
+  class whose `description` is the `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
   U-value fixes b" with the floor's 0.5, the door estimate for `A_Door_1 = 0`, the thermal-bridging surcharge 0 read as
   0.1, the window rescaling over the reference window area and the apartment count derived from the row, truncated by
   `int()` and at least one (D16), stay here and reach no explicit building.
@@ -259,7 +262,7 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `infiltration_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `conditioned_air_volume_in_m3` | m³ | > 0 |
 | `thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin` | J/K | > 0; C_m |
-| `effective_mass_area_in_m2` | m² | > 0; A_m |
+| `effective_mass_area_in_m2` | m² | > 0 and at most A_tot; A_m |
 | `total_internal_surface_area_in_m2` | m² | > 0; A_tot |
 | `number_of_apartments` | – | integer ≥ 1 (today the TABULA building derivation truncates with `int()`; a stated 1.5 would silently become 1, so a float is refused) |
 | `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` | W/(m²K) | ≥ 0; enters the maximum demand only, as today |
@@ -284,7 +287,16 @@ In `__post_init__` of each class, refusing with the field name and the value:
 - The ranges of §4.2. `azimuth_angle_in_degrees` is `null` exactly when the tilt is 0.
 - The same validation runs on what the TABULA building derivation returns for a TABULA row, so a row outside the ranges
   is refused like a written description; the sweep of PR 1 reports every such code (§7, D13).
-- No cross-field rule ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12).
+- No rule of the class ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12); the configuration of an explicit
+  building refuses a clear contradiction (R9).
+- Every number is stored as a `float`, so that a record says 1.0 also where the code or a caller gave the integer 1.
+- `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (owner, 2026-12-21). The model
+  sends the share A_m / A_tot of the internal and solar gains to the thermal mass and the share
+  1 − A_m / A_tot − (share lost through the windows) to the internal surfaces; with A_m above A_tot the second
+  is negative. A TABULA building always satisfies it: A_m is at most 3.5 · A_f and A_tot is 4.5 · A_f. The rule
+  catches two swapped or mistyped areas of an explicit building.
+- Reading a description from a dictionary checks the written values the same way before any class is built; an
+  `int` where a float belongs is read as that float.
 - Unknown keys are refused by `Undefined.RAISE`: the energy-system codec rebuilds a nested dataclass through
   `from_dict` (`hisim/energy_system/codec.py`, `ConfigValueCodec._rebuild_nested_dataclass`), and dataclasses_json
   drops unknown keys unless the class says otherwise. The general rule for every nested config block is bead
@@ -305,8 +317,10 @@ Exactly today's expressions in today's order of operations, for both specificati
   `"description"`, `adjustment_factor` the description's b and `adjustment_factor_from_tabula_row` false;
   `Building.__init__` reads the floor's factor for the cellar temperature, `__str__` reads the door lines;
 - the window geometries, one per entry of `solar_windows`;
-- maximum demand = (total transmission + H_ve) · (initial internal temperature − heating reference temperature),
-  unless `max_thermal_building_demand_in_watt` is configured;
+- maximum demand = (total transmission + H_ve) · (indoor design temperature − heating reference temperature),
+  unless `max_thermal_building_demand_in_watt` is configured; the design temperature is the fixed
+  `BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS` (22 °C, formerly the default initial temperature), not
+  the run's initial temperature;
 - refusal R7 unless 0 < H_tr,op < H_tr,ms, with both numbers in the message (D7).
 
 What only a TABULA building has stays set by the TABULA building derivation: `buildingdata_ref`, `windows_directions`,
@@ -387,7 +401,8 @@ Every rule names the field and the offending value and, where a closed set exist
   `known-config-field` (`hisim/setup_rules/bindings.py`, EF-17) refuses every key of a `config:` block that names no
   field, with or without a preset; it does not look inside a nested block, which is what R5 covers.
 - **R5** Inside `description`: a missing field, an unknown key, `null`, `"AUTO"`, a `bool` or a string where a number
-  belongs, a non-finite number, a value outside its range, a float for the apartments, an azimuth on a horizontal
+  belongs, a non-finite number, a value outside its range, a float for the apartments, an effective mass area
+  above the total internal surface area, an azimuth on a horizontal
   window or none on a tilted one.
 - **R6** `technical_room_location` left `AUTO` on an explicit building: the law refuses, naming `heated_zone` and
   `unheated_space`; it never falls back.
@@ -395,6 +410,13 @@ Every rule names the field and the offending value and, where a closed set exist
 - **R8** RenoVisor's `layers.py` already refuses to rebuild a building from a configuration without a `building_code`
   (`SimulatedEnvelope.information`); unchanged, and the translator's configuration always names one. The realized record
   names none (D15), so its reader takes the areas from the description (§4.8).
+- **R9** an explicit description that contradicts itself (`BuildingDescription.refuse_contradictions`, called in
+  `__post_init__` of the configuration): the window element has an area and `solar_windows` is empty; the solar windows
+  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the air
+  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2853 TABULA rows a building
+  can be derived from pass, since a record states them as descriptions: their solar windows reach 2.0 times the window
+  element (108 Swedish rows), their rooms are 2.5 m high, and the 132 rows without an orientation of the windows state
+  five solar windows of 0 m². A `description` that is no `BuildingDescription` is refused by its type.
 
 ### 4.7 Consumers at the edges
 
@@ -427,7 +449,10 @@ The realized record states the building of every run as a description (D15):
   parameters come from the same description and equal those of the first run; the `tabula_ref_*` KPI is not written.
 - RenoVisor's `result.py` reads the realized record for the element areas of its payload (`ElementAreas.resolve` and
   `SimulatedEnvelope` in `layers.py`), today from the flat area fields or by rebuilding the building from the code. With
-  this spec it reads `description.<element>.area_in_m2`, `facade` being `wall`. The translator and the economic context
+  this spec it reads `description.<element>.area_in_m2`, `facade` being `wall`. An area
+  the request states keeps the request as its origin. The length of the outer walls, which sizes the basement measures,
+  comes from the translator's configuration, and for a building without a code from the description and the request's
+  number of storeys. The translator and the economic context
   hold the translator's own configuration, which names the code, and are untouched.
 - The files recorded from the Python setups name the preset or the constructor a configuration was built from, not a
   realized configuration, and keep the code.

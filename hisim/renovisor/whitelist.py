@@ -94,8 +94,9 @@ class Unmapped:
         return cls(item=item, value=value, kind=ItemKind.MEASURE)
 
 
+@dataclass(frozen=True)
 class Condition:
-    """One ``when:`` expression, evaluated against the renovated house.
+    """One immutable ``when:`` expression, evaluated against the renovated house.
 
     The grammar is deliberately tiny -- a dotted field of the house, one of four operators, and a
     value or a list of values -- because the alternative is a condition language nobody reviews.
@@ -117,11 +118,9 @@ class Condition:
         r"^\s*(?P<field>[A-Za-z0-9_.]+)\s+(?P<operator>==|!=|not in|in)\s+(?P<value>.+?)\s*$"
     )
 
-    def __init__(self, field: str, operator: str, values: Tuple[str, ...]) -> None:
-        """Store the parsed parts of one expression."""
-        self.field = field
-        self.operator = operator
-        self.values = values
+    field: str
+    operator: str
+    values: Tuple[str, ...]
 
     @classmethod
     def parse(cls, expression: str) -> "Condition":
@@ -255,10 +254,26 @@ class Whitelist:
     #: an optional readable slug, the hash and any child suffixes (AGENTS.md, "Creating a bead").
     BEAD_ID: ClassVar["re.Pattern[str]"] = re.compile(r"^hisim-[0-9a-z]+(-[0-9a-z]+)*(\.[0-9]+)*$")
 
+    #: The parsed entries of each list by path, with the ``(mtime_ns, size)`` stamp they were
+    #: parsed at, so a changed file is parsed again and its old entry is replaced. Entries and
+    #: their :class:`Condition` are immutable and shared; each :meth:`load` returns a fresh
+    #: :class:`Whitelist` so its hit record is its own.
+    _LOADED: ClassVar[Dict[str, Tuple[Tuple[int, int], Tuple[WhitelistEntry, ...]]]] = {}
+
     def __init__(self, entries: Sequence[WhitelistEntry]) -> None:
         """Store the entries in file order and start an empty record of which ones were used."""
         self._entries = tuple(entries)
         self._hits: List[str] = []
+        # Most specific first, preserving file order among equals, split by kind: the first match
+        # is then exactly what max(...) chose over every matching candidate.
+        ordered = sorted(
+            self._entries,
+            key=lambda entry: (-len(entry.item), -len(entry.excepted), 0 if entry.when is not None else 1),
+        )
+        self._by_kind: Dict[ItemKind, Tuple[WhitelistEntry, ...]] = {
+            ItemKind.PATH: tuple(entry for entry in ordered if entry.kind is ItemKind.PATH),
+            ItemKind.MEASURE: tuple(entry for entry in ordered if entry.kind is ItemKind.MEASURE),
+        }
 
     @classmethod
     def load(cls, path: Optional[Path] = None) -> "Whitelist":
@@ -275,12 +290,19 @@ class Whitelist:
                 ``note``, carries a ``when`` the condition grammar cannot read, or carries neither
                 or both of ``tracked`` and ``deliberate`` (or a ``tracked`` that is no bead id).
         """
-        with (path or cls.PATH).open(encoding="utf-8") as handle:
-            raw = yaml.safe_load(handle) or []
-        entries: List[WhitelistEntry] = []
-        for index, row in enumerate(raw):
-            entries.append(cls._entry(row, index))
-        return cls(entries)
+        source = path or cls.PATH
+        status = source.stat()
+        stamp = (status.st_mtime_ns, status.st_size)
+        cached = cls._LOADED.get(str(source))
+        if cached is None or cached[0] != stamp:
+            with source.open(encoding="utf-8") as handle:
+                raw = yaml.safe_load(handle) or []
+            entries: List[WhitelistEntry] = []
+            for index, row in enumerate(raw):
+                entries.append(cls._entry(row, index))
+            cached = (stamp, tuple(entries))
+            cls._LOADED[str(source)] = cached
+        return cls(cached[1])
 
     @classmethod
     def _entry(cls, row: Mapping[str, Any], index: int) -> WhitelistEntry:
@@ -378,12 +400,11 @@ class Whitelist:
             The most specific matching entry, or ``None`` -- which the caller turns into a
             :class:`TranslatorError`, never into a refusal of the request.
         """
-        candidates = [entry for entry in self._entries if entry.matches(unmapped, house)]
-        if not candidates:
-            return None
-        chosen = max(candidates, key=lambda entry: entry.specificity())
-        self._hits.append(chosen.key())
-        return chosen
+        for entry in self._by_kind[unmapped.kind]:
+            if entry.matches(unmapped, house):
+                self._hits.append(entry.key())
+                return entry
+        return None
 
     def require(self, unmapped: Unmapped, house: Mapping[str, Any]) -> WhitelistEntry:
         """Return the covering entry, or raise the translator error that stops the run.

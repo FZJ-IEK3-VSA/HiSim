@@ -26,12 +26,12 @@ How the run is driven:
   ``ThermalPowerDelivered`` instead. The profiles are stored in the golden alongside the outputs, so a golden that
   goes red because somebody edited an input profile shows that in its own diff instead of
   looking like a physics change.
-* The solar part of that day reaches the component through a hand-built ``SimRepository``
+* The solar part of that day reaches the component through the prepared series
   rather than through the value array: the gains through the windows are produced up front
-  for the whole day from the full series a ``Weather`` component publishes (the solar-gains
-  producer, ``hisim/components/building/solar_gains.py``), so the harness publishes the same
-  six synthetic vectors it writes into the value array, under the keys the ``Weather`` uses,
-  plus an artifact key naming them. ``SyntheticDayProfiles.published_weather_series`` derives
+  for the whole day from the prepared weather (the building's preparation step,
+  ``hisim/components/building/preparation.py``), so the harness hands that step the same
+  six synthetic vectors it writes into the value array, as a prepared weather with a key
+  of its own. ``SyntheticDayProfiles.weather_year`` derives
   those six from ``input_vectors`` so the two cannot drift apart; the irradiance and sun-angle
   channels stay wired and stay in the golden, although the component no longer reads its gains
   from them.
@@ -44,7 +44,7 @@ How the run is driven:
   (a larger absolute conditioned floor area, plus window opening enabled and lowered set
   temperatures) that reaches the scaling branches and the window-opening branch the default
   configuration never takes. Between them the day covers heating, free float, overheating
-  with a cooling demand, and an open-window indoor-air override.
+  with a cooling demand, and airing through open windows.
 
 The solar-gain cache is redirected into a temporary directory for this module
 (``HISIM_CACHE_DIRECTORIES``, one entry), so that neither run writes into the working tree. It is a redirect
@@ -66,16 +66,18 @@ import dataclasses
 import math
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
+import numpy as np
 import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.config import ComponentID, SizingContext
 from hisim.components.building import Building, BuildingConfig
-from hisim.components.weather import Weather
+from hisim.components.weather.preparation import WeatherYearSeries
+from hisim.config import ComponentID, SizingContext
+from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
-from tests import building_golden_support as golden_support
-from tests import functions_for_testing as fft
+from tests import building_golden_support as golden_support, functions_for_testing as fft
 
 
 class SyntheticDayProfiles:
@@ -139,12 +141,12 @@ class SyntheticDayProfiles:
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
     #: The heating season the building reads (the heating curve's daily ``HeatingSeason``, 1 in the season, else 0):
     #: 1 up to and including this step, 0 after it. A real season changes only between days; the harness switches it
-    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, and
-    #: its windows stay shut; outside it the building is cooled and never heated, and the scaled variant airs. The
+    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, outside
+    #: it cooled and never heated, and the scaled variant airs in both. The
     #: switch lies inside the overheating block (from step 72), so each band is tested where it matters: in steps 81
     #: to 84 the default building's free air is above its 25 °C cooling set temperature and it asks for no cooling,
-    #: in steps 72 to 84 the scaled room is above its 20 °C cooling set temperature with the windows shut, and in
-    #: steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
+    #: in steps 73 to 84 the scaled room is aired to 21 °C, 1 K above its heating set temperature, from step 85 on to its
+    #: 19 °C closing temperature, and in steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
     HEATING_SEASON_LAST_TIMESTEP: int = 84
 
     @classmethod
@@ -292,23 +294,25 @@ class SyntheticDayProfiles:
         }
 
     @classmethod
-    def published_weather_series(cls) -> Dict[str, List[float]]:
-        """Return the six weather series the solar-gains producer reads, keyed as the Weather publishes them.
+    def weather_year(cls) -> WeatherYearSeries:
+        """Return the day as a prepared weather, with the six series the solar-gains producer reads.
 
         Derived from :meth:`input_vectors` rather than recomputed, so that the day the component
         computes its gains from is by construction the day the value array carries and the golden
-        records. The mapping from channel to weather key is stated here for the same reason the
+        records. The mapping from channel to weather series is stated here for the same reason the
         channel mapping is stated above: it must be the harness's word, not a guess.
         """
         vectors = cls.input_vectors()
-        return {
-            Weather.RUN_WINDOW_AZIMUTH: vectors["azimuth_channel"],
-            Weather.RUN_WINDOW_APPARENT_ZENITH: vectors["apparent_zenith_channel"],
-            Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE: vectors["direct_normal_irradiance_channel"],
-            Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA: vectors["direct_normal_irradiance_extra_channel"],
-            Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE: vectors["direct_horizontal_irradiance_channel"],
-            Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE: vectors["global_horizontal_irradiance_channel"],
+        channels = {
+            "azimuth_in_degrees": "azimuth_channel",
+            "apparent_zenith_in_degrees": "apparent_zenith_channel",
+            "direct_normal_irradiance_in_watt_per_square_meter": "direct_normal_irradiance_channel",
+            "direct_normal_irradiance_extra_in_watt_per_square_meter": "direct_normal_irradiance_extra_channel",
+            "diffuse_horizontal_irradiance_in_watt_per_square_meter": "direct_horizontal_irradiance_channel",
+            "global_horizontal_irradiance_in_watt_per_square_meter": "global_horizontal_irradiance_channel",
         }
+        day: Dict[str, Any] = {series: np.array(vectors[channel], dtype=float) for series, channel in channels.items()}
+        return dataclasses.replace(fft.synthetic_weather_year(cls.TIMESTEPS, cls.SECONDS_PER_TIMESTEP), **day)
 
 
 @dataclasses.dataclass
@@ -437,19 +441,18 @@ class OneDaySnapshot:
         The default variant is the factory default single-family home, which is what every
         household system setup uses. The scaled variant enlarges the absolute conditioned
         floor area -- reaching the scaling branches of the area and conductance derivation.
-        It additionally enables window opening and lowers the initial and cooling set
-        temperatures, because the branches guarded by them (the indoor-air override on an
-        open window, and the cooling side of the theoretical thermal demand) are unreachable
-        at the default setpoints on any synthetic winter day: the default building simply
-        never gets to 25 degrees. Lowering the setpoints buys both branches without adding a
-        third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
-        temperature, which the building allows: one day heats and the next cools, never both. Both branches lie outside
-        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`.
+        It additionally enables window opening and lowers the initial, window-closing and
+        cooling set temperatures, because the branches guarded by them (airing an open window
+        in the 5R1C solve, and the cooling side of the theoretical thermal demand) are
+        unreachable at the default setpoints on any synthetic winter day: the default building
+        simply never gets to 25 degrees. Lowering the setpoints buys both branches without
+        adding a third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
+        temperature, which the building allows: one day heats and the next cools, never both. The cooling side lies outside
+        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`; the airing on both sides of its end.
         """
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the
         # identity is a description rather than a station; it has to be set for the building to build.
-        config.weather_identity = "synthetic winter day, no weather component"
         # The design outside temperature is the weather's (D-21); with no weather component the
         # snapshot states the number the building has always been computed against.
         config.heating_reference_temperature_in_celsius = -7.0
@@ -459,6 +462,7 @@ class OneDaySnapshot:
                 absolute_conditioned_floor_area_in_m2=cls.SCALED_ABSOLUTE_CONDITIONED_FLOOR_AREA_IN_M2,
                 enable_opening_windows=True,
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
+                window_closing_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
             )
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())
@@ -472,21 +476,32 @@ class OneDaySnapshot:
         )
 
     @classmethod
-    def repository_with_synthetic_weather(cls) -> cp.SimRepository:
-        """Return a fresh repository holding the synthetic day as a ``Weather`` would publish it.
+    def hand_over_the_synthetic_day(cls, building: Building) -> None:
+        """Give a building its prepared solar gains, computed from the synthetic day.
 
-        The component produces its whole solar-gain series before the first timestep, from the six
-        full-length series a weather component publishes and from the artifact key that says which
-        series they are. There is no weather component here, so the harness plays its part: the same
-        vectors it feeds into the value array, and a key naming this synthetic day rather than a real
-        weather digest -- which is all the cache needs it to be, since it only has to distinguish
-        these inputs from any other.
+        The building's preparation step computes the gains from the prepared weather and its key. There is
+        no weather here, so the harness plays its part: the same vectors it feeds into the value array, and
+        a key naming this synthetic day rather than a real weather digest -- which is all the cache needs it
+        to be, since it only has to distinguish these inputs from any other.
         """
-        repository = cp.SimRepository()
-        repository.set_entry(Weather.SERIES_ARTIFACT_KEY, cls.SYNTHETIC_WEATHER_ARTIFACT_KEY)
-        for key, series in SyntheticDayProfiles.published_weather_series().items():
-            repository.set_entry(key, series)
-        return repository
+        cls.hand_over_weather(building, PreparedResult(key=cls.SYNTHETIC_WEATHER_ARTIFACT_KEY, result=SyntheticDayProfiles.weather_year()))
+
+    @staticmethod
+    def hand_over_weather(building: Building, weather: PreparedResult) -> None:
+        """Give a building the solar gains its preparation step computes from a weather.
+
+        Args:
+            building: the building.
+            weather: the prepared weather, a :class:`WeatherYearSeries` over the building's run, and its key.
+        """
+        [step] = PreparationStep.steps_of(type(building.config))
+        parameters = building.my_simulation_parameters
+        [request] = step.requests_of(UnsizedConfigView(building.config, step.kind), parameters, {PreparedKind.WEATHER_SERIES: (weather,)})
+        [series] = step.produce_missing([request], parameters)
+        store = PreparedSeriesStore()
+        store.file(step.key_of(request), series)
+        store.assign(building.component_name, step.kind, (step.key_of(request),))
+        building.set_prepared_series(store)
 
     @classmethod
     def wire_synthetic_inputs(cls, building: Building, variant_name: str = "default_config") -> Dict[str, cp.ComponentOutput]:
@@ -526,7 +541,7 @@ class OneDaySnapshot:
             config=cls.config_for(variant_name),
             my_simulation_parameters=cls.simulation_parameters(),
         )
-        building.set_sim_repo(cls.repository_with_synthetic_weather())
+        cls.hand_over_the_synthetic_day(building)
         source_outputs = cls.wire_synthetic_inputs(building, variant_name)
         input_vectors = cls.input_vectors_for(variant_name)
 
@@ -683,7 +698,7 @@ class OneDaySnapshot:
                 continue
             differing_timesteps = [
                 timestep
-                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector))
+                for timestep, (expected, actual) in enumerate(zip(expected_vector, actual_vector, strict=True))
                 if not cls.values_match(expected, actual)
             ]
             if not differing_timesteps:

@@ -1,29 +1,35 @@
 # The conventional oil boiler with its modulating L1 controller and its space-heating buffer (D12 b, D25: the assembly
 # WITH the buffer), charging a DHW cylinder through its `dhw` circuit (D29: this assembly serves DHW). One assembly per
-# fuel (owner, 2026-10-07): the shape of heating/gas_condensing_boiler, the boiler at the class's `oil` preset (a
-# conventional boiler, the lower heating value). Control is hardcoded here (D21): the Controller modulates the burner on
-# the buffer temperature against the flow temperature the site's HeatingCurveController sets, and on the
-# cylinder temperature; it reads no energy manager, so the assembly offers no `ems_modifier`.
+# boiler type (owner, 2026-12-11, D21's amendment): the condensing sibling is heating/oil_condensing_boiler; the shape
+# of heating/gas_condensing_boiler, the boiler at the class's `oil` preset (a conventional boiler, the lower heating
+# value). Control is hardcoded here (D21): the Controller modulates the burner on the buffer temperature against the
+# flow temperature the site's HeatingCurveController sets, and on the cylinder temperature; it reads no energy manager,
+# so the assembly offers no `ems_modifier`.
 #
 # The members expand as one block in the order their lines stand here, the twin's ConventionalOilBoiler,
 # ModulatingBoilerController, SimpleHotWaterStorage. The sizing facts the members read from the site (heating load,
 # number of apartments) bind their one provider by the engine's bare-fact rule (§6, D29); the controller and the buffer
-# read the boiler's power band inside the block. The buffer keeps its preset's general sizing, as the twin's does. The
-# burner's fuel goes to the one heating-oil provider of the file (§5.1), whose meter observes both fuel outputs. The
-# defaults reproduce household_oil_building_sizer (D9): a parameter at its preset's value, AUTO or none writes no config
-# line (G9).
+# read the boiler's power band inside the block. At the AUTO default the buffer keeps its preset's general sizing, as the
+# twin's does. The burner's fuel goes to the one heating-oil provider of the file (§5.1), whose meter observes both fuel
+# outputs. The defaults reproduce household_oil_building_sizer (D9): a parameter at its preset's value, AUTO or none
+# writes no config line (G9).
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/oil_boiler
 description: Conventional oil boiler with a modulating controller and a parallel space-heating buffer, for space heating and DHW.
 
 parameters:
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 10000, max: 40000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 40000},
      description: 'Maximal fuel input power (the heat delivered is this times the combustion efficiency); AUTO
        is the class law, sized from the heating load and the apartments.'}
-     # range: floor-standing oil boilers of a small house (10 kW) up to a large old house (40 kW)
+     # range: the request's generator-power box, 2 to 40 kW (D35)
+
+  buffer_volume_in_liter:
+    {type: float, unit: LITER, default: AUTO, range: {min: 40, max: 1000},
+     description: 'Buffer volume; AUTO is 20 l per kW of the boiler maximal thermal power.'}
+     # range: covers the request's 50 to 1000 l buffer box and the 20 l/kW AUTO law down to the 40 l at 2 kW (D35)
 
 components:
   Boiler:
@@ -48,6 +54,8 @@ components:
   Buffer:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
     preset: buffer                                          # the general sizing, from the boiler's maximal power
+    config:
+      volume_heating_water_storage_in_liter: {$param: buffer_volume_in_liter}
     inputs:
       - {$port: surroundings}                               # IndoorAirTemperatureInCelsius, UnheatedCellarTemperatureInCelsius
       - {$port: outside_air}                                # OutsideAirTemperatureInCelsius
@@ -58,8 +66,8 @@ interface:
   needs:
     surroundings:     {into: [Buffer], partner: Building}
                       # the house's air at the start of the step and its unheated cellar: the buffer loses its standby
-                      # heat against the one its location picks, and the house reads the heat it releases into the
-                      # heated zone (HeatToHeatedZoneInWatt) through a port of its own
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
@@ -139,8 +147,10 @@ tests:
     - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -50000, max: 50000}   # zero here
   monotone:
     - {parameter: power_in_watt, kpi: Standby heat loss of Hot water storage, member: Buffer,
-       direction: increasing}
+       direction: increasing, applies_when: {buffer_volume_in_liter: [AUTO]}}
       # the buffer's volume follows the boiler's power (the general law, 20 l/kW): a larger vessel has more surface
+    - {parameter: buffer_volume_in_liter, kpi: Standby heat loss of Hot water storage, member: Buffer,
+       direction: increasing}                               # a larger vessel has more surface
   expect:
-    - {kpi: Total Oil consumption (energy), member: Boiler, min: 85, max: 120}
-      # 100.7 kWh measured at the defaults on the test day (1 January, Aachen), 12.9 kWh of it for DHW
+    - {kpi: Total Oil consumption (energy), member: Boiler, min: 71, max: 101}
+      # 84.4 kWh measured at the defaults on the test day (1 January, Aachen), 7.8 kWh of it for DHW

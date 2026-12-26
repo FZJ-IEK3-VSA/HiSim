@@ -23,6 +23,7 @@ from typing import List, Tuple
 
 import pytest
 
+from hisim.cli import ExitCodes, main
 from hisim.energy_system import (
     EnergySystemErrorId,
     EnergySystemFile,
@@ -33,15 +34,11 @@ from hisim.energy_system import (
     load_energy_system,
     parse_energy_system,
 )
-from hisim.cli import ExitCodes, main
 from hisim.energy_system.audit import build_audit
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.model import Variant, VariantOption
 from hisim.energy_system.record import realize
-from tests.test_energy_system_groups import (
-    DanglingScalarReference,
-    hand_written_equivalent,
-)
+from tests.test_energy_system_groups import DanglingScalarReference, hand_written_equivalent
 from tests.test_energy_system_loader import Mockups
 from tests.test_energy_system_record import Fixtures
 
@@ -57,7 +54,7 @@ class Documents:
 
     #: A well-formed building entry, so that every document below is a system rather than an
     #: empty file, and the rejections cannot be caused by a missing components block.
-    BUILDING: str = """schema_version: 3
+    BUILDING: str = """schema_version: 6
 name: variant rule under test
 setup_kind: demo
 components:

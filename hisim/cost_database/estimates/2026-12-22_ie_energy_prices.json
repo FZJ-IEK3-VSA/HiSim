@@ -1,0 +1,1096 @@
+{
+  "batch": "2026-12-22_ie_energy_prices",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Ireland, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-main-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-main-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-main/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/ie-main/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page.\n2. **Official Irish sources first**: SEAI, CSO, CRU, Revenue, ESB Networks, Gas Networks Ireland, EPA, SCSI. Then Irish consumer guides, then Irish firms that sell the job. Then British pages, then German or Dutch cost studies. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date. Use one rate for all prices in pounds.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to. This holds for the VAT rules above all.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT or dividing by a size. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate`, `vat_reduced_rate`, `vat_second_reduced_rate` | the three VAT rates in force in December 2026, as fractions |\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, and until when it holds |\n| `vat_other_fuels` | VAT rate on heating oil, pellets and wood chips for a household |\n| `vat_heat_pump`, `vat_solar_panels` | VAT rate on supplying and installing a heat pump system, and solar panels on a dwelling, in December 2026 |\n| `carbon_tax_natural_gas_in_euro_per_kwh` | natural gas carbon tax in December 2026 per kWh of gross calorific value, without VAT |\n| `carbon_tax_kerosene_in_euro_per_kwh` | carbon tax on kerosene for heating in December 2026 per kWh of net calorific value, without VAT |\n| `carbon_charge_heating_in_euro_per_tonne` | the carbon charge per tonne of CO2 behind those two rates |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels in Ireland; say whether Ireland uses the exemption for countries with a carbon tax, and until when |\n| `euro_per_pound` | exchange rate with its date; null if no price in pounds is used |\n\nThe carbon tax changed during 2026 and differs by fuel. Take the rate in force in December 2026 from Revenue, for example from <https://www.revenue.ie/en/companies-and-charities/excise-and-licences/energy-taxes/natural-gas-carbon-tax/rate-of-tax.aspx> and Revenue's mineral oil tax pages.\n\n### 1b. 8 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | SEAI's factor for electricity consumption, the newest year it states: CO2 from generation in Ireland per kWh available for final consumption |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value, about 11,000 kWh a year | combustion only, per kWh of gross calorific value, SEAI's newest value |\n| `HEATING_OIL` | kerosene delivered to a household, 1,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value for the blend sold at the pump |\n| `PELLETS` | wood pellets, bulk or bagged, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district or group heating network, household, per kWh of heat | emissions at the heat sources of Irish networks per kWh of heat delivered, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nSEAI's quarterly *Domestic Fuels, Comparison of Energy Costs* (<https://www.seai.ie/publications/Domestic-Fuel-Cost-Comparison.pdf>), its method note (<https://www.seai.ie/publications/Fuel-Cost-Comparison-Methodology.pdf>) and its conversion factors (<https://www.seai.ie/data-and-insights/seai-statistics/conversion-factors>) come first. Check which calorific value and which taxes each figure contains, and whether a fixed charge is in it. For the supply chain of wood fuels, use the UK government's greenhouse gas conversion factors for company reporting, newest year, the well-to-tank factors of bioenergy, converted to net calorific value; mention what the Irish BER method (DEAP) says.\n\nFields per carrier:\n\n- `price_with_carbon_tax_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `carbon_tax_in_euro_per_kwh`: the carbon tax in that price, **with the VAT on it**. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own carbon tax: leave both in, and name the diesel tax in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the carbon price itself, from the paths in 1d.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network, meter, and levies charged per customer, such as the PSO levy. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, excise and levies in `working_price_in_euro_per_kwh`, as a fraction of it. The carbon tax of gas and kerosene is not in it, because it is not in that price.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the carbon price of the paths in 1d on top of the working price. The paths are for heating fuels. Emissions under the older system ETS1 are not in it, because their price is already in the working price; the carbon of wood counts as no emission. It is exactly 0 for `DIESEL`, whose carbon tax stays in the price. For `DISTRICT_HEATING`, look for how the heat of Irish networks is made and how much of the fuel is outside ETS1, and give a band.\n\n### 1c. Price escalation, one rate for each of the 8 carriers\n\n`rate_per_year`: the average nominal yearly change of `working_price_in_euro_per_kwh` from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price. Look for official projections first (SEAI National Energy Projections, CRU, EirGrid, ESRI, European Commission), then the longest Irish price statistics.\n\n### 1d. Carbon price paths for household heating fuels (natural gas and kerosene)\n\nEUR per tonne of CO2, nominal, without VAT, for 2026, 2028, 2030, 2035, 2040 and 2045, in three paths: `low`, `central` and `high`. Each is what a household pays in total: the Irish carbon tax as long as it applies, then ETS2, or both if the law lets both apply. Look up what the law and the government say about the tax after 2026, how the tax and ETS2 fit together, and what official projections and the price-stability rules of ETS2 say. The band of each point is the range you would call reasonable for that path.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any grant**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference house, the same for every item**: a two-storey semi-detached house built around 1980 with 110 m2 of floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched and tiled roof of 75 m2 over an unheated attic with 55 m2 of floor, 10 windows with 20 m2 in all, a front door of 2 m2, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection and a design heat load of 8 kW. For the two basement items, assume the same house with an unheated basement: 55 m2 of ceiling and 70 m2 of wall. **For heat generators, one kW is one kW of the 8 kW design heat load**: divide the whole job by 8, even if the device on sale is larger.\n\n### SEAI's median costs come first\n\nSEAI publishes the median cost of the jobs it paid grants for, from 23,412 upgrades completed from January to June 2026: <https://seai.ie/sites/default/files/publications/Median-costs-of-individual-energy-upgrades.pdf>. Seven of its tables belong to items below: external wall insulation, internal wall insulation, attic insulation, heat pump, windows, doors and solar PV.\n\n- Take the row \"Semi-D / End Terrace\" and divide by the reference house's size, unless a page states the usual size of the jobs behind the median; then use that and say so.\n- Before you use a table, read SEAI's grant pages and contractor documents: what does the job contain (for example a cylinder, new radiators, ventilation, the number of doors), which quality does it ask for (for example the U-value of the windows), and does the cost include VAT? Correct what differs from our item and say how.\n- `best_estimate` rests on the corrected median. Compare it with at least one other page of 2025 or 2026 and say how far they are apart.\n- The medians of the other house types, and other pages, show how far the band has to reach.\n\nFor items SEAI does not cover: Irish pages, then British cost studies. If neither prices the job, derive it from a German or Dutch cost study with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices; state the shares). These indices compare what is paid, so do not correct for the VAT rate a second time. A price of an earlier year moves to 2026 with a published CSO price index; show the factor.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT. These sentences are quoted from pages of the Irish tax office, Revenue, opened on 22 December 2026. Look at the pages yourself.\n\n- **Rates** (<https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx>): from 1 January 2026 the standard rate is 23 %, the reduced rate 13.5 % and the second reduced rate 9 %.\n- **Construction work** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/construction-services/construction-servcies.pdf>): the reduced rate applies to \"renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services; and the supply and installation, maintenance and repair of fixtures\". The standard rate applies to \"The supply of all other building materials\", to \"The supply of scaffolding, the hire of scaffolding, and the hire and erection of scaffolding\" and to \"The supply of fittings, the installation of fittings, and the supply and installation of fittings\". Decide from the page whether scaffolding is taxed apart when one contractor sells the whole job.\n- **Fixtures** (<https://revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/fixtures-and-fittings/fixtures-and-fittings.pdf>): \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" The list in its appendix 1 names among others attic insulation, boilers, central heating systems, doors, heaters, water tanks and windows.\n- **Two-thirds rule** (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>): \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" The page gives all costs without VAT. **Check this rule for every device**, state the share of goods you used, and give the rate that follows for your typical price. The cost of the goods is what the contractor pays for them.\n- **Heat pumps** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/heat-pump-heating-systems/heat-pump-heating-systems.pdf>): \"From 1 January 2025, the supply and installation of a low emission heat pump heating system is taxable at the second reduced rate.\" It \"can include key equipment such as heating controls, radiators, underfloor heating emitters and the associated pipework where required to facilitate the effective/efficient operation of a heat pump.\"\n- **Solar panels** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part03-taxable-transactions-goods-ica-services/Services/solar-panels.pdf>): \"From 1 May 2023, the zero rate applies to the supply and installation of solar panels on or adjacent to immoveable goods, being private dwellings.\" The zero rate also \"applies to ancillary equipment supplied and installed with the solar panels as part of the same supply and install contract for the solar panels, such as the wiring, the controller, the combiner box, the batteries, etc.\"\n\nA rate that depends on what is sold in the same contract: the item says which contract it is.\n\n### Service life\n\nLook for a published table of service lives for building parts and devices (the Irish cost-optimal study for the EU, the German building ministry's table BBSR \"Nutzungsdauern von Bauteilen\", or VDI 2067) and give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece: `WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`; and for `ELECTRICITY_METER` and `GAS_METER`, which the network operator maintains and the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example per m2 of floor area or per kW;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- Count everything the job installs, to the job boundary above: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **`PV`**: the modules, one inverter, the mounting frame and the cables of the system of the item, per kW of peak power. No battery and no second inverter. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **`VENTILATION_SYSTEM`**: the unit with its heat exchanger, all ducts, silencers, valves, insulation and fixings of the whole house. Look first for a figure per m2 of floor area for complete ventilation systems in homes, for example in the list of life-cycle data for construction of the Swiss building authorities (KBOB, *Ökobilanzdaten im Baubereich*), and multiply it by 110 m2.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 30 items, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\n### Heat generators, unit: kW of design heat load\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system, sold as one supply-and-install contract; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with flue and connection to the existing controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing kerosene boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the heat interface unit and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with panel heaters or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting, connection and the notice to the network operator; no battery\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed **in the same contract as a solar system**. Say in the reasoning which VAT rate applies if it is added later on its own\n11. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections\n12. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger and an immersion heater, replacing an old one\n13. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the cylinder\n\n### Heat distribution, unit: m2 of floor area of the house\n\n14. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: water-based floor heating in all rooms, laid as a low system **on top of the existing floors**, with carrier board, levelling layer, manifolds and the pipes to them; the floor covering is not in the price\n15. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n16. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. Sold on its own, not with a heat pump\n\n### Meters and control, unit: one\n\n17. `ELECTRICITY_METER`: what the household pays once when ESB Networks changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n18. `GAS_METER`: what the household pays once when Gas Networks Ireland changes its gas meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Building envelope, unit: m2 of the element\n\nAssume the thickness that reaches the U-value SEAI's grants ask for and **state it in the reasoning**.\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render, scaffolding, and the changes at sills, pipes and roof edge\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with vapour control and plasterboard, skimmed, sockets and radiators moved and put back\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between and below the rafters from inside with membrane and plasterboard; the covering stays; m2 of roof slope\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off **and renewing** the roof covering; m2 of roof slope\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the old covering is taken off and **laid again**; m2 of roof slope\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on, with ventilation at the eaves kept open and pipes and tank insulated\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or a crawl space that can be entered\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n29. `EXTERIOR_DOOR`: a new insulated front door with frame, the old one removed; m2 of door\n\n### Whole-house ventilation, unit: one system for the reference house\n\n30. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms, fitted into the existing house, with commissioning; filters and servicing are maintenance\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_carbon_tax_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_carbon_tax_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/ie-main/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the carbon tax and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "energy_prices_IE.ELECTRICITY@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.3,
+        "best_estimate": 0.37,
+        "max": 0.4538
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_energy_saving_immersion_heater",
+        "src_web_electricireland_media_docs_default_source_price_plans_reside",
+        "src_web_bordgaisenergy_home_our_tariffs",
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+      ],
+      "reasoning": "Unit rate for one tariff all day, with 9 % VAT. Selectra: 37.0 c/kWh is the average of the cheapest urban 24-hour rate of each of 11 suppliers in December 2026. It lies between the price lists: Electric Ireland 38.04 (34.24 with 10 % discount) and Bord Gáis Energy 45.38 without discount. The band runs from strongly discounted offers for new customers to the undiscounted Bord Gáis rate. SEAI band DC (38.71 c in the first half of 2026) contains the standing charge and is older than the price rises of July to October. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.315,
+          "best_estimate": 0.345,
+          "max": 0.454
+        },
+        "sources_read": [
+          "src_web_bordgaisenergy_home_our_tariffs",
+          "src_web_electricireland_media_docs_default_source_price_plans_reside",
+          "src_web_selectra_energy_news_cost_of_christmas_electricity_ireland",
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+          "src_web_selectra_energy_guides_prices_energy_price_changes"
+        ],
+        "reasoning": "Unit rates with 9 % VAT, December 2026. Standard rates without discount: Bord Gais 45.38 c from 9 October 2026, Electric Ireland 38.04 c (frozen for 2026), 34.24 c with its 10 % discount. Selectra's bills for December (441 kWh) of the four largest suppliers are about EUR 165.5 with discount; less one month of standing charge and PSO levy (269.05 / 12 = 22.42) this is 32.4 c. SEAI's average for 2,500 to 5,000 kWh in January to June 2026 was 38.71 c with standing charge, about 31 c without, before rises of 5 to 9 % in autumn. The best estimate lies between new customers with a discount and customers on standard rates. Band: cheapest discounted rate (EUR 3.15 for 10 kWh) to the dearest standard rate. SEAI's figure contains the fixed charges and was not used directly. Equal to the price, because no carbon tax is taken out.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.ELECTRICITY@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 225,
+        "best_estimate": 257,
+        "max": 330
+      },
+      "sources_read": [
+        "src_web_bordgaisenergy_home_our_tariffs",
+        "src_web_esb_news_insights_press_releases_article_2026_05_28_electric"
+      ],
+      "reasoning": "Standing charge with VAT: Electric Ireland urban 250.76, Bord Gáis Energy urban 262.38. Plus the PSO levy of 6.67 a year. Mean about 257 + rounding; the high end is a rural connection, the low end cheaper suppliers.",
+      "second_estimate": {
+        "value": {
+          "min": 230,
+          "best_estimate": 269,
+          "max": 481
+        },
+        "sources_read": [
+          "src_web_bordgaisenergy_home_our_tariffs",
+          "src_web_selectra_energy_news_cost_of_christmas_electricity_ireland"
+        ],
+        "reasoning": "Bord Gais urban standing charge 262.38 plus PSO levy 6.67 = EUR 269.05 with VAT. The upper end is the highest standing charge Selectra reports for prepay customers. The lower end is an estimate for cheaper suppliers.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.ELECTRICITY@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 231.5,
+        "max": 231.5
+      },
+      "sources_read": [
+        "src_web_esbnetworks_docs_default_source_publications_esb_networks_da"
+      ],
+      "reasoning": "ESB Networks charges 204.00 without VAT for a visit to disconnect a site at the request of the user; with 13.5 % VAT 231.54. The low end is 0 for a mere closing of the account.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 231.5,
+          "max": 231.5
+        },
+        "sources_read": [
+          "src_web_esbnetworks_docs_default_source_publications_esb_networks_da"
+        ],
+        "reasoning": "ESB Networks charge A4 for a visit to disconnect, requested by the customer: EUR 204 without VAT x 1.135 = 231.5. The statement's own pairs of prices contain 13.5 % VAT (253 / 223). The minimum is 0 for a household that only ends its contract.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.1979,
+        "best_estimate": 0.1979,
+        "max": 0.1979
+      },
+      "sources_read": [
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+      ],
+      "reasoning": "SEAI, 2025: 197.9 g CO2 per kWh of electricity available for final consumption, generation in Ireland, losses included.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1979,
+          "best_estimate": 0.1979,
+          "max": 0.1979
+        },
+        "sources_read": [
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "SEAI factor 'electricity consumption', 2025: 197.9 g CO2 per kWh of electricity available for final consumption. CO2 only, imports not included.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.ELECTRICITY@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Exactly 0: emissions of power stations are under ETS1, already in the working price.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the emissions of power stations are under ETS1 and their cost is in the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.NATURAL_GAS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.0958,
+        "best_estimate": 0.1128,
+        "max": 0.1244
+      },
+      "sources_read": [
+        "src_web_bordgaisenergy_home_our_tariffs",
+        "src_web_electricireland_media_docs_default_source_price_plans_reside",
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+      ],
+      "reasoning": "Per kWh gross, 9 % VAT, without the standing charge. Unit rate plus carbon tax: Bord Gáis Energy 12.36 + 0.956 c, Electric Ireland 12.24 c, or 11.016 c with 10 % discount, + 0.956 c. A household pays between a discounted and an undiscounted rate, so 11.2 + 0.96 = 12.16 c. Check: SEAI band D2, first half of 2026, 11.83 c with standing charge and the old carbon tax, before price rises of 8 to 11 %. Price less carbon tax. The suppliers quote the unit rate without the carbon tax (check: 140.92 + 11,000 x 0.1236 + 11,000 x 0.00956 = 1,606, the stated yearly bill). The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1077,
+          "best_estimate": 0.1147,
+          "max": 0.1382
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_prices_gas_prices",
+          "src_web_bordgaisenergy_home_our_tariffs",
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+        ],
+        "reasoning": "Per kWh of gross calorific value, with 9 % VAT and carbon tax. Selectra lists seven offers for 11,000 kWh, updated 21 December 2026, from EUR 1,420 to 1,778 a year; the middle one is EUR 1,496. (1,496 - 139) / 11,000 = 0.1234. Lowest: (1,420 - 139) / 11,000 = 0.1165. Highest, prepay: (1,778 - 160) / 11,000 = 0.147. Check: Bord Gais standard rate 12.36 c plus carbon tax 0.956 c = 13.32 c without discount. SEAI's average for January to June 2026 was 11.83 c with standing charge, before rises of 8 to 12 %. Price less carbon tax: 0.1235 - 0.00956 = 0.11394. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.NATURAL_GAS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 120,
+        "best_estimate": 141,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_bordgaisenergy_home_our_tariffs",
+        "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin"
+      ],
+      "reasoning": "Bord Gáis Energy 140.92 with VAT; Dublin Inquirer saw 37.6 c a day (137 a year) on an Electric Ireland bill. No levy per customer besides.",
+      "second_estimate": {
+        "value": {
+          "min": 120,
+          "best_estimate": 139,
+          "max": 160
+        },
+        "sources_read": [
+          "src_web_selectra_energy_guides_prices_gas_prices",
+          "src_web_bordgaisenergy_home_our_tariffs",
+          "src_web_electricireland_residential_news_detail_electric_ireland_ann"
+        ],
+        "reasoning": "Bord Gais EUR 140.92 with VAT from 9 October 2026; Electric Ireland EUR 137.35 since November 2025 and unchanged since. The band is an estimate for other suppliers and prepay meters.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.NATURAL_GAS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.1847,
+        "best_estimate": 0.1847,
+        "max": 0.1847
+      },
+      "sources_read": [
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+      ],
+      "reasoning": "SEAI 2025, gross calorific value, combustion only.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1847,
+          "best_estimate": 0.1847,
+          "max": 0.1847
+        },
+        "sources_read": [
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "SEAI 2025: 184.7 g CO2 per kWh of gross calorific value, combustion only.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.NATURAL_GAS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 1,
+        "best_estimate": 1,
+        "max": 1
+      },
+      "sources_read": [],
+      "reasoning": "All emissions are outside ETS1 and bear the carbon price.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1,
+          "max": 1
+        },
+        "sources_read": [],
+        "reasoning": "1: all gas burnt in homes is outside ETS1 and pays the carbon tax, later ETS2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.NATURAL_GAS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.089,
+        "best_estimate": 0.089,
+        "max": 0.089
+      },
+      "sources_read": [
+        "src_web_bordgaisenergy_home_our_tariffs"
+      ],
+      "reasoning": "VAT 9/109 = 0.0826. No other tax on gas besides the carbon tax, which is not in this price. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 0.089,
+          "best_estimate": 0.089,
+          "max": 0.089
+        },
+        "sources_read": [
+          "src_web_bordgaisenergy_home_our_tariffs"
+        ],
+        "reasoning": "VAT only: 0.09 / 1.09 = 0.0826; the carbon tax is not in the working price. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.0875,
+        "best_estimate": 0.1097,
+        "max": 0.147
+      },
+      "sources_read": [
+        "src_web_selectra_energy_news_prices_heating_oil_2026_12_14",
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+        "src_web_selectra_energy_news_prices_heating_oil_2026_12_07"
+      ],
+      "reasoning": "National average for 1,000 litres in the week of 14 December 2026: EUR 1,200 with VAT and with the lower carbon tax; / 9.822 kWh/l net (SEAI 35.36 MJ/l) = 12.22 c. A week earlier it was 1,260. SEAI on 1 October 2026: 1.61 per litre at the typical discounted price, with the old carbon tax; less 0.043 for the tax cut = 1.567 per litre or 15.95 c, the high end. SEAI divides by 10.18 kWh/l, which is the gross value. Prices swung widely in 2026; the low end is a price of about 0.98 per litre as before the conflict. The December price is used because the tariffs of gas and electricity are of December too. Price less carbon tax. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0895,
+          "best_estimate": 0.1158,
+          "max": 0.1625
+        },
+        "sources_read": [
+          "src_web_oilprices",
+          "src_web_irishexaminer_news_spotlight_arid_41918752_html",
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "Per kWh of net calorific value with 13.5 % VAT. The average price of 500 litres on 22 December 2026 is EUR 638.91, that is EUR 1.278 a litre with the present carbon tax; 1,000 litres cost a little less per litre, taken as EUR 1.26. 1.26 / 9.822 kWh = 0.1283. The price moved strongly in 2026: about EUR 500 for 500 litres in February, EUR 815 in September; SEAI gives EUR 1.61 (discounted) and 1.72 (schedule) for 1,000 litres on 1 October. Band: 1.00 and 1.72 a litre divided by 9.822. SEAI's own cent per kWh uses the gross value of 10.18 kWh per litre and was recalculated. Price less carbon tax: 0.1283 - 0.01419 = 0.11411. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Delivered fuel: none.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.257,
+        "best_estimate": 0.257,
+        "max": 0.257
+      },
+      "sources_read": [
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+      ],
+      "reasoning": "SEAI, net calorific value, combustion only.",
+      "second_estimate": {
+        "value": {
+          "min": 0.257,
+          "best_estimate": 0.257,
+          "max": 0.257
+        },
+        "sources_read": [
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "SEAI: 257.0 g CO2 per kWh of net calorific value.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 1,
+        "best_estimate": 1,
+        "max": 1
+      },
+      "sources_read": [],
+      "reasoning": "All emissions are outside ETS1 and bear the carbon price.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1,
+          "max": 1
+        },
+        "sources_read": [],
+        "reasoning": "1: kerosene for heating is outside ETS1 and pays the carbon tax, later ETS2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HEATING_OIL@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.13,
+        "best_estimate": 0.13,
+        "max": 0.15
+      },
+      "sources_read": [
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+      ],
+      "reasoning": "VAT 13.5/113.5 = 0.119; a small oil reserve levy may add up to 0.02 when it is charged. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+      "second_estimate": {
+        "value": {
+          "min": 0.13,
+          "best_estimate": 0.13,
+          "max": 0.15
+        },
+        "sources_read": [
+          "src_web_revenue_en_companies_and_charities_excise_and_licences_excis",
+          "src_web_theaa_aa_membership_fuel_prices",
+          "src_web_sage_en_ie_blog_vat_rates_in_ireland"
+        ],
+        "reasoning": "VAT 0.135 / 1.135 = 0.119 of the price without carbon tax. The non-carbon part of the mineral oil tax on kerosene is EUR 0. The oil reserve levy (NORA) also applies to kerosene; the AA shows 0.10 cent a litre for motor fuels in December 2026, which is negligible. The upper end allows for the earlier, higher levy. The estimate takes out the carbon tax together with the VAT on it; the value recorded here takes out only the tax, because the calculation adds the carbon price without VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.165,
+        "best_estimate": 0.1894,
+        "max": 0.2113
+      },
+      "sources_read": [
+        "src_web_irishexaminer_business_economy_arid_41950270_html",
+        "src_web_fuel_prices_ireland_07_12_2026",
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+      ],
+      "reasoning": "AA Ireland, December 2026: 1.91 per litre with VAT; SEAI 36.30 MJ/l for the blend sold at the pump = 10.083 kWh/l; 18.94 c. High end: November average 2.13 per litre. Low end: about 1.66 per litre, near the level before the conflict. The price contains a temporary excise cut that stays until February 2027. The EU bulletin of 14 December shows 1.917. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.183,
+          "best_estimate": 0.1894,
+          "max": 0.211
+        },
+        "sources_read": [
+          "src_web_theaa_aa_membership_fuel_prices",
+          "src_web_irishexaminer_business_economy_arid_41950270_html",
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "AA Ireland, December 2026: 190.99 cent a litre with 23 % VAT. SEAI: road diesel as sold in 2025, 36.30 MJ per litre = 10.083 kWh. 1.9099 / 10.083 = 0.1894. Band: about EUR 1.85 at cheap stations and EUR 2.13, the November average. The carbon tax in it is 19.00 cent a litre without VAT, 23.4 cent with VAT, or 2.3 cent per kWh; it stays in the price. Excise is temporarily cut until the end of February 2027; the price is the one paid. Equal to the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "None.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.23,
+        "best_estimate": 0.245,
+        "max": 0.255
+      },
+      "sources_read": [
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+      ],
+      "reasoning": "SEAI gives 263.9 g/kWh for diesel without biofuel and an NCV of 36.30 instead of 36.60 MJ/l for the blend, but no factor for the blend on the page. If the biofuel is biodiesel (32.80 MJ/l), the NCV implies about 7.9 % by volume, 7.1 % by energy, counted as 0: 263.9 x 0.929 = 245. The band covers other shares and HVO.",
+      "second_estimate": {
+        "value": {
+          "min": 0.235,
+          "best_estimate": 0.245,
+          "max": 0.2639
+        },
+        "sources_read": [
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "SEAI publishes 263.9 g per kWh for diesel without biofuel and none for the blend. Its calorific values give the share of biofuel: (36.60 - 36.30) / (36.60 - 32.80) = 7.9 % by volume for methyl ester, 11.5 % for hydrotreated oil. The fossil share of the energy is 93 % or 89 %; 263.9 x 0.93 = 245. The band runs from the case with hydrotreated oil to pure petroleum diesel.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Exactly 0 by the brief.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the rule of the brief: the carbon tax is in the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DIESEL@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.35,
+        "best_estimate": 0.38,
+        "max": 0.42
+      },
+      "sources_read": [
+        "src_web_irishexaminer_business_economy_arid_41950270_html",
+        "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+      ],
+      "reasoning": "VAT 23/123 of 1.91 = 0.357 plus mineral oil tax 0.37185 = 0.729 per litre, / 1.91 = 0.38, diesel carbon tax included.",
+      "second_estimate": {
+        "value": {
+          "min": 0.35,
+          "best_estimate": 0.382,
+          "max": 0.39
+        },
+        "sources_read": [
+          "src_web_theaa_aa_membership_fuel_prices",
+          "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+        ],
+        "reasoning": "AA: excise 18.18, reserve levy 0.10, carbon tax 19.00 and VAT 35.71 cent, together 72.99 of 190.99 = 0.382. The 0.80 cent for the efficiency obligation is not a tax. The band covers dearer months and normal excise.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.088,
+        "best_estimate": 0.1068,
+        "max": 0.125
+      },
+      "sources_read": [
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+        "src_web_selectra_energy_guides_boilers_biomass_boiler"
+      ],
+      "reasoning": "SEAI 1 October 2026, bulk delivery, 13.5 % VAT: 0.51 per kg, 10.68 c/kWh. SEAI labels 4.8 kWh/kg as gross, but its conversion factors give 17.28 MJ/kg = 4.8 kWh/kg as the net value, so no conversion is needed. Bagged 11.45 c. The band adds the cheaper price of about 430 per tonne in the Selectra guide (9.0 c) and small orders of bags. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0891,
+          "best_estimate": 0.1068,
+          "max": 0.1145
+        },
+        "sources_read": [
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+          "src_web_seai_sites_default_files_publications_commercial_fuel_cost_c"
+        ],
+        "reasoning": "SEAI, 1 October 2026, with 13.5 % VAT: bulk delivery EUR 0.51 per kg = 10.68 c per kWh, bagged 11.45 c. SEAI's 4.8 kWh per kg is the net calorific value (17.28 MJ per kg on its conversion page), although the column is headed gross. The minimum is SEAI's price for commercial bulk customers. Equal to the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "None.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.025,
+        "best_estimate": 0.0369,
+        "max": 0.05
+      },
+      "sources_read": [
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+        "src_web_service_media_6a6c9748862aaf18d9c62ac9_ghg_conversion_factor",
+        "src_web_seai_results_total_energy_use"
+      ],
+      "reasoning": "UK government factors 2026, well-to-tank, wood pellets: 177 kg CO2e per tonne; / 4,800 kWh net per tonne (SEAI) = 0.0369. The low end 0.025 is the factor for wood in the Irish BER method (DEAP); the high end pellets shipped from overseas.",
+      "second_estimate": {
+        "value": {
+          "min": 0.025,
+          "best_estimate": 0.0369,
+          "max": 0.057
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor",
+          "src_web_seai_data_and_insights_seai_statistics_conversion_factors"
+        ],
+        "reasoning": "UK government factors 2026, well-to-tank of wood pellets: 177 kg CO2e per tonne; divided by 4,800 kWh of net calorific value per tonne = 0.0369. The band is estimated for short Irish and long import chains. The value of the Irish BER method (DEAP) could not be opened, so it is not stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The carbon of wood counts as no emission, and wood is outside ETS2.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the carbon of wood counts as no emission.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.PELLETS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.119,
+        "best_estimate": 0.119,
+        "max": 0.119
+      },
+      "sources_read": [
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+      ],
+      "reasoning": "VAT 13.5/113.5 = 0.1189; no other tax.",
+      "second_estimate": {
+        "value": {
+          "min": 0.119,
+          "best_estimate": 0.119,
+          "max": 0.119
+        },
+        "sources_read": [
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+        ],
+        "reasoning": "VAT 0.135 / 1.135 = 0.1189.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.035,
+        "best_estimate": 0.05,
+        "max": 0.075
+      },
+      "sources_read": [
+        "src_web_seai_publications_advice_on_biomass_price_final_issue_5_25_o",
+        "src_web_carmen_ev_service_marktueberblick_marktpreise_energieholz_ma",
+        "src_web_stlouisfed_data_cp0454iem086nest"
+      ],
+      "reasoning": "No Irish household price of 2026 was found. Two ways: SEAI 2017 puts chips at about 3 c/kWh; the Irish consumer index of solid fuels rose from about 66 to 103 from 2015/19 to November 2026, x 1.56 = 4.7 c, a little more with 13.5 % VAT. German market prices, fourth quarter of 2026: 176.80 per tonne at 20 % water with 7 % VAT, about 4.0 kWh/kg net = 4.4 c, and 107.57 at 35 %, about 3.1 kWh/kg = 3.5 c; with 13.5 % VAT 4.7 and 3.7 c. For small Irish deliveries 5.0 c. The high end is a small load over a long distance. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.055,
+          "best_estimate": 0.0695,
+          "max": 0.095
+        },
+        "sources_read": [
+          "src_web_seai_sites_default_files_publications_commercial_fuel_cost_c"
+        ],
+        "reasoning": "SEAI's comparison for commercial users, 1 October 2026, VAT included: fuel chips with 35 % moisture EUR 0.222 per kg, 3.2 kWh per kg, 6.95 c per kWh. No opened page gives a price for households; they buy small loads, so the band reaches higher. Only one page with a price was found. Equal to the price.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.035,
+          "best_estimate": 0.0695,
+          "max": 0.095
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, but keep a hydrogen price",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "None.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No connection.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the fuel is delivered and has no connection.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.0084,
+        "max": 0.025
+      },
+      "sources_read": [
+        "src_web_service_media_6a6c9748862aaf18d9c62ac9_ghg_conversion_factor",
+        "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+        "src_web_seai_results_total_energy_use"
+      ],
+      "reasoning": "UK factors 2026, well-to-tank, wood chips: 30.4 kg CO2e per tonne; / 3,642 kWh net per tonne (SEAI 13.11 MJ/kg at 25 % water) = 0.0084. High end: DEAP factor for wood 0.025.",
+      "second_estimate": {
+        "value": {
+          "min": 0.007,
+          "best_estimate": 0.008,
+          "max": 0.02
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "UK government factors 2026, well-to-tank of wood chips: 30.4 kg CO2e per tonne; net calorific value 13.6 GJ per tonne = 3,778 kWh; 30.4 / 3,778 = 0.00805. The band is estimated for drier chips and longer transport. The Irish BER method (DEAP) could not be opened.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "As for pellets.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: the carbon of wood counts as no emission.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.WOOD_CHIPS@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.119,
+        "best_estimate": 0.119,
+        "max": 0.119
+      },
+      "sources_read": [
+        "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+      ],
+      "reasoning": "VAT 13.5/113.5.",
+      "second_estimate": {
+        "value": {
+          "min": 0.119,
+          "best_estimate": 0.119,
+          "max": 0.119
+        },
+        "sources_read": [
+          "src_web_seai_sites_default_files_publications_commercial_fuel_cost_c",
+          "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+        ],
+        "reasoning": "VAT 0.135 / 1.135 = 0.1189.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DISTRICT_HEATING@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.13,
+        "best_estimate": 0.2,
+        "max": 0.26
+      },
+      "sources_read": [
+        "src_web_passivehouseplus_news_projects_price_regulation_promised_to",
+        "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin"
+      ],
+      "reasoning": "Two Irish household tariffs were opened: 24.6 c/kWh with VAT for a communal scheme in Co Dublin (2026) and 18.5 c/kWh on a bill for the Tallaght network flats at Innovation Square; the paper does not say whether VAT is in the 18.5 c, with 9 % it is 20.2 c. Best 20 c, nearer to a real district network. There is no regulated tariff yet. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.185,
+          "best_estimate": 0.22,
+          "max": 0.327
+        },
+        "sources_read": [
+          "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin",
+          "src_web_passivehouseplus_news_projects_price_regulation_promised_to",
+          "src_web_seai_publications_seai_commissioned_report_viability_retrofi"
+        ],
+        "reasoning": "No price list of an Irish network is public. Dublin Inquirer cites a bill in Innovation Square, Dublin, with 18.5 c per kWh; an SEAI report on the group scheme Carlinn Hall uses a heat price of 220, printed as EUR per kWh but clearly meant per MWh; Passive House Plus cites 24.6 c with VAT for a communal scheme in County Dublin. The maximum, 32.7 c, is a modelled price for a biomass conversion of Carlinn Hall. Whether 18.5 c and 22 c contain VAT is not stated. Equal to the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DISTRICT_HEATING@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 200,
+        "best_estimate": 310,
+        "max": 450
+      },
+      "sources_read": [
+        "src_web_passivehouseplus_news_projects_price_regulation_promised_to",
+        "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin"
+      ],
+      "reasoning": "93.07 c a day with VAT = 340 a year and 78.4 c a day = 286 a year; mean about 310.",
+      "second_estimate": {
+        "value": {
+          "min": 286,
+          "best_estimate": 313,
+          "max": 340
+        },
+        "sources_read": [
+          "src_web_dublininquirer_if_district_heating_is_the_future_for_dublin",
+          "src_web_passivehouseplus_news_projects_price_regulation_promised_to"
+        ],
+        "reasoning": "78.4 c a day x 365 = EUR 286; 93.07 c a day x 365 = EUR 340; middle EUR 313.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DISTRICT_HEATING@2026.grid_exit_fee_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 300,
+        "max": 1000
+      },
+      "sources_read": [],
+      "reasoning": "No page states a fee. Estimate for shutting and removing the unit.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 200,
+          "max": 800
+        },
+        "sources_read": [],
+        "reasoning": "No page states a fee; estimated from the fees for gas and electricity meters, up to a cut at the street.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DISTRICT_HEATING@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0.04,
+        "best_estimate": 0.12,
+        "max": 0.32
+      },
+      "sources_read": [
+        "src_web_seai_ber_support_for_ber_assessors_neap_district_heating_fac",
+        "src_web_seai_publications_seai_commissioned_report_viability_retrofi"
+      ],
+      "reasoning": "SEAI: 0.08 kg/kWh for the two efficient Dublin networks (Tallaght: data centre heat with heat pumps; Dublin: waste incineration with gas). Older communal networks burn gas: Carlinn Hall used 2,372 MWh of gas with 0.2047 kg/kWh and has large losses, which is about 0.27 to 0.32 per kWh of heat delivered. Mix of new networks and gas-fired ones: 0.12.",
+      "second_estimate": {
+        "value": {
+          "min": 0.05,
+          "best_estimate": 0.25,
+          "max": 0.39
+        },
+        "sources_read": [
+          "src_web_seai_publications_seai_commissioned_report_viability_retrofi",
+          "src_web_gov_static_documents_da53e4a4_residential_cost_optimal_repor"
+        ],
+        "reasoning": "Carlinn Hall, gas boilers and engines: 0.39 kg per kWh delivered, with high network losses. The State's cost-optimal study uses 0.08 for efficient district heating, based on Tallaght, where waste heat is used. Most small group schemes burn gas: 0.2047 / 0.85 / 0.9 = 0.27. The best estimate is weighted towards gas.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.DISTRICT_HEATING@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0.05,
+        "best_estimate": 0.45,
+        "max": 1
+      },
+      "sources_read": [
+        "src_web_seai_publications_seai_commissioned_report_viability_retrofi"
+      ],
+      "reasoning": "Share of emissions outside ETS1. Heat pumps at the Tallaght network use electricity (ETS1): near 0. Gas boilers in communal networks are small and pay carbon tax and later ETS2: 1. The gas backup of the Dublin network lies between. Band accordingly.",
+      "second_estimate": {
+        "value": {
+          "min": 0.3,
+          "best_estimate": 0.8,
+          "max": 1
+        },
+        "sources_read": [],
+        "reasoning": "Heat of small gas-fired schemes is outside ETS1 and the operator pays the carbon tax; electricity for heat pumps, as in Tallaght, is under ETS1 and waste heat carries none. Estimated share of emissions outside ETS1: high, because gas dominates existing schemes.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HYDROGEN@2026.working_price_in_euro_per_kwh",
+      "unit": "EUR/kWh",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.32,
+        "max": 0.52
+      },
+      "sources_read": [
+        "src_web_e3g_wp_content_uploads_e3g_briefing_decisions_on_uk_hydrogen",
+        "src_web_raponline_wp_content_uploads_2023_09_rap_rl_jr_hydrogen_heat",
+        "src_web_mcsfoundation_wp_content_uploads_2023_10_cornwallinsightscos",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "Not sold to households. Newest page (E3G): the strike price of electrolytic low-carbon hydrogen is 241 pounds per MWh. RAP adds 2.67 p/kWh for the costs beyond the fuel. (24.1 + 2.67) p x 1.1941 = 31.97 c. VAT at 9 % would bring 34.8 c; the pound figures may be on net calorific value, which lowers the gross figure, so 32 c. Household price in studies: Cornwall Insight 7.18 p for 2025 to 2029 from new offshore wind (8.6 c; 9.3 c with VAT), based on costs of 2022 and the low end; the Fife trial 22.95 to 41.6 p/kWh (27 to 50 c), the high end. Same as the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.2,
+          "best_estimate": 0.31,
+          "max": 0.42
+        },
+        "sources_read": [
+          "src_web_seai_publications_low_carbon_gases_for_heat_pdf",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_hi"
+        ],
+        "reasoning": "Not on sale. SEAI's National Heat Study: long-run cost of green hydrogen for Ireland 17 to 23 cent of 2019 per kWh, with seasonal storage and conversion of the gas network. Middle 20 c x 1.20 (Irish consumer prices 2019 to 2025, 121.9 / 101.7) = 24 c; plus an estimated 4.5 c for network, supply and margin as for gas; x 1.09 VAT as for gas = 31 c. Band: 17 c without margin, 23 c with more margin and 23 % VAT. The study is of 2022; no newer Irish price for households was found. Equal to the price.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HYDROGEN@2026.standing_charge_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 120,
+        "best_estimate": 141,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_bordgaisenergy_home_our_tariffs"
+      ],
+      "reasoning": "As for natural gas: same pipe and meter.",
+      "second_estimate": {
+        "value": {
+          "min": 120,
+          "best_estimate": 139,
+          "max": 160
+        },
+        "sources_read": [
+          "src_web_bordgaisenergy_home_our_tariffs"
+        ],
+        "reasoning": "As for natural gas, whose network it would use.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HYDROGEN@2026.emission_factor_in_kg_per_kwh",
+      "unit": "kg/kWh",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 at the point of use by definition.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 at the point of use by definition.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HYDROGEN@2026.co2_price_exposure",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No emissions at the point of use, so nothing to price.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0: it emits no CO2 at the point of use.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "energy_prices_IE.HYDROGEN@2026.tax_and_levy_share",
+      "unit": "1",
+      "value": {
+        "min": 0.05,
+        "best_estimate": 0.083,
+        "max": 0.11
+      },
+      "sources_read": [],
+      "reasoning": "VAT 9/109 as for gas, assumed to apply.",
+      "second_estimate": {
+        "value": {
+          "min": 0.08,
+          "best_estimate": 0.083,
+          "max": 0.19
+        },
+        "sources_read": [],
+        "reasoning": "VAT 0.09 / 1.09 = 0.0826 if it were taxed like gas; the upper end is 23 % VAT.",
+        "agrees": true
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ run without executing any HiSim simulation.
 """
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -18,14 +19,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from hisim.loadtypes import LpgSourceKind
+from hisim.lpg.service import PylpgServiceSource
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 from scripts.runner import (
     ChildRuns,
     GoldenConfig,
     ParameterSetConfig,
     RunResult,
     SetupConfig,
+    add_lpg_source_argument,
     build_simulation_parameters,
     config_hash,
     environment_metadata,
@@ -34,13 +40,14 @@ from scripts.runner import (
     parse_pair,
     read_layout_faults,
     resolve_composed_path,
-    resolve_twin_path,
     resolve_setup_path,
+    resolve_twin_path,
     run_all,
     run_all_yaml,
     run_modes,
     run_one,
     select_pairs,
+    with_lpg_source,
 )
 
 pytestmark = pytest.mark.base
@@ -135,10 +142,10 @@ def test_load_config_unknown_option_raises(tmp_path: Path) -> None:
 
 
 def test_load_config_real_file_setups_and_params() -> None:
-    """The shipped config declares uniquely-named setups and 5 parameter sets; the week sets plot the Sankey.
+    """The shipped config declares uniquely-named setups and 7 parameter sets; the week sets plot the Sankey.
 
-    They are the January week, the July week and the full year at 60 s, and the January week and the full
-    year at 900 s, RenoVisor's step length (hisim-repo-cleanup-o6a.35). Each id ends in the set's step length,
+    They are the January, the July and the October week and the full year at 60 s, and the January week, the
+    October week and the full year at 900 s, RenoVisor's step length (hisim-repo-cleanup-o6a.35). Each id ends in the set's step length,
     so a golden's file name says which step it pins.
     """
     cfg = load_config(REAL_CONFIG)
@@ -148,17 +155,17 @@ def test_load_config_real_file_setups_and_params() -> None:
     assert [(p.id, p.factory, p.seconds_per_timestep) for p in cfg.parameter_sets] == [
         ("one_week_60s", "one_week_only", 60),
         ("july_week_60s", "one_week_july", 60),
+        ("october_week_60s", "one_week_october", 60),
         ("full_year_60s", "full_year", 60),
         ("one_week_900s", "one_week_only", 900),
+        ("october_week_900s", "one_week_october", 900),
         ("full_year_900s", "full_year", 900),
     ]
     # The week sets also lay out every pair's Sankey figure, so a layout fault fails the golden check (status
     # layout_fault); the full-year sets follow in Sankey PR 7.
-    week_sets = {"one_week_60s", "july_week_60s", "one_week_900s"}
+    week_sets = {"one_week_60s", "july_week_60s", "october_week_60s", "one_week_900s", "october_week_900s"}
     for ps in cfg.parameter_sets:
         assert set(ps.post_processing_options) == {
-            "COMPUTE_OPEX",
-            "COMPUTE_CAPEX",
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
         } | ({"PLOT_SANKEY"} if ps.id in week_sets else set())
@@ -231,6 +238,35 @@ def test_build_simulation_parameters_sets_fields() -> None:
     assert len(params.post_processing_options) == 2
 
 
+def test_the_source_of_the_command_line_reaches_every_pair_and_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``--lpg-source`` lost on the way to a child process, which would compute a household on the CI runner.
+
+    The child is replaced by a program that ends at once, and its command line is kept. Without the option the payload states
+    no source, so the run has the default of ``SimulationParameters``.
+    """
+    payloads: list[dict[str, Any]] = []
+
+    def command(_cls: type[ChildRuns], payload: str) -> list[str]:
+        """Keep the payload and start a program that does nothing."""
+        payloads.append(json.loads(payload))
+        return [sys.executable, "-c", ""]
+
+    monkeypatch.setattr(ChildRuns, "command", classmethod(command))
+    config = _sample_config()
+    parser = argparse.ArgumentParser()
+    add_lpg_source_argument(parser)
+    assert with_lpg_source(config, parser.parse_args([]).lpg_source) is config
+    assert build_simulation_parameters(config.parameter_sets[0], "/tmp/rd").lpg_source is SimulationParameters.DEFAULT_LPG_SOURCE
+
+    for kind in LpgSourceKind:
+        chosen = with_lpg_source(config, parser.parse_args(["--lpg-source", kind.name]).lpg_source)
+        assert len(chosen.parameter_sets) == len(config.parameter_sets) and chosen.setups == config.setups
+        for parameter_set in chosen.parameter_sets:
+            ChildRuns.run_in_child(chosen.setups[0], parameter_set, str(tmp_path / "run"), REPO_ROOT, "python", tmp_path)
+            in_the_child = ParameterSetConfig(**payloads.pop()["parameter_set"])
+            assert build_simulation_parameters(in_the_child, "/tmp/rd").lpg_source is kind
+
+
 def test_build_simulation_parameters_invalid_factory_raises() -> None:
     """An invalid factory name raises ``ValueError`` when building parameters."""
     ps = ParameterSetConfig("t", "nope", 2021, 60, ["COMPUTE_KPIS"])
@@ -243,9 +279,9 @@ def test_build_simulation_parameters_invalid_factory_raises() -> None:
 # --------------------------------------------------------------------------- #
 def test_resolve_setup_path_finds_file() -> None:
     """``resolve_setup_path`` returns the existing file for a valid setup path."""
-    setup = SetupConfig("simple", "system_setups/simple_system_setup_one.py")
+    setup = SetupConfig("simple", "energy_systems/simple_system_setup_one.energy_system.yaml")
     resolved = resolve_setup_path(setup, REPO_ROOT)
-    assert resolved.exists() and resolved.name == "simple_system_setup_one.py"
+    assert resolved.exists() and resolved.name == "simple_system_setup_one.energy_system.yaml"
 
 
 def test_resolve_setup_path_missing_raises() -> None:
@@ -279,7 +315,9 @@ def test_the_shipped_config_lists_the_gas_boiler_household_file_for_every_horizo
     entry = next(setup for setup in cfg.setups if setup.id == GAS_BOILER_HOUSEHOLD.id)
     assert entry.path == GAS_BOILER_HOUSEHOLD.path
     pairs = [param.id for setup, param in select_pairs(cfg) if setup.id == entry.id]
-    assert pairs == ["one_week_60s", "july_week_60s", "full_year_60s", "one_week_900s", "full_year_900s"]
+    assert pairs == [
+        "one_week_60s", "july_week_60s", "october_week_60s", "full_year_60s", "one_week_900s", "october_week_900s", "full_year_900s",
+    ]
 
 
 def test_resolve_setup_path_accepts_an_energy_system_file_and_refuses_other_files() -> None:
@@ -301,12 +339,10 @@ def test_an_energy_system_file_is_its_own_yaml_twin() -> None:
 def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In python mode an energy-system entry goes to ``run_energy_system_file``, a ``.py`` setup to ``hisim_main``.
+    """An energy-system entry goes to ``run_energy_system_file``, and a legacy ``.py`` path is refused.
 
-    No simulation runs: both entry points are replaced by recorders that raise, and ``run_one``
-    files the raise as the pair's ``run_error``. Catches an energy-system file handed to
-    ``hisim_main.main`` (which imports it as a Python module), and a Python setup that would no
-    longer reach ``hisim_main.main``.
+    No simulation runs: ``run_energy_system_file`` is replaced by a recorder that raises, and ``run_one``
+    files the raise as the pair's ``run_error``.
     """
     called: list[tuple[str, str]] = []
 
@@ -314,22 +350,19 @@ def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor
         called.append(("run_energy_system_file", Path(path).name))
         raise RuntimeError("recorded")
 
-    def fake_hisim_main(path_to_module: str, _params: Any = None) -> str:
-        called.append(("hisim_main.main", Path(path_to_module).name))
-        raise RuntimeError("recorded")
-
     monkeypatch.setattr("scripts.runner.run_energy_system_file", fake_run_energy_system_file)
-    monkeypatch.setattr("hisim.hisim_main.main", fake_hisim_main)
     week = ParameterSetConfig("p", "one_week_only", 2021, 60, ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"])
-    python_setup = SetupConfig("simple", "system_setups/simple_system_setup_one.py")
+    synthetic_py = tmp_path / "synthetic_setup.py"
+    synthetic_py.write_text("", encoding="utf-8")
+    python_setup = SetupConfig("simple", synthetic_py.name)
 
-    for setup in (GAS_BOILER_HOUSEHOLD, python_setup):
-        result = run_one(setup, week, str(tmp_path / setup.id), REPO_ROOT)
-        assert result.error is not None and "recorded" in result.error
+    result_yaml = run_one(GAS_BOILER_HOUSEHOLD, week, str(tmp_path / GAS_BOILER_HOUSEHOLD.id), REPO_ROOT)
+    assert result_yaml.error is not None and "recorded" in result_yaml.error
+    result_py = run_one(python_setup, week, str(tmp_path / python_setup.id), tmp_path)
+    assert result_py.error is not None and "energy-system file" in result_py.error
 
     assert called == [
         ("run_energy_system_file", "gas_boiler_household.energy_system.yaml"),
-        ("hisim_main.main", "simple_system_setup_one.py"),
     ]
 
 
@@ -341,9 +374,9 @@ def test_all_golden_setups_have_recorded_twins() -> None:
         resolve_twin_path(setup, REPO_ROOT)
 
 
-def test_resolve_twin_path_names_the_recording_command_when_missing() -> None:
-    """A missing twin fails with the command that produces it, not a bare path."""
-    with pytest.raises(FileNotFoundError, match="hisim energy-system record"):
+def test_resolve_twin_path_says_where_the_file_belongs_when_it_is_missing() -> None:
+    """A missing file fails with the reason, not a bare path."""
+    with pytest.raises(FileNotFoundError, match="names its energy-system file itself"):
         resolve_twin_path(SetupConfig("ghost", "system_setups/nope.py"), REPO_ROOT)
 
 
@@ -412,14 +445,14 @@ def test_run_one_captures_error_for_missing_setup(tmp_path: Path) -> None:
 
 @pytest.mark.base
 def test_select_pairs_honours_a_week_only_setup() -> None:
-    """Catches the runner ignoring a setup's horizons and running the full cartesian product.
+    """Catches the runner ignoring a setup's restriction and running the full cartesian product.
 
     A week-only setup joining the expensive full-year run is exactly the cost the restriction
     exists to spare, and until now nothing on the runner side proved the filter is applied.
     """
     config = GoldenConfig(
         check_subdir="golden-ref-check",
-        setups=[SetupConfig("everywhere", "a.py"), SetupConfig("week_only", "b.py", horizons=["week"])],
+        setups=[SetupConfig("everywhere", "a.py"), SetupConfig("week_only", "b.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[
             ParameterSetConfig("one_week_60s", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
             ParameterSetConfig("full_year_60s", "full_year", 2021, 60, ["COMPUTE_KPIS"]),
@@ -436,7 +469,7 @@ def test_select_pairs_honours_a_week_only_setup() -> None:
 
 
 @pytest.mark.base
-def test_load_config_refuses_malformed_horizons(tmp_path: Path) -> None:
+def test_load_config_refuses_a_malformed_parameter_sets_entry(tmp_path: Path) -> None:
     """Catches a config mistake silently dropping a setup from every gate.
 
     An unknown name is a typo, an empty list means the setup runs nothing, and a bare string
@@ -445,24 +478,24 @@ def test_load_config_refuses_malformed_horizons(tmp_path: Path) -> None:
     """
     for wrong in (["fortnight"], [], "week", 3):
         raw = _minimal_config_dict()
-        raw["setups"][0]["horizons"] = wrong
+        raw["setups"][0]["parameter_sets"] = wrong
         path = tmp_path / "config.json"
         path.write_text(json.dumps(raw))
-        with pytest.raises(ValueError, match="horizons"):
+        with pytest.raises(ValueError, match="parameter.sets"):
             load_config(path)
 
 
 @pytest.mark.base
 def test_filter_config_refuses_an_explicitly_requested_excluded_pair() -> None:
-    """Catches the CLI silently running nothing for a pair the setup's horizons exclude.
+    """Catches the CLI silently running nothing for a pair the setup's restriction excludes.
 
     Asking for a week-only setup under the full-year parameter set names a pair the gate never
     contains; a run that quietly did nothing would read as a pass, so the request is refused
-    with the horizons quoted.
+    with the setup's parameter sets quoted.
     """
     config = GoldenConfig(
         check_subdir="golden-ref-check",
-        setups=[SetupConfig("week_only", "b.py", horizons=["week"])],
+        setups=[SetupConfig("week_only", "b.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[
             ParameterSetConfig("one_week_60s", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
             ParameterSetConfig("full_year_60s", "full_year", 2021, 60, ["COMPUTE_KPIS"]),
@@ -514,11 +547,11 @@ def test_a_pair_list_cannot_be_combined_with_setup_or_param() -> None:
         filter_config(_sample_config(), setup_id="s1", pairs=[("s1", "p1")])
 
 
-def test_a_pair_the_horizons_exclude_is_refused_in_a_list_too() -> None:
+def test_a_pair_the_setup_excludes_is_refused_in_a_list_too() -> None:
     """A shard naming a pair the gate never runs is a mistake, as with --setup/--param."""
     config = GoldenConfig(
         check_subdir="c",
-        setups=[SetupConfig("w", "w.py", horizons=["week"])],
+        setups=[SetupConfig("w", "w.py", parameter_sets=["one_week_60s"])],
         parameter_sets=[ParameterSetConfig("p2", "full_year", 2021, 60, ["COMPUTE_KPIS"])],
     )
     with pytest.raises(ValueError, match="does not run"):
@@ -575,12 +608,12 @@ def test_a_local_lpg_week_pair_gets_the_lpg_year_allowance_on_top() -> None:
     """
     gas = SetupConfig(
         "household_gas_building_sizer",
-        "system_setups/household_gas_building_sizer.py",
+        "energy_systems/household_gas_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 115, "full_year_60s": 397},
     )
     solar = SetupConfig(
         "household_gas_solar_thermal_building_sizer",
-        "system_setups/household_gas_solar_thermal_building_sizer.py",
+        "energy_systems/household_gas_solar_thermal_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 254, "full_year_60s": 303},
     )
 
@@ -592,15 +625,48 @@ def test_a_local_lpg_week_pair_gets_the_lpg_year_allowance_on_top() -> None:
 
 def test_a_week_without_local_lpg_and_a_local_lpg_full_year_keep_their_limit() -> None:
     """A household from a shipped profile needs no LPG year, and a full year's recorded time already holds it."""
-    basic = SetupConfig("basic_household", "system_setups/basic_household.py", seconds={"one_week_60s": 17})
+    basic = SetupConfig("basic_household", "energy_systems/basic_household.energy_system.yaml", seconds={"one_week_60s": 17})
     gas = SetupConfig(
         "household_gas_building_sizer",
-        "system_setups/household_gas_building_sizer.py",
+        "energy_systems/household_gas_building_sizer.composed.energy_system.yaml",
         seconds={"one_week_60s": 115, "full_year_60s": 397},
     )
 
     assert ChildRuns.timeout_in_seconds(basic, WEEK_60S, REPO_ROOT) == ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS
     assert ChildRuns.timeout_in_seconds(gas, YEAR_60S, REPO_ROOT) == 3 * 397.0
+
+
+def test_a_run_gives_up_on_the_lpg_service_before_anything_stops_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Catches a long queue at the service shown as a killed child or a cancelled job instead of the service's own reason.
+
+    The run waits 15 minutes for the service instead of the client's 35. Every child that asks the service has ten minutes
+    more than that, its full-year pairs too, and the golden jobs, some of which run their pair in the job's own process,
+    have at least as much (``timeout-minutes``; a job without one has GitHub's six hours).
+    """
+    waits: list[float] = []
+
+    def note_the_wait(*_arguments: Any) -> None:
+        """Stand in for the simulation."""
+        waits.append(PylpgServiceSource.DEADLINE_IN_SECONDS)
+        raise RuntimeError("no simulation")
+
+    monkeypatch.setattr(f"{run_one.__module__}.run_energy_system_file", note_the_wait)
+    usual = PylpgServiceSource.DEADLINE_IN_SECONDS
+    config = with_lpg_source(load_config(REAL_CONFIG), LpgSourceKind.PYLPG_SERVICE.name)
+    gas = next(setup for setup in config.setups if setup.id == "household_gas_building_sizer")
+    assert "no simulation" in str(run_one(gas, config.parameter_sets[0], str(tmp_path), REPO_ROOT).error)
+    wait = ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS
+    assert waits == [wait] == [900.0]
+    assert PylpgServiceSource.DEADLINE_IN_SECONDS == usual == 2100.0
+
+    with_a_household = {setup.id for setup in config.setups if setup.runs_local_lpg_household(REPO_ROOT)}
+    assert with_a_household
+    for setup, parameter_set in select_pairs(config):
+        if setup.id in with_a_household:
+            assert ChildRuns.timeout_in_seconds(setup, parameter_set, REPO_ROOT) >= wait + ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS
+    for name, job in (("golden-check", "golden"), ("golden-year", "golden-year"), ("golden-update", "update")):
+        workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8"))
+        assert workflow["jobs"][job].get("timeout-minutes", 360) * 60 >= wait + ChildRuns.MINIMAL_TIMEOUT_IN_SECONDS, name
 
 
 def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
@@ -613,7 +679,7 @@ def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
     asked_for = {
         setup.id
         for setup in load_config(REAL_CONFIG).setups
-        if "LpgDataAcquisitionMode.USE_LOCAL_LPG" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
+        if "USE_COMPUTED_PROFILE" in (REPO_ROOT / setup.path).read_text(encoding="utf-8")
     }
 
     assert recognised == asked_for
@@ -621,9 +687,12 @@ def test_every_golden_setup_with_a_local_lpg_household_is_recognised() -> None:
 
 
 def test_a_child_that_hangs_is_killed_and_fails_its_pair_by_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    """A child past its timeout is killed and becomes a run error naming its pair, not a hung CI job."""
+    """A child past its timeout is killed and becomes a run error naming its pair, not a hung CI job.
+
+    The error's last line is printed as the child ends, for a job that is cancelled before the report.
+    """
     hang = "import time; print('hanging', flush=True); time.sleep(60)"
     monkeypatch.setattr(ChildRuns, "command", classmethod(lambda cls, payload: [sys.executable, "-c", hang]))
     monkeypatch.setattr(ChildRuns, "MINIMAL_TIMEOUT_IN_SECONDS", 2.0)
@@ -631,6 +700,7 @@ def test_a_child_that_hangs_is_killed_and_fails_its_pair_by_name(
     config = filter_config(_sample_config(), pairs=[("s1", "p1"), ("s2", "p1")])
     results = run_all(config, tmp_path, REPO_ROOT, "check", jobs=2)
 
+    assert capsys.readouterr().out.splitlines().count("      hanging") == 2
     assert [(r.setup_id, r.parameter_set_id) for r in results] == [("s1", "p1"), ("s2", "p1")]
     for result in results:
         assert result.error is not None
@@ -771,6 +841,58 @@ def test_run_modes_runs_the_composed_file_only_for_a_setup_that_has_one(
         ("s1", "python"),
     ]
     assert [r.setup_id for r in results["composed"]] == ["household_heatpump_building_sizer"]
+
+
+def test_a_setup_that_is_an_energy_system_file_runs_once_whatever_the_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a composed house of the config simulated a second time as its own twin, minutes for the same numbers."""
+    calls: list[str] = []
+
+    def fake_run_one(setup, param, result_directory, _repo_root, mode="python"):
+        calls.append(mode)
+        return RunResult(setup.id, param.id, result_directory, kpis={})
+
+    monkeypatch.setattr("scripts.runner.run_one", fake_run_one)
+    stem = "household_heatpump_building_sizer"
+    config = GoldenConfig(
+        check_subdir="check",
+        setups=[SetupConfig(stem, f"energy_systems/{stem}.composed.energy_system.yaml")],
+        parameter_sets=[ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"])],
+    )
+    run_modes(config, tmp_path, REPO_ROOT, {mode: f"check-{mode}" for mode in ("python", "yaml", "composed")})
+    assert calls == ["python"]
+
+
+def test_the_kpis_of_a_composed_house_get_the_plain_names_of_its_golden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a composed house of the config compared under its members' addresses, which no golden reference has.
+
+    Example: the energy manager's rank of the heat pump is written by the run for ``control-EMS`` and quotes
+    ``heating_HeatPump``; its golden reference has ``L2EMSElectricityController`` and ``MoreAdvancedHeatPumpHPLib``.
+    """
+    stem, tag = "household_heatpump_building_sizer", "Energy Management System"
+    result_directory = tmp_path / stem
+    result_directory.mkdir()
+
+    def write_one_kpi(_path: Path, _params: Any) -> None:
+        name = "Priority for ElectricalInputPowerSHFromheating_HeatPump"
+        source = {
+            "name": "control-EMS", "import": "control", "instance": None, "path": [{"import": "control", "instance": None}], "member": "EMS",
+            "assembly": "control/ems_self_consumption",
+        }
+        entry = {"name": name, "unit": "-", "value": 2.0, "tag": tag, "source": source}
+        (result_directory / "all_kpis.json").write_text(json.dumps({"BUI1": {tag: {f"{name} (control-EMS)": entry}}}))
+
+    monkeypatch.setattr("scripts.runner.run_energy_system_file", write_one_kpi)
+    result = run_one(
+        SetupConfig(stem, f"energy_systems/{stem}.composed.energy_system.yaml"),
+        ParameterSetConfig("p1", "one_week_only", 2021, 60, ["COMPUTE_KPIS"]),
+        str(result_directory),
+        REPO_ROOT,
+    )
+
+    assert result.error is None, result.error
+    assert list(result.kpis) == [
+        f"BUI1.{tag}.Priority for ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib (L2EMSElectricityController)"
+    ]
 
 
 def test_resolve_composed_path_finds_the_heat_pump_file() -> None:

@@ -1,0 +1,416 @@
+{
+  "batch": "2026-12-21_ie_consumer_unit_and_beam_survey",
+  "date": "2026-12-21",
+  "model": "Claude Opus 5.5 (claude-opus-5-5), two separate agent runs with web search",
+  "brief": "Estimate batch 2026-12-21_ie_assessments_consumer_unit. Country: IE (Ireland). Year: price level 2026. House: one dwelling, a typical Irish single-family house (semi-detached or detached, about 100 to 150 m2 floor area) under energy renovation.\n\nEight items. For each item, eight fields:\n\n  specific_investment            EUR per job (one job per house), incl. VAT, final household price. Band.\n  service_life_in_years          years. For the six assessments and the mould-growth add-on: the number of years the result stays valid for the building; the model never repeats a one-off job, so this value is recorded but not used for renewal. For the consumer unit: the years until the job is typically done again.\n  maintenance_rate_per_year      share of the price per year (0.01 = 1 %/a). Band.\n  embodied_co2                   kg CO2e per job (production of the materials installed, A1-A3). A service that installs no material has 0.\n  vat_rate                       the Irish VAT rate contained in the price (0.23 = 23 %).\n  fixed_installation_cost_in_euro, planning_cost_in_euro, removal_cost_in_euro, fixed_operation_cost_in_euro_per_year\n                                 EUR (EUR/a for the last): an amount beside the price above. The price above covers the whole job, so state 0 unless the item has such an amount that the price does not include (state which and why).\n\nPrice scope: installed: what the household pays for the finished job, materials, small parts, labour, travel and the report or certificate; no other works the job may lead to.\nBand: min and max state the spread between houses and providers (cheap and expensive cases), not how sure you are of the number.\nReport per field: min, best_estimate, max (for a field without spread, all three equal); the sources you read (URL and retrieval date); one paragraph of reasoning per item.\n\nItems:\n\n1. CONSUMER_UNIT: replacing the consumer unit (fuse board) and the electrical installation behind it, renewed together, as one job: new board with RCBOs/RCDs and surge protection, and rewiring of the circuits behind it, by a registered electrical contractor (Safe Electric), with the completion certificate; removing the old board and wiring is part of the job.\n2. HYGROTHERMAL_ASSESSMENT: moisture-protection proof of one wall build-up with internal insulation by a building physicist or consultant: Glaser period balance or coupled heat-and-moisture simulation (EN 15026 / WTA 6-5), with the inputs it needs (a site visit, the wall's materials, the driving-rain exposure), as a written report.\n3. MOULD_GROWTH_ASSESSMENT: the add-on to item 2 that also assesses the risk of mould growth inside the internally insulated wall, on its interior surfaces and at junctions, typically with a mould model run on the simulated conditions (WTA 6-4). Price the extra amount on top of item 2 only.\n4. VENTILATION_CONCEPT: a ventilation concept for the house (as DIN 1946-6 requires one; in Ireland the equivalent design of a ventilation strategy by a ventilation designer or energy consultant): decides whether infiltration suffices for moisture protection or ventilation measures are needed, as a written concept.\n5. WOODEN_BEAM_END_SURVEY: locating the wooden floor-joist ends embedded in the external wall, documenting their condition and evaluating their rot risk before internal insulation, with moisture measurements (opening up a few joist ends where a desk assessment does not suffice), by a surveyor or building physicist, as a written report.\n6. AIRTIGHTNESS_TEST: a blower-door test of the whole house (n50/q50) after the works, by a NSAI-registered airtightness tester, with leak detection where the target is missed and the test certificate.\n7. OVERHEATING_RISK_ASSESSMENT: an assessment of the summer overheating risk of the house before or after insulation and airtightness works (PAS 2035 8.2.31, DIN 4108-2 summer thermal protection proof; e.g. a CIBSE TM59-style or simplified assessment), as a written report.\n8. ELECTRICAL_GRID_CAPACITY_CHECK: a check by a registered electrician of what a heat pump, an instantaneous electric water heater or an EV charger requires of the electricity supply, the house connection (MIC, main fuse) and the consumer unit, with a written result; no works.",
+  "estimates": [
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 8000,
+        "best_estimate": 14000,
+        "max": 22000
+      },
+      "sources_read": [
+        "src_web_onlinetradesmen_blog_meet_the_expert_house_rewiring_explaine",
+        "src_web_irishexaminer_sponsored_arid_40028369_html",
+        "src_web_checkatrade_blog_cost_guides_cost_replacing_fuse_box_consume",
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 4500,
+          "best_estimate": 7500,
+          "max": 12000
+        },
+        "sources_read": [
+          "src_web_irishexaminer_sponsored_arid_40028369_html",
+          "src_web_revenue_en_vat_vat_on_property_and_construction_construction_3"
+        ],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 8000,
+          "best_estimate": 13200,
+          "max": 22000
+        },
+        "decided_on": "2026-12-22",
+        "wording": "€13,200 (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.002,
+        "max": 0.005
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0,
+          "best_estimate": 0.005,
+          "max": 0.01
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 25,
+        "best_estimate": 35,
+        "max": 45
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 30,
+          "best_estimate": 35,
+          "max": 40
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 250,
+        "best_estimate": 500,
+        "max": 900
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 200,
+          "best_estimate": 350,
+          "max": 600
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.CONSUMER_UNIT@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [],
+      "reasoning": "Onlinetradesmen.ie gives a 2025 three-bed rewire at EUR 8,000-12,000 (average 10,500) labour only, excluding materials and VAT, and four-bed at 11,000-16,000; a 2020 Irish QS figure was EUR 9,000-10,000 plus about EUR 500 to strip the old installation (about 12,000-13,000 at 2026 prices). Adding a new RCBO/SPD board (UK about GBP 485 installed, Irish about EUR 700-1,200), materials of roughly EUR 2,000-3,000 for 100-150 m2 and 13.5 % VAT (construction service incl. electrical work, Revenue reduced rate) gives a best estimate near EUR 14,000, from about 8,000 (small semi, rural, simple spec) to 22,000 (large detached, Dublin, high spec). Removal of the old board and wiring is in the price, so removal cost 0. Life 25-45 years for wiring. Maintenance is just a periodic inspection (about EUR 300 per 10 years), about 0.2 %/a. Embodied CO2 is estimated from about 500-800 m of PVC/copper cable (about 100 kg at about 3-4 kg CO2e/kg), boxes, accessories and the board: about 500 kg CO2e.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [],
+        "reasoning": "Irish evidence for a full rewire with a new board of a 3-bed semi spans about €4,500 (a contractor on boards.ie, MK fittings, minimal chasing), €6,000-8,000 (forum quotes for a 3-bed with extension) and €9,000-10,000 (Irish Examiner 2020, about €120 per point plus about €500 strip-out); a search-result guide gave €38-55 per m2, i.e. €3,800-8,300 for 100-150 m2. Brought to 2026 prices (labour inflation since 2020) and set for a 100-150 m2 house with an RCBO board, SPD, about 50-70 points, removal of old wiring and the Safe Electric completion certificate, I take €7,500 as best estimate, €4,500 for a small, easy house in a cheaper region and €12,000 for a larger detached house with solid walls in Dublin. Redecoration after chasing is a follow-on work and excluded. The VAT is 13.5% (construction service on immovable goods, materials well below two-thirds). Renewal after about 30-40 years. Maintenance is a periodic inspection (about €250-300 every 5-10 years) and small repairs, about 0.5 %/a. Embodied CO2 estimated bottom-up: about 600-1,000 m of twin-and-earth cable at about 0.3-0.4 kg CO2e/m (copper plus PVC), plus the consumer unit with RCBOs and SPD (about 30-60 kg) and accessories and back boxes, giving about 350 kg. An ESB Networks disconnect/reconnect, where needed for the tails, is usually arranged by the contractor inside the price; no separate amount is stated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 500,
+        "best_estimate": 1000,
+        "max": 2200
+      },
+      "sources_read": [
+        "src_web_checkatrade_blog_cost_guides_damp_survey_cost"
+      ],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 450,
+          "best_estimate": 1100,
+          "max": 2500
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0,
+          "best_estimate": 0.0,
+          "max": 0.0
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 5,
+        "best_estimate": 10,
+        "max": 20
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 10,
+          "best_estimate": 20,
+          "max": 30
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 2,
+          "max": 10
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "decided_on": "2026-12-22",
+        "wording": "0 kg (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.WOODEN_BEAM_END_SURVEY@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.23,
+        "best_estimate": 0.23,
+        "max": 0.23
+      },
+      "sources_read": [],
+      "reasoning": "No Irish price found. Checkatrade 2026 gives a UK damp survey at about GBP 400 (three-bed) to GBP 500 (four-bed) ex VAT, which covers moisture measurements and a written report. Locating the joist ends along the external walls, measuring timber moisture, opening up a few joist ends (with simple making good) and evaluating the rot risk takes about one day on site plus a report, so roughly double: about EUR 800-1,000 ex VAT, about EUR 1,000 incl. 23 % VAT. The cheap end is a desk assessment plus non-destructive readings (about EUR 500); the expensive end is a building physicist with several openings and lab checks (about EUR 2,200). Small making-good materials are negligible, so embodied CO2 is 0. The condition of the timber changes, so validity is about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "sources_read": [],
+        "reasoning": "No Irish price was found. UK timber surveys of older houses cost £250-600 (about €300-700), and Irish surveyor and engineer rates are similar or a little higher. A desk-plus-visit assessment with moisture-meter readings at the joist bearings and a short report costs about €450-700 incl. VAT. Opening up 2-4 joist ends (lifting boards or cutting plaster at the bearing, resistance or drill moisture readings, photographs, temporary making good by a builder) adds about half to one day of labour and the surveyor's attendance, about €400-800. A structural engineer's written evaluation pushes it further. Best estimate €1,100 (survey with limited opening up); maximum €2,500 for a larger house with several floors and an engineer's report. VAT taken as 23 % (surveying service; any builder's share at 13.5 % is minor). Material is only patch plaster or filler, a few kg CO2e. The result holds until the moisture regime changes, about 20 years.",
+        "agrees": true
+      }
+    }
+  ]
+}

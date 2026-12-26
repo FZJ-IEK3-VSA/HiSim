@@ -3,9 +3,9 @@ Inputs Module
 
 The ``hisim.inputs`` package is the central data repository for HiSim
 simulations. It provides the static reference datasets — weather records,
-building-stock characteristics, household load profiles, component
-configurations, and cost/emission factors — that the simulator reads at
-runtime.
+building-stock characteristics, household load profiles and component
+configurations — that the simulator reads at runtime. Prices and emission
+factors are in ``hisim/cost_database``.
 
 Working Principle
 -----------------
@@ -40,19 +40,14 @@ Data Domains
   temperatures (``heating_reference_temperature_per_location.csv``),
   processed from EPiScope sources.
 
-* **loadprofiles/** — WHY-project household electricity and hot-water load
-  profiles (``WHY_reference_data/``), plus LPG (Load Profile Generator)
-  reference scalings and a predefined CHR01 household with bodily activity
-  levels (``predefined_lpg_household_chr01/``).
+* **loadprofiles/** — The predefined CHR01 household of the LoadProfileGenerator:
+  electricity, hot water, device heat gains and bodily activity levels
+  (``predefined_lpg_household_chr01/``).
 
 * **photovoltaic/** — CEC and Sandia module and inverter databases, together
   with the selection logic in
   :mod:`hisim.inputs.photovoltaic.module_selection` that chooses a default
   Trina Solar PV module and a matching inverter.
-
-* **costs_and_emissions/why_project/** — Device CAPEX/OPEX and emission-factor
-  CSVs for both components and fuels, used by the post-processing cost and
-  emission computations.
 
 * **smart_devices/** — Parameterised smart-load appliance definitions in JSON
   format.

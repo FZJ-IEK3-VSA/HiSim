@@ -7,7 +7,7 @@ modulation range, so the COP is the same, and the delivered heat is the house's.
 
 Two kinds of check, by cost:
 
-* :class:`HeatPumpResolutionRuns` runs the grouped heat-pump twin for the first four weeks of 2021 at 60, 900 and
+* :class:`HeatPumpResolutionRuns` runs the composed heat-pump house for the first four weeks of 2021 at 60, 900 and
   3600 s, without its energy manager (``metered_directly``), and asserts the heat the distribution system delivers to
   the building and the heat pump's space-heating electricity at 900 s within 1 % of 60 s, the tolerance of the
   modelling guide, and the hot-water electricity too, since the hot-water charge runs a part-load fraction above 600 s
@@ -29,19 +29,21 @@ import yaml
 
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
+from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from scripts.golden_kpis import load_golden
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class HeatPumpResolutionRuns:
-    """Four weeks of the grouped heat-pump twin at one resolution, and the energies read from its outputs."""
+    """Four weeks of the composed heat-pump house at one resolution, and the energies read from its outputs."""
 
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The twin, with its electricity-management variant: the heat pump's own control, no energy manager.
-    TWIN: ClassVar[str] = "household_heatpump_building_sizer.grouped"
-    VARIANT: ClassVar[Tuple[str, str]] = ("electricity_management", "metered_directly")
+    #: The house, which is run without its battery and energy manager: the heat pump's own control.
+    HOUSE: ClassVar[str] = "household_heatpump_building_sizer.composed.energy_system.yaml"
 
     #: The window: the first four weeks of 2021, the heating season's core, where the machine modulates and cycles.
     WINDOW: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2021-01-29T00:00:00")
@@ -51,14 +53,14 @@ class HeatPumpResolutionRuns:
 
     #: The tolerance of every asserted energy at 900 s against 60 s, a fraction: the modelling guide's 1 %, which the
     #: heat-pump modulation spec keeps (owner decision of 2026-11-26).
-    RELATIVE_TOLERANCE: ClassVar[float] = 0.01
+    RELATIVE_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
     #: The energies already computed in this test process, by resolution.
     computed: ClassVar[Dict[int, Dict[str, float]]] = {}
 
     @classmethod
     def energies(cls, seconds_per_timestep: int, factory: pytest.TempPathFactory) -> Dict[str, float]:
-        """The window's energies of the twin at one resolution, in kWh, each run once per test process.
+        """The window's energies of the house at one resolution, in kWh, each run once per test process.
 
         Returns:
             ``delivered_heat_in_kwh``: the heat the distribution system delivered to the building;
@@ -75,14 +77,10 @@ class HeatPumpResolutionRuns:
 
     @classmethod
     def run(cls, seconds_per_timestep: int, work: Path) -> Dict[str, float]:
-        """Run the twin over :attr:`WINDOW` at one resolution in ``work`` and sum its energies."""
-        document = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
-        variant, option = cls.VARIANT
-        document["variants"][variant]["selected"] = option
-        energy_system = work / "twin.energy_system.yaml"
-        energy_system.write_text(
-            yaml.safe_dump(document, sort_keys=False).replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
-        )
+        """Run the house over :attr:`WINDOW` at one resolution in ``work`` and sum its energies."""
+        house = dump_energy_system(metered_directly_shape(load_energy_system(cls.ROOT / "energy_systems" / cls.HOUSE)))
+        energy_system = work / "house.energy_system.yaml"
+        energy_system.write_text(house.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = work / "window.simulation.yaml"
         start, end = cls.WINDOW
         parameters.write_text(
@@ -112,7 +110,7 @@ class HeatPumpResolutionRuns:
             """Return the energy of ``component``'s power output ``field``, in W, over the window, in kWh."""
             return float(column(component, field).sum()) * hours_per_step / 1000.0
 
-        heat_pump = "MoreAdvancedHeatPumpHPLib"
+        heat_pump = "heating-HeatPump"
         starts_counter = column(heat_pump, MoreAdvancedHeatPumpHPLib.CounterOnOff)
         return {
             "delivered_heat_in_kwh": energy_in_kwh("HeatDistributionSystem", HeatDistribution.ThermalPowerDelivered),
@@ -136,8 +134,11 @@ class HeatPumpResolutionRuns:
     )
 
     #: The tolerance of the start-up loss at 900 s against 60 s, a fraction: the starts' 25 % band (owner decision of
-    #: 2026-11-26), since the loss is a fixed energy per start and the 900 s starts are the controller's estimate.
-    START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = 0.25
+    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss is a fixed energy per start and
+    #: the 900 s starts are the controller's estimate.
+    START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
+        "heat_pump_starts_and_start_up_loss_900s"
+    ].tolerance
 
 
 @pytest.mark.extendedbase2
@@ -210,8 +211,11 @@ class BlessedStarts:
     #: the upper bound of what the field accepts.
     FIELD_UPPER_BOUND_OF_STARTS_PER_YEAR: ClassVar[int] = 5500
 
-    #: How far the 900 s estimate may lie from the 60 s count, a fraction (owner decision of 2026-11-26).
-    ESTIMATE_RELATIVE_TOLERANCE: ClassVar[float] = 0.25
+    #: How far the 900 s estimate may lie from the 60 s count, a fraction (owner decision of 2026-11-26), the same
+    #: registered exception as the start-up loss that follows the starts.
+    ESTIMATE_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
+        "heat_pump_starts_and_start_up_loss_900s"
+    ].tolerance
 
     #: The two starts KPIs: every start, and the starts into space heating, which the estimate covers.
     STARTS_KPI_NAMES: ClassVar[Tuple[str, ...]] = ("Number of heat pump starts", "Number of space-heating starts")

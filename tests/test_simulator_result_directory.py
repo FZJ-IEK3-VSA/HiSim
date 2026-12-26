@@ -1,10 +1,9 @@
 """Tests for how :meth:`hisim.simulator.Simulator.prepare_simulation_directory` picks a directory.
 
-The result path lives in a process-wide singleton, which is fine for the usual one-run-per-process
-invocation and was not fine for anything that runs two simulations in one process — a reference
-setup followed by a variant, as the economic examples do. The second run found the first run's
-directory still configured in the singleton, adopted it as "set manually", and overwrote the first
-run's artifacts; the comparison that followed then compared the variant against itself.
+A calculation has a result path provider of its own. A script that runs simulators without a calculation shares
+one between them, for example a reference setup followed by a variant. A second run that found the first run's
+directory still configured there, and took it for a caller's choice, would overwrite the first run's artifacts;
+the comparison that follows would then compare the variant against itself.
 
 **Error class.** A failure here loses *results*, silently and after the expensive part is done, so
 it is worse than a crash. The two directions below are the whole rule: a directory a caller chose
@@ -12,29 +11,30 @@ deliberately is still honoured, and a directory a previous simulator derived for
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 pytestmark = pytest.mark.base
 
 
 @pytest.fixture(name="clean_path_provider", autouse=True)
 def fixture_clean_path_provider():
-    """Gives each test a fresh path-provider singleton and leaves none behind.
+    """Gives each test a new path provider outside every calculation and leaves none behind.
 
-    The singleton is exactly the state under test, so a test that inherited it from an earlier one
+    That provider is exactly the state under test, so a test that inherited it from an earlier one
     would be testing the wrong thing, and one that leaked it would break whatever runs next.
     Autouse rather than requested per test: every test in this file needs it, and none of them has
     anything to say to it.
     """
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     yield
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
 
 
 def _simulator(directory: str, module_filename: str) -> Simulator:
@@ -82,10 +82,10 @@ class TestResultDirectorySelection:
 
     def test_a_deliberately_configured_directory_is_still_honoured(self, tmp_path):
         """The other direction: a test, the HPC harness or RenoVisor choosing the path still wins."""
-        ResultPathProviderSingleton().configure(
+        ResultPathProvider.current().configure(
             run_mode=RunMode.TEST, test_name="chosen_by_the_caller", base_path=str(tmp_path)
         )
-        chosen = ResultPathProviderSingleton().get_result_directory_name()
+        chosen = ResultPathProvider.current().get_result_directory_name()
 
         simulator = _simulator(str(tmp_path), "household_gas_building_sizer")
         simulator.prepare_simulation_directory()
@@ -105,3 +105,14 @@ class TestResultDirectorySelection:
         simulator.prepare_simulation_directory()
 
         assert simulator.simulation_parameters.result_directory == str(tmp_path / "explicit")
+
+
+@pytest.mark.parametrize(("stated", "expected"), [("", "my_script"), ("Family in Aachen", "Family in Aachen")])
+def test_a_run_nobody_named_is_named_after_its_module(tmp_path: Path, stated: str, expected: str) -> None:
+    """Catches rows without a scenario name in the result tables, which nobody could tell from those of the next run."""
+    simulator = _simulator(str(tmp_path), "my_script")
+    simulator.setup_function = "none"
+    simulator.scenario_name = stated
+    steps = simulator.simulation_parameters.timesteps
+    data = simulator.prepare_post_processing(all_result_lines=[[]] * steps, start_counter=0.0)
+    assert data.scenario_name == expected

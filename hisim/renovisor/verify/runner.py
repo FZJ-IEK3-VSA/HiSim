@@ -33,13 +33,12 @@ import dataclasses
 import traceback
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim.energy_system.emitter import EnergySystemEmitter
+from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, Refusals, value_key
-from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.request import Problem, Request, RequestError
 from hisim.renovisor.verify.leaves import ABSENT, Change, RequestLeaves, SystemLeaves, edit_sources
 from hisim.renovisor.verify.probes import Completeness, MissingProbe, ProbeBases, VerificationProbe
@@ -218,14 +217,13 @@ class ArtefactCache:
     Each translation is :meth:`ProbeRunner.translate`, the capability run's own pipeline.
 
     Args:
-        base_files_directory: Where the recorded twins live.
         whitelist: The list the translations run against; one instance, its hit record cleared
             before every translation.
     """
 
-    def __init__(self, base_files_directory: Optional[Path] = None, whitelist: Optional[Whitelist] = None) -> None:
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
         """Create an empty cache; nothing is translated until :meth:`get`."""
-        self._runner = ProbeRunner(base_files_directory, whitelist)
+        self._runner = ProbeRunner(whitelist)
         self._artefacts: Dict[str, Artefacts] = {}
         self._requested: Set[str] = set()
         self.lookups = 0
@@ -238,6 +236,11 @@ class ArtefactCache:
         the number of requests it translated.
         """
         return len(self._requested)
+
+    @property
+    def whitelist(self) -> Whitelist:
+        """Return the list the translations ran against, for assembling a capability document."""
+        return self._runner.whitelist
 
     def start_run(self) -> None:
         """Start counting a new run: its lookups and its distinct requests, not the translations kept.
@@ -759,10 +762,9 @@ class VerificationRunner:
     """Runs tier 1 over the probe set and returns the report.
 
     Args:
-        base_files_directory: Where the recorded twins live.
         whitelist: The list the translations run against.
-        cache: An :class:`ArtefactCache` to keep across runs, which then decides the base files
-            and the list instead of the two arguments above; a fresh cache per run when omitted.
+        cache: An :class:`ArtefactCache` to keep across runs, which then decides the list
+            instead of the argument above; a fresh cache per run when omitted.
             A translation is a function of the request as long as nobody patches the translator,
             so only a caller that never does -- the path-verification tests, not the command --
             shares one.
@@ -775,17 +777,41 @@ class VerificationRunner:
 
     def __init__(
         self,
-        base_files_directory: Optional[Path] = None,
         whitelist: Optional[Whitelist] = None,
         cache: Optional[ArtefactCache] = None,
     ) -> None:
         """Store the inputs; nothing runs until :meth:`run`."""
-        self._directory = base_files_directory
         self._whitelist = whitelist
         self._cache = cache
+        self._last_results: Tuple[ProbeResult, ...] = ()
+        self._last_errors: Tuple[str, ...] = ()
+        self._last_whitelist: Optional[Whitelist] = None
+
+    @property
+    def results(self) -> Tuple[ProbeResult, ...]:
+        """Return the ``ProbeResult`` sequence the last :meth:`run` built, in probe order.
+
+        Raises:
+            RuntimeError: When any probe or base translation raised. A capability document cannot
+                be aggregated from a partial run, so reading the results fails loudly instead of
+                silently omitting the probe.
+        """
+        if self._last_errors:
+            raise RuntimeError(
+                "the probe set did not translate, so its capability document cannot be assembled: "
+                + "; ".join(self._last_errors)
+            )
+        return self._last_results
+
+    @property
+    def whitelist(self) -> Whitelist:
+        """Return the list the last :meth:`run` translated against."""
+        if self._last_whitelist is None:
+            raise RuntimeError("the runner has not run yet, so it has no whitelist record")
+        return self._last_whitelist
 
     def run(self, probes: Optional[Sequence[Probe]] = None, completeness: Optional[bool] = None) -> VerificationReport:
-        """Translate every probe and its base, and compare them.
+        """Translate every probe and its base, compare them, and retain the probe results.
 
         Args:
             probes: The probes to verify; the whole capability set when omitted.
@@ -794,9 +820,14 @@ class VerificationRunner:
 
         Returns:
             The report.
+
+        The ``ProbeResult`` sequence the report is aggregated from is kept for :attr:`results`
+        and :attr:`whitelist`, so a caller that also needs the capability document or translation
+        map gets them from this one cache pass. Any translation error is retained and raised by
+        :attr:`results`, never silently dropped.
         """
         verification_probes = ProbeBases.build(probes)
-        cache = self._cache if self._cache is not None else ArtefactCache(self._directory, self._whitelist)
+        cache = self._cache if self._cache is not None else ArtefactCache(self._whitelist)
         cache.start_run()
         results: List[ProbeResult] = []
         for probe in verification_probes:
@@ -805,8 +836,22 @@ class VerificationRunner:
                 results.append(ProbeResult.of_problems(probe.probe, artefacts.refusal.problems))
             elif artefacts.report is not None:
                 results.append(ProbeResult.of_report(probe.probe, artefacts.report, artefacts.hits))
+            # An error is kept out of results because ProbeResult cannot carry one; it is
+            # collected from the verdicts below and raised by the results property.
         announcements = Announcements(results)
         verdicts = tuple(self._verdict(probe, cache, announcements) for probe in verification_probes)
+        errors = [
+            f"{verdict.probe.name}: {verdict.tested.error}"
+            for verdict in verdicts
+            if verdict.tested.error is not None
+        ] + [
+            f"{verdict.probe.name} (base {verdict.probe.base_name}): {verdict.base.error}"
+            for verdict in verdicts
+            if verdict.base is not None and verdict.base.error is not None
+        ]
+        self._last_results = tuple(results)
+        self._last_errors = tuple(errors)
+        self._last_whitelist = cache.whitelist
         check = probes is None if completeness is None else completeness
         return VerificationReport(
             verdicts=verdicts,

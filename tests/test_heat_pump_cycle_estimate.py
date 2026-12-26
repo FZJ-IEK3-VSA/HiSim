@@ -14,24 +14,18 @@ from typing import ClassVar, Dict, List, Optional
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim import component as cp, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     AccumulatedStarts,
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    MoreAdvancedHeatPumpHPLibState,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig
 from hisim.config import ComponentID, SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError, SizingError
-from hisim.loadtypes import InstallationLocation
+from hisim.loadtypes import HeatDistributionSystemType, InstallationLocation
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_energy_system_explicit_sizes import PinnedTwin
@@ -170,6 +164,7 @@ class ControllerRun:
         Controller.ActualPartLoadRatioSh: 0.5,
         Controller.DeliveredThermalPowerSpaceHeatingInWatt: 900.0,
         Controller.ThermalPowerAtMinimumLoadSpaceHeatingInWatt: 1945.0,
+        Controller.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     def __init__(self, *, seconds_per_timestep: int = 900, storage_heat_capacity_in_joule_per_kelvin: Optional[float] = 1.0e6):
@@ -449,14 +444,14 @@ def test_without_a_buffer_the_auto_field_is_refused_and_a_stated_none_resolves()
     assert estimate.storage_heat_capacity_in_joule_per_kelvin is None
 
 
-def test_the_grouped_twin_s_controller_reads_its_buffer_s_heat_capacity() -> None:
-    """In the recorded grouped heat-pump twin the controller holds the buffer's heat capacity and the 600 s times.
+def test_the_composed_house_s_controller_reads_its_buffer_s_heat_capacity() -> None:
+    """In the composed heat-pump house the controller holds the buffer's heat capacity and the 600 s times.
 
-    Catches a twin in which the fact does not bind, for example because a second store declared it.
+    Catches a house in which the fact does not bind, for example because a second store declared it.
     """
     configured = PinnedTwin.configure()
     buffer = configured.config_of(PinnedTwin.BUFFER)
-    controller = configured.config_of("MoreAdvancedHeatPumpHPLibControllerSH")
+    controller = configured.config_of("heating-ControllerSH")
     assert controller.storage_heat_capacity_in_joule_per_kelvin == pytest.approx(
         SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(buffer.volume_heating_water_storage_in_liter)
     )

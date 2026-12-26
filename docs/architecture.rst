@@ -147,8 +147,8 @@ behaviour:
 
 1. **New standard components** — subclass
    :py:class:`~hisim.component.Component`, implement the abstract methods
-   (``get_config``, ``get_outputs``, ``get_inputs``, ``i_prepare_component``,
-   ``i_simulate``, ``write_to_report``), and define ``default_connections`` if
+   (``i_prepare_simulation``, ``i_simulate``, ``i_save_state``,
+   ``i_restore_state``), and define ``default_connections`` if
    automatic wiring is desired.  See the
    :py:mod:`~hisim.components.example_component` module for a minimal template.
 
@@ -171,13 +171,11 @@ behaviour:
    adding new :py:class:`~hisim.postprocessingoptions.PostProcessingOptions`
    flags and corresponding analysis routines.  The
    :doc:`modules/postprocessing` page documents the existing sub-packages
-   (charts, KPIs, cost/emission computation, scenario evaluation, CSV export,
-   PDF report generation).
+   (charts, KPIs, costs and emissions, and CSV export).
 
 5. **Declarative simulation** — an ``*.energy_system.yaml`` file in
    :file:`energy_systems/` describes a household with no Python involved and is
-   built by :py:mod:`hisim.energy_system`; every Python setup has a recorded
-   twin there.  This is the language-agnostic configuration seam for external
+   built by :py:mod:`hisim.energy_system`.  This is the language-agnostic configuration seam for external
    tools.  (The v1 ``*.scenario.json`` files and their reader retired on
    2026-09-12; :py:mod:`~hisim.json_generator` survives only as an *output*
    writer, serialising a finished run into the result directory for scenario

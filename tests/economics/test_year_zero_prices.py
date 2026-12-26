@@ -17,17 +17,18 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.evaluator import EconomicEvaluator, YearZeroPriceLevel
+from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import StagedEvaluator, StagedResult
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters
 from hisim.economics.subsidies import BenefitKind, LumpSumBenefit, PayoutKind
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -37,12 +38,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
-from tests.economics.test_investment_overrides import (
-    HEATING_QUOTE,
-    QUOTE,
-    _entries,
-    _stages,
-)
+from tests.economics.test_investment_overrides import HEATING_QUOTE, QUOTE, _entries, _stages
 
 pytestmark = pytest.mark.base
 
@@ -122,7 +118,7 @@ class TestAStartYearEqualToTheBasisYear:
         """Reference, every stage and the plan, entry for entry; the totals too."""
         plain, dated = _price(database, None, catalog), _price(database, BASIS, catalog)
         for before, after in [(plain.reference, dated.reference), (plain.plan, dated.plan)] + list(
-            zip(plain.per_stage, dated.per_stage)
+            zip(plain.per_stage, dated.per_stage, strict=True)
         ):
             assert entry_signature(after.timeline.entries) == entry_signature(before.timeline.entries)
             assert after.total_npv_in_euro == before.total_npv_in_euro
@@ -136,7 +132,8 @@ class TestAStartYearOneYearAfterTheBasisYear:
     """start = basis + 1 under a 2 % investment rate."""
 
     @pytest.fixture(name="pair", scope="class")
-    def fixture_pair(self, database):
+    @classmethod
+    def fixture_pair(cls, database):
         """The plan priced without a start year and starting one year after the basis year."""
         return _price(database, None), _price(database, BASIS + 1)
 
@@ -322,7 +319,7 @@ class TestTheWorkingPrice:
     def test_both_halves_carry_their_own_rate(self, database) -> None:
         """``V c**(t-1) - F s**(t-1)`` becomes ``V c**(t-1+d) - F s**(t-1+d)``."""
         volume, flexibility, carrier, spread, year = 1000.0, 100.0, 0.04, 0.01, 3
-        level = YearZeroPriceLevel(years=2, parameters=_parameters(), database=database, price_basis_year=BASIS)
+        level = YearZeroPriceLevel(years=2, parameters=_parameters(), database=database, price_basis_year=BASIS, ledger=ProvenanceLedger())
         level.carriers[EnergyCarrier.ELECTRICITY.value] = (carrier, spread, flexibility)
         booked = volume * (1 + carrier) ** (year - 1) - flexibility * (1 + spread) ** (year - 1)
         entry = CashFlowEntry(
@@ -336,7 +333,7 @@ class TestTheWorkingPrice:
 
     def test_a_category_built_after_the_shift_is_refused(self, database) -> None:
         """The loan is never shifted entry by entry: it is taken out on shifted figures."""
-        level = YearZeroPriceLevel(years=1, parameters=_parameters(), database=database, price_basis_year=BASIS)
+        level = YearZeroPriceLevel(years=1, parameters=_parameters(), database=database, price_basis_year=BASIS, ledger=ProvenanceLedger())
         entry = CashFlowEntry(
             year=1, amount_in_euro=UncertainValue.exact(1.0), category=CostCategory.LOAN_INTEREST, subject="financing"
         )

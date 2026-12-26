@@ -1,37 +1,27 @@
 """Advanced fuel cell module."""
 
-from dataclasses import dataclass
-import math
-
-from typing import Dict, Optional, ClassVar, List, Tuple
 import copy
-from dataclasses_json import dataclass_json
+import math
+from dataclasses import dataclass
+from typing import ClassVar, Dict, List, Tuple
 
 import pandas as pd
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import (
-    CapexCostDataClass,
-    PhysicsComponent,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim import loadtypes as lt
+from dataclasses_json import dataclass_json
 
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim import loadtypes as lt, log
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
+from hisim.components.configuration import PhysicsConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
 @dataclass
 class CHPConfig(ConfigBase):
-    """Configuration of the modulating fuel-cell CHP: one machine, its power band and its cost.
+    """Configuration of the modulating fuel-cell CHP: one machine and its power band.
 
     The unit is described by the band it modulates in -- a minimum and a maximum electrical and
     thermal power with an efficiency at each end -- by the fuel it runs on, by how long it must
@@ -42,22 +32,15 @@ class CHPConfig(ConfigBase):
 
     which is the 3 kW electric, 4 kW thermal hydrogen machine every caller in this repository
     builds; nothing here is sized against a building, so the configuration it returns is complete.
-
-    Besides the machine's operating parameters, the configuration carries the five cost fields
-    every costed component in the library declares. They are read as a set: while all five are
-    ``None`` -- the default, and what the preset above produces -- postprocessing looks the figures
-    up from the device database for the simulated year and country and scales them by ``p_el_max``,
-    the unit's electrical rating, which is what a micro-CHP's price is quoted per. Setting all five
-    overrides that lookup with the values given here, for a specific quoted machine.
     """
 
     MAIN_CLASS = "hisim.components.advanced_fuel_cell.CHP"
 
     component_id: ComponentID
-    #: Minimum time the machine stays on once it has started, in timesteps.
-    min_operation_time: float = 60
-    #: Minimum time the machine stays off once it has stopped, in timesteps.
-    min_idle_time: float = 15
+    #: Minimum time the machine stays on once it has started, in s.
+    min_operation_time_in_seconds: float = 3600.0
+    #: Minimum time the machine stays off once it has stopped, in s.
+    min_idle_time_in_seconds: float = 900.0
     #: The fuel burnt, either "Hydrogen" or "Methan"; it decides the load type of the fuel ports.
     gas_type: str = "Hydrogen"
     #: What the machine follows: "heat", "electricity" or "both".
@@ -77,16 +60,6 @@ class CHPConfig(ConfigBase):
     temperature_max: float = 80
     #: Temperature rise of the water across the machine, in Kelvin.
     delta_temperature: float = 10
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    #: maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     def __post_init__(self) -> None:
         """Refuses a non-positive maximum electrical power.
@@ -141,6 +114,11 @@ class CHP(PhysicsComponent):
 
     Simulate chp efficiency (cop) as well as electrical (p_el) &
     thermal power (p_th), massflow (m_dot) and output temperature (t_out).
+
+    Components to connect to:
+    (1) CHPController, its L1 controller, which commands :attr:`ElectricityFromCHPTarget`. That
+    target input is mandatory: a CHP without its controller is refused at build time rather than
+    idling for a whole run at 0 W.
 
     Its energy ports: the fuel it burns, hydrogen or natural gas, ``GasDemandReal`` in kg/s (``CONSUMPTION``, counted
     by the fuel's lower heating value: a port on a mass-flow channel, :mod:`hisim.energy_port`), the electricity it
@@ -206,14 +184,14 @@ class CHP(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.min_operation_time: float = self.chp_config.min_operation_time
-        self.min_idle_time: float = self.chp_config.min_idle_time
+        self.min_operation_time_in_seconds: float = self.chp_config.min_operation_time_in_seconds
+        self.min_idle_time_in_seconds: float = self.chp_config.min_idle_time_in_seconds
         self.gas_type: str = self.chp_config.gas_type  # Gas Type can be "Hydrogen" or "Methan"
         self.operating_mode: str = self.chp_config.operating_mode  # operating_mode=["both","heat","electricity"]
 
         self.number_of_cycles: int = 0
         self.number_of_cycles_previous: int = copy.deepcopy(self.number_of_cycles)
-        self.state: CHPState = CHPState(start_timestep=int(0), cycle_number=0)
+        self.state: CHPState = CHPState(start_timestep=0, cycle_number=0)
         self.previous_state: CHPState = copy.deepcopy(self.state)
 
         # the 3600 comes from Normalised chp from p_el_max=3600. Look up chp_system_lib for more information
@@ -228,8 +206,7 @@ class CHP(PhysicsComponent):
             self.p_th_max = self.p_th_max + 100
 
         self.mass_flow_max: float = self.chp_config.mass_flow_max * (self.p_el_max / usually_p_el_max)
-        if self.mass_flow_max < self.chp_config.mass_flow_max:
-            self.mass_flow_max = self.chp_config.mass_flow_max
+        self.mass_flow_max = max(self.mass_flow_max, self.chp_config.mass_flow_max)
         self.eff_th_min: float = self.chp_config.eff_th_min
         self.eff_th_max: float = self.chp_config.eff_th_max
         self.eff_el_min: float = self.chp_config.eff_el_min
@@ -259,7 +236,7 @@ class CHP(PhysicsComponent):
             CHP.ElectricityFromCHPTarget,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.WATT,
-            False,
+            mandatory=True,
         )
         self.hydrogen_not_released_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -268,6 +245,7 @@ class CHP(PhysicsComponent):
             lt.Units.KG,
             False,
         )
+        self.add_default_connections(self.get_default_connections_from_chp_controller())
 
         # Outputs
         self.mass_out_channel: ComponentOutput = self.add_output(
@@ -350,6 +328,26 @@ class CHP(PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.LOSS, fuel_carrier),
         )
 
+    @staticmethod
+    def get_default_connections_from_chp_controller() -> List["ComponentConnection"]:
+        """Return the one connection that lets the CHP's L1 controller command its power target.
+
+        The CHP is physics and takes no dispatch from the energy manager; its target comes from the L1 controller
+        that reads the manager's offer. The target is mandatory, so a system without a controller is refused at
+        build time. Because the connection is keyed by the controller's class, a system with more than one
+        matching controller must wire the intended one explicitly instead of relying on automatic defaults.
+
+        Returns:
+            The connection from the controller's target output to :attr:`ElectricityFromCHPTarget`.
+        """
+        return [
+            ComponentConnection(
+                CHP.ElectricityFromCHPTarget,
+                "CHPController",
+                "ElectricityTargetInWatt",
+            )
+        ]
+
     def get_fuel_load_type(self) -> lt.LoadTypes:
         """Translate the configured gas type into the load type of the fuel ports.
 
@@ -393,6 +391,24 @@ class CHP(PhysicsComponent):
         """Doubelchecks."""
         pass
 
+    @staticmethod
+    def has_lasted(minimum_time_in_seconds: float, *, start_timestep: int, timestep: int, seconds_per_timestep: int) -> bool:
+        """Return whether the machine has kept its state for at least a minimum time.
+
+        For example, a machine that started in step 10 has run for 3600 s from step 70 on at 60 s steps, and from
+        step 14 on at 900 s steps.
+
+        Args:
+            minimum_time_in_seconds: The time the machine must stay on, or off, in s.
+            start_timestep: The step in which it was switched on, or off.
+            timestep: The step being simulated.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            True once the minimum time has passed.
+        """
+        return (timestep - start_timestep) * seconds_per_timestep >= minimum_time_in_seconds
+
     def simulate_chp(
         self, control_signal: float, stsv: SingleTimeStepValues, timestep: int
     ) -> tuple[float, float, float, float]:
@@ -403,10 +419,15 @@ class CHP(PhysicsComponent):
         # CHP is on
         if self.state.activation != 0:
             self.number_of_cycles = self.state.cycle_number
-            # Checks if the minimum running time has been reached
+            minimum_operation_time_has_passed = self.has_lasted(
+                self.min_operation_time_in_seconds,
+                start_timestep=self.state.start_timestep,
+                timestep=timestep,
+                seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            )
 
             # Minimium running time has been reached and the CHP wants to shut off -->so it shuts off
-            if timestep >= self.state.start_timestep + self.min_operation_time and control_signal == 0.0:
+            if minimum_operation_time_has_passed and control_signal == 0.0:
                 # all Outputs zero
                 mass_out_temp: float = 0
                 mass_out: float = 0
@@ -431,7 +452,7 @@ class CHP(PhysicsComponent):
                 return el_power, th_power, eff_el_real, eff_th_real
 
             # Minimium running time has not been reached and the CHP wants to shut off -->so it won't shut off
-            if timestep < self.state.start_timestep + self.min_operation_time and control_signal == 0:
+            if not minimum_operation_time_has_passed and control_signal == 0:
                 # CHP doesn't want to run but has to, therefore is going to run in minimum power
 
                 maximum_power_th: float = self.p_th_min
@@ -465,13 +486,12 @@ class CHP(PhysicsComponent):
 
                 # Calculate Eff_el
                 d_eff_el = self.eff_el_max - self.eff_el_min
+                maximum_power_el = control_signal * self.p_el_max
+                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-                if control_signal * self.p_el_max < self.p_el_min:
+                if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                     maximum_power_el = self.p_el_min
                     eff_el_real = self.eff_el_min
-                else:
-                    maximum_power_el = control_signal * self.p_el_max
-                    eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
                 th_power = maximum_power_th * eff_th_real
                 el_power = maximum_power_el * eff_el_real
@@ -501,7 +521,12 @@ class CHP(PhysicsComponent):
 
         # CHP is Off
         # CHP wants to start and waited long enough since last start--> so it starts
-        if control_signal != 0 and (timestep >= self.state.start_timestep + self.min_idle_time):
+        if control_signal != 0 and self.has_lasted(
+            self.min_idle_time_in_seconds,
+            start_timestep=self.state.start_timestep,
+            timestep=timestep,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        ):
             self.number_of_cycles = self.number_of_cycles + 1
             number_of_cycles = self.number_of_cycles
 
@@ -517,13 +542,12 @@ class CHP(PhysicsComponent):
 
             # Calculate Eff_el
             d_eff_el = self.eff_el_max - self.eff_el_min
+            maximum_power_el = control_signal * self.p_el_max
+            eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-            if control_signal * self.p_el_max < self.p_el_min:
+            if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                 maximum_power_el = self.p_el_min
                 eff_el_real = self.eff_el_min
-            else:
-                maximum_power_el = control_signal * self.p_el_max
-                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
             th_power = maximum_power_th * eff_th_real
             el_power = maximum_power_el * eff_el_real
@@ -563,14 +587,17 @@ class CHP(PhysicsComponent):
         return el_power, th_power, eff_el_real, eff_th_real
 
     def calculate_control_signal(self, stsv: SingleTimeStepValues) -> float:  # pylint: disable=R0911
-        """Calculate control signal.
+        """Return the control signal at which the machine makes the electricity it is asked for.
 
-        Hoists the per-timestep invariants (input lookup, ``p_el_max``, the
-        efficiency span, the discriminant and its square root, and the shared
-        denominator) into locals so the hot path -- called every timestep in
-        ``"electricity"`` and ``"both"`` operating modes -- evaluates each of
-        them exactly once instead of up to five times. The arithmetic is
-        unchanged; only evaluation order and caching differ.
+        Below 30 W it is 0, below the lowest power a fixed signal that gives the lowest power, above the highest power 1.
+        Between them it solves ``p_el_max * x * (eff_el_min + (eff_el_max - eff_el_min) * x) = target`` for the signal
+        ``x``. For example, the hydrogen preset asked for 450 W returns 0.5.
+
+        Args:
+            stsv: The values of the step, for the electricity the machine is asked for.
+
+        Returns:
+            The control signal, 0 to 1.
         """
         target = stsv.get_input_value(self.electricity_target_channel)
         if target < 30:
@@ -585,8 +612,8 @@ class CHP(PhysicsComponent):
         discriminant = (p_el_max * self.eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
         sqrt_disc = math.sqrt(discriminant)
         denom = 2 * p_el_max * d_eff
-        x_1 = (-p_el_max - sqrt_disc) / denom
-        x_2 = (-p_el_max + sqrt_disc) / denom
+        x_1 = (-p_el_max * self.eff_el_min - sqrt_disc) / denom
+        x_2 = (-p_el_max * self.eff_el_min + sqrt_disc) / denom
         if 0 < x_1 < 1:
             if 0 < x_2 < 1:
                 if x_1 < x_2:
@@ -611,9 +638,8 @@ class CHP(PhysicsComponent):
             control_signal = self.calculate_control_signal(stsv)
             if control_signal <= stsv.get_input_value(self.control_signal_channel):
                 control_signal = stsv.get_input_value(self.control_signal_channel)
-            else:
-                if control_signal > 1 or control_signal < 0:
-                    control_signal = 1
+            elif control_signal > 1 or control_signal < 0:
+                control_signal = 1
 
         if control_signal > 1 or control_signal < 0:
             raise ValueError(
@@ -628,44 +654,43 @@ class CHP(PhysicsComponent):
         if el_power == 0 and th_power == 0:
             gas_demand_target: float = 0
             gas_demand_real_used = 0
-        else:
-            if self.gas_type == "Hydrogen":
-                gas_demand_target = ((el_power / eff_el_real) + (th_power / eff_th_real)) / (
-                    PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN).lower_heating_value_in_joule_per_kg
-                )
-                if stsv.get_input_value(self.hydrogen_not_released_channel) == 0:
-                    # Gas Demand can completly be charged from storage
-                    gas_demand_real_used = gas_demand_target
-
-                elif stsv.get_input_value(self.hydrogen_not_released_channel) < 0:
-                    log.warning("Fault, bc. GasDemandpossible>gasdemandtarget @ " + str(timestep))
-
-                elif stsv.get_input_value(self.hydrogen_not_released_channel) > 0:
-                    # not enough Gas for running CHP on power demanded/calculated before
-                    # to simplify, turn of CHP complelty, also when minimum running time isn't reached, bec. no Hydrogen is there
-
-                    stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
-                    stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
-                    stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
-                    stsv.set_output_value(self.el_power_channel, 0)  # mass output flow
-                    self.number_of_cycles = self.state.cycle_number
-                    el_power = 0
-                    self.state = CHPState(
-                        start_timestep=timestep,
-                        cycle_number=self.number_of_cycles,
-                        electricity_output=el_power,
-                    )
-
-                    stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
-                    gas_demand_real_used = 0
-                    th_power = 0
-            elif self.gas_type == "Methan":
-                gas_demand_target = (
-                    (el_power / eff_el_real) + (th_power / eff_th_real)
-                ) / PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GAS).lower_heating_value_in_joule_per_kg
+        elif self.gas_type == "Hydrogen":
+            gas_demand_target = ((el_power / eff_el_real) + (th_power / eff_th_real)) / (
+                PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN).lower_heating_value_in_joule_per_kg
+            )
+            if stsv.get_input_value(self.hydrogen_not_released_channel) == 0:
+                # Gas Demand can completly be charged from storage
                 gas_demand_real_used = gas_demand_target
-            else:
-                raise Exception("No Gas chosen which is integrated in System")
+
+            elif stsv.get_input_value(self.hydrogen_not_released_channel) < 0:
+                log.warning("Fault, bc. GasDemandpossible>gasdemandtarget @ " + str(timestep))
+
+            elif stsv.get_input_value(self.hydrogen_not_released_channel) > 0:
+                # not enough Gas for running CHP on power demanded/calculated before
+                # to simplify, turn of CHP complelty, also when minimum running time isn't reached, bec. no Hydrogen is there
+
+                stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
+                stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
+                stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
+                stsv.set_output_value(self.el_power_channel, 0)  # ElectricityOutput
+                self.number_of_cycles = self.state.cycle_number
+                el_power = 0
+                self.state = CHPState(
+                    start_timestep=timestep,
+                    cycle_number=self.number_of_cycles,
+                    electricity_output=el_power,
+                )
+
+                stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
+                gas_demand_real_used = 0
+                th_power = 0
+        elif self.gas_type == "Methan":
+            gas_demand_target = (
+                (el_power / eff_el_real) + (th_power / eff_th_real)
+            ) / PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GAS).lower_heating_value_in_joule_per_kg
+            gas_demand_real_used = gas_demand_target
+        else:
+            raise Exception("No Gas chosen which is integrated in System")
 
         stsv.set_output_value(self.gas_demand_target_channel, gas_demand_target)  # CHP runs with
         stsv.set_output_value(self.gas_demand_real_used_channel, gas_demand_real_used)  # ThermalPowerOutput
@@ -764,96 +789,6 @@ class CHP(PhysicsComponent):
             for name, unit in self.RUN_TOTALS
         ]
 
-    @staticmethod
-    def get_cost_capex(config: CHPConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Return the unit's investment cost, embodied CO2, lifetime and maintenance cost.
-
-        A fuel-cell CHP is bought, rated and replaced as one appliance and is priced per kilowatt
-        of electrical output (``ComponentType.CHP``), which is how micro-CHP costs are quoted, so
-        the figures scale by ``p_el_max`` — stated in watt on the configuration and converted here.
-        Where they come from is the all-or-nothing rule stated on :class:`CHPConfig`: the device
-        database unless all five cost fields carry values.
-
-        Args:
-            config: the CHP configuration, read for ``p_el_max`` and its cost fields.
-            simulation_parameters: the simulated year, country and duration, which decide which
-                database row applies and what share of the investment falls in the run.
-
-        Returns:
-            CapexCostDataClass: the investment cost and embodied CO2, both in total and prorated
-            over the simulated period, tagged as CHP.
-        """
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=lt.ComponentType.CHP,
-            unit=lt.Units.KILOWATT,
-            size_of_energy_system=config.p_el_max / 1e3,
-            config=config,
-            kpi_tag=KpiTagEnumClass.CHP,
-        )
-        CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Return the unit's operating cost: the fuel it burned, plus maintenance.
-
-        The fuel is the mass the unit really drew, not the mass it asked for, and it is converted
-        to energy with the same lower heating value :meth:`i_simulate` divided by to turn power
-        into that mass — so the kilowatt-hours priced here are the ones the simulation burned.
-        Which fuel it is follows the configured gas type, and so does the tariff: a hydrogen CHP
-        is priced at the green-hydrogen factors, a methane one at the gas factors. A hydrogen unit
-        therefore reports zero operating CO2, not by omission but because the fuels table gives
-        green hydrogen a zero footprint per kWh -- its emissions sit with whatever produced it.
-
-        Args:
-            all_outputs: every output column of the run, searched for this component's outputs.
-            postprocessing_results: the per-timestep values of those columns.
-
-        Returns:
-            OpexCostDataClass: the cost, CO2 and consumption of the fuel burned, plus the
-            maintenance cost for the simulated period, tagged as CHP and carrying the fuel's own
-            load type.
-
-        Raises:
-            ValueError: When one of the run totals is missing, empty or carries NaN, via
-                :meth:`read_run_totals`; or when the configured gas type is neither hydrogen nor
-                methane, via :meth:`get_fuel_load_type`.
-        """
-        fuel_load_type = self.get_fuel_load_type()
-        fuel_consumed_in_kg = self.read_run_totals(all_outputs, postprocessing_results)[self.FUEL_CONSUMED]
-        lower_heating_value_in_kwh_per_kg = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=fuel_load_type
-            ).lower_heating_value_in_joule_per_kg
-            / 3.6e6
-        )
-        fuel_consumed_in_kilowatt_hour = fuel_consumed_in_kg * lower_heating_value_in_kwh_per_kg
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        # get_fuel_load_type admits these two carriers and refuses everything else, so the
-        # alternative below is the methane one rather than an unhandled case.
-        if fuel_load_type == lt.LoadTypes.GREEN_HYDROGEN:
-            euro_per_kilowatt_hour = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-            co2_in_kg_per_kilowatt_hour = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
-        else:
-            euro_per_kilowatt_hour = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-            co2_in_kg_per_kilowatt_hour = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=fuel_consumed_in_kilowatt_hour * euro_per_kilowatt_hour,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=fuel_consumed_in_kilowatt_hour * co2_in_kg_per_kilowatt_hour,
-            total_consumption_in_kwh=fuel_consumed_in_kilowatt_hour,
-            loadtype=fuel_load_type,
-            kpi_tag=KpiTagEnumClass.CHP,
-        )
-
     def _checked_column(self, column: pd.Series, kpi_name: str) -> pd.Series:
         """Returns a KPI's column only when every value in it is real.
 
@@ -902,8 +837,8 @@ class CHP(PhysicsComponent):
             lines.append(config_string)
         lines.append(f"Component Name: {self.component_name}")
         lines.append("Name: CHP")
-        lines.append(f"Min Operation Time [Sec]: {self.min_operation_time}")
-        lines.append(f"Min Idle Time [Sec]: {self.min_idle_time}")
+        lines.append(f"Min Operation Time [Sec]: {self.min_operation_time_in_seconds}")
+        lines.append(f"Min Idle Time [Sec]: {self.min_idle_time_in_seconds}")
         lines.append(f"Gas Type: {self.gas_type}")
         lines.append(f"Operating Mode: {self.operating_mode}")
         lines.append(f"P_el_max [P]: {self.p_el_max}")

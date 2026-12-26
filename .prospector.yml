@@ -1,101 +1,37 @@
-strictness: veryhigh
+# What the CI still runs through prospector: the checks that neither ruff (pyproject.toml) nor the pylint job
+# (pylintrc-critical-only) has. They are the passwords, keys and conflict marks that dodgy looks for, and the
+# indentation of continued lines (pycodestyle E12, E13).
+strictness: none
 test-warnings: true
 doc-warnings: true
 autodetect: false
 max-line-length: 170
-pep8:
-    full: true
-#  disable:
-#      - N803 # argument name should be lowercase
-#      - N806 # variable in function should be lowercase
-#      - N812 # lowercase imported as non lowercase
 
-pylint:
-    run: true
-    disable:
-      - too-many-instance-attributes
-      - too-many-locals
-      - too-many-arguments
-      - abstract-method
-      - pointless-string-statement
-      - no-self-use
-      - too-many-statements
-      - too-few-public-methods
-      - unnecessary-pass
-      - too-many-lines
-      - too-many-public-methods
-      - too-many-branches
-      - broad-exception-raised
-      - too-many-positional-arguments
-      - possibly-used-before-assignment
-      - consider-using-min-builtin
-      - consider-using-max-builtin
-      - import-outside-toplevel
-      # HiSim resolves genuine layering cycles with deliberate lazy imports (the config
-      # layer's SizingContext.for_building reaching into the building package, a config
-      # class's get_main_classname reaching for its component). pylint counts a
-      # function-local import as a graph edge just like a module-level one, so those
-      # deliberate resolutions are reported anyway -- and it attributes the message to an
-      # arbitrary module outside the cycle, so it cannot be suppressed where the cycle
-      # actually is. The CI's own pylint profile (pylintrc-critical-only) disables it for
-      # the same reason.
-      - cyclic-import
-#    disable:
-#      - too-many-locals
-#      - arguments-differ
-#      - no-else-return
-#      - inconsistent-return-statements
-
-pep257:
-    run: true
-#    disable:
-#      - D203 # 1 blank line required before class docstring
-#      - D212 # Multi-line docstring summary should start at the first line
-#      - D213 # Multi-line docstring summary should start at the second line
+dodgy:
+  run: true
 
 pycodestyle:
-  disable:
-    - N806
-    - N803
-    - N802
-    - E128
-    - E122
-    - E203
+  run: true
+  full: true
+  disable: [
+    # Never checked in this repository
+    E122, E128,
+    # Checked by ruff
+    E101, E111, E112, E113, E114, E115, E116, E117, E201, E202, E203, E204, E211, E221,
+    E222, E223, E224, E225, E226, E227, E228, E231, E241, E242, E251, E252, E261, E262,
+    E265, E266, E271, E272, E273, E274, E275, E301, E302, E303, E304, E305, E306, E401,
+    E402, E501, E502, E701, E702, E703, E711, E712, E713, E714, E721, E722, E731, E741,
+    E742, E743, E902, N801, N802, N803, N804, N805, N806, N807, N811, N812, N813, N814,
+    N815, N816, N817, W191, W291, W292, W293, W391, W605,
+  ]
 
+pylint:
+  run: false
+pyflakes:
+  run: false
 pydocstyle:
-  run: true
-  disable:
-    - D401
-    - D210
-    - D202
-    - D213
-    - W293
-    - D211
-    - D203
-    - D406  # Section name should end with a newline
-    - D407  # Missing dashed underline after section
-    - D413  # Missing blank line after last section
-
-bandit:
   run: false
-  options:
-    config: .bandit.yml
-
-#frosted:
-#  run: true
-
-pyroma:
-  run: false
-
-vulture:
-  run: false
-  disable:
-    - unused-variable
-    - unused-function
-    - unused-attribute
-
 mccabe:
-  run: true
-  disable:
-    - MC0001
-
+  run: false
+profile-validator:
+  run: false

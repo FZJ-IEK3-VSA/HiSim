@@ -222,7 +222,7 @@ the one it fails for is the one the install instructions produce.*
 
 **Where it stands.** Fixed. `cli.main` now calls `load_dotenv()` before it parses anything, matching
 `hisim_main.py`; the call sits in `main` rather than at import, because importing a library should not read files.
-`hisim_main.py`'s import-time call stays where it is: `scripts/hpc_harness/run_one.py`, `scripts/p3_parity_runs.py`
+`hisim_main.py`'s import-time call stays where it is: `hisim-hpc-harness` (`hpc_harness/run_one.py`), `scripts/p3_parity_runs.py`
 and the economic-example setups import `initialize_from_json` / `initialize_from_python` without ever going through
 its `main`, so moving it would take the file away from them. Both calls resolve to the same file — python-dotenv
 walks up from the directory of the module that calls it, which is `hisim/` for both. A test in `tests/test_cli.py`

@@ -49,10 +49,13 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId
+from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
+from hisim.preparation.phase import PreparationError, PreparationPhase
+from hisim.preparation.plan import PreparationPlanError
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.document import NoAbsolutePath
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
@@ -61,7 +64,7 @@ from hisim.setup_rules.subjects import ConfiguredDocument
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
-    from hisim.sim_repository import SimRepository
+    from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass(frozen=True)
@@ -166,28 +169,31 @@ class ConfigurationOutcome:
         model: EnergySystemFile,
         bindings: ClassBindings,
         resolver: PathResolver,
-        year: Optional[int] = None,
-        simulation_repository: Optional["SimRepository"] = None,
+        simulation_parameters: Optional["SimulationParameters"] = None,
+        prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> ConfigurationOutcome:
-        """Builds every entry's configuration, recording the entries that cannot be built, and sizes them when all were built.
+        """Builds every entry's configuration, recording the entries that cannot be built, then prepares and sizes them when all were built.
 
         Example: a file whose boiler writes ``seasonal_efficiency: very high`` and whose storage writes
-        ``${nowhere}/profile.csv`` gives two refusals and no sizing; a file whose entries all build gives the sizing
-        kernel's outcome, its failure included.
+        ``${nowhere}/profile.csv`` gives two refusals, no preparation and no sizing; a file whose entries all build
+        gives the sizing kernel's outcome, its failure included. Between the two, with a run, the preparation phase
+        prepares every configuration's series.
 
         Args:
             model: The energy system, after group expansion and validation.
             bindings: The class bindings of its entries.
             resolver: The registry expanding ``${var}`` path references.
-            year: The calendar year the run simulates, for the sizing kernel; ``None`` without a run.
-            simulation_repository: The repository of the run, for the sizing kernel's contributions; ``None`` without
-                a run.
+            simulation_parameters: The run's parameters, for the preparation phase and the year the sizing kernel is
+                seeded with; ``None`` without a run, where neither the phase runs nor a year is known.
+            prepared_series: The calculation's prepared series, which the phase fills and the sizing's contributions
+                read; a new store when ``None`` and the run's parameters are given.
 
         Returns:
             The outcome.
 
         Raises:
-            EnergySystemCatalogueError: For a condition of the catalogue other than ``EF-1A`` and ``EF-04``.
+            EnergySystemCatalogueError: For a condition of the catalogue other than ``EF-1A`` and ``EF-04``, among them
+                ``EF-4L`` when the preparation phase failed, before anything was sized.
         """
         names: List[str] = []
         origins: List[Any] = []
@@ -204,8 +210,45 @@ class ConfigurationOutcome:
             names.append(binding.name)
             origins.append(origin)
             configs.append(config)
-        sizing = None if refusals else resolve_sizing(configs, sizing_sources_bridge(model), names, year, simulation_repository)
+        if refusals:
+            return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=None)
+        year = None
+        if simulation_parameters is not None:
+            year = simulation_parameters.year
+            prepared_series = prepared_series if prepared_series is not None else PreparedSeriesStore()
+            cls.prepare(configs, names, simulation_parameters, prepared_series)
+        sizing = resolve_sizing(configs, sizing_sources_bridge(model), names, year, prepared_series)
         return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=sizing)
+
+    @staticmethod
+    def prepare(
+        configs: List[Any], names: List[str], simulation_parameters: "SimulationParameters", prepared_series: PreparedSeriesStore
+    ) -> None:
+        """Runs the preparation phase over the built configurations, refusing a failure as ``EF-4L``.
+
+        Example: a file whose occupancy computes two households the LoadProfileGenerator cannot run is refused at
+        ``components.<occupancy>`` with both households' failures in one message, before anything is sized.
+
+        Args:
+            configs: The built configurations, in file order.
+            names: Their entry names, in the same order.
+            simulation_parameters: The run's parameters.
+            prepared_series: The calculation's prepared series, which receives the results.
+
+        Raises:
+            EnergySystemPreparationError: ``EF-4L``, at the entry of the first failed configuration, or at
+                ``components`` when the steps could not be planned; raised from the phase's error.
+        """
+        try:
+            PreparationPhase.run(configs, simulation_parameters, prepared_series)
+        except PreparationError as error:
+            entries = {config.component_id.key: name for config, name in zip(configs, names, strict=True)}
+            first = entries.get(error.failures[0][0], error.failures[0][0]) if error.failures else ""
+            raise EnergySystemPreparationError(
+                EnergySystemErrorId.PREPARATION_FAILED, f"components.{first}" if first else "components", str(error)
+            ) from error
+        except PreparationPlanError as error:
+            raise EnergySystemPreparationError(EnergySystemErrorId.PREPARATION_FAILED, "components", str(error)) from error
 
     @classmethod
     def of_configured(cls, configured: ConfiguredSystem) -> ConfigurationOutcome:
@@ -245,11 +288,11 @@ class ConfigurationOutcome:
         if self.sizing is None or self.sizing.failure is not None:
             raise ValueError("this configuration was refused by the setup rules; it holds no sized system")
         return ConfiguredSystem(
-            configs=tuple(zip(self.names, self.sizing.configs)),
+            configs=tuple(zip(self.names, self.sizing.configs, strict=True)),
             report=self.sizing.report,
             warnings=UnconsumedFact.lines(self.sizing.report),
             bindings=self.bindings,
-            origins=tuple(zip(self.names, self.origins)),
+            origins=tuple(zip(self.names, self.origins, strict=True)),
         )
 
 
@@ -386,7 +429,7 @@ class EntryConfigurator:
         )
         payload["component_id"] = self.identity.to_dict() if self.identity is not None else {"name": entry.name}
         try:
-            return getattr(self.binding.config_class, "from_dict")(payload)
+            return getattr(self.binding.config_class, "from_dict")(payload)  # noqa: B009  # injected by @dataclass_json
         except Exception as error:  # pylint: disable=broad-except
             raise EnergySystemBindingError(
                 EnergySystemErrorId.UNDECODABLE_VALUE,
@@ -587,14 +630,16 @@ def configure_energy_system(
     path_resolver: Optional[PathResolver] = None,
     file: Optional[str] = None,
     source_map: Optional[SourceMap] = None,
-    year: Optional[int] = None,
-    simulation_repository: Optional["SimRepository"] = None,
+    simulation_parameters: Optional["SimulationParameters"] = None,
+    prepared_series: Optional[PreparedSeriesStore] = None,
 ) -> ConfiguredSystem:
-    """Builds and sizes every configuration of an energy-system file.
+    """Builds, prepares and sizes every configuration of an energy-system file.
 
-    The fifth and sixth stages of the lifecycle in one call, because they are one unit from
+    The configuring and sizing stage of the lifecycle in one call, because they are one unit from
     outside: the configurations are only meaningful once they are sized, and the sizing can
-    only run once they all exist. The binding rules of the configured file and the sizing rules
+    only run once they all exist. With a run, the preparation phase prepares every configuration's
+    fixed input series between the two, so a fact
+    summed over a profile reads the prepared profile. The binding rules of the configured file and the sizing rules
     of the setup rules judge the result. On return every configuration is complete, the report
     says where each computed number came from, and the warnings list the providers nobody read.
 
@@ -615,11 +660,12 @@ def configure_energy_system(
         file: The file's path, for the faults to name; ``None`` for a model built in Python.
         source_map: Which import produced a component, for a fault to name it; ``None`` for a
             file without imports.
-        year: The calendar year the run simulates (``SimulationParameters.year``); ``None`` when
-            sizing without a run.
-        simulation_repository: The repository of the run, which the run creates before this sizing and later hands
-            to its simulator; a contribution leaves what it loaded there for the run, the occupancy its profile.
-            ``None`` when sizing without a run.
+        simulation_parameters: The run's parameters, for the preparation phase, which runs before the sizing, and
+            for the year (``SimulationParameters.year``) the sizing is seeded with; ``None`` when sizing without a
+            run, where the phase is skipped.
+        prepared_series: The calculation's prepared series, which the run creates before this stage and later hands
+            to its simulator; a contribution reads its configuration's results there, the occupancy its households'.
+            A new store when ``None`` and the run's parameters are given.
 
     Returns:
         The configured system: configurations in file order, the sizing report and the
@@ -628,6 +674,7 @@ def configure_energy_system(
     Raises:
         EnergySystemClassBindingError: Listing every entry whose configuration cannot be built: a
             value that does not fit its field (``EF-1A``), a path variable nobody registered (``EF-04``).
+        EnergySystemPreparationError: ``EF-4L`` when the preparation phase failed, before the sizing.
         EnergySystemSizingError: ``EF-4A`` … ``EF-4H`` for the kernel's eight failure modes,
             ``EF-4J`` for a group of fields sized together stated only in part and ``EF-4X`` for a
             failure that matches none, keeping the kernel's own message and naming the file
@@ -635,7 +682,7 @@ def configure_energy_system(
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()
-    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, year, simulation_repository)
+    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, simulation_parameters, prepared_series)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
     try:
         SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)

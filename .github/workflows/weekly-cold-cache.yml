@@ -8,15 +8,17 @@
 # happens to miss. This run makes the miss happen once a week, on purpose (owner decision 2026-10-18).
 #
 # WHEN. Mondays at 05:00 UTC, two hours after the weekly rebuild of the test image
-# (docker-test-image.yml, 03:00), so it also tests the fresh image; and by hand (Actions > weekly cold
-# cache > Run workflow), e.g. after a change to the input readers.
+# (docker-test-image.yml, 03:00), so it also tests the fresh image; automatically on push to main
+# whenever a file hashed into the cache scheme changes (so main immediately seeds the new lineage
+# instead of leaving every subsequent PR cold); and by hand (Actions > weekly cold cache > Run
+# workflow), e.g. after a change to the input readers.
 #
 # HOW. One caller of the three workflows rather than a schedule in each: they run unchanged as
 # reusable workflows (workflow_call) with cold_cache: true, which skips each job's cache restore and
 # each workflow's own merge job, and this workflow's merge job saves once, over all three. A schedule
 # in each would leave three merges, each saving only its own workflow's share as the newest entry.
-# The other two workflows that use the cache (quality's basic-execution, energy-system freshness)
-# are not called: each is one job that adds what it misses to the new entry on its next run.
+# The other workflow that uses the cache (assemblies-nightly) is not called: it is one job that
+# adds what it misses to the new entry on its next run.
 #
 # THE RESULT becomes the new shared cache. Each job uploads everything it computed; the merge job
 # below saves the union as the most recent shared entry, without merging it into the entry the week
@@ -30,6 +32,13 @@ name: weekly cold cache
 on:
   schedule:
     - cron: "0 5 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - hisim/utils.py
+      - hisim/caching/**
+      - .github/actions/hisim-cache/**
   workflow_dispatch:
 
 permissions:
@@ -45,18 +54,37 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       cold_cache: true
-    # The UTSP secrets of the pytest jobs.
     secrets: inherit
 
   golden-check:
     uses: ./.github/workflows/golden-check.yml
     with:
       cold_cache: true
+    secrets:
+      RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
 
   golden-year:
     uses: ./.github/workflows/golden-year.yml
     with:
       cold_cache: true
+    secrets:
+      RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # The called workflows leave their own closing jobs out of a run like this one.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [tests, golden-check, golden-year]
+    if: always()
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   # Saves what the three workflows computed as the new shared inputs cache; see the header.
   cold-inputs-cache:
@@ -68,7 +96,7 @@ jobs:
     # the one of every other job (see tests.yml); this workflow never runs for a pull request.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -1,19 +1,12 @@
-# The composed file of the wood chips twin (assemblies_spec.md §8, §13 step 5): the site with the twin's site values
-# plus the seven imports from energy_systems/assemblies/ that reproduce
-# household_wood_chips_building_sizer.energy_system.yaml, the recorded twin of
-# system_setups/household_wood_chips_building_sizer.py (the option ems_with_battery of its grouped file).
-# tests/assemblies/test_twin_gates.py expands it, renames the members to the twin's names and asserts the twin outside
-# the intended differences, and runs both for one day: every result column equal.
+# A house with a wood-chip boiler, composed from the assemblies of energy_systems/assemblies/ (README.md, "Assemblies"):
+# the site's own components plus the imports. Its golden references keep the plain component names of
+# hisim/energy_system/assemblies/twins.py.
 #
-# Site component names are the twin's; a site entry carries a `ports:` block only where an import binds to it, and
-# `{$port: <port>}` in its inputs marks where the bound port's items land. `order:` is the evaluation order within a
-# time step (spec §2.3): Building 1, RoomThermostat 2, UTSPConnector 3, Weather 4, pv 5, HeatDistributionController 6, HeatingCurveController 7, heating 8 (Boiler,
-# Controller, Buffer), dhw 11, HeatDistributionSystem 12, wood_chips 13, grid 14, battery 15, control 16: the twin
-# evaluates its FuelMeter after the distribution and before the electricity meter. Against the twin, the buffer before
-# the cylinder is a neutral swap (dry run §9.1). The wood-chip store is the one provider of wood chips, so the boiler's
-# fuel need binds it by default.
+# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
+# bound port's items land. `order:` is the evaluation order within a time step.
+# The wood-chip store is the one provider of wood chips, so the boiler's fuel need binds it by default.
 
-schema_version: 4
+schema_version: 6
 name: household_wood_chips_building_sizer
 setup_kind: residential
 description: Basic household new system setup.
@@ -21,28 +14,18 @@ description: Basic household new system setup.
 components:
   Building:
     order: 1
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       number_of_apartments: 1.0
       enable_opening_windows: true
-      weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
-      - {$port: battery_heat}
-      - {$port: cylinder_heat}
-      - {$port: pv_heat}
-      - {$port: buffer_heat}
-    ports:
-      pv_heat: {partner: PVSystem}                    # the inverter's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-      battery_heat: {partner: Battery, optional: true}     # the battery's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-      cylinder_heat: {partner: SimpleDHWStorage}          # the cylinder's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-      buffer_heat: {partner: SimpleHotWaterStorage}       # the buffer's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-    optional-bind: {battery_heat: battery}
+    observes: [{flow: HEAT_TO_BUILDING}]                 # heat devices release into the heated zone, by EnergyPort
   RoomThermostat:
     order: 2
     class: hisim.components.room_thermostat.RoomThermostat
@@ -52,12 +35,12 @@ components:
     ports:
       temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
     optional-bind: {temperature_modifier: control}
-  UTSPConnector:
+  Household:
     order: 3
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
-      data_acquisition_mode: USE_LOCAL_LPG
+      data_acquisition_mode: USE_COMPUTED_PROFILE
   Weather:
     order: 4
     class: hisim.components.weather.Weather
@@ -66,7 +49,6 @@ components:
       source_path: ${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       data_source: DWD_TRY
       heating_reference_temperature_in_celsius: -7.0
-      predictive_control: false
   HeatDistributionController:
     order: 6
     class: hisim.components.heat_distribution_system.HeatDistributionController

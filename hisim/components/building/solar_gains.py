@@ -25,11 +25,11 @@ calculation moves the weather's digest, and with it every gains entry computed f
 module knowing anything about how the series were made.
 
 **The layering rule.** This module may import pandas and the window model; it may not import the
-component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
 calculation, so an edit to them must move the key. Its own closure is one further module,
-``hisim.log``, which nothing edits.
+``hisim.log``, so an edit to the logger makes the gains be computed anew once.
 
 **Computed up front.** The component looks the whole series up, or produces and files it, before the
 first timestep it needs a value for. The cache it replaces was filled in ``i_simulate`` and written
@@ -206,7 +206,7 @@ class SolarGainsInputs:
                 past the end would otherwise fail deep inside the loop, with a message naming a
                 tuple rather than the weather.
         """
-        for name, series in zip(self.SERIES_NAMES, self.weather_series()):
+        for name, series in zip(self.SERIES_NAMES, self.weather_series(), strict=True):
             if len(series) < self.timesteps:
                 raise ValueError(
                     f"The weather series for the {name} has {len(series)} values, but the solar gains "

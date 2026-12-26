@@ -2,9 +2,10 @@
 """Emit a GitHub Actions matrix from ``golden_config.json``.
 
 Without ``--shards`` it prints ``{"include": [{"setup": <id>, "param": <id>}, ...]}`` — one
-entry per (setup, parameter_set) pair the setup's own ``horizons`` restriction permits.
-``--horizon week|july_week|year|day`` restricts to the parameter sets built by the matching
-``SimulationParameters`` factory, so each CI tier fans out only its own pairs.
+entry per (setup, parameter_set) pair the setup's own ``parameter_sets`` restriction permits.
+``--horizon week|july_week|october_week|year|day`` restricts to the parameter sets built by the matching
+``SimulationParameters`` factory, so each CI tier fans out only its own pairs. It takes several horizons:
+``--horizon week july_week october_week`` emits the cells of the three, one horizon after the other.
 
 The golden workflows use ``--shards N``: each matrix cell is then a *shard*, a list of pairs one
 job runs several at a time (``golden_check.py --pairs ... --jobs <jobs>``), because a job per pair
@@ -106,38 +107,28 @@ HORIZON_FACTORIES = HorizonVocabulary.HORIZON_FACTORIES
 FACTORY_HORIZONS = HorizonVocabulary.FACTORY_HORIZONS
 
 #: How many pairs of a horizon one job runs at once, set by memory on a 16 GB runner: a week pair
-#: (January's or July's) peaks at about 1.2 GiB, so four fit beside the runner's four cores; a
+#: (January's, July's or October's) peaks at about 1.2 GiB, so four fit beside the runner's four cores; a
 #: full-year pair holds its year of results and peaks at about 6 GiB, so two.
-PAIRS_AT_ONCE: dict[str, int] = {"day": 4, "week": 4, "july_week": 4, "year": 2}
+PAIRS_AT_ONCE: dict[str, int] = {"day": 4, "week": 4, "july_week": 4, "october_week": 4, "year": 2}
 
 #: The weight of a pair whose setup records no ``seconds`` for it: a typical building-sizer week.
 DEFAULT_PAIR_SECONDS = 120
 
 
-def setup_runs_factory(setup: dict, factory: str) -> bool:
-    """Whether a config setup entry participates in parameter sets built by ``factory``.
-
-    A setup without a ``horizons`` key runs everything; every setup of the shipped config is
-    one (owner decision 2026-10-11: every system setup has a full-year golden). A setup with
-    one runs only the horizons it names. The rule itself lives in :class:`HorizonVocabulary`,
-    shared with the runner.
-    """
-    return bool(HorizonVocabulary.runs_factory(setup.get("horizons"), factory))
-
-
 def build_matrix(config: dict, horizon: Optional[str] = None) -> dict:
     """Return a GitHub matrix dict for the config's permitted pairs, optionally filtered.
 
-    The config is validated before anything is emitted: a malformed ``horizons`` value or an
+    The config is validated before anything is emitted: a malformed ``parameter_sets`` value or an
     unmapped factory fails the discover job loudly instead of silently shrinking the matrix —
     a gate that quietly covers less is the one failure a matrix emitter must never allow.
 
     Raises:
         ValueError: if ``horizon`` is not one of :data:`HORIZON_FACTORIES`, a setup's
-            ``horizons`` is malformed, or a parameter set's factory maps to no horizon.
+            ``parameter_sets`` is malformed, or a parameter set's factory maps to no horizon.
     """
+    known = [param["id"] for param in config["parameter_sets"]]
     for setup in config["setups"]:
-        HorizonVocabulary.check_horizons(setup.get("horizons"), f"setup {setup.get('id')!r}")
+        HorizonVocabulary.check_parameter_sets(setup.get("parameter_sets"), known, f"setup {setup.get('id')!r}")
     for param in config["parameter_sets"]:
         HorizonVocabulary.check_factory(param["factory"], f"parameter set {param.get('id')!r}")
 
@@ -152,7 +143,7 @@ def build_matrix(config: dict, horizon: Optional[str] = None) -> dict:
         {"setup": setup["id"], "param": param["id"]}
         for setup in config["setups"]
         for param in param_sets
-        if setup_runs_factory(setup, param["factory"])
+        if HorizonVocabulary.runs_parameter_set(setup.get("parameter_sets"), param["id"])
     ]
     return {"include": include}
 
@@ -285,16 +276,26 @@ def _weighted(pairs: list[dict], setups: dict[str, dict]) -> list[tuple[float, i
     )
 
 
-def composed_setups(config: dict, repo_root: Path) -> frozenset[str]:
-    """The ids of the config's setups that have a composed file in ``repo_root/energy_systems/``.
+#: File suffixes of declarative energy-system files (no separate Python twin).
+ENERGY_SYSTEM_SUFFIXES = (".energy_system.yaml", ".energy_system.yml")
 
-    The file is ``<stem>.composed.energy_system.yaml``, the stem being the setup script's, as the
-    runner names the recorded twin ``<stem>.energy_system.yaml``.
+
+def _is_energy_system_path(path: str) -> bool:
+    """Whether a config setup path already names a declarative energy-system file."""
+    return path.endswith(ENERGY_SYSTEM_SUFFIXES)
+
+
+def composed_setups(config: dict, repo_root: Path) -> frozenset[str]:
+    """The ids of the config's Python setups that also have a composed twin in ``repo_root/energy_systems/``.
+
+    Setups whose canonical ``path`` already names a declarative energy-system file are excluded because
+    they run directly as the primary setup rather than as a second ``composed`` mode run.
     """
     return frozenset(
         setup["id"]
         for setup in config["setups"]
-        if (repo_root / "energy_systems" / f"{Path(setup['path']).stem}.composed.energy_system.yaml").exists()
+        if not _is_energy_system_path(setup["path"])
+        and (repo_root / "energy_systems" / f"{Path(setup['path']).stem}.composed.energy_system.yaml").exists()
     )
 
 
@@ -343,7 +344,8 @@ def build_shards(
     packed = PackedParameterSets.shard_counts(config)
 
     def runs_of(pair: dict) -> int:
-        return 1 + with_yaml + (pair["setup"] in composed)
+        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
+        return 1 + (with_yaml and not is_yaml_primary) + (pair["setup"] in composed)
 
     solos: list[dict] = []
     include = []
@@ -364,7 +366,7 @@ def build_shards(
                     {
                         "name": f"{name}-{pair['setup']}-{pair['param']}",
                         "horizon": name,
-                        "jobs": 1 + with_yaml + (pair["setup"] in composed),
+                        "jobs": runs_of(pair),
                         "count": 1,
                         "seconds": round(seconds),
                         "pairs": f"{pair['setup']}:{pair['param']}",
@@ -411,7 +413,8 @@ def build_runs(
     packed = PackedParameterSets.shard_counts(config)
 
     def modes_of(pair: dict) -> list[str]:
-        return ["python"] + ["yaml"] * with_yaml + ["composed"] * (pair["setup"] in composed)
+        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
+        return ["python"] + ["yaml"] * (with_yaml and not is_yaml_primary) + ["composed"] * (pair["setup"] in composed)
 
     cells = []
     for pair in pairs:
@@ -455,7 +458,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     """Parses the command line of one matrix emission."""
     parser = argparse.ArgumentParser(description="Emit a GitHub Actions matrix from golden_config.json.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
-    parser.add_argument("--horizon", choices=sorted(HORIZON_FACTORIES), default=None)
+    parser.add_argument("--horizon", choices=sorted(HORIZON_FACTORIES), nargs="+", default=None, help="One or more horizons; without it, all.")
     parser.add_argument(
         "--shards",
         type=int,
@@ -500,21 +503,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         raise SystemExit("--one-pair-per-job needs --shards: it names the horizons the shards leave out.")
     config = json.loads(args.config.read_text())
     composed = composed_setups(config, args.config.resolve().parent.parent) if args.with_composed else frozenset()
-    if args.runs:
-        matrix = build_runs(config, horizon=args.horizon, with_yaml=args.with_yaml, composed=composed)
-    elif args.shards is None:
-        matrix = build_matrix(config, horizon=args.horizon)
-    else:
-        matrix = build_shards(
-            config,
-            args.shards,
-            horizon=args.horizon,
-            with_yaml=args.with_yaml,
-            composed=composed,
-            one_pair_per_job=frozenset(args.one_pair_per_job),
-        )
+    include = []
+    for horizon in args.horizon or [None]:
+        if args.runs:
+            matrix = build_runs(config, horizon=horizon, with_yaml=args.with_yaml, composed=composed)
+        elif args.shards is None:
+            matrix = build_matrix(config, horizon=horizon)
+        else:
+            matrix = build_shards(
+                config,
+                args.shards,
+                horizon=horizon,
+                with_yaml=args.with_yaml,
+                composed=composed,
+                one_pair_per_job=frozenset(args.one_pair_per_job),
+            )
+        include.extend(matrix["include"])
     # Compact single line: consumed by ``echo "matrix=$(...)" >> $GITHUB_OUTPUT``.
-    print(json.dumps(matrix, separators=(",", ":")))
+    print(json.dumps({"include": include}, separators=(",", ":")))
     return 0
 
 

@@ -13,26 +13,22 @@ rather than waiting for a golden pair.
 """
 
 import dataclasses
-import importlib
 import pathlib
 import subprocess
 import sys
-from types import ModuleType
-from typing import Any, ClassVar, Dict, Optional
+from typing import Any, Dict, Optional
+from unittest import mock
 
 import pytest
 
-from hisim import sim_repository
-from hisim.caching import CacheKey, Fingerprints, ImportClosure, ProducerLayering
+from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components import weather
 from hisim.components.weather import calculation
-from hisim.components.weather.calculation import (
-    ARTIFACT_KIND,
-    WeatherDataSourceEnum,
-    WeatherSeriesInputs,
-    WeatherSourceFiles,
-)
+from hisim.components.weather.calculation import ARTIFACT_KIND, WeatherDataSourceEnum, WeatherSeriesInputs, WeatherSourceFiles
+from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
+from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -41,80 +37,6 @@ __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
 __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
-
-
-class ProducerCopy:
-    """A copy of the real producer module in a package of its own, so a test may edit it.
-
-    The point of copying rather than writing a toy module is that the fingerprint is measured on the
-    code that actually computes the weather: a test that only proves a synthetic module's hash moves
-    would pass even if the real producer had been made unhashable. The copy lives under its own root
-    package, which is also the root the closure is computed against, so the real ``hisim`` imports
-    inside it are recorded as outside names rather than followed -- :meth:`code_fingerprint` hashes
-    the sources of the copied package alone.
-    """
-
-    #: The package the copy lives in.
-    ROOT: ClassVar[str] = "weather_producer_probe"
-
-    #: The module name the producer is copied to.
-    PRODUCER: ClassVar[str] = "producer"
-
-    def __init__(self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Write the package and put it on the import path for the test's lifetime.
-
-        Args:
-            directory: the directory to write the package into.
-            monkeypatch: used to extend ``sys.path``.
-        """
-        self.directory = directory / self.ROOT
-        self.directory.mkdir()
-        (self.directory / "__init__.py").write_text("", encoding="utf-8")
-        self.write(self.PRODUCER, pathlib.Path(calculation.__file__).read_text(encoding="utf-8"))
-        monkeypatch.syspath_prepend(str(directory))
-
-    def write(self, module: str, source: str) -> None:
-        """Write or overwrite one module of the package.
-
-        Args:
-            module: the module name below the root.
-            source: its source.
-        """
-        (self.directory / f"{module}.py").write_text(source, encoding="utf-8")
-
-    def source(self, module: str) -> str:
-        """Return one module's current source.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            str: the source.
-        """
-        return (self.directory / f"{module}.py").read_text(encoding="utf-8")
-
-    def load(self, module: str) -> ModuleType:
-        """Import one module of the package freshly.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            ModuleType: the imported module.
-        """
-        for name in list(sys.modules):
-            if name == self.ROOT or name.startswith(self.ROOT + "."):
-                del sys.modules[name]
-        importlib.invalidate_caches()
-        return importlib.import_module(f"{self.ROOT}.{module}")
-
-    def code_fingerprint(self) -> str:
-        """Return the code fingerprint of the copied producer as it stands on disk.
-
-        Returns:
-            str: the fingerprint.
-        """
-        return Fingerprints.code(ImportClosure.of(self.load(self.PRODUCER), root_package=self.ROOT))
 
 
 def calculation_inputs(**overrides: Any) -> WeatherSeriesInputs:
@@ -163,16 +85,20 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     that price can be added here in the same commit that makes it; one that is not has to stay out of
     the producer, and a plain value through the DTO is the way in.
 
-    Catches: a producer reaching for ``Component``, ``loadtypes`` or the singleton repository, which
-    would make it uncallable without a simulator and its key hostage to unrelated edits.
+    Catches: a producer reaching for ``Component`` or ``loadtypes``, which would make it uncallable
+    without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(calculation)
 
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.weather.calculation",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.weather",
+        "hisim.components.weather.calculation",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",
@@ -224,7 +150,12 @@ def test_an_edit_to_the_producer_changes_its_code_fingerprint(
     Catches: a fingerprint that hashes anything other than the producer's current source -- a module
     name, an mtime, a stale ``__pycache__`` -- which would put the staleness back.
     """
-    probe = ProducerCopy(tmp_path, monkeypatch)
+    probe = ProducerCopy(
+        tmp_path,
+        monkeypatch,
+        root="weather_producer_probe",
+        modules={ProducerCopy.PRODUCER: calculation},
+    )
     before = probe.code_fingerprint()
 
     source = probe.source(ProducerCopy.PRODUCER)
@@ -298,27 +229,25 @@ def _inputs_of_a_run(
     parameters: SimulationParameters,
     data_source: WeatherDataSourceEnum = WeatherDataSourceEnum.DWD_TRY,
 ) -> WeatherSeriesInputs:
-    """The DTO a weather component over the Aachen station builds for one run.
+    """The request a weather configuration over the Aachen station makes for one run.
 
-    The station header is passed in rather than read: ``build_calculation_inputs`` takes it as an
-    argument, and the point here is which of the simulation parameters reach the inputs.
+    The station header is stated rather than read, because the Aachen file has the header of its own source only, and
+    the point here is which of the simulation parameters reach the inputs.
 
     Args:
         parameters: the run's simulation parameters.
         data_source: the data source to configure; the default is the station's own.
 
     Returns:
-        WeatherSeriesInputs: the inputs the component would look its series up under.
+        WeatherSeriesInputs: the inputs the series are looked up under.
     """
     config = weather.WeatherConfig.preset_aachen("Weather")
     if data_source != config.data_source:
         # Every source but DWD_TRY names the data file itself rather than the stem of a pair, and the
         # content hash insists the file is there; the station's own ``.dat`` is a file like any other.
         config = dataclasses.replace(config, data_source=data_source, source_path=config.source_path + ".dat")
-    component: weather.Weather = weather.Weather(config=config, my_simulation_parameters=parameters)
-    inputs: WeatherSeriesInputs = component.build_calculation_inputs(
-        {"name": "Aachen", "latitude": 50.78, "longitude": 6.09}
-    )
+    with mock.patch.object(calculation, "get_coordinates", return_value={"name": "Aachen", "latitude": 50.78, "longitude": 6.09}):
+        [inputs] = WeatherSeriesStep.requests_of(config, parameters, {})
     return inputs
 
 
@@ -353,7 +282,7 @@ def test_the_component_reads_the_same_series_from_the_cache_as_from_the_producer
 ) -> None:
     """A warm run and a cold run are the same run, value for value.
 
-    The component's twelve series are what the simulation consumes, and they must not depend on whether
+    The component's thirteen series are what the simulation consumes, and they must not depend on whether
     the frame came out of the producer or off the disk -- otherwise the golden references would only
     describe whichever of the two CI happened to take.
 
@@ -362,20 +291,8 @@ def test_the_component_reads_the_same_series_from_the_cache_as_from_the_producer
     cold = _prepared_weather(tmp_path)
     warm = _prepared_weather(tmp_path)
 
-    for attribute in (
-        "temperature_list",
-        "daily_average_outside_temperature_list_in_celsius",
-        "dhi_list",
-        "dni_list",
-        "dniextra_list",
-        "ghi_list",
-        "altitude_list",
-        "azimuth_list",
-        "apparent_zenith_list",
-        "wind_speed_list",
-        "pressure_list",
-    ):
-        assert getattr(cold, attribute) == getattr(warm, attribute), attribute
+    for name in WeatherYearSeries.COLUMN_PER_SERIES:
+        assert getattr(cold.year_series, name).tobytes() == getattr(warm.year_series, name).tobytes(), name
 
 
 @pytest.mark.base
@@ -399,28 +316,28 @@ def test_the_produced_series_are_the_ones_they_have_always_been(tmp_path: pathli
 
     steps = (0, 2000, 4380, 6570, 8759)
     pinned = {
-        "temperature_list": (
+        "temperature_outside_in_celsius": (
             [0.7225, 11.691666666666666, 20.290416666666665, 16.57208333333333, 3.9325],
             96320.14416666667,
         ),
-        "ghi_list": ([0.0, 199.725, 400.4375, 7.491666666666666, 0.0], 1066931.0),
-        "dhi_list": ([0.0, 154.8, 356.9583333333333, 3.745833333333333, 0.0], 584942.0),
-        "wind_speed_list": (
+        "global_horizontal_irradiance_in_watt_per_square_meter": ([0.0, 199.725, 400.4375, 7.491666666666666, 0.0], 1066931.0),
+        "diffuse_horizontal_irradiance_in_watt_per_square_meter": ([0.0, 154.8, 356.9583333333333, 3.745833333333333, 0.0], 584942.0),
+        "wind_speed_in_meter_per_second": (
             [1.1141666666666667, 2.2620833333333334, 1.3620833333333335, 0.4370833333333334, 2.3774999999999995],
             21090.380833333333,
         ),
-        "azimuth_list": (
+        "azimuth_in_degrees": (
             [235.35231754861118, 110.37457252488502, 175.0235816373964, 268.65727736347003, 327.9098383055702],
             1576813.7202642623,
         ),
-        "daily_average_outside_temperature_list_in_celsius": (
+        "daily_average_temperature_outside_in_celsius": (
             [-0.6139409722222222, 11.741267361111113, 18.16220486111111, 15.309670138888889, 5.226111111111111],
             96314.30411458333,
         ),
     }
 
     for attribute, (values_at_steps, annual_sum) in pinned.items():
-        series = getattr(prepared, attribute)
+        series = getattr(prepared.year_series, attribute)
         assert len(series) == 8760, attribute
         assert [series[step] for step in steps] == pytest.approx(values_at_steps, rel=1e-12), attribute
         assert sum(series) == pytest.approx(annual_sum, rel=1e-12), attribute
@@ -479,6 +396,5 @@ def _prepared_weather(
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=parameters,
     )
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component)
     return component

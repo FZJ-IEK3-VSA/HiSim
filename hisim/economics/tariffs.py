@@ -5,9 +5,10 @@ One :class:`TariffContract` per energy carrier is the single price source for bo
 price than the one billed. The module bills one year of one carrier (:func:`apply_tariff`); escalation over the
 horizon lives in ``calculators/energy.py``.
 
-Contracts loaded from ``cost_database/tariffs/*.json`` must cite ids from ``sources.json``. Contracts built in memory
-(tests, worked examples, the provider's ``SYNTHETIC_TEST``) cite sources as ``inline:<citation>``, which is rendered
-verbatim as an INLINE source and never appears in shipped data.
+Contracts loaded from ``cost_database/tariffs/*.json`` must cite ids from ``sources.json`` and carry the file's evidence
+statement. Contracts built in memory (tests, worked examples, the provider's ``SYNTHETIC_TEST``) carry none and cite
+sources as ``inline:<citation>``, which never appears in shipped data; the ledger records the terms of such a contract
+as an in-memory definition naming the citation (`calculators/contract_terms.py`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDataError, SourceRegistry
 from hisim.economics.facts import BillingDeterminants
+from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -121,6 +123,25 @@ class CapacityCharge:
     window_hours: List[int] = field(default_factory=list)  # PEAK_WINDOW only
     window_weekdays: List[int] = field(default_factory=list)  # PEAK_WINDOW only
 
+    def billed_peak_in_kw(self, determinants: BillingDeterminants) -> float:
+        """Return the peak power the charge is priced on: the annual peak, or the sum of the billing periods' peaks.
+
+        Example: ``ANNUAL_PEAK`` with an annual peak of 9.5 kW bills 9.5 kW; ``MONTHLY_PEAK`` with the twelve monthly
+        peaks 5.0 to 7.0 kW bills their sum. The meter supplies the period peaks of ``MONTHLY_PEAK`` and ``PEAK_WINDOW``
+        already restricted to their windows; every peak is a mean over the billing interval.
+
+        Args:
+            determinants: The carrier's billing determinants; peaks are never annualized.
+
+        Returns:
+            The billed peak in kW; 0.0 for a contract without a capacity charge.
+        """
+        if self.kind == CapacityChargeKind.NONE:
+            return 0.0
+        if self.kind == CapacityChargeKind.ANNUAL_PEAK:
+            return determinants.annual_peak_in_kw
+        return sum(determinants.peak_per_billing_period_in_kw)
+
 
 @dataclass
 class FeedIn:
@@ -181,7 +202,9 @@ class TariffContract:
     both the simulation and the billing engine read the same object. Contracts come from
     ``cost_database/tariffs/<id>.json`` (the file name is the id), from in-memory construction in tests and examples,
     or, for a carrier without a contract, from ``calculators/energy.default_contract``, which builds a flat contract
-    from the price entries and sets ``is_default_contract``.
+    from the price entries and sets ``is_default_contract``. `evidence` is the evidence statement a catalog file states
+    beside its `source_ids` (`sources.RowEvidence`), which the ledger records the contract's terms with; a contract
+    built in memory has none.
     """
 
     #: Default location of shipped tariff contracts.
@@ -205,6 +228,7 @@ class TariffContract:
     controllability_discount: ControllabilityDiscount = field(default_factory=ControllabilityDiscount)
     source_ids: Tuple[str, ...] = ()
     is_default_contract: bool = False  # generated from the §3.5 price entries
+    evidence: Optional[EvidenceStatement] = None
 
     @classmethod
     def default_contract_id(cls, country: str, carrier: EnergyCarrier, year: int) -> str:
@@ -247,7 +271,10 @@ class TariffContract:
 
         Used by the file loader, by ``serialization.py`` and by the data-file checks. Monetary fields may be an exact
         number or a min/best_estimate/max band. Only ``supply``, ``carrier`` and ``source_ids`` are required; an absent
-        block means no capacity charge, no feed-in or no discount.
+        block means no capacity charge, no feed-in or no discount. A document that states an evidence class or an
+        author is read with its evidence statement (`sources.RowEvidence`), a catalog file and its embedded copy in
+        ``economic_inputs.json`` alike; one that states neither (a contract built in memory, an older embedded copy)
+        has none.
 
         Args:
             raw: The parsed contract JSON.
@@ -257,7 +284,8 @@ class TariffContract:
             The parsed contract.
 
         Raises:
-            CostDataError: If ``source_ids`` is empty or a cited id is unknown to the registry.
+            CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, or a stated evidence
+                statement is incomplete or invalid.
             KeyError / ValueError: On a structurally invalid document (missing ``supply`` or ``carrier``, unknown enum
                 member).
         """
@@ -329,6 +357,11 @@ class TariffContract:
             controllability_discount=discount,
             source_ids=source_ids,
             is_default_contract=bool(raw.get("is_default_contract", False)),
+            evidence=(
+                RowEvidence.from_row(raw, f"tariff {contract_id}").statement
+                if "evidence_class" in raw or "author" in raw
+                else None
+            ),
         )
 
     def marginal_purchase_price_components(self) -> UncertainValue:
@@ -348,7 +381,8 @@ def contract_to_json(contract: TariffContract) -> dict:
     """Serialize a contract in the catalog schema, the exact inverse of `TariffContract.from_json`.
 
     Embeds contracts in ``economic_inputs.json`` so a stored result can be re-priced without a catalog lookup.
-    The output is a valid ``cost_database/tariffs/*.json`` file.
+    The output is a ``cost_database/tariffs/*.json`` file; its evidence statement (`evidence_class`, `author`,
+    `band_basis`) is written when the contract carries one, so a re-priced result records the terms as the run did.
     """
     supply = contract.supply
     raw: Dict[str, Any] = {
@@ -399,6 +433,8 @@ def contract_to_json(contract: TariffContract) -> dict:
         },
         "source_ids": list(contract.source_ids),
     }
+    if contract.evidence is not None:
+        raw.update({key: value for key, value in contract.evidence.to_json().items() if key != "source_ids"})
     if contract.is_default_contract:
         raw["is_default_contract"] = True
     return raw
@@ -407,7 +443,8 @@ def contract_to_json(contract: TariffContract) -> dict:
 def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> TariffContract:
     """Load one contract by id from the tariffs directory.
 
-    The id must equal the file's base name. No source registry is passed, so citations are not resolved here;
+    The id must equal the file's base name. The file must state its evidence class and author beside its
+    `source_ids` (`sources.RowEvidence`). No source registry is passed, so citations are not resolved here;
     ``validation.validate_tariff_contracts`` checks the shipped catalog's sources.
 
     Args:
@@ -418,14 +455,17 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
         The parsed contract.
 
     Raises:
-        CostDataError: If no file of that name exists, or the document fails the schema checks.
+        CostDataError: If no file of that name exists, the document fails the schema checks, or its evidence
+            statement is missing or invalid.
     """
     base = base_path or TariffContract.DEFAULT_PATH
     path = os.path.join(base, f"{contract_id}.json")
     if not os.path.isfile(path):
         raise CostDataError(f"No tariff contract {contract_id!r} at {path}.")
     with open(path, encoding="utf-8") as file:
-        return TariffContract.from_json(json.load(file))
+        raw = json.load(file)
+    RowEvidence.from_row(raw, f"tariff {contract_id}")
+    return TariffContract.from_json(raw)
 
 
 def load_spot_series(series_id: str, base_path: Optional[str] = None) -> List[float]:
@@ -729,27 +769,22 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
     # Capacity charge: monotone in every peak (§8.4).
     capacity = contract.capacity_charge
     if capacity.kind != CapacityChargeKind.NONE:
-        if capacity.kind == CapacityChargeKind.ANNUAL_PEAK:
-            peak_sum = determinants.annual_peak_in_kw
-        else:  # MONTHLY_PEAK and PEAK_WINDOW: the meter supplies the relevant period peaks
-            peak_sum = sum(determinants.peak_per_billing_period_in_kw)
-        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(peak_sum)
+        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(capacity.billed_peak_in_kw(determinants))
 
     # Feed-in revenue (negative).
     if contract.feed_in.kind != FeedInKind.NONE and determinants.energy_sold_in_kwh > 0:
         if contract.feed_in.kind.pays_rate_per_kwh:
             revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
-        else:  # SPOT_REFERENCED
-            if determinants.revenue_integrated_in_euro is not None:
-                # The marketer's share of the spot proceeds (`spot_factor`) applies to the
-                # integrated spot term only; the markup is an agreed per-kWh amount beside it.
-                revenue = UncertainValue.exact(
-                    determinants.revenue_integrated_in_euro * contract.feed_in.spot_factor
-                ) + (contract.feed_in.markup_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh))
-            else:
-                # No natively integrated revenue available (e.g. a meter that only reported
-                # annual totals): fall back to the flat rate rather than dropping the revenue.
-                revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
+        elif determinants.revenue_integrated_in_euro is not None:  # SPOT_REFERENCED
+            # The marketer's share of the spot proceeds (`spot_factor`) applies to the
+            # integrated spot term only; the markup is an agreed per-kWh amount beside it.
+            revenue = UncertainValue.exact(
+                determinants.revenue_integrated_in_euro * contract.feed_in.spot_factor
+            ) + (contract.feed_in.markup_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh))
+        else:  # SPOT_REFERENCED without natively integrated revenue
+            # No natively integrated revenue available (e.g. a meter that only reported
+            # annual totals): fall back to the flat rate rather than dropping the revenue.
+            revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
         bill.by_category[CostCategory.FEED_IN_REVENUE] = revenue.as_revenue()
 
     return bill

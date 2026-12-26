@@ -64,7 +64,7 @@ class Systems:
     #: An ungrouped consumer plus a one-component group it reads from in all three ways at
     #: once: a bare defaults item, a scalar sizing source and a list sizing source.
     GROUPED: ClassVar[str] = """
-schema_version: 3
+schema_version: 6
 name: off rule under test
 setup_kind: demo
 components:
@@ -279,7 +279,7 @@ def test_a_sizing_list_may_shrink_all_the_way_to_empty() -> None:
     """
     model = Systems.parse(
         """
-schema_version: 3
+schema_version: 6
 name: emptied list
 setup_kind: demo
 components:
@@ -314,7 +314,7 @@ def test_a_scalar_sizing_source_into_a_disabled_group_is_refused() -> None:
     """
     model = Systems.parse(
         """
-schema_version: 3
+schema_version: 6
 name: dangling scalar
 setup_kind: demo
 components:

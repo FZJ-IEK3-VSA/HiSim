@@ -28,7 +28,6 @@ calculation needs, so the backend may delete it whole once it has copied the art
 
 import json
 import os
-import sys
 import traceback
 from dataclasses import dataclass
 from enum import IntEnum
@@ -37,6 +36,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Protocol, Sequence, Tupl
 
 import yaml
 
+from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import build_energy_system, write_records
@@ -258,8 +258,6 @@ class Calculation:
         period: How long the run covers.
         cache_directory: Where the occupancy and weather caches live, when a container maps one
             in. The simulation parameters' own default when omitted.
-        base_files_directory: Where the recorded twins live; the repository's ``energy_systems/``
-            when omitted.
         image_digest: The container image digest echoed into the manifest and the payload; the
             ``RENOVISOR_IMAGE_DIGEST`` environment variable when omitted (decision Q26).
         simulation_runner: How the translated file is run; the real one unless a test injects
@@ -275,9 +273,6 @@ class Calculation:
     #: The environment variable the image digest is read from when the caller passes none.
     IMAGE_DIGEST_VARIABLE: ClassVar[str] = "RENOVISOR_IMAGE_DIGEST"
 
-    #: Where the recorded base files live, relative to the repository root.
-    DEFAULT_BASE_FILES: ClassVar[str] = "energy_systems"
-
     #: The repository root, two directories above this package.
     REPOSITORY_ROOT: ClassVar[Path] = Path(__file__).resolve().parents[2]
 
@@ -287,7 +282,6 @@ class Calculation:
         output_directory: Path,
         period: Period = Period.FULL_YEAR,
         cache_directory: Optional[Path] = None,
-        base_files_directory: Optional[Path] = None,
         image_digest: Optional[str] = None,
         simulation_runner: Optional[SimulationRunner] = None,
         subsidy_catalogue_directory: Optional[Path] = None,
@@ -298,11 +292,6 @@ class Calculation:
         self._output = Path(output_directory)
         self._period = period
         self._cache = Path(cache_directory) if cache_directory is not None else None
-        self._base_files = (
-            Path(base_files_directory)
-            if base_files_directory is not None
-            else self.REPOSITORY_ROOT / self.DEFAULT_BASE_FILES
-        )
         self._image_digest = (
             image_digest if image_digest is not None else os.environ.get(self.IMAGE_DIGEST_VARIABLE)
         )
@@ -338,9 +327,9 @@ class Calculation:
         try:
             Request.parse(RequestFile.read(self._request_path))
         except RequestError as error:
-            print(json.dumps(error.to_json(), indent=2, ensure_ascii=False))
+            log.console(json.dumps(error.to_json(), indent=2, ensure_ascii=False))
             return ExitCode.REQUEST_INVALID
-        print(json.dumps({"problems": []}, indent=2))
+        log.console(json.dumps({"problems": []}, indent=2))
         return ExitCode.FINISHED
 
     def _guarded(self, work: Any) -> ExitCode:
@@ -361,10 +350,10 @@ class Calculation:
         except (TranslatorError, ReportError) as error:
             outcome = self._translator_error(error)
             self._write_json(Outputs.TRANSLATOR_ERROR, outcome)
-            print(outcome["message"], file=sys.stderr)
+            log.console(outcome["message"], error=True)
             return ExitCode.TRANSLATOR_ERROR
         except BaseException as error:  # pylint: disable=broad-except  # no silent death
-            print(self._last_line(error), file=sys.stderr)
+            log.console(self._last_line(error), error=True)
             return ExitCode.SIMULATION_ERROR
         return ExitCode.FINISHED
 
@@ -389,7 +378,7 @@ class Calculation:
         self._progress.enter(Phase.PREPARING)
         whitelist = Whitelist.load()
         applied = apply(request, request.measures, whitelist)
-        translated = Translator(self._base_files, whitelist).translate(request, applied)
+        translated = Translator(whitelist).translate(request, applied)
         return request, applied, translated
 
     def _translate_and_write(self) -> Tuple[Request, Any, TranslatedSystem]:

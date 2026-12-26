@@ -25,7 +25,9 @@ line, wrapped here after the colon::
     1/(1/1.1 + 0.12/0.0355) = 0.2331 W/(m2K)
 """
 
-from typing import ClassVar, Iterable, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Iterable, Optional, Sequence, Tuple
+
+from hisim.economics.staged_kept_layers import KeptLayers
 
 
 class UValueComposer:
@@ -39,6 +41,8 @@ class UValueComposer:
 
     #: Millimetres in a metre, for turning a layer thickness into a length.
     MM_PER_M: ClassVar[float] = 1000.0
+    #: Millimetres in a centimetre, for the prices and footprints stated per centimetre of a layer.
+    MM_PER_CM: ClassVar[float] = 10.0
 
     @classmethod
     def resistance(cls, thickness_in_mm: float, conductivity_in_watt_per_meter_per_kelvin: float) -> float:
@@ -83,6 +87,34 @@ class UValueComposer:
                 raise ValueError("a thermal resistance cannot be negative")
             total += resistance
         return 1.0 / total
+
+
+class LayerAttributes:
+    """What a subsidy condition may ask about the insulation layer a measure adds.
+
+    Two grants can share one asset class and differ in where the layer sits, and the Dutch ISDE asks for the layer's own
+    thermal resistance instead of the element's U-value: a layer earns its grant on a bad wall and on a good one.
+    """
+
+    #: The name of the layer's position in the build-up, a value of :class:`hisim.renovisor.constants.Placement`.
+    PLACEMENT: ClassVar[str] = "placement"
+
+    #: The name of the layer's thermal resistance.
+    RESISTANCE: ClassVar[str] = KeptLayers.RESISTANCE_ATTRIBUTE
+
+    #: Decimals the resistance and the element's U-value are published with, so that 122.5 mm at 0.035 W/(m K) is 3.5 and
+    #: not a hair below, and a layer as thick as a grant needs reaches 0.2 W/(m2K) and not a hair above.
+    DECIMALS: ClassVar[int] = 6
+
+    @classmethod
+    def of(cls, placement: str, thickness_in_mm: float, conductivity_in_watt_per_meter_per_kelvin: float) -> Dict[str, Any]:
+        """Return the technical attributes of one layer.
+
+        Example: 120 mm of EPS at 0.0355 W/(m K) outside gives ``{"placement": "external_wall_external",
+        "layer_resistance_in_m2_kelvin_per_watt": 3.380282}``.
+        """
+        resistance = UValueComposer.resistance(thickness_in_mm, conductivity_in_watt_per_meter_per_kelvin)
+        return {cls.PLACEMENT: placement, cls.RESISTANCE: round(resistance, cls.DECIMALS)}
 
 
 class LayerNote:

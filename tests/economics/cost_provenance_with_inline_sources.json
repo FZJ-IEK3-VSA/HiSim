@@ -1,0 +1,85 @@
+{
+  "landlord": {
+    "records": [
+      {
+        "parameter": "parameters.observation_period_in_years",
+        "value": 20.0,
+        "origin": "ENGINE_DEFAULT",
+        "data_file": null,
+        "source_ids": [
+          "src_expert_engine_defaults"
+        ],
+        "detail": null,
+        "unit": "a",
+        "evidence_class": "judgement",
+        "author": "human",
+        "band_basis": null,
+        "derivation": null
+      },
+      {
+        "parameter": "HeatPump.investment_cost_override_in_euro",
+        "value": {
+          "min": 12800.0,
+          "best_estimate": 16000.0,
+          "max": 20800.0
+        },
+        "origin": "CONFIG_OVERRIDE",
+        "data_file": null,
+        "source_ids": [
+          "inline:golden fixture"
+        ],
+        "detail": "golden fixture",
+        "unit": null,
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "derivation": null
+      },
+      {
+        "parameter": "HeatPump.lifetime_override_in_years",
+        "value": 18.0,
+        "origin": "CONFIG_OVERRIDE",
+        "data_file": null,
+        "source_ids": [
+          "inline:golden fixture"
+        ],
+        "detail": "golden fixture",
+        "unit": null,
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "derivation": null
+      },
+      {
+        "parameter": "existing_assets.GAS_HEATER.size",
+        "value": 18.0,
+        "origin": "CONFIG_OVERRIDE",
+        "data_file": null,
+        "source_ids": [
+          "inline:existing-asset register"
+        ],
+        "detail": null,
+        "unit": "kW",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "derivation": null
+      },
+      {
+        "parameter": "economic_context.living_area_in_m2",
+        "value": 150.0,
+        "origin": "CONFIG_OVERRIDE",
+        "data_file": null,
+        "source_ids": [
+          "inline:stated in the economic context (living_area_in_m2)"
+        ],
+        "detail": null,
+        "unit": "m2",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "derivation": null
+      }
+    ]
+  }
+}

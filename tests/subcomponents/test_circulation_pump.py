@@ -12,14 +12,7 @@ from typing import ClassVar, Dict
 import pytest
 
 from hisim.subcomponents.base import Subcomponent
-from hisim.subcomponents.pumps import (
-    ConstantFlowPump,
-    ControllerLiftPump,
-    FixedLiftPump,
-    PumpedWater,
-    PumpOperatingPoint,
-    TargetSupplyTemperaturePump,
-)
+from hisim.subcomponents.pumps import ConstantFlowPump, ControllerLiftPump, FixedLiftPump, PumpedWater, PumpOperatingPoint, TargetSupplyTemperaturePump
 
 pytestmark = pytest.mark.base
 

@@ -110,7 +110,7 @@ Migration parity rig (R11) — temporary, `workflow_dispatch` only, exists to ma
 - [x] Rig: run each (setup, probe configuration, window) triple twice in one container — Python path and recorded file — and compare component set, wire set, shared result columns and KPIs at **exact equality** (same machine, so no tolerance is needed) *(2026-09-06, #637)*
 - [x] Structural verdict for the seven setups whose KPI layer crashes today, so they are covered without waiting for repairs *(2026-09-06, #637; amended 2026-09-05 — an unavailable stage fails its triple, and the crashes have since healed, so the case is pinned synthetically)*
 - [x] One dispatch prints one table of every triple; failures upload both KPI sets, both CSVs and the wire diff *(2026-09-06, #637; the fleet-wide baseline dispatch, AC-P3.17, is still to run)*
-- [ ] The rig stays until **P6** (R11.8, amended 2026-08-31): P4 re-records the fleet on every batch, so the rig is what proves a re-recorded file still reproduces its setup → hisim-declarative-systems-b3b.22
+- [x] The rig stays until **P6** (R11.8, amended 2026-08-31): P4 re-records the fleet on every batch, so the rig is what proves a re-recorded file still reproduces its setup → hisim-declarative-systems-b3b.22
 
 Not blocking P3 — the KPI-layer repair list found by `golden_validate.py --scan-all` (2026-08-28):
 
@@ -183,13 +183,14 @@ and the baseline the rig leaves behind is full parity rather than a list of exce
 fleet runs are a start on the second item as well: the candidates for the permanent gate are now every setup,
 which makes the question one of cost rather than of trust.
 
-- [ ] Confirm the whole stack is green with the rig still in place, over every runnable window → hisim-declarative-systems-b3b.22
-      (July is fenced pending `roadmap/midyear_start_epic.md`; R11.5 as amended 2026-09-06)
-- [ ] Decide which setups earned a place in the permanent gate, on the rig's accumulated evidence — the six the → hisim-declarative-systems-b3b.22
+- [x] Confirm the whole stack is green with the rig still in place, over the January week → hisim-declarative-systems-b3b.22
+      (the comparisons of all setups covered that week only; the July week stayed fenced off, see
+      `roadmap/midyear_start_epic.md`; R11.5 as amended 2026-09-06)
+- [x] Decide which setups earned a place in the permanent gate, on the rig's accumulated evidence — the six the → hisim-declarative-systems-b3b.22
       2026-08-28 scan cleared are the candidates, not the answer
-- [ ] Add those to `scripts/golden_config.json` and bless their references → hisim-declarative-systems-b3b.22
-- [ ] Delete `.github/workflows/p3-parity.yml`, `scripts/p3_parity_*.py` and the renaming tables → hisim-declarative-systems-b3b.22
-- [ ] Confirm the repository contains no reference to any of it (AC-P3.20) → hisim-declarative-systems-b3b.22
+- [x] Add those to `scripts/golden_config.json` and bless their references → hisim-declarative-systems-b3b.22
+- [x] Delete `.github/workflows/p3-parity.yml`, `scripts/p3_parity_*.py` and the renaming tables → hisim-declarative-systems-b3b.22
+- [x] Confirm the repository contains no reference to any of it (AC-P3.20) → hisim-declarative-systems-b3b.22
 
 ## Parking lot (deferred; trigger named)
 

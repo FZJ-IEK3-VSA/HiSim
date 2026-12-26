@@ -1,7 +1,7 @@
 """Generic helper functions shared across tests."""
 from typing import Optional, Protocol
 
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode, detect_test_name
+from hisim.result_path_provider import ResultPathProvider, RunMode, detect_test_name
 
 
 class _ResultPathProviderInstance(Protocol):
@@ -15,13 +15,13 @@ class _ResultPathProviderInstance(Protocol):
 
 
 class _ResultPathProviderFactory(Protocol):
-    """Class-object surface of a result path provider (real singleton or test stub)."""
+    """Class-object surface of a result path provider (real provider or test stub)."""
 
-    def reset(self) -> None:
-        """Reset the provider's class-level state."""
+    def reset_ambient(self) -> None:
+        """Reset the provider's ambient state."""
 
-    def __call__(self) -> _ResultPathProviderInstance:
-        ...
+    def current(self) -> _ResultPathProviderInstance:
+        """Return the current provider instance."""
 
 
 class TestingUtils:
@@ -31,23 +31,19 @@ class TestingUtils:
     @staticmethod
     def get_result_directory(
         test_name: Optional[str] = None,
-        provider: _ResultPathProviderFactory = ResultPathProviderSingleton,
+        provider: _ResultPathProviderFactory = ResultPathProvider,
     ) -> str:
         """Build a clean result directory under ``results/test/<test_name>`` for the running test.
 
-        Resets the result path provider and configures it in test mode. If ``test_name`` is not
-        given it is detected from pytest's ``PYTEST_CURRENT_TEST`` environment variable, so each
+        Resets the ambient result path provider and configures it in test mode. If ``test_name`` is
+        not given it is detected from pytest's ``PYTEST_CURRENT_TEST`` environment variable, so each
         test automatically gets its own subdirectory of ``results``.
 
-        The ``provider`` argument is the source of the result path provider used by this helper.
-        It defaults to the process-global :class:`ResultPathProviderSingleton`; production callers
-        do not need to pass it. A unit test may inject a stub/fake provider (any class exposing the
-        same small surface -- a ``reset()`` classmethod plus an instance ``configure(...)`` and
-        ``get_result_directory_name()``) so the reset -> configure -> get -> validate orchestration
-        can be asserted in isolation without touching shared global state.
+        The ``provider`` argument defaults to :class:`ResultPathProvider`; unit tests may inject a
+        stub exposing ``reset_ambient()`` and ``current()`` to assert orchestration in isolation.
         """
-        provider.reset()
-        instance = provider()
+        provider.reset_ambient()
+        instance = provider.current()
         instance.configure(
             run_mode=RunMode.TEST,
             test_name=test_name or detect_test_name(),

@@ -34,27 +34,19 @@ cannot decode against.
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
-from dataclasses_json import dataclass_json
-
 import pytest
-from utspclient.helpers.lpgdata import ChargingStationSets, Households
+from dataclasses_json import dataclass_json
+from pylpg.lpgdata import ChargingStationSets, Households
 
 from hisim import loadtypes as lt
 from hisim.component import Component, SingleTimeStepValues
 from hisim.components.building.config import BuildingConfig
-from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
 from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerControllerConfig
-from hisim.components.controller_l2_ptx_energy_management_system import (
-    PTXControllerConfig,
-    PtxOperationMode,
-)
+from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
+from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
 from hisim.components.csvloader import CSVLoaderConfig
-from hisim.components.generic_car import CarConfig
 from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
-from hisim.components.loadprofilegenerator_utsp_connector import (
-    LpgDataAcquisitionMode,
-    UtspLpgConnectorConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.weather import LocationEnum, WeatherConfig, WeatherDataSourceEnum
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, expand_groups
@@ -94,7 +86,7 @@ BUILDING_ENTRY = """  Building:
 #: One LPG household as a mapping onto ``JsonReference``, in the predefined mode that reads
 #: the profile from disk.
 OCCUPANCY_ENTRY = """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household:
@@ -107,10 +99,10 @@ OCCUPANCY_ENTRY = """  Occupancy:
 #: disk and refuses a list, so a multi-apartment household is only meaningful in a computing
 #: mode — which is what makes this the fixture for the list case.
 MULTI_APARTMENT_ENTRY = """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
-        data_acquisition_mode: USE_UTSP
+        data_acquisition_mode: USE_COMPUTED_PROFILE
         household:
           - Name: CHR01 Couple both at Work
             Guid:
@@ -119,20 +111,6 @@ MULTI_APARTMENT_ENTRY = """  Occupancy:
             Guid:
               StrVal: 516a33ab-79e1-4221-853b-967fc11cc85a
 """
-
-#: A car of that occupancy, whose fuel is written as the enum's *value* (``Diesel``) rather
-#: than as its member name (``DIESEL``). Both spellings are legal and they differ here, which
-#: is what makes this the fixture for the by-value case.
-CAR_ENTRY = """  Car:
-    class: hisim.components.generic_car.Car
-    constructor:
-      for_household:
-        household_name: CHR01
-        car_name: Car1
-        fuel: Diesel
-        source_weight: 2
-"""
-
 
 #: A CSV profile, whose two enums are written by member name and whose four defaulted
 #: parameters are left out, so the constructor's own defaults have to survive the file.
@@ -287,7 +265,7 @@ def origins_of(entries: str) -> Dict[str, Any]:
     Returns:
         A mapping from component name to the configuration its builder produced.
     """
-    text = f"schema_version: 3\nname: constructor arguments\nsetup_kind: demo\ncomponents:\n{entries}"
+    text = f"schema_version: 6\nname: constructor arguments\nsetup_kind: demo\ncomponents:\n{entries}"
     model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
     expanded, _ = expand_groups(model)
     return dict(configure_energy_system(expanded).origins)
@@ -337,17 +315,12 @@ def test_an_enum_argument_may_be_written_as_the_members_value() -> None:
 
     A ``config`` block accepts both the member name and the member value, because HiSim's
     enums spell the two alike often enough that an author cannot know which one applies. A
-    constructor argument has to accept both for the same reason: ``fuel: Diesel`` is the value
-    of ``LoadTypes.DIESEL`` and reads more naturally than the shouted member name.
+    constructor argument has to accept both for the same reason: ``use_computed_profile`` is the value
+    of ``LpgDataAcquisitionMode.USE_COMPUTED_PROFILE`` and reads as naturally as the shouted member name.
     """
-    origins = origins_of(OCCUPANCY_ENTRY + CAR_ENTRY)
+    origins = origins_of(MULTI_APARTMENT_ENTRY.replace("USE_COMPUTED_PROFILE", "use_computed_profile"))
 
-    assert origins["Car"] == CarConfig.for_household(
-        "Car", household_name="CHR01", car_name="Car1", fuel=lt.LoadTypes.DIESEL, source_weight=2
-    )
-    # By identity, not by equality: HiSim's load types derive from ``str``, so the undecoded
-    # string 'Diesel' compares equal to the member and would pass the comparison above.
-    assert origins["Car"].fuel is lt.LoadTypes.DIESEL
+    assert origins["Occupancy"].data_acquisition_mode is LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
 
 @pytest.mark.base
@@ -360,7 +333,7 @@ def test_a_mapping_argument_is_rebuilt_by_the_class_it_is_written_onto() -> None
     """
     origins = origins_of(OCCUPANCY_ENTRY)
 
-    assert origins["Occupancy"] == UtspLpgConnectorConfig.for_household(
+    assert origins["Occupancy"] == LpgHouseholdConfig.for_household(
         "Occupancy", household=HOUSEHOLD
     )
 
@@ -375,10 +348,10 @@ def test_a_list_argument_is_decoded_item_by_item() -> None:
     """
     origins = origins_of(MULTI_APARTMENT_ENTRY)
 
-    assert origins["Occupancy"] == UtspLpgConnectorConfig.for_household(
+    assert origins["Occupancy"] == LpgHouseholdConfig.for_household(
         "Occupancy",
         household=[HOUSEHOLD, HOUSEHOLD],
-        data_acquisition_mode=LpgDataAcquisitionMode.USE_UTSP,
+        data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
     )
 
 
@@ -520,7 +493,7 @@ def test_a_scalar_where_a_nested_object_belongs_is_refused_naming_the_shape() ->
     with pytest.raises(EnergySystemBindingError) as raised:
         origins_of(
             """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household: CHR01 Couple both at Work
@@ -607,7 +580,7 @@ def test_a_constructor_whose_parameter_type_names_nothing_is_refused_at_declarat
 
             @constructor
             @classmethod
-            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821,E501
+            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821
                 """A constructor whose parameter type is under test, not its body."""
                 del x
                 return cls(component_id=ComponentID(name=name))

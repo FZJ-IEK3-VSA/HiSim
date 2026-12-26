@@ -23,6 +23,12 @@ GitHub reports none of the last two anywhere, which is why the action exists. It
 first, so no instrumentation is needed for durations and the report covers history that
 predates this monitoring.
 
+Pull requests whose changes are metadata-only (for example root or roadmap Markdown, `.github/*.md`,
+or beads) still register about ten lightweight path-gate and summary jobs, which report green, but
+run zero simulation, test, or linter jobs. `docs/**` still runs the Sphinx docs build, and
+`system_docs/**` still runs the pytest matrix because tests read those documents. `scripts/ci_changes.py` is the single source of that path decision;
+the workflow-level path triggers stay unfiltered so branch-protection checks never stall in `Expected`.
+
 The billing endpoint (`/actions/runs/{id}/timing`) is deliberately not consulted. This
 repository is public, Actions minutes are therefore free, and the endpoint answers that every
 run cost zero. "Runner-minutes" here means wall-clock time on a runner, computed from job
@@ -72,15 +78,18 @@ The last run of the **assembly nightly tier** (`assemblies-nightly.yml`, daily a
 the same line, since no pull request runs it and its failure would otherwise show only on the
 Actions page.
 
+A failed or missing scheduled run also turns the check `nightly-status` red on every pull request
+(`nightly-status.yml`, `scripts/nightly_status.py`), whatever the pull request changes. After the fix is on
+main, start the failed workflow there by hand; the check passes on the next push or re-run.
+
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
-request. Since CI moved to the self-hosted runners it waits for nothing: it starts on the same
-push or pull request as every other workflow. A wait that costs a runner is a bug, not a cost.
+request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
+request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
-four pairs at once, every pair's Python setup, its recorded YAML twin and, where it has one, its
-composed file side by side in one pool (`golden_check.py --mode all`). A shard is expected to use
+four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use
 all four cores, so "holding a runner idle" on one of them means a pair ran far past its weight
 (`"seconds"` in `scripts/golden_config.json`), and a shard near the memory limit means a pair
 outgrew its horizon's `PAIRS_AT_ONCE`. The full-year gate runs one job per run instead
@@ -158,9 +167,13 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 - The measurement starts at checkout, so the runner booting and the container image being
   pulled fall outside it. The gap shows up as the difference between the job duration the API
   reports and the wall time the probe reports.
-- `memory.peak` cannot always be reset (it needs kernel 6.8+ and a writable mount). Where it
-  cannot, the peak includes what the runner agent was already using; the record carries
-  `baseline_memory_bytes` so the rise can still be read off.
+- `memory.peak` cannot be reset cleanly across the probe's `start` and `report` steps. It is
+  read-only before Linux 6.12, and since 6.12 a write resets the high-water mark only for the
+  descriptor that wrote it, so a reset in `start` cannot affect the peak a new process reads
+  in `report`. Every record therefore says `peak_was_reset: false` with a warning, and the
+  peak is the cgroup's high-water mark since it was created, which may include what the runner
+  agent or an earlier job was already using. The record also carries `baseline_memory_bytes`
+  so the rise can still be read off.
 - Where cgroup files are unreadable entirely, a 0.5 s sampler stands in. It measures the whole
   machine and misses shorter spikes, and every record says which method produced it —
   `peak_memory_method` — so sampled and exact numbers are never silently compared.
@@ -171,11 +184,11 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 ## Dependency updates
 
 `.github/dependabot.yml` points Dependabot at three things: the requirements, the third-party
-actions the workflows call, and the `python` base image of `Dockerfile` and `Dockerfile.test`.
+actions the workflows call, and the `python` base image of `Dockerfile.test`.
 On the Python side it can only raise a version that is written down, so it reaches the pinned
-lines of `requirements.txt` — pandas, hplib, bslib, utspclient, pyhumps, the `timezonefinder`
+lines of `requirements.txt` — pandas, hplib, bslib, pyloadprofilegenerator, pyhumps, the `timezonefinder`
 ceiling — and says nothing about the unpinned majority, which already resolve to the newest
-release. The image is held at 3.11 by an `ignore` rule for major and minor updates, so the bot
+release. The image is held at 3.12 by an `ignore` rule for major and minor updates, so the bot
 proposes patch tags and leaves the Python floor to the owner; the two local composite actions
 under `.github/actions/` are this repository's own and are not covered either. Everything is
 grouped per ecosystem and scheduled weekly on Monday, so the result is one batch of pull

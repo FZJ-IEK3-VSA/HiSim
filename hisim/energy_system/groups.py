@@ -42,14 +42,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Set, Tuple
 
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
-from hisim.energy_system.model import (
-    AnyInputItem,
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnyInputItem, AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 
 
 @dataclass(frozen=True)
@@ -437,10 +430,11 @@ class GroupExpander:
 def expand_groups(model: EnergySystemFile) -> Tuple[EnergySystemFile, ExpansionRecord]:
     """Applies both switches and returns the system that actually runs, plus what it lost.
 
-    This is the second stage of the lifecycle, between reading the document and checking it:
-    every later stage — structural validation, class binding, configuration, sizing, wiring —
-    sees only the live set, so no rule anywhere else has to know that groups exist and none
-    of them ever meets a variant at all. In particular the sizing rule that a bare fact needs
+    This is the group-expansion stage of the lifecycle, after the declared structural pass and the
+    expansion of imports and before the ``LOAD`` rules on the expanded document: every later stage
+    — the expanded structural pass, class binding, configuration, sizing and wiring — sees only the
+    live set, so no rule anywhere else has to know that groups exist and none of them ever meets a
+    variant at all. In particular the sizing rule that a bare fact needs
     exactly one provider is evaluated over the live components alone, which is what makes
     switching an add-on off, or selecting the other option, a local edit instead of a change
     rippling through every consumer's source lines.

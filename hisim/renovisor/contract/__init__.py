@@ -68,11 +68,12 @@ import yaml
 class ContractFiles:
     """Locates and parses the vendored contract files.
 
-    Every accessor reads the file beside this module and returns the parsed YAML as plain
-    dictionaries and lists, exactly as ``yaml.safe_load`` produces them. Only ``PINNED.yaml`` is
-    cached (:meth:`pinned`), because every request validation reads it; it is read again when the
-    file changes, so a refresh during a long test session is not hidden. The other files are read
-    by callers that keep what they parse.
+    Every accessor reads the file beside this module and returns the parsed document as plain
+    dictionaries and lists, exactly as ``json.load`` or ``yaml.safe_load`` produces it. Every
+    vendored file is cached once per file stamp (path, modification time and size), as
+    :meth:`pinned` is; a refresh during a long session is therefore not hidden, and an old stamp
+    is replaced rather than accumulated. Each call returns a deep copy, so a caller that changes
+    what it receives cannot change what the next caller gets or the cached parse.
     """
 
     #: The directory holding the vendored copies: the directory of this module.
@@ -102,16 +103,41 @@ class ContractFiles:
         """
         return cls.DIRECTORY / filename
 
+    #: The parsed vendored files by file name. Each entry holds the ``(path, mtime_ns, size)``
+    #: stamp it was parsed at, so a file changed by a refresh is parsed again and its old entry is
+    #: replaced: the cache holds at most one entry per vendored file name.
+    _CACHED: ClassVar[Dict[str, Tuple[Tuple[str, int, int], Any]]] = {}
+
     @classmethod
     def _load(cls, filename: str) -> Any:
-        """Parse one vendored YAML file with ``yaml.safe_load``."""
+        """Parse one vendored file: JSON with ``json.load``, YAML with ``yaml.safe_load``."""
         with cls.path(filename).open(encoding="utf-8") as handle:
+            if filename.endswith(".json"):
+                return json.load(handle)
             return yaml.safe_load(handle)
+
+    @classmethod
+    def _load_cached(cls, filename: str) -> Any:
+        """Return an independent copy of one vendored file, parsing it only when it changed.
+
+        The vendored files are immutable contract copies, but a refresh during a long session may
+        replace one; the cache keeps one entry per file name keyed by the path, modification time
+        and size, as :meth:`pinned` is. Callers get a deep copy, so mutating what they receive
+        cannot change the next caller's value or the cached parse.
+        """
+        path = cls.path(filename)
+        status = path.stat()
+        stamp = (str(path), status.st_mtime_ns, status.st_size)
+        cached = cls._CACHED.get(filename)
+        if cached is None or cached[0] != stamp:
+            cached = (stamp, cls._load(filename))
+            cls._CACHED[filename] = cached
+        return copy.deepcopy(cached[1])
 
     @classmethod
     def measures(cls) -> Dict[str, Any]:
         """Return the parsed ``measures.yaml``; its ``measures`` key holds the catalogue list."""
-        return cast(Dict[str, Any], cls._load(cls.MEASURES_FILENAME))
+        return cast(Dict[str, Any], cls._load_cached(cls.MEASURES_FILENAME))
 
     @classmethod
     def materials(cls) -> Dict[str, Any]:
@@ -121,7 +147,7 @@ class ContractFiles:
         conductivity from here (calculation-request.md §1 rule 5). A spread is a ``{min, max}`` mapping, and an
         open end is ``max: .inf``, which ``yaml.safe_load`` reads as ``float("inf")``.
         """
-        return cast(Dict[str, Any], cls._load(cls.MATERIALS_FILENAME))
+        return cast(Dict[str, Any], cls._load_cached(cls.MATERIALS_FILENAME))
 
     #: The parsed ``PINNED.yaml`` by the file's path, modification time and size, at most one entry
     #: (:meth:`pinned`).
@@ -160,8 +186,7 @@ class ContractFiles:
         Returns:
             The JSON Schema 2020-12 document as nested dictionaries and lists.
         """
-        with cls.path(cls.REQUEST_SCHEMA_FILENAME).open(encoding="utf-8") as handle:
-            return cast(Dict[str, Any], json.load(handle))
+        return cast(Dict[str, Any], cls._load_cached(cls.REQUEST_SCHEMA_FILENAME))
 
     @classmethod
     def request_mockup(cls) -> Dict[str, Any]:
@@ -175,7 +200,7 @@ class ContractFiles:
         Returns:
             The request as nested dictionaries and lists.
         """
-        return cast(Dict[str, Any], cls._load(cls.REQUEST_MOCKUP_FILENAME))
+        return cast(Dict[str, Any], cls._load_cached(cls.REQUEST_MOCKUP_FILENAME))
 
     @classmethod
     def resolved_inventory(cls) -> Dict[str, Any]:
@@ -188,7 +213,7 @@ class ContractFiles:
         Returns:
             The document as nested dictionaries and lists.
         """
-        return cast(Dict[str, Any], cls._load(cls.RESOLVED_INVENTORY_FILENAME))
+        return cast(Dict[str, Any], cls._load_cached(cls.RESOLVED_INVENTORY_FILENAME))
 
     #: The ``contract`` block's fields (calculation-request.md §3.2), each with the vendored file whose
     #: hash it states.
@@ -233,4 +258,4 @@ class ContractFiles:
         Returns:
             The OpenAPI 3.1 document as nested dictionaries and lists.
         """
-        return cast(Dict[str, Any], cls._load(cls.CAPABILITIES_SCHEMA_FILENAME))
+        return cast(Dict[str, Any], cls._load_cached(cls.CAPABILITIES_SCHEMA_FILENAME))

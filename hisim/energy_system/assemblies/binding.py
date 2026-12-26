@@ -9,7 +9,9 @@
 - a **circuit end** ``{circuit: c, member: X | [X, Y]}`` binds to the one other end of circuit
   ``c`` and lowers, in both directions, to a bare name of every member of the other end at every
   placeholder of the port (D25: a member that neither owns nor reads a circuit output is refused by
-  the wiring as a bare name without default connections);
+  the wiring as a bare name without default connections). An optional circuit end under ``provides``
+  is an offered end that stays unbound unless a required other end or a written verb binds it (D20);
+  it is neither a candidate for another optional offer nor refused for having one in scope;
 - a **carrier need** ``{carrier: c, outputs: [Member.Output]}`` needs the one provider of ``c`` in
   scope; for a fuel each named output lands at the provider meter's placeholder as the feed the
   meter's class declares for it, written explicitly by the wiring, which alone has the constructed
@@ -32,7 +34,8 @@ refusals: ``EF-7A`` no partner, ``EF-7B`` several and no verb, ``EF-7C`` ``none:
 partner, ``EF-7E`` an optional port with candidates and no verb, ``EF-7F`` a verb on an inactive
 port, ``EF-7G`` a verb on a port no verb binds, ``EF-7H`` a bound provided output the need's wires do
 not read, ``EF-7J`` a partner or a port that does not fit, ``EF-7K`` a circuit end of another
-circuit, ``EF-7L`` a carrier without exactly one provider, or a fuel provider without a consumer.
+circuit, ``EF-7L`` a carrier without exactly one provider, a fuel provider without a consumer, or
+consumers of one fuel meter that burn different fuels.
 Each names the owner and the port; the refusals that decide among candidates (``EF-7A``, ``EF-7B``,
 ``EF-7C``, ``EF-7E``, an absent ``bind:`` partner) also list the candidates and end in a paste-ready
 verb line. The binder records each refusal (:attr:`PortBinder.refusals`) and goes on with the next
@@ -48,6 +51,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.config.contributions import declared_facts_of
 from hisim.energy_system.assemblies.addresses import Unit
+from hisim.energy_system.assemblies.meter_pinning import FuelMeterPinning, MeteredFuel
 from hisim.energy_system.assemblies.record import ImportRecord, PortRecord
 from hisim.energy_system.assemblies.selection import Controllable, Observer
 from hisim.energy_system.classes import ClassBinder
@@ -160,17 +164,20 @@ class PortBinder:
         #: Each carrier's providers, ``(owner, port)``, and each provider's consumers.
         self.providers: Dict[str, List[Tuple[Owner, Port]]] = {}
         self.consumers: Dict[Tuple[str, str], List[str]] = {}
+        #: Each fuel meter with a bound consumer, by its provider and port, and the owner of the meter.
+        self.metered: Dict[Tuple[str, str], Tuple[Owner, MeteredFuel]] = {}
         self._facts: Dict[str, Tuple[str, ...]] = {}
         #: What the binding refused, in the order it was found; the assembly rules refuse it.
         self.refusals: List[ImportRefusal] = []
 
     def bind(self) -> Dict[str, List[PortRecord]]:
-        """Decides every port of every owner, lowers it, and plans the observers and controllables.
+        """Decides every port of every owner, lowers it, names the sources of the fuel meters, and plans the observers and controllables.
 
         Every port is decided, and a port that cannot be bound is recorded in :attr:`refusals` and gets the record
         ``refused``. The bound consumers of each carrier's provider and the controllable outputs are checked and
         planned only when no port was refused: both read every port's decision, and a refused carrier need would
-        leave its provider without the consumer it names.
+        leave its provider without the consumer it names. A fuel meter whose fuel has several providers in the file gets
+        its bound consumer as the source of its fuel facts (:class:`~hisim.energy_system.assemblies.meter_pinning.FuelMeterPinning`).
 
         Returns:
             Owner reference (``Building``, ``heating``, ``pv.east``) to its ports' records; meaningless when
@@ -214,6 +221,7 @@ class PortBinder:
                 or PortRecord(name, owner.states[name].value, "refused")
                 for name, port in owner.ports.items()
             ]
+        self._revise_joined_offers(records)
         if self.refusals:
             return records
         for carrier, providers in self.providers.items():
@@ -232,8 +240,39 @@ class PortBinder:
                 replace(item, partner=", ".join(consumers)) if item.port == port.name else item
                 for item in records[owner.reference]
             ]
+        self._pin_fuel_meters()
         self._plan_controllables(records)
         return records
+
+    def _pin_fuel_meters(self) -> None:
+        """Gives every fuel meter the source of its fuel facts; one whose consumers burn different fuels is refused (``EF-7L``)."""
+        if not self.metered:
+            return
+        pinning = FuelMeterPinning([unit for owner in self.owners for unit in owner.units.values()])
+        for provider, metered in self.metered.values():
+            problem = pinning.pin(metered)
+            if problem is not None:
+                self.refusals.append(self.error(EnergySystemErrorId.CARRIER_PROVIDER, provider, problem).refusal)
+
+    def _revise_joined_offers(self, records: Dict[str, List[PortRecord]]) -> None:
+        """Revises an optional provided circuit end's record when a later required end joined it.
+
+        The end was recorded ``not bound: unused`` before the later end's decision lowered the join into
+        ``self.joined``; rewriting its stored record keeps the metadata independent of the import order.
+        """
+        for owner in self.owners:
+            for name, port in owner.ports.items():
+                if (
+                    port.kind == PortKind.CIRCUIT
+                    and port.section == "provides"
+                    and owner.states[name] == PortState.OPTIONAL
+                    and owner.verbs.verb_for(name) is None
+                    and (owner.reference, name) in self.joined
+                ):
+                    joined = self._joined(owner, port, owner.states[name], None)
+                    records[owner.reference] = [
+                        joined if item.port == name else item for item in records[owner.reference]
+                    ]
 
     def attempt(self, decide: Callable[[], DecidedT]) -> Optional[DecidedT]:
         """Runs one decision; a port it refuses is recorded in :attr:`refusals`, and ``None`` is returned for it.
@@ -312,6 +351,8 @@ class PortBinder:
             return self._many_fact(owner, port, state)
         if (owner.reference, name) in self.joined:
             return self._joined(owner, port, state, written)
+        if port.kind == PortKind.CIRCUIT and port.section == "provides" and state == PortState.OPTIONAL and written is None:
+            return PortRecord(name, state.value, "not bound: unused")
         optional = state == PortState.OPTIONAL
         what = f"the {state.value} port '{name}' ({self.wants(port)})"
         if written is not None:
@@ -455,7 +496,7 @@ class PortBinder:
         Raises:
             PortRefused: ``EF-7D`` naming the head and the imports and components declared.
         """
-        head = target.split(".")[0]
+        head = target.split(".", maxsplit=1)[0]
         if head not in self.declared:
             raise self.error(
                 EnergySystemErrorId.BOUND_PARTNER_ABSENT,
@@ -750,6 +791,8 @@ class PortBinder:
             self.record.consuming.append(consuming)
             if meter is not None:
                 landings.append(consuming)
+                _, metered = self.metered.setdefault((provider.reference, provision.name), (provider, MeteredFuel(carrier, meter)))
+                metered.consumers.append(unit)
         lowered: List[str] = []
         if meter is not None:
             positions = meter.placeholder_positions(provision.name)

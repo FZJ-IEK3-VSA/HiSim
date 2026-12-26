@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
@@ -29,13 +30,13 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, PayoutKind, SubsidyCatalog
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_scheme,
     brownfield_perspective,
     device_facts,
     entry_signature,
+    human_judgement_provenance,
     inventory_register,
     synthetic_catalog,
     write_database,
@@ -72,11 +73,13 @@ def fixture_database(tmp_path_factory) -> CostDatabase:
                 "embodied_co2": {"value": 0.0, "per_unit": "kW"},
                 "vat_rate": 0.0,
                 "price_basis": "NET",
-                "source_ids": ["src_staged_test"],
+                "price_scope": "installed",
                 "notes": "Synthetic PV price for the increment tests.",
             }
         ]
     }
+    for row in devices["entries"]:
+        row["provenance"] = human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")
     with open(f"{directory}/devices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
         json.dump(devices, handle)
     return CostDatabase(directory)
@@ -396,7 +399,7 @@ class TestPerKwhPaymentsBySizeShare:
         return payments
 
     def test_base_and_increment_are_paid_on_their_shares(self, database):
-        """Year 1: 75 for the 5 kWp; years 3..12: 46.875 + 28.125 = 75, one payment on the whole."""
+        """Years 1 and 2: 75 for the 5 kWp; years 3..12: 46.875 + 28.125 = 75, one payment on the whole."""
         stages = [
             _stage(0.0, 0, "baseline"),
             _stage(5.0, 0, "stage 1", sold=self.SOLD),
@@ -405,7 +408,7 @@ class TestPerKwhPaymentsBySizeShare:
         payments = self._payments(database, stages)
         whole = self.RATE_PER_KWH * self.SOLD
         assert payments[PV][1] == pytest.approx(whole)
-        assert payments[PV][2] == pytest.approx(whole * 5 / 8)
+        assert payments[PV][2] == pytest.approx(whole)
         for year in range(3, SyntheticPlan.HORIZON + 1):
             assert payments[PV][year] == pytest.approx(whole * 5 / 8)
             assert payments[INCREMENT][year] == pytest.approx(whole * 3 / 8)

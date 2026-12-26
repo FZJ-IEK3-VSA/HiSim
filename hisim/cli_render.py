@@ -18,15 +18,16 @@ import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence, TextIO, Tuple
 
+from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.config.context import SizingContext
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.errors import EnergySystemError
-from hisim.energy_system.assemblies.expansion import expand_imports
-from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system, run_load_rules
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
@@ -49,17 +50,17 @@ class Report:
     @classmethod
     def _heading(cls, title: str, stream: TextIO) -> None:
         """Writes one section heading, preceded by a blank line separating it from the last."""
-        print(f"\n{' ' * cls.HEADING_INDENT}{title}", file=stream)
+        log.console(f"\n{' ' * cls.HEADING_INDENT}{title}", stream=stream)
 
     @classmethod
     def _item(cls, text: str, stream: TextIO) -> None:
         """Writes one item of the current section."""
-        print(f"{' ' * cls.CONTENT_INDENT}{text}", file=stream)
+        log.console(f"{' ' * cls.CONTENT_INDENT}{text}", stream=stream)
 
     @classmethod
     def _detail(cls, label: str, value: str, stream: TextIO) -> None:
         """Writes one labelled detail line under the item it belongs to."""
-        print(f"{' ' * cls.DETAIL_INDENT}{label}: {value}", file=stream)
+        log.console(f"{' ' * cls.DETAIL_INDENT}{label}: {value}", stream=stream)
 
 
 class DescriptionRenderer(Report):
@@ -99,7 +100,7 @@ class DescriptionRenderer(Report):
             description: The description to render.
             stream: Where to write it.
         """
-        print(description.config_class_name, file=stream)
+        log.console(description.config_class_name, stream=stream)
         cls._fields(description, stream)
         cls._presets(description, stream)
         cls._constructors(description, stream)
@@ -214,7 +215,7 @@ class DescriptionRenderer(Report):
             if position == 0:
                 cls._detail(cls.SETS_LABEL, f"{line}{tail}", stream)
             else:
-                print(f"{indent}{line}{tail}", file=stream)
+                log.console(f"{indent}{line}{tail}", stream=stream)
 
     @classmethod
     def _constructors(cls, description: ConfigDescription, stream: TextIO) -> None:
@@ -314,7 +315,7 @@ class FactsRenderer(Report):
         flat, imports = expand_imports(authored)
         expanded, _ = expand_groups(flat)
         run_load_rules(expanded, {}, None)
-        print(f"{expanded.name} ({path})", file=stream)
+        log.console(f"{expanded.name} ({path})", stream=stream)
         cls._knobs(authored, imports, stream)
         bindings = validate_classes(expanded)
         cls._provided(bindings, stream)
@@ -451,4 +452,4 @@ class KpiAddressRenderer:
     def render(cls, entries: Sequence[Tuple[Any, Mapping[str, Any]]], stream: TextIO) -> None:
         """Writes one ``<dotted address> = <value> <unit>`` line per ``(address, entry)``, in collection order."""
         for address, entry in entries:
-            print(cls.line(address, entry), file=stream)
+            log.console(cls.line(address, entry), stream=stream)

@@ -4,9 +4,7 @@ import shutil
 import subprocess  # nosec B404 -- runs Graphviz's dot with a fixed argument list, no shell
 from collections import defaultdict
 from pathlib import Path
-from typing import List
-from typing import Optional
-from typing import TypedDict
+from typing import Optional, TypedDict
 
 import pydot
 
@@ -14,7 +12,6 @@ from hisim import log
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.loadtypes import OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.report_image_entries import SystemChartEntry
 
 
 def _cumulative_unit_for_sum(unit: Units) -> str:
@@ -56,7 +53,6 @@ class _ChartSpecRequired(TypedDict):
     with_labels: bool
     with_class_names: bool
     filename: str
-    caption: str
 
 
 class _ChartSpec(_ChartSpecRequired, total=False):
@@ -78,20 +74,15 @@ class SystemChart:
         """
         self.ppdt: PostProcessingDataTransfer = ppdt
 
-    def make_chart(self) -> List[SystemChartEntry]:  # type: ignore
-        """Generate four variants of the system flow chart and return their entries.
+    def make_chart(self) -> None:
+        """Write four variants of the system flow chart into the result directory.
 
         Produces four Graphviz-rendered PNG charts of the simulated system:
         without edge labels (with and without class names), with edge labels,
-        and with edge labels plus cumulative result values. Each successfully
-        generated chart is appended to the returned list; failed charts are
-        skipped. The variant with result values reads the sums and means over
+        and with edge labels plus cumulative result values. A chart Graphviz
+        cannot draw is left out. The variant with result values reads the sums and means over
         the run from ``results_cumulative``, which the simulator computes
         whenever ``MAKE_NETWORK_CHARTS`` is set.
-
-        Returns:
-            A list of :class:`SystemChartEntry` objects, one per successfully
-            generated chart variant.
 
         Raises:
             ValueError: When ``results_cumulative`` is None, which no run with
@@ -104,28 +95,21 @@ class SystemChart:
                 "with_labels": False,
                 "with_class_names": True,
                 "filename": f"System_no_Edge_with_class_labels{fig_format}",
-                "caption": "System chart: every component with its class.",
             },
             {
                 "with_labels": False,
                 "with_class_names": False,
                 "filename": f"System_no_Edge_labels{fig_format}",
-                "caption": "System chart: every component and its connections.",
             },
             {
                 "with_labels": True,
                 "with_class_names": False,
                 "filename": f"System_with_Edge_labels{fig_format}",
-                "caption": "System chart: every connection labelled with its output, input and unit.",
             },
             {
                 "with_labels": True,
                 "with_class_names": False,
                 "filename": f"System_with_Edge_labels_and_results{fig_format}",
-                "caption": (
-                    "System chart: every connection labelled with its output, input and unit, "
-                    "and the output's sum, mean or final value over the run where it has one."
-                ),
                 "with_results": True,
             },
         ]
@@ -136,27 +120,25 @@ class SystemChart:
                 "The network charts need the sums and means over the run (results_cumulative), which the "
                 "simulator computes whenever MAKE_NETWORK_CHARTS is set; this data transfer object has none."
             )
-        files: List[SystemChartEntry] = []
         for spec in chart_specs:
-            entry = self.make_graphviz_chart(**spec)
-            if entry is not None:
-                files.append(entry)
-        return files
+            self.make_graphviz_chart(**spec)
 
     def make_graphviz_chart(
         self,
         with_labels: bool,
         with_class_names: bool,
         filename: str,
-        caption: str,
         with_results: bool = False,
-    ) -> Optional[SystemChartEntry]:
+    ) -> None:
         """Render a single system flow chart to a PNG file using Graphviz.
 
         Builds a directed graph (via :meth:`_build_graph`) where each wrapped
         component is a node and each input connection is an edge, optionally
         annotating edges with labels and cumulative result values, then writes
-        the rendered PNG to the simulation result directory.
+        the rendered PNG to the simulation result directory. When Graphviz cannot
+        draw it, because ``dot`` is not on ``PATH`` (``FileNotFoundError``) or failed
+        (:class:`GraphvizRenderError`), the failure is logged and the run goes on
+        without the chart, since Graphviz is an optional system program.
 
         Args:
             with_labels: If True, edges are annotated with input/field/unit
@@ -165,16 +147,8 @@ class SystemChart:
                 name to each node label.
             filename: Base filename (including extension) for the output PNG,
                 written under the simulation result directory.
-            caption: Human-readable caption stored in the returned entry.
             with_results: If True, appends the cumulative result value to each
                 edge label (requires ``with_labels`` for visible effect).
-
-        Returns:
-            A :class:`SystemChartEntry` for the generated chart, or ``None`` if
-            Graphviz could not draw it: ``dot`` is not on ``PATH``
-            (``FileNotFoundError``) or ``dot`` failed (:class:`GraphvizRenderError`).
-            Those two failures are logged and the run goes on without the chart,
-            since Graphviz is an optional system program.
 
         Raises:
             Exception: Any other error, from building the graph or from the
@@ -191,11 +165,8 @@ class SystemChart:
             self.render_png(graph, fullpath)
         except FileNotFoundError as exc:
             log.error(f"Failed to generate network chart {filename}: Graphviz is not installed. {exc}")
-            return None
         except GraphvizRenderError as exc:
             log.error(f"Failed to generate network chart {filename}: {exc}")
-            return None
-        return SystemChartEntry(filename, caption)
 
     @staticmethod
     def render_png(graph: pydot.Dot, fullpath: Path) -> None:

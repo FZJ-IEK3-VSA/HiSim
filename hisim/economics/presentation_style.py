@@ -12,40 +12,9 @@ from __future__ import annotations
 import math
 import types
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
-from hisim.economics.timeline import CostCategory
-
-
-def _build_category_to_group(
-    display_groups: List[Tuple[str, Tuple[CostCategory, ...]]]
-) -> Dict[CostCategory, int]:
-    """Invert the display groups into a category-to-group-index map that covers every `CostCategory`.
-
-    A category no group declares fails the import of this module by name, instead of being silently summed and coloured
-    as some other group. The result can be handed to `views.fold_categories`, which rejects gaps.
-
-    Args:
-        display_groups: The ordered display groups with the categories each declares.
-
-    Returns:
-        Every `CostCategory` member mapped to its group index.
-
-    Raises:
-        ValueError: If any `CostCategory` member is declared by no group; the message names them.
-    """
-    declared = {
-        category: index for index, (_name, categories) in enumerate(display_groups) for category in categories
-    }
-    undeclared = [category.value for category in CostCategory if category not in declared]
-    if undeclared:
-        raise ValueError(
-            "Every CostCategory has to belong to exactly one display group, but no group declares "
-            f"{', '.join(undeclared)}. Add each of them to a group in "
-            "PresentationStyle.DISPLAY_GROUPS -- a category that silently landed in group 0 was "
-            "summed, coloured and legended as investment in every report."
-        )
-    return {category: declared[category] for category in CostCategory}
+from hisim.economics.timeline import CategorySpecs, CostCategory, DisplayGroup
 
 
 class PresentationStyle:
@@ -56,30 +25,31 @@ class PresentationStyle:
     decides them.
     """
 
-    #: (group label, member categories) in the fixed order every chart stacks and legends them.
-    DISPLAY_GROUPS: List[Tuple[str, Tuple[CostCategory, ...]]] = [
-        ("Investment & financing", (CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL,
-                                    CostCategory.LOAN_INTEREST, CostCategory.LOAN_PRINCIPAL,
-                                    CostCategory.LOAN_DISBURSEMENT)),
-        ("Feed-in revenue", (CostCategory.FEED_IN_REVENUE,)),
-        ("Residual value & anyway credit", (CostCategory.RESIDUAL_VALUE, CostCategory.ANYWAY_COST_CREDIT)),
-        ("Subsidies", (CostCategory.SUBSIDY,)),
-        ("Replacements", (CostCategory.REPLACEMENT, CostCategory.REPLACEMENT_RESERVE)),
-        ("Energy", (CostCategory.ENERGY_WORKING, CostCategory.ENERGY_STANDING,
-                    CostCategory.ENERGY_CAPACITY_CHARGE)),
-        ("CO2", (CostCategory.ENERGY_CO2_PRICE, CostCategory.CO2_DAMAGE)),
-        ("Maintenance & operation", (CostCategory.MAINTENANCE, CostCategory.FIXED_OPERATION,
-                                     CostCategory.MODERNIZATION_LEVY)),
+    #: (group label, member categories) in the fixed order every chart stacks and legends them, derived from
+    #: `timeline.CategorySpecs.BY_CATEGORY`.
+    DISPLAY_GROUPS: ClassVar[List[Tuple[str, Tuple[CostCategory, ...]]]] = [
+        (
+            group.value,
+            tuple(
+                category
+                for category in CostCategory
+                if CategorySpecs.BY_CATEGORY[category].display_group is group
+            ),
+        )
+        for group in DisplayGroup
     ]
 
     #: Light-mode categorical slots 1..8 of the dataviz reference palette, in fixed order (never
     #: cycled). The dark-mode set is the same hues at the contrast the dark surface needs.
-    GROUP_COLORS_LIGHT = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
-    GROUP_COLORS_DARK = ["#3987e5", "#199e70", "#c98500", "#008300", "#9085e9", "#e66767", "#d55181", "#d95926"]
+    GROUP_COLORS_LIGHT: ClassVar = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
+    GROUP_COLORS_DARK: ClassVar = ["#3987e5", "#199e70", "#c98500", "#008300", "#9085e9", "#e66767", "#d55181", "#d95926"]
 
     #: Category -> group-index mapping covering every `CostCategory` member, so it can be handed to
-    #: `views.fold_categories` (which rejects gaps). An undeclared category fails the import of this module.
-    CATEGORY_TO_GROUP: Dict[CostCategory, int] = _build_category_to_group(DISPLAY_GROUPS)
+    #: `views.fold_categories` (which rejects gaps). Derived from `timeline.CategorySpecs.BY_CATEGORY`.
+    CATEGORY_TO_GROUP: ClassVar[Dict[CostCategory, int]] = {
+        category: list(DisplayGroup).index(spec.display_group)
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+    }
 
 
 class ChromeColors:
@@ -582,7 +552,7 @@ def _route_through_corridors(
             chain.append(virtual)
         chain.append(target)
         legs = []
-        for leg_source, leg_target in zip(chain, chain[1:]):
+        for leg_source, leg_target in zip(chain, chain[1:], strict=False):
             legs.append(len(segments))
             segments.append((leg_source, leg_target, amount))
         legs_of_ribbon.append(legs)

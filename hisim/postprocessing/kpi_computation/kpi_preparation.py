@@ -4,19 +4,20 @@ KPis for PV-battery systems in houses:
 https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
 """
 
-import os
+import math
 from types import MappingProxyType
-from typing import Any, ClassVar, List, Mapping, Tuple, Dict, Optional
-from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+
 import pandas as pd
+
+from hisim import log
 from hisim.component import ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
-from hisim.loadtypes import ComponentType, InandOutputType, DistrictNames, Units
-from hisim import log
 from hisim.components.electricity_meter import ElectricityMeter
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiSource, KpiHelperClass
+from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
 
 class KpiPreparation:
@@ -28,9 +29,8 @@ class KpiPreparation:
     WATT_HOUR_PER_ENERGY_UNIT: ClassVar[Mapping[Units, float]] = MappingProxyType(
         {Units.WATT_HOUR: 1.0, Units.KWH: 1000.0}
     )
-    #: Half the step the total electricity consumption is rounded to, in kWh (it is rounded to one decimal): the most
-    #: the rounded total can fall short of the unrounded self-consumption it bounds.
-    CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR: ClassVar[float] = 0.05
+    #: How far a part may exceed the consumption it is a part of and still count as all of it: relative, and in kWh.
+    SHARE_TOLERANCE: ClassVar[float] = 1e-9
 
     def __init__(
         self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list
@@ -330,51 +330,37 @@ class KpiPreparation:
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
     ) -> Tuple[float, float, float, float, float]:
-        """Compute electricity consumption and production and battery kpis."""
+        """Compute electricity consumption and production and battery kpis, keeping the values unrounded.
+
+        The values are stored as computed so they can be compared with the meters' unrounded totals; the
+        report table rounds them for display.
+        """
 
         # sum consumption and production over time
-        total_electricity_consumption_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["total_consumption"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        total_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["total_consumption"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        building_electricity_consumption_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["building_consumption"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        building_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["building_consumption"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
 
-        total_electricity_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["total_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        total_electricity_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["total_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        pv_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["pv_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        pv_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["pv_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        windturbine_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["windturbine_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        windturbine_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["windturbine_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        building_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["building_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        building_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["building_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
 
         # compute battery kpis
@@ -473,38 +459,36 @@ class KpiPreparation:
         )
 
     @classmethod
-    def self_sufficiency_within_rounding(
-        cls,
-        self_sufficiency_rate_in_percent: float,
-        self_consumption_in_kilowatt_hour: float,
-        electricity_consumption_in_kilowatt_hour: float,
-    ) -> float:
-        """Return the self-sufficiency rate, 100 % where it exceeds it only by the rounding of the consumption.
+    def share_of_consumption_in_percent(
+        cls, part_in_kilowatt_hour: float, consumption_in_kilowatt_hour: float, *, name: str
+    ) -> Optional[float]:
+        """Return a part of the electricity consumption as a share of it, in %.
 
-        The self-consumption is the per-step minimum of production and consumption, so it never exceeds the
-        consumption; but the consumption it is divided by is rounded to 0.1 kWh, and a run whose production covers
-        its consumption in every step can come out a hair above 100 %. For example, 5,272,971.74 kWh self-consumed
-        against the same consumption rounded to 5,272,971.7 kWh is 100.0000008 %, which is 100 %. A self-consumption beyond the
-        consumption by more than its rounding is a fault of the computation and is refused.
+        The part cannot exceed the consumption, but both are sums of many numbers, so they may differ in the last
+        digits: a part larger by at most :attr:`SHARE_TOLERANCE` is 100 %. For example, 10.7 kWh of 10.824 kWh are
+        98.85 %, and 10.83 kWh of 10.824 kWh are refused, since a consumer or a source is then missing or counted twice.
 
         Args:
-            self_sufficiency_rate_in_percent: The self-consumption divided by the rounded consumption, in %.
-            self_consumption_in_kilowatt_hour: The self-consumption, in kWh, unrounded.
-            electricity_consumption_in_kilowatt_hour: The consumption, in kWh, rounded to one decimal.
+            part_in_kilowatt_hour: The electricity bought or self-consumed, in kWh, 0 or more.
+            consumption_in_kilowatt_hour: The electricity consumed, in kWh, 0 or more.
+            name: What the share is, for the error message.
 
         Returns:
-            The rate, at most 100 %.
+            The share, at most 100 %, or ``None`` if nothing was consumed.
 
         Raises:
-            ValueError: If the self-consumption exceeds the consumption by more than :attr:`CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR`.
+            ValueError: If the part exceeds the consumption, also if nothing was consumed.
         """
-        if self_sufficiency_rate_in_percent <= 100:
-            return self_sufficiency_rate_in_percent
-        if self_consumption_in_kilowatt_hour - electricity_consumption_in_kilowatt_hour <= cls.CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR:
-            return 100.0
-        raise ValueError(
-            "The self-sufficiency rate should not be over 100 %. Something is wrong here. Please check your code."
-        )
+        if part_in_kilowatt_hour > consumption_in_kilowatt_hour and not math.isclose(
+            part_in_kilowatt_hour, consumption_in_kilowatt_hour, rel_tol=cls.SHARE_TOLERANCE, abs_tol=cls.SHARE_TOLERANCE
+        ):
+            raise ValueError(
+                f"The {name} should not be over 100 %, but it is {part_in_kilowatt_hour} kWh of a total electricity "
+                f"consumption of {consumption_in_kilowatt_hour} kWh. A consumer is missing in the total or a source counted twice."
+            )
+        if consumption_in_kilowatt_hour <= 0:
+            return None
+        return min(100.0, part_in_kilowatt_hour / consumption_in_kilowatt_hour * 100)
 
     def compute_self_consumption_injection_self_sufficiency(
         self,
@@ -559,12 +543,10 @@ class KpiPreparation:
                 self_consumption_in_kilowatt_hour / electricity_production_in_kilowatt_hour
             )
             self_sufficiency_rate_in_percent = (
-                100 * (self_consumption_in_kilowatt_hour / electricity_consumption_in_kilowatt_hour)
-                if electricity_consumption_in_kilowatt_hour > 0
-                else 0
-            )
-            self_sufficiency_rate_in_percent = self.self_sufficiency_within_rounding(
-                self_sufficiency_rate_in_percent, self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour
+                self.share_of_consumption_in_percent(
+                    self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour, name="self-sufficiency rate"
+                )
+                or 0
             )
 
         else:
@@ -681,30 +663,22 @@ class KpiPreparation:
     ) -> Optional[float]:
         """Return the relative electricity demand: the electricity bought from the grid per electricity consumed, in %.
 
-        A run that consumes nothing and buys nothing (both round to 0.0 kWh) has no relative demand: the entry is
-        emitted with no value, as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total
-        consumption of zero, because 0/0 is undefined, not 0 % or 100 %. For example, the simple air conditioner's
-        household in a January week neither cools nor consumes. A run that buys electricity it does not count as
-        consumed still fails below: that is a consumer the KPIs miss.
+        A run that consumes nothing and buys nothing has no relative demand: the entry is emitted with no value,
+        as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total consumption of zero, because
+        0/0 is undefined, not 0 % or 100 %. For example, a house without residents whose air conditioner only
+        cools consumes nothing in a January week. A run that buys electricity it does not count as consumed fails
+        (:meth:`share_of_consumption_in_percent`): that is a consumer the KPIs miss.
         """
 
         relative_electricity_demand_from_grid_in_percent: Optional[float]
-        if electricity_from_grid_in_kilowatt_hour is None or (
-            round(electricity_from_grid_in_kilowatt_hour, 1) == 0 and round(total_electricity_consumption_in_kilowatt_hour, 1) == 0
-        ):
+        if electricity_from_grid_in_kilowatt_hour is None:
             relative_electricity_demand_from_grid_in_percent = None
         else:
-            relative_electricity_demand_from_grid_in_percent = (
-                round(electricity_from_grid_in_kilowatt_hour, 1)
-                / round(total_electricity_consumption_in_kilowatt_hour, 1)
-                * 100
+            relative_electricity_demand_from_grid_in_percent = self.share_of_consumption_in_percent(
+                electricity_from_grid_in_kilowatt_hour,
+                total_electricity_consumption_in_kilowatt_hour,
+                name="relative electricity demand from the grid",
             )
-            if relative_electricity_demand_from_grid_in_percent > 100:
-                raise ValueError(
-                    "The relative elecricity demand should not be over 100 %. Something is wrong here. Please check your code."
-                    f"Electricity from grid {electricity_from_grid_in_kilowatt_hour} kWh, "
-                    f"total electricity consumption {total_electricity_consumption_in_kilowatt_hour} kWh."
-                )
 
         # make kpi entry
         relative_electricity_demand_entry = KpiEntry(
@@ -873,87 +847,40 @@ class KpiPreparation:
         )
         return round(total_energy_self_sufficiency_in_percent, 2)
 
-    @staticmethod
-    def _read_cost_table_value(
-        cost_df: pd.DataFrame,
-        column_name: str,
-        preferred_row_name: str,
-        fallback_row_name: str,
-    ) -> float:
-        """Read a cost table value, falling back to global totals if per-building totals are missing."""
-        cost_series = cost_df[column_name]
-        if preferred_row_name in cost_series.index:
-            value = cost_series.loc[preferred_row_name]
-        elif fallback_row_name in cost_series.index:
-            log.warning(
-                f"Cost table row '{preferred_row_name}' is missing. "
-                f"Using fallback row '{fallback_row_name}' for column '{column_name}'."
-            )
-            value = cost_series.loc[fallback_row_name]
-        else:
-            log.warning(
-                f"Cost table rows '{preferred_row_name}' and '{fallback_row_name}' are missing "
-                f"for column '{column_name}'. Using 0."
-            )
-            return 0.0
+    def compute_purchased_energy_and_self_sufficiency(self, building_object: str) -> None:
+        """Compute purchased energy consumption and overall energy self-sufficiency from meter KPIs.
 
-        if isinstance(value, pd.Series):
-            value = value.iloc[0]
-        return float(value)
-
-    def read_opex_and_capex_costs_from_results(self, building_object: str) -> None:
-        """Get CAPEX and OPEX costs for simulated period.
-
-        This function will read the opex and capex costs from the results.
+        Cost and emission figures are no longer part of ``all_kpis.json``; they live exclusively
+        in the ``hisim.economics`` output files. This step keeps the two carrier-spanning energy
+        KPIs derived from the electricity, gas, and fuel meters: ``Total energy self-suffiency rate``
+        and ``Purchased energy consumption for simulated period``.
         """
-        # get costs and emissions from electricity meter and gas meter
-        electricity_costs_in_euro: float = 0.0
-        electricity_co2_in_kg: float = 0.0
         electricity_from_grid_in_kwh: float = 0.0
-        gas_costs_in_euro: float = 0.0
-        gas_co2_in_kg: float = 0.0
         gas_from_grid_in_kwh: float = 0.0
         total_gas_consumption_in_kwh: float = 0.0
-        other_fuel_costs_in_euro: float = 0.0
-        other_fuel_co2_in_kg: float = 0.0
         other_fuel_energy_consumption_kwh: float = 0.0
 
         # Matched on the entry's own "name", never on the collection key: every component KPI's
         # key is qualified with its source component (see keyed_component_entries), so a meter's
         # entries are found by what they are, not by a key that names which meter reported them.
-        # Summed rather than assigned, because a building may hold several meters of one tag --
-        # an oil and a pellet fuel meter, say -- and each of them now keeps its own entry under a
-        # qualified key. Assigning let whichever meter came last stand for all of them, so the
-        # building's heating fuel bill was the bill of one arbitrary meter.
+        # Summed rather than assigned, because a building may hold several meters of one tag.
         for kpi_entry in self.kpi_collection_dict_unsorted[building_object].values():
             kpi_name = kpi_entry["name"]
             if kpi_entry["tag"] == KpiTagEnumClass.ELECTRICITY_METER.value:
-                if kpi_name == "Opex costs of electricity consumption from grid":
-                    electricity_costs_in_euro += kpi_entry["value"]
-                if kpi_name == "CO2 footprint of electricity consumption from grid":
-                    electricity_co2_in_kg += kpi_entry["value"]
                 if kpi_name == "Total energy from grid":
                     electricity_from_grid_in_kwh += kpi_entry["value"]
 
             elif kpi_entry["tag"] == KpiTagEnumClass.GAS_METER.value:
-                if kpi_name == "Opex costs of gas consumption from grid":
-                    gas_costs_in_euro += kpi_entry["value"]
-                if kpi_name == "CO2 footprint of gas consumption from grid":
-                    gas_co2_in_kg += kpi_entry["value"]
                 if kpi_name == "Total gas demand from grid":
                     gas_from_grid_in_kwh += kpi_entry["value"]
                 if kpi_name == "Total gas consumption":
                     total_gas_consumption_in_kwh += kpi_entry["value"]
 
             elif kpi_entry["tag"] == KpiTagEnumClass.FUEL_METER.value:
-                if kpi_name == "OPEX - Energy costs":
-                    other_fuel_costs_in_euro += kpi_entry["value"]
-                if kpi_name == "OPEX - CO2 Footprint":
-                    other_fuel_co2_in_kg += kpi_entry["value"]
                 if kpi_name == "Total energy consumption":
                     other_fuel_energy_consumption_kwh += kpi_entry["value"]
 
-        # calculate total energy self-suffciency for gas, heat and electricity
+        # calculate total energy self-sufficiency for gas, heat and electricity
         total_energy_self_sufficiency_in_percent = self.get_total_energy_self_sufficiency(
             self_sufficency_rate_for_electricity_in_percent=self.kpi_collection_dict_unsorted[building_object][
                 "Self-sufficiency rate according to solar htw berlin"
@@ -965,482 +892,24 @@ class KpiPreparation:
             total_gas_consumption_in_kwh=total_gas_consumption_in_kwh,
             other_fuel_consumption_in_kwh=other_fuel_energy_consumption_kwh,
         )
-        # get CAPEX and OPEX costs for simulated period
-        capex_results_path = os.path.join(
-            self.simulation_parameters.result_directory, "investment_cost_co2_footprint.csv"
-        )
-        opex_results_path = os.path.join(
-            self.simulation_parameters.result_directory, "operational_costs_co2_footprint.csv"
-        )
 
-        if Path(opex_results_path).exists():
-            opex_df = pd.read_csv(opex_results_path, index_col=0, sep=";")
-            log.debug("Opex df " + str(opex_df) + "\n")
-            if self.simulation_parameters.multiple_buildings:
-                total_maintenance_cost_per_simulated_period = self._read_cost_table_value(
-                    cost_df=opex_df,
-                    column_name="Maintenance costs for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total",
-                    fallback_row_name="Total",
-                )
-                total_maintenance_cost_per_simulated_period_without_hp = self._read_cost_table_value(
-                    cost_df=opex_df,
-                    column_name="Maintenance costs for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_without_heatpump",
-                    fallback_row_name="Total_without_heatpump",
-                )
-                total_maintenance_cost_per_simulated_period_only_hp = self._read_cost_table_value(
-                    cost_df=opex_df,
-                    column_name="Maintenance costs for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_only_heatpump",
-                    fallback_row_name="Total_only_heatpump",
-                )
-            if not self.simulation_parameters.multiple_buildings:
-                maintenance_column = opex_df["Maintenance costs for simulated period [EUR]"]
-                total_maintenance_cost_per_simulated_period = maintenance_column.loc["Total"]
-                total_maintenance_cost_per_simulated_period_without_hp = maintenance_column.loc[
-                    "Total_without_heatpump"
-                ]
-                total_maintenance_cost_per_simulated_period_only_hp = maintenance_column.loc["Total_only_heatpump"]
-        else:
-            log.warning("OPEX-costs for components are not calculated yet. Set PostProcessingOptions.COMPUTE_OPEX")
-            total_maintenance_cost_per_simulated_period = 0
-            total_maintenance_cost_per_simulated_period_without_hp = 0
-            total_maintenance_cost_per_simulated_period_only_hp = 0
-
-        if Path(capex_results_path).exists():
-            capex_df = pd.read_csv(capex_results_path, index_col=0, sep=";")
-            log.debug("Capex df " + str(capex_df) + "\n")
-            if self.simulation_parameters.multiple_buildings:
-                total_investment_cost_per_simulated_period = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total",
-                    fallback_row_name="Total",
-                )
-                # investment minus subsidies
-                total_rest_investment_cost_per_simulated_period = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Rest-Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total",
-                    fallback_row_name="Total",
-                )
-                total_rest_investment_cost_upfront = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Rest-Investment [EUR]",
-                    preferred_row_name=building_object + "_Total",
-                    fallback_row_name="Total",
-                )
-                total_device_co2_footprint_per_simulated_period = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Device CO2-footprint for simulated period [kg]",
-                    preferred_row_name=building_object + "_Total",
-                    fallback_row_name="Total",
-                )
-                total_investment_cost_per_simulated_period_without_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_without_heatpump",
-                    fallback_row_name="Total_without_heatpump",
-                )
-                total_rest_investment_cost_per_simulated_period_without_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Rest-Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_without_heatpump",
-                    fallback_row_name="Total_without_heatpump",
-                )
-                total_device_co2_footprint_per_simulated_period_without_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Device CO2-footprint for simulated period [kg]",
-                    preferred_row_name=building_object + "_Total_without_heatpump",
-                    fallback_row_name="Total_without_heatpump",
-                )
-                total_investment_cost_per_simulated_period_only_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_only_heatpump",
-                    fallback_row_name="Total_only_heatpump",
-                )
-                total_rest_investment_cost_per_simulated_period_only_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Rest-Investment for simulated period [EUR]",
-                    preferred_row_name=building_object + "_Total_only_heatpump",
-                    fallback_row_name="Total_only_heatpump",
-                )
-                total_device_co2_footprint_per_simulated_period_only_hp = self._read_cost_table_value(
-                    cost_df=capex_df,
-                    column_name="Device CO2-footprint for simulated period [kg]",
-                    preferred_row_name=building_object + "_Total_only_heatpump",
-                    fallback_row_name="Total_only_heatpump",
-                )
-            if not self.simulation_parameters.multiple_buildings:
-                total_investment_cost_per_simulated_period = capex_df["Investment for simulated period [EUR]"].loc[
-                    "Total"
-                ]
-                total_rest_investment_cost_per_simulated_period = capex_df[
-                    "Rest-Investment for simulated period [EUR]"
-                ].loc["Total"]
-                total_rest_investment_cost_upfront = capex_df["Rest-Investment [EUR]"].loc["Total"]
-                total_device_co2_footprint_per_simulated_period = capex_df[
-                    "Device CO2-footprint for simulated period [kg]"
-                ].loc["Total"]
-                total_investment_cost_per_simulated_period_without_hp = capex_df[
-                    "Investment for simulated period [EUR]"
-                ].loc["Total_without_heatpump"]
-                total_rest_investment_cost_per_simulated_period_without_hp = capex_df[
-                    "Rest-Investment for simulated period [EUR]"
-                ].loc["Total_without_heatpump"]
-                total_device_co2_footprint_per_simulated_period_without_hp = capex_df[
-                    "Device CO2-footprint for simulated period [kg]"
-                ].loc["Total_without_heatpump"]
-                total_investment_cost_per_simulated_period_only_hp = capex_df[
-                    "Investment for simulated period [EUR]"
-                ].loc["Total_only_heatpump"]
-                total_rest_investment_cost_per_simulated_period_only_hp = capex_df[
-                    "Rest-Investment for simulated period [EUR]"
-                ].loc["Total_only_heatpump"]
-                total_device_co2_footprint_per_simulated_period_only_hp = capex_df[
-                    "Device CO2-footprint for simulated period [kg]"
-                ].loc["Total_only_heatpump"]
-        else:
-            log.warning("CAPEX-costs for components are not calculated yet. Set PostProcessingOptions.COMPUTE_CAPEX")
-            total_investment_cost_per_simulated_period = 0
-            total_rest_investment_cost_per_simulated_period = 0
-            total_rest_investment_cost_upfront = 0
-            total_device_co2_footprint_per_simulated_period = 0
-            total_investment_cost_per_simulated_period_without_hp = 0
-            total_rest_investment_cost_per_simulated_period_without_hp = 0
-            total_device_co2_footprint_per_simulated_period_without_hp = 0
-            total_investment_cost_per_simulated_period_only_hp = 0
-            total_rest_investment_cost_per_simulated_period_only_hp = 0
-            total_device_co2_footprint_per_simulated_period_only_hp = 0
-
-        # make kpi entry
-        total_electricity_costs_entry = KpiEntry(
-            name="Costs of grid electricity for simulated period",
-            unit="EUR",
-            value=electricity_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_electricity_co2_footprint_entry = KpiEntry(
-            name="CO2 footprint of grid electricity for simulated period",
-            unit="kg",
-            value=electricity_co2_in_kg,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-        total_gas_costs_entry = KpiEntry(
-            name="Costs of grid gas for simulated period",
-            unit="EUR",
-            value=gas_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_gas_co2_emissions_entry = KpiEntry(
-            name="CO2 footprint of grid gas for simulated period",
-            unit="kg",
-            value=gas_co2_in_kg,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-        total_other_fuel_heat_costs_entry = KpiEntry(
-            name="Costs of other heating fuels for simulated period",
-            unit="EUR",
-            value=other_fuel_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_heat_co2_emissions_entry = KpiEntry(
-            name="CO2 footprint of other heating fuels for simulated period",
-            unit="kg",
-            value=other_fuel_co2_in_kg,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
         total_energy_self_sufficiency_entry = KpiEntry(
             name="Total energy self-suffiency rate",
             unit="%",
             value=total_energy_self_sufficiency_in_percent,
-            tag=(KpiTagEnumClass.GENERAL),
-        )
-        total_investment_cost_per_simulated_period_entry = KpiEntry(
-            name="Investment costs for equipment per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_rest_investment_cost_per_simulated_period_entry = KpiEntry(
-            name="Investment costs for equipment per simulated period minus subsidies",
-            unit="EUR",
-            value=total_rest_investment_cost_per_simulated_period,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_rest_investment_cost_upfront_entry = KpiEntry(
-            name="Investment costs upfront for equipment period minus subsidies",
-            unit="EUR",
-            value=total_rest_investment_cost_upfront,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_device_co2_footprint_per_simulated_period_entry = KpiEntry(
-            name="CO2 footprint for equipment per simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-        total_maintenance_cost_entry = KpiEntry(
-            name="Maintenance costs for simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-
-        total_energy_cost_entry = KpiEntry(
-            name="Energy grid costs for simulated period",
-            unit="EUR",
-            value=gas_costs_in_euro + electricity_costs_in_euro + other_fuel_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
+            tag=KpiTagEnumClass.GENERAL,
         )
         total_energy_consumption_entry = KpiEntry(
             name="Purchased energy consumption for simulated period",
             unit="kWh",
             value=gas_from_grid_in_kwh + electricity_from_grid_in_kwh + other_fuel_energy_consumption_kwh,
-            tag=(KpiTagEnumClass.GENERAL),
+            tag=KpiTagEnumClass.GENERAL,
         )
 
-        total_cost_entry = KpiEntry(
-            name="Total costs for simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period
-            + total_rest_investment_cost_per_simulated_period
-            + gas_costs_in_euro
-            + electricity_costs_in_euro
-            + other_fuel_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_emissions_entry = KpiEntry(
-            name="Total CO2 emissions for simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period
-            + gas_co2_in_kg
-            + electricity_co2_in_kg
-            + other_fuel_co2_in_kg,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-
-        total_investment_cost_per_simulated_period_without_hp_entry = KpiEntry(
-            name="Investment costs for equipment without heatpump per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_without_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_rest_investment_cost_per_simulated_period_without_hp_entry = KpiEntry(
-            name="Investment costs for equipment without heatpump per simulated period minus subsidies",
-            unit="EUR",
-            value=total_rest_investment_cost_per_simulated_period_without_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_device_co2_footprint_per_simulated_period_without_hp_entry = KpiEntry(
-            name="CO2 footprint for equipment without heatpump per simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period_without_hp,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-        total_maintenance_cost_without_hp_entry = KpiEntry(
-            name="Maintenance costs without heatpump for simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_without_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_cost_without_hp_entry = KpiEntry(
-            name="Total costs without heatpump for simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_without_hp
-            + total_rest_investment_cost_per_simulated_period_without_hp
-            + gas_costs_in_euro
-            + electricity_costs_in_euro
-            + other_fuel_costs_in_euro,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_emissions_without_hp_entry = KpiEntry(
-            name="Total CO2 emissions without heatpump for simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period_without_hp
-            + gas_co2_in_kg
-            + electricity_co2_in_kg
-            + other_fuel_co2_in_kg,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-
-        total_investment_cost_per_simulated_period_only_hp_entry = KpiEntry(
-            name="Investment costs for equipment only heatpump per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_only_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_rest_investment_cost_per_simulated_period_only_hp_entry = KpiEntry(
-            name="Investment costs for equipment only heatpump per simulated period minus subsidies",
-            unit="EUR",
-            value=total_rest_investment_cost_per_simulated_period_only_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_device_co2_footprint_per_simulated_period_only_hp_entry = KpiEntry(
-            name="CO2 footprint for equipment only heatpump per simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period_only_hp,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-        total_maintenance_cost_only_hp_entry = KpiEntry(
-            name="Maintenance costs only heatpump for simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_only_hp,
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_cost_only_hp_entry = KpiEntry(
-            name="Total costs only heatpump for simulated period",
-            unit="EUR",
-            value=(
-                total_maintenance_cost_per_simulated_period_only_hp
-                + total_rest_investment_cost_per_simulated_period_only_hp
-            ),
-            tag=(
-                KpiTagEnumClass.COSTS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.COSTS_DISTRICT_GRID
-            ),
-        )
-        total_emissions_only_hp_entry = KpiEntry(
-            name="Total CO2 emissions only heatpump for simulated period",
-            unit="kg",
-            value=total_device_co2_footprint_per_simulated_period_only_hp,
-            tag=(
-                KpiTagEnumClass.EMISSIONS
-                if not DistrictNames.is_district(building_object)
-                else KpiTagEnumClass.EMISSIONS_DISTRICT_GRID
-            ),
-        )
-
-        # update kpi collection dict
         self.kpi_collection_dict_unsorted[building_object].update(
             {
-                total_electricity_costs_entry.name: total_electricity_costs_entry.to_dict(),
-                total_electricity_co2_footprint_entry.name: total_electricity_co2_footprint_entry.to_dict(),
-                total_gas_costs_entry.name: total_gas_costs_entry.to_dict(),
-                total_gas_co2_emissions_entry.name: total_gas_co2_emissions_entry.to_dict(),
-                total_other_fuel_heat_costs_entry.name: total_other_fuel_heat_costs_entry.to_dict(),
-                total_heat_co2_emissions_entry.name: total_heat_co2_emissions_entry.to_dict(),
-                total_investment_cost_per_simulated_period_entry.name: total_investment_cost_per_simulated_period_entry.to_dict(),
-                total_rest_investment_cost_per_simulated_period_entry.name: total_rest_investment_cost_per_simulated_period_entry.to_dict(),
-                total_rest_investment_cost_upfront_entry.name: total_rest_investment_cost_upfront_entry.to_dict(),
-                total_device_co2_footprint_per_simulated_period_entry.name: total_device_co2_footprint_per_simulated_period_entry.to_dict(),
-                total_energy_cost_entry.name: total_energy_cost_entry.to_dict(),
                 total_energy_consumption_entry.name: total_energy_consumption_entry.to_dict(),
                 total_energy_self_sufficiency_entry.name: total_energy_self_sufficiency_entry.to_dict(),
-                total_maintenance_cost_entry.name: total_maintenance_cost_entry.to_dict(),
-                total_cost_entry.name: total_cost_entry.to_dict(),
-                total_emissions_entry.name: total_emissions_entry.to_dict(),
-                total_investment_cost_per_simulated_period_without_hp_entry.name: total_investment_cost_per_simulated_period_without_hp_entry.to_dict(),
-                total_rest_investment_cost_per_simulated_period_without_hp_entry.name: total_rest_investment_cost_per_simulated_period_without_hp_entry.to_dict(),
-                total_device_co2_footprint_per_simulated_period_without_hp_entry.name: total_device_co2_footprint_per_simulated_period_without_hp_entry.to_dict(),
-                total_maintenance_cost_without_hp_entry.name: total_maintenance_cost_without_hp_entry.to_dict(),
-                total_cost_without_hp_entry.name: total_cost_without_hp_entry.to_dict(),
-                total_emissions_without_hp_entry.name: total_emissions_without_hp_entry.to_dict(),
-                total_investment_cost_per_simulated_period_only_hp_entry.name: total_investment_cost_per_simulated_period_only_hp_entry.to_dict(),
-                total_rest_investment_cost_per_simulated_period_only_hp_entry.name: total_rest_investment_cost_per_simulated_period_only_hp_entry.to_dict(),
-                total_device_co2_footprint_per_simulated_period_only_hp_entry.name: total_device_co2_footprint_per_simulated_period_only_hp_entry.to_dict(),
-                total_maintenance_cost_only_hp_entry.name: total_maintenance_cost_only_hp_entry.to_dict(),
-                total_cost_only_hp_entry.name: total_cost_only_hp_entry.to_dict(),
-                total_emissions_only_hp_entry.name: total_emissions_only_hp_entry.to_dict(),
             }
         )
 
@@ -1578,491 +1047,6 @@ class KpiPreparation:
             overall_self_consumption_district_in_kilowatt_hour,
         )
 
-    def create_overall_district_costs_collection(self, district_name):
-        """Overall kpis for districts."""
-
-        total_investment_cost_for_equipment_per_simulated_period_all_single_buildings = 0.0
-        total_investment_cost_per_simulated_period_without_hp_all_single_buildings = 0.0
-        total_investment_cost_per_simulated_period_only_hp_all_single_buildings = 0.0
-        total_maintenance_cost_per_simulated_period_all_single_buildings = 0.0
-        total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings = 0.0
-        total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings = 0.0
-
-        total_investment_cost_for_equipment_per_simulated_period_district = 0.0
-        total_investment_cost_per_simulated_period_without_hp_district = 0.0
-        total_investment_cost_per_simulated_period_only_hp_district = 0.0
-        total_maintenance_cost_per_simulated_period_district = 0.0
-        total_maintenance_cost_per_simulated_period_without_hp_district = 0.0
-        total_maintenance_cost_per_simulated_period_only_hp_district = 0.0
-
-        for building_objects_in_district in self.building_objects_in_district_list:
-            if not DistrictNames.is_district(building_objects_in_district):
-                total_investment_cost_for_equipment_per_simulated_period_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "Investment costs for equipment per simulated period"
-                    ]["value"]
-                )
-
-                total_investment_cost_per_simulated_period_without_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "Investment costs for equipment without heatpump per simulated period"
-                    ]["value"]
-                )
-
-                total_investment_cost_per_simulated_period_only_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "Investment costs for equipment only heatpump per simulated period"
-                    ]["value"]
-                )
-
-                total_maintenance_cost_per_simulated_period_all_single_buildings += self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Maintenance costs for simulated period"]["value"]
-
-                total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "Maintenance costs without heatpump for simulated period"
-                    ]["value"]
-                )
-
-                total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "Maintenance costs only heatpump for simulated period"
-                    ]["value"]
-                )
-
-            if DistrictNames.is_district(building_objects_in_district):
-                total_investment_cost_for_equipment_per_simulated_period_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Investment costs for equipment per simulated period"]["value"]
-
-                total_investment_cost_per_simulated_period_without_hp_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Investment costs for equipment without heatpump per simulated period"]["value"]
-
-                total_investment_cost_per_simulated_period_only_hp_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Investment costs for equipment only heatpump per simulated period"]["value"]
-
-                total_maintenance_cost_per_simulated_period_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Maintenance costs for simulated period"]["value"]
-
-                total_maintenance_cost_per_simulated_period_without_hp_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Maintenance costs without heatpump for simulated period"]["value"]
-
-                total_maintenance_cost_per_simulated_period_only_hp_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["Maintenance costs only heatpump for simulated period"]["value"]
-
-        overall_investment_cost_for_equipment_per_simulated_period_district = (
-            total_investment_cost_for_equipment_per_simulated_period_all_single_buildings
-            + total_investment_cost_for_equipment_per_simulated_period_district
-        )
-
-        overall_investment_cost_per_simulated_period_without_hp_district = (
-            total_investment_cost_per_simulated_period_without_hp_all_single_buildings
-            + total_investment_cost_per_simulated_period_without_hp_district
-        )
-
-        overall_investment_cost_per_simulated_period_only_hp_district = (
-            total_investment_cost_per_simulated_period_only_hp_all_single_buildings
-            + total_investment_cost_per_simulated_period_only_hp_district
-        )
-
-        overall_maintenance_cost_per_simulated_period_district = (
-            total_maintenance_cost_per_simulated_period_all_single_buildings
-            + total_maintenance_cost_per_simulated_period_district
-        )
-
-        overall_maintenance_cost_per_simulated_period_without_hp_district = (
-            total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings
-            + total_maintenance_cost_per_simulated_period_without_hp_district
-        )
-
-        overall_maintenance_cost_per_simulated_period_only_hp_district = (
-            total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings
-            + total_maintenance_cost_per_simulated_period_only_hp_district
-        )
-
-        total_investment_cost_for_equipment_per_simulated_period_all_single_buildings_entry = KpiEntry(
-            name="Total investment costs for equipment for all single buildings per simulated period",
-            unit="EUR",
-            value=total_investment_cost_for_equipment_per_simulated_period_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_investment_cost_per_simulated_period_without_hp_all_single_buildings_entry = KpiEntry(
-            name="Total investment costs without heatpump for all single buildings per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_without_hp_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_investment_cost_per_simulated_period_only_hp_all_single_buildings_entry = KpiEntry(
-            name="Total investment costs only heatpump for all single buildings per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_only_hp_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_all_single_buildings_entry = KpiEntry(
-            name="Total maintenance costs for all single buildings per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings_entry = KpiEntry(
-            name="Total maintenance costs without heatpump for all single buildings per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings_entry = KpiEntry(
-            name="Total maintenance costs only heatpump for all single buildings per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_investment_cost_for_equipment_per_simulated_period_district_entry = KpiEntry(
-            name="Total investment costs for equipment for district without buildings per simulated period",
-            unit="EUR",
-            value=total_investment_cost_for_equipment_per_simulated_period_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_investment_cost_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="Total investment costs without heatpump for district per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_investment_cost_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="Total investment costs only heatpump for district per simulated period",
-            unit="EUR",
-            value=total_investment_cost_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_district_entry = KpiEntry(
-            name="Total maintenance costs for district without buildings per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="Total maintenance costs without heatpump for district per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        total_maintenance_cost_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="Total maintenance costs only heatpump for district per simulated period",
-            unit="EUR",
-            value=total_maintenance_cost_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_investment_cost_for_equipment_per_simulated_period_district_entry = KpiEntry(
-            name="Overall investment for equipment costs in district per simulated period",
-            unit="EUR",
-            value=overall_investment_cost_for_equipment_per_simulated_period_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_investment_cost_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="Overall investment costs without heatpump in district per simulated period",
-            unit="EUR",
-            value=overall_investment_cost_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_investment_cost_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="Overall investment costs only heatpump in district per simulated period",
-            unit="EUR",
-            value=overall_investment_cost_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_maintenance_cost_per_simulated_period_district_entry = KpiEntry(
-            name="Overall maintenance costs in district per simulated period",
-            unit="EUR",
-            value=overall_maintenance_cost_per_simulated_period_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_maintenance_cost_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="Overall maintenance costs without heatpump in district per simulated period",
-            unit="EUR",
-            value=overall_maintenance_cost_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        overall_maintenance_cost_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="Overall maintenance costs only heatpump in district per simulated period",
-            unit="EUR",
-            value=overall_maintenance_cost_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.COSTS,
-        )
-        entries = [
-            total_investment_cost_for_equipment_per_simulated_period_all_single_buildings_entry,
-            total_investment_cost_per_simulated_period_without_hp_all_single_buildings_entry,
-            total_investment_cost_per_simulated_period_only_hp_all_single_buildings_entry,
-            total_maintenance_cost_per_simulated_period_all_single_buildings_entry,
-            total_maintenance_cost_per_simulated_period_without_hp_all_single_buildings_entry,
-            total_maintenance_cost_per_simulated_period_only_hp_all_single_buildings_entry,
-            total_investment_cost_for_equipment_per_simulated_period_district_entry,
-            total_investment_cost_per_simulated_period_without_hp_district_entry,
-            total_investment_cost_per_simulated_period_only_hp_district_entry,
-            total_maintenance_cost_per_simulated_period_district_entry,
-            total_maintenance_cost_per_simulated_period_without_hp_district_entry,
-            total_maintenance_cost_per_simulated_period_only_hp_district_entry,
-            overall_investment_cost_for_equipment_per_simulated_period_district_entry,
-            overall_investment_cost_per_simulated_period_without_hp_district_entry,
-            overall_investment_cost_per_simulated_period_only_hp_district_entry,
-            overall_maintenance_cost_per_simulated_period_district_entry,
-            overall_maintenance_cost_per_simulated_period_without_hp_district_entry,
-            overall_maintenance_cost_per_simulated_period_only_hp_district_entry,
-        ]
-
-        result_dict = {e.name: e.to_dict() for e in entries}
-        self.kpi_collection_dict_unsorted[district_name].update(result_dict)
-
-    def create_overall_district_emissions_collection(self, district_name):
-        """Overall kpis for districts."""
-
-        total_co2_emissions_for_equipment_per_simulated_period_all_single_buildings = 0.0
-        total_co2_emissions_for_equipment_per_simulated_period_without_hp_all_single_buildings = 0.0
-        total_co2_emissions_for_equipment_per_simulated_period_only_hp_all_single_buildings = 0.0
-
-        total_co2_emissions_for_equipment_per_simulated_period_district = 0.0
-        total_co2_emissions_for_equipment_per_simulated_period_without_hp_district = 0.0
-        total_co2_emissions_for_equipment_per_simulated_period_only_hp_district = 0.0
-
-        for building_objects_in_district in self.building_objects_in_district_list:
-            if not DistrictNames.is_district(building_objects_in_district):
-                total_co2_emissions_for_equipment_per_simulated_period_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "CO2 footprint for equipment per simulated period"
-                    ]["value"]
-                )
-
-                total_co2_emissions_for_equipment_per_simulated_period_without_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "CO2 footprint for equipment without heatpump per simulated period"
-                    ]["value"]
-                )
-
-                total_co2_emissions_for_equipment_per_simulated_period_only_hp_all_single_buildings += (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "CO2 footprint for equipment only heatpump per simulated period"
-                    ]["value"]
-                )
-
-            if DistrictNames.is_district(building_objects_in_district):
-                total_co2_emissions_for_equipment_per_simulated_period_district = self.kpi_collection_dict_unsorted[
-                    building_objects_in_district
-                ]["CO2 footprint for equipment per simulated period"]["value"]
-
-                total_co2_emissions_for_equipment_per_simulated_period_without_hp_district = (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "CO2 footprint for equipment without heatpump per simulated period"
-                    ]["value"]
-                )
-
-                total_co2_emissions_for_equipment_per_simulated_period_only_hp_district = (
-                    self.kpi_collection_dict_unsorted[building_objects_in_district][
-                        "CO2 footprint for equipment only heatpump per simulated period"
-                    ]["value"]
-                )
-
-        overall_co2_emission_for_equipment_per_simulated_period_district = (
-            total_co2_emissions_for_equipment_per_simulated_period_all_single_buildings
-            + total_co2_emissions_for_equipment_per_simulated_period_district
-        )
-
-        overall_co2_emission_per_simulated_period_without_hp_district = (
-            total_co2_emissions_for_equipment_per_simulated_period_without_hp_all_single_buildings
-            + total_co2_emissions_for_equipment_per_simulated_period_without_hp_district
-        )
-
-        overall_co2_emission_per_simulated_period_only_hp_district = (
-            total_co2_emissions_for_equipment_per_simulated_period_only_hp_all_single_buildings
-            + total_co2_emissions_for_equipment_per_simulated_period_only_hp_district
-        )
-
-        total_co2_emissions_per_simulated_period_all_single_buildings_entry = KpiEntry(
-            name="CO2 footprint for equipment for all single buildings per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_all_single_buildings,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        total_co2_emissions_per_simulated_period_without_hp_all_single_buildings_entry = KpiEntry(
-            name="CO2 footprint for equipment without heatpump for all single buildings per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_without_hp_all_single_buildings,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        total_co2_emissions_per_simulated_period_only_hp_all_single_buildings_entry = KpiEntry(
-            name="CO2 footprint for equipment only heatpump for all single buildings per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_only_hp_all_single_buildings,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        total_co2_emissions_for_equipment_per_simulated_period_district_entry = KpiEntry(
-            name="CO2 footprint for equipment for district without buildings per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        total_co2_emissions_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="CO2 footprint for equipment without heatpump for district per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        total_co2_emissions_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="CO2 footprint for equipment only heatpump for district per simulated period",
-            unit="kg",
-            value=total_co2_emissions_for_equipment_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        overall_co2_emissions_for_equipment_per_simulated_period_district_entry = KpiEntry(
-            name="Overall CO2 footprint for equipment in district per simulated period",
-            unit="kg",
-            value=overall_co2_emission_for_equipment_per_simulated_period_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        overall_co2_emissions_per_simulated_period_without_hp_district_entry = KpiEntry(
-            name="Overall CO2 footprint for equipment without heatpump in district per simulated period",
-            unit="kg",
-            value=overall_co2_emission_per_simulated_period_without_hp_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        overall_co2_emissions_per_simulated_period_only_hp_district_entry = KpiEntry(
-            name="Overall CO2 footprint for equipment only heatpump in district per simulated period",
-            unit="kg",
-            value=overall_co2_emission_per_simulated_period_only_hp_district,
-            tag=KpiTagEnumClass.EMISSIONS,
-        )
-        entries = [
-            total_co2_emissions_per_simulated_period_all_single_buildings_entry,
-            total_co2_emissions_per_simulated_period_without_hp_all_single_buildings_entry,
-            total_co2_emissions_per_simulated_period_only_hp_all_single_buildings_entry,
-            total_co2_emissions_for_equipment_per_simulated_period_district_entry,
-            total_co2_emissions_per_simulated_period_without_hp_district_entry,
-            total_co2_emissions_per_simulated_period_only_hp_district_entry,
-            overall_co2_emissions_for_equipment_per_simulated_period_district_entry,
-            overall_co2_emissions_per_simulated_period_without_hp_district_entry,
-            overall_co2_emissions_per_simulated_period_only_hp_district_entry
-        ]
-        result_dict = {e.name: e.to_dict() for e in entries}
-        self.kpi_collection_dict_unsorted[district_name].update(result_dict)
-
-    def create_overall_district_contracting_collection(self, district_name, all_outputs):
-        """If buildings are in contracting with district, heatpump costs and emissions are on district side."""
-
-        set_of_buildings_in_contracting = set()
-        for building_objekt in self.building_objects_in_district_list:
-            for output in all_outputs:
-                # The building comes from the output's structured identity; the district token is
-                # still looked for inside the component's own name, because a contracted device is
-                # marked as such by the name its configuration was given.
-                if building_objekt == output.building_label and district_name in (
-                    output.component_id.name if output.component_id is not None else output.component_name
-                ):
-                    set_of_buildings_in_contracting.add(building_objekt)
-
-        if district_name in set_of_buildings_in_contracting:
-            set_of_buildings_in_contracting.remove(district_name)
-        list_of_buildings_in_contracting = list(set_of_buildings_in_contracting)
-
-        if len(list_of_buildings_in_contracting) == 0:
-            pass
-        else:
-            number_of_building_in_contracting = len(list_of_buildings_in_contracting)
-
-            total_co2_emissions_for_hp_of_building_per_simulated_period_contracting = 0.0
-            total_investment_cost_for_hp_of_building_per_simulated_period_contracting = 0.0
-            total_maintenance_cost_for_hp_of_building_per_simulated_period_contracting = 0.0
-
-            for building in list_of_buildings_in_contracting:
-                total_co2_emissions_for_hp_of_building_per_simulated_period_contracting += (
-                    self.kpi_collection_dict_unsorted[building][
-                        "CO2 footprint for equipment only heatpump per simulated period"
-                    ]["value"]
-                )
-                total_investment_cost_for_hp_of_building_per_simulated_period_contracting += (
-                    self.kpi_collection_dict_unsorted[building][
-                        "Investment costs for equipment only heatpump per simulated period"
-                    ]["value"]
-                )
-                total_maintenance_cost_for_hp_of_building_per_simulated_period_contracting += (
-                    self.kpi_collection_dict_unsorted[building]["Maintenance costs only heatpump for simulated period"][
-                        "value"
-                    ]
-                )
-
-            total_co2_emissions_of_district_grid_per_simulated_period_contracting = self.kpi_collection_dict_unsorted[
-                district_name
-            ]["Total CO2 emissions for simulated period"]["value"]
-
-            total_costs_of_district_grid_per_simulated_period_contracting = self.kpi_collection_dict_unsorted[
-                district_name
-            ]["Total costs for simulated period"]["value"]
-
-            overall_district_cost_contracting = (
-                total_costs_of_district_grid_per_simulated_period_contracting
-                + total_investment_cost_for_hp_of_building_per_simulated_period_contracting
-                + total_maintenance_cost_for_hp_of_building_per_simulated_period_contracting
-            )
-
-            overall_district_co2_emissions_contracting = (
-                total_co2_emissions_of_district_grid_per_simulated_period_contracting
-                + total_co2_emissions_for_hp_of_building_per_simulated_period_contracting
-            )
-
-            number_of_building_in_contracting_entry = KpiEntry(
-                name="Number of buildings in district contracting",
-                unit="-",
-                value=number_of_building_in_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-
-            total_co2_emissions_for_hp_of_building_in_contracting_entry = KpiEntry(
-                name="CO2 footprint of hp only of buildings in contracting",
-                unit="kg",
-                value=total_co2_emissions_for_hp_of_building_per_simulated_period_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-
-            total_investment_cost_for_hp_of_building_in_contracting_entry = KpiEntry(
-                name="Investment cost of hp only of buildings in contracting",
-                unit="EUR",
-                value=total_investment_cost_for_hp_of_building_per_simulated_period_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-
-            total_maintenance_cost_for_hp_of_building_contracting_entry = KpiEntry(
-                name="Maintenance cost of hp only of buildings in contracting",
-                unit="EUR",
-                value=total_maintenance_cost_for_hp_of_building_per_simulated_period_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-            overall_district_cost_contracting_entry = KpiEntry(
-                name="Overall costs for grid and hp in contracting per simulated period",
-                unit="EUR",
-                value=overall_district_cost_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-            overall_district_co2_emissions_contracting_entry = KpiEntry(
-                name="Overall CO2 footprint for grid and hp in contracting per simulated period",
-                unit="kg",
-                value=overall_district_co2_emissions_contracting,
-                tag=KpiTagEnumClass.CONTRACTING,
-            )
-
-            self.kpi_collection_dict_unsorted[district_name].update(
-                {
-                    number_of_building_in_contracting_entry.name: number_of_building_in_contracting_entry.to_dict(),
-                    total_co2_emissions_for_hp_of_building_in_contracting_entry.name: total_co2_emissions_for_hp_of_building_in_contracting_entry.to_dict(),
-                    total_investment_cost_for_hp_of_building_in_contracting_entry.name: total_investment_cost_for_hp_of_building_in_contracting_entry.to_dict(),
-                    total_maintenance_cost_for_hp_of_building_contracting_entry.name: total_maintenance_cost_for_hp_of_building_contracting_entry.to_dict(),
-                    overall_district_cost_contracting_entry.name: overall_district_cost_contracting_entry.to_dict(),
-                    overall_district_co2_emissions_contracting_entry.name: overall_district_co2_emissions_contracting_entry.to_dict(),
-                }
-            )
-
     def get_all_component_kpis(self, wrapped_components: List[ComponentWrapper]) -> None:
         """Go through all components and get their KPIs if implemented.
 
@@ -2107,7 +1091,7 @@ class KpiPreparation:
     def keyed_component_entries(kpi_entries: List[KpiEntry]) -> Dict[str, Dict]:
         """Keys one building's component KPI entries by name and source (``kpi_address_spec.md``).
 
-        The key is what the report table, the webtool JSON and the flattened golden comparison
+        The key is what the report table, the KPI JSON and the flattened golden comparison
         address a KPI by. Every component entry is keyed ``"<name> (<source.name>)"``
         (:meth:`KpiAddress.key_for`), whether or not another component of the building reports the
         same name, so a key is a property of the KPI and never changes when a neighbour is added.

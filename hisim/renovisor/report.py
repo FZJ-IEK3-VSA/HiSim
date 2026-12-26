@@ -13,16 +13,18 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
     {
       "translator": {"version", "commit", "request_schema_version",
                      "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
-                     "hisim_commit", "legacy_factors"},
-      "base_file": "household_gas_building_sizer.grouped.energy_system.yaml",
+                     "hisim_commit"},
+      "base_file": "hydronic_buffer.site.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
       "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
+      "writes": [{"field", "value", "origin", "sources": {"<request path>": "<value as sent>"}, "rule"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
       "costless_subjects": ["<cost subject>"],
       "subject_notes": {"<cost subject>": "<sentence>"},
-      "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]}
+      "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]},
+      "energy_effect_not_simulated": ["<measure id>"]
     }
 
 :meth:`MappingReport.assert_complete` is the invariant as a check rather than as a promise: it
@@ -36,8 +38,10 @@ from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Seque
 
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
+from hisim.renovisor.apply_types import MeasureLine
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
+from hisim.renovisor.roles import WriteProvenance
 from hisim.renovisor.vocabulary import ReportStatus
 
 
@@ -60,8 +64,9 @@ class FieldLine:
             a derived line or an input missing from the contract keeps v1's spelling, the only name it has.
         status: What the translator did with it.
         target: The HiSim component and field it landed on, when it landed on one.
-        value: The value used, which a ``defaulted`` line always carries and a ``used`` line
-            carries when the value the request sent is not the value that was written.
+        value: The value as sent in the request. Where nothing was sent, the value simulated instead, which a
+            ``defaulted`` line always carries and an ``approximated`` one can. Example: a battery of unstated
+            capacity is ``approximated`` with the 8.1 kWh the translator sized.
         note: The sentence a person reads; for a ``not_implemented_yet`` line it is the
             whitelist entry's note, verbatim and nothing else.
         missing_from_contract: Whether the line is an input the contract does not carry (§5), whose
@@ -98,8 +103,6 @@ class MappingReport:
 
     Args:
         request_schema_version: The schema version the request declared.
-        country: The dwelling's country, which decides whether the header warns about the
-            legacy factor tables.
     """
 
     #: The file this report is written to.
@@ -122,8 +125,17 @@ class MappingReport:
     #: replaces (hisim-ryw1): the external insulation replaces ``envelope_facade``.
     REPLACES_SUBJECTS_FIELD: ClassVar[str] = "replaces_subjects"
 
+    #: The key listing the measures the translation acts on whose energy effect HiSim does not simulate
+    #: (:attr:`MeasureLine.energy_effect_not_simulated`), in package order: their cost is counted and their
+    #: effect on energy use is left out, which ``result.json`` and ``economics_result.json`` flag.
+    ENERGY_EFFECT_NOT_SIMULATED_FIELD: ClassVar[str] = "energy_effect_not_simulated"
+
     #: The key of the measure half, one entry per measure of the package in package order.
     MEASURES_FIELD: ClassVar[str] = "measures"
+
+    #: The key of the write-provenance table, one entry per written config field, constructor
+    #: argument or import, sorted by target field name.
+    WRITES_FIELD: ClassVar[str] = "writes"
 
     #: The statuses of a measure line the translation acts on. A measure whose line reads
     #: ``not_implemented_yet`` is accepted and acted on by nothing; ``defaulted`` is not a measure
@@ -132,20 +144,9 @@ class MappingReport:
     #: stage record lists (``hisim.renovisor.economics.EconomicsStageRecords``) both use it.
     ACTED_ON_STATUSES: ClassVar[Tuple[ReportStatus, ...]] = (ReportStatus.USED, ReportStatus.APPROXIMATED)
 
-    #: What the header says about the legacy per-year fuel-price, emission-factor and device-cost
-    #: tables of ``hisim/components/configuration.py``. ``reviewed`` is a country with sourced
-    #: rows; ``placeholder`` is one registered with the sentinel ``-1e9`` in every number, which
-    #: is why the cost and CO2 entries of that run's ``all_kpis.json`` read as visible nonsense.
-    #: The payload publishes none of those leaves -- its operational CO2 comes from the lifecycle
-    #: cost engine, which has its own per-country data files -- but a reader of the raw KPI
-    #: document needs to know before they read one.
-    LEGACY_REVIEWED: ClassVar[str] = "reviewed"
-    LEGACY_PLACEHOLDER: ClassVar[str] = "placeholder"
-
-    def __init__(self, request_schema_version: int = 2, country: str = "DE") -> None:
+    def __init__(self, request_schema_version: int = 2) -> None:
         """Create an empty report for one request."""
         self._schema_version = request_schema_version
-        self._country = country
         self._fields: Dict[str, FieldLine] = {}
         self._measures: List[Dict[str, Any]] = []
         self._subjects: Dict[str, Optional[str]] = {}
@@ -153,6 +154,8 @@ class MappingReport:
         self._costless_subjects: List[str] = []
         self._subject_notes: Dict[str, str] = {}
         self._replaces_subjects: Dict[str, List[str]] = {}
+        self._energy_effect_not_simulated: List[str] = []
+        self._writes: Tuple[WriteProvenance, ...] = ()
         self.base_file: Optional[str] = None
         self.energy_system_file: Optional[str] = None
 
@@ -170,7 +173,7 @@ class MappingReport:
             path: The leaf's dotted path.
             status: What the translator did with it.
             target: The HiSim component and field it reached, when it reached one.
-            value: The value written, which a default always names.
+            value: The value as sent in the request, or the default simulated, which a ``defaulted`` line always names.
             note: The sentence a person reads.
 
         Raises:
@@ -183,8 +186,12 @@ class MappingReport:
             raise ReportError(f"the defaulted line of {path} names no value; every default states the value HiSim used (note: {note})")
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
-    def used(self, path: str, target: str, value: Any = None, note: Optional[str] = None) -> None:
-        """Record a leaf that was written to a HiSim target exactly as the request stated it."""
+    def used(self, path: str, target: Optional[str], value: Any = None, note: Optional[str] = None) -> None:
+        """Record a leaf the translation acted on exactly as the request stated it.
+
+        The target is ``None`` where the leaf decides something but is written nowhere, for example the shape of a roof
+        that carries nothing.
+        """
         self.field(path, ReportStatus.USED, target=target, value=value, note=note)
 
     def approximated(self, path: str, note: str, target: Optional[str] = None, value: Any = None) -> None:
@@ -223,9 +230,20 @@ class MappingReport:
         """Return every field line, sorted by path."""
         return tuple(sorted(self._fields.values(), key=lambda entry: entry.path))
 
-    def set_measures(self, measures: List[Dict[str, Any]]) -> None:
-        """Store the measure half of the report, as :mod:`hisim.renovisor.apply` produced it."""
-        self._measures = list(measures)
+    def set_measures(self, measures: Sequence[MeasureLine]) -> None:
+        """Store the measure half of the report, as :mod:`hisim.renovisor.apply` produced it.
+
+        The measures of the lines the translation acts on (:attr:`ACTED_ON_STATUSES`) that state
+        ``energy_effect_not_simulated`` become the report's list of that name. A listed measure
+        (``not_implemented_yet``) is acted on by nothing and is not in it, whatever its line states.
+
+        Args:
+            measures: One line per measure of the package, in package order.
+        """
+        self._measures = [line.to_json() for line in measures]
+        self._energy_effect_not_simulated = [
+            line.id for line in measures if line.energy_effect_not_simulated and line.status in self.ACTED_ON_STATUSES
+        ]
 
     def measures(self) -> Tuple[Dict[str, Any], ...]:
         """Return the measure entries, in package order."""
@@ -262,6 +280,10 @@ class MappingReport:
             subjects: The subject names, in the order the package added them.
         """
         self._unpriced_subjects = list(subjects)
+
+    def energy_effect_not_simulated(self) -> Tuple[str, ...]:
+        """Return the acted-on measures whose energy effect HiSim does not simulate, in package order."""
+        return tuple(self._energy_effect_not_simulated)
 
     def unpriced_subjects(self) -> Tuple[str, ...]:
         """Return the cost subjects with no price behind them, in package order."""
@@ -306,6 +328,17 @@ class MappingReport:
         """Return the replaced reference subjects of every measure subject, sorted by subject."""
         return {subject: list(self._replaces_subjects[subject]) for subject in sorted(self._replaces_subjects)}
 
+    def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
+        """Store the write provenance entries recorded by the role writer, sorted by target field."""
+        self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
+
+    def write_entry(self, field: str) -> Optional[WriteProvenance]:
+        """Return the write provenance entry for one target field, or ``None``."""
+        for entry in self._writes:
+            if entry.field == field:
+                return entry
+        return None
+
     def to_json(self) -> Dict[str, Any]:
         """Return the whole document, ready to be written."""
         return {
@@ -315,40 +348,24 @@ class MappingReport:
                 "request_schema_version": self._schema_version,
                 "contract": self.contract_block(),
                 "hisim_commit": HiSimCommit.of(),
-                "legacy_factors": self.legacy_factors(),
             },
             "base_file": self.base_file,
             "energy_system_file": self.energy_system_file,
             "fields": [line.to_json() for line in self.lines()],
+            self.WRITES_FIELD: [entry.to_json() for entry in self._writes],
             self.MEASURES_FIELD: list(self._measures),
             self.SUBJECTS_FIELD: self.subjects(),
             self.UNPRICED_SUBJECTS_FIELD: list(self._unpriced_subjects),
             self.COSTLESS_SUBJECTS_FIELD: list(self._costless_subjects),
             self.SUBJECT_NOTES_FIELD: self.subject_notes(),
             self.REPLACES_SUBJECTS_FIELD: self.replaces_subjects(),
+            self.ENERGY_EFFECT_NOT_SIMULATED_FIELD: list(self._energy_effect_not_simulated),
         }
 
     @classmethod
     def contract_block(cls) -> Dict[str, str]:
         """Return the contract this release implements: the commit, for identification, and the triple a request states."""
         return {"commit": ContractFiles.contract_commit(), **ContractFiles.contract_versions()}
-
-    def legacy_factors(self) -> str:
-        """Return whether this country's legacy factor tables are data or sentinel placeholders.
-
-        Returns:
-            ``"reviewed"`` or ``"placeholder"``. Ireland is a placeholder until sourced Irish
-            fuel prices, emission factors and device costs exist (finding F2), so every legacy
-            cost and CO2 entry of an Irish run's ``all_kpis.json`` is ``-1e9``-scaled on
-            purpose. Nothing the payload publishes reads one of them.
-        """
-        from hisim.components.configuration import PlaceholderCountryFactors
-
-        return (
-            self.LEGACY_PLACEHOLDER
-            if PlaceholderCountryFactors.is_placeholder(self._country)
-            else self.LEGACY_REVIEWED
-        )
 
     def assert_complete(self, document: Mapping[str, Any]) -> None:
         """Raise when the report does not account for exactly the leaves the request carries.

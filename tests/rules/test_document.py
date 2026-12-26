@@ -2,7 +2,8 @@
 
 Each rule is run on the smallest document that breaks it and on the skeleton that does not; the helpers of the
 family (the walks, the path scan, the spelling of an input item) are tested on their own. The tests of the hooks show
-which document the rules see: the file as read when it is loaded, the expanded file in a run.
+which document the rules see: the file as read when it is loaded, and in a run both the declared file and the
+expanded file.
 """
 
 from typing import ClassVar, List, Optional, Type
@@ -44,7 +45,7 @@ class Texts:
 
     #: Two components, a source with nothing to say and a consumer taking its defaults; every rule accepts it.
     SKELETON: ClassVar[str] = """\
-schema_version: 3
+schema_version: 6
 name: rule under test
 setup_kind: demo
 components:
@@ -100,7 +101,7 @@ def check(rule: Type[DocumentRule], text: str, rerun: Optional[bool] = None) -> 
 
 
 class TestNoAbsolutePath:
-    """``EF-05`` and its walk, which the recorder shares."""
+    """``EF-05`` and its walk through the file."""
 
     def test_an_absolute_path_under_a_path_key_is_a_fault(self) -> None:
         """Catches a file that resolves on one machine only, in a config and in a constructor block."""
@@ -356,7 +357,7 @@ class Executors:
 
     @staticmethod
     def mock_house() -> EnergySystemExecutor:
-        """The executor of the mock house, a version-4 file that imports assemblies; expanded, never built."""
+        """The executor of the mock house, a file that imports assemblies; expanded, never built."""
         return EnergySystemExecutor(
             parse_energy_system(Mocks.HOUSE),
             SimulationParameters.one_day_only(2021),
@@ -403,11 +404,24 @@ class TestTheRefusal:
 
 
 class TestWhichDocument:
-    """The hooks: a loaded file is checked as read, a run checks the file it builds."""
+    """The hooks: a loaded file is checked as read, and a run checks both its declared and its expanded file."""
 
     DISABLED: ClassVar[str] = (
         "groups:\n  solar:\n    enabled: false\n    components:\n"
         f"      pv: {{class: {Texts.CLASS}, preset: rooftop, constructor: {{sized_to: {{power: 1}}}}}}\n"
+    )
+
+    UNSELECTED: ClassVar[str] = (
+        "variants:\n"
+        "  heating:\n"
+        "    selected: gas\n"
+        "    options:\n"
+        "      gas:\n"
+        "        components:\n"
+        f"          gas_controller: {{class: {Texts.CLASS}, preset: rooftop}}\n"
+        "      heat_pump:\n"
+        "        components:\n"
+        f"          heat_pump_controller: {{class: {Texts.CLASS}, preset: rooftop, constructor: {{sized_to: {{power: 1}}}}}}\n"
     )
 
     def test_a_loaded_file_is_checked_over_its_declared_world(self) -> None:
@@ -415,8 +429,23 @@ class TestWhichDocument:
         with pytest.raises(EnergySystemStructureError, match="EF-11 at components.pv"):
             load_energy_system(Texts.with_extra(self.DISABLED))
 
-    def test_a_run_checks_the_expanded_file_it_builds(self) -> None:
-        """Catches a run refusing what its expansion dropped, which the validator after the expansion never saw."""
+    @pytest.mark.parametrize(
+        ("declared", "component"),
+        [
+            (DISABLED, "pv"),
+            (UNSELECTED, "heat_pump_controller"),
+        ],
+    )
+    def test_a_run_checks_the_declared_world_before_expansion(self, declared: str, component: str) -> None:
+        """Catches a run checking only the expanded file, which drops a disabled group's or unselected option's invalid entry."""
+        model = parse_energy_system(Texts.with_extra(declared))
+        executor = EnergySystemExecutor(model, SimulationParameters.one_day_only(2021), rerun=False)
+
+        with pytest.raises(EnergySystemStructureError, match=f"EF-11 at components.{component}:"):
+            executor.construct()
+
+    def test_the_expanded_run_subject_holds_only_the_selected_world(self) -> None:
+        """Catches the second LOAD pass being handed the declared file instead of the expanded one."""
         model = parse_energy_system(Texts.with_extra(self.DISABLED))
         executor = EnergySystemExecutor(model, SimulationParameters.one_day_only(2021), rerun=False)
         expanded, _expansion, imports = executor.expand()

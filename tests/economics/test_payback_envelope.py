@@ -13,28 +13,16 @@ central world.
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import List
+from typing import List, Optional
 
 import pytest
 
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.results import (
-    PaybackEnvelope,
-    cumulative_discounted_savings,
-    discounted_payback_year,
-)
+from hisim.economics.results import PaybackEnvelope, VariantComparison, cumulative_discounted_savings, discounted_payback_year
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_document import BandOrderError, StagedDocument
-from hisim.economics.uncertainty import UncertainValue
-
-from tests.economics.synthetic_stages import (
-    SyntheticPlan,
-    baseline_stage,
-    brownfield_perspective,
-    envelope_stage,
-    heat_pump_stage,
-    write_database,
-)
+from hisim.economics.uncertainty import PerSlot, UncertainValue
+from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 
@@ -50,13 +38,15 @@ def _series(year_zero: UncertainValue, yearly: UncertainValue) -> SimpleNamespac
     )
 
 
-def _payback_by_slot(reference: SimpleNamespace, plan: SimpleNamespace) -> dict:
+def _payback_by_slot(
+    reference: SimpleNamespace, plan: SimpleNamespace
+) -> PerSlot[Optional[int]]:
     """Each world's payback year, as :func:`~hisim.economics.results.compare` derives it."""
     curves = cumulative_discounted_savings(reference, plan)  # type: ignore[arg-type]
-    return {slot: discounted_payback_year(curve) for slot, curve in curves.items()}
+    return curves.map(discounted_payback_year)
 
 
-def _band(payback_by_slot: dict) -> dict:
+def _band(payback_by_slot: PerSlot[Optional[int]]) -> dict:
     """The document's band for those years."""
     return PaybackEnvelope.of(payback_by_slot).to_band()
 
@@ -107,11 +97,14 @@ class TestTheEnvelope:
         reference = _series(UncertainValue.exact(0.0), UncertainValue(2000.0, 1600.0, 2600.0))
         plan = _series(UncertainValue.exact(10000.0), UncertainValue(900.0, 720.0, 1170.0))
         payback = _payback_by_slot(reference, plan)
-        assert payback["low"] > payback["best_estimate"] >= payback["high"], payback
+        assert payback.low is not None
+        assert payback.best_estimate is not None
+        assert payback.high is not None
+        assert payback.low > payback.best_estimate >= payback.high, payback
 
         band = _band(payback)
 
-        assert band == {"min": payback["high"], "best": payback["best_estimate"], "max": payback["low"]}
+        assert band == {"min": payback.high, "best": payback.best_estimate, "max": payback.low}
         StagedDocument.assert_bands_ordered({"comparison": {"discounted_payback_year": band}})
 
     def test_an_investment_dominated_band_keeps_its_order(self):
@@ -119,38 +112,71 @@ class TestTheEnvelope:
         reference = _series(UncertainValue.exact(0.0), UncertainValue.exact(2000.0))
         plan = _series(UncertainValue(12000.0, 8000.0, 16000.0), UncertainValue.exact(900.0))
         payback = _payback_by_slot(reference, plan)
-        assert payback["low"] < payback["best_estimate"] < payback["high"], payback
+        assert payback.low is not None
+        assert payback.best_estimate is not None
+        assert payback.high is not None
+        assert payback.low < payback.best_estimate < payback.high, payback
 
         band = _band(payback)
 
-        assert band == {"min": payback["low"], "best": payback["best_estimate"], "max": payback["high"]}
+        assert band == {"min": payback.low, "best": payback.best_estimate, "max": payback.high}
         StagedDocument.assert_bands_ordered({"comparison": {"discounted_payback_year": band}})
 
     def test_a_world_that_never_pays_back_opens_the_late_end(self):
         """``null`` is "never within the horizon", the latest answer there is, so it is ``max``."""
-        assert _band({"low": None, "best_estimate": 9, "high": 7}) == {"min": 7, "best": 9, "max": None}
-        assert _band({"low": 7, "best_estimate": 9, "high": None}) == {"min": 7, "best": 9, "max": None}
+        assert _band(PerSlot(low=None, best_estimate=9, high=7)) == {
+            "min": 7,
+            "best": 9,
+            "max": None,
+        }
+        assert _band(PerSlot(low=7, best_estimate=9, high=None)) == {
+            "min": 7,
+            "best": 9,
+            "max": None,
+        }
 
     def test_only_one_world_pays_back(self):
         """The earliest end is that world's year; the central world states its own never."""
-        assert _band({"low": None, "best_estimate": None, "high": 6}) == {"min": 6, "best": None, "max": None}
+        assert _band(PerSlot(low=None, best_estimate=None, high=6)) == {
+            "min": 6,
+            "best": None,
+            "max": None,
+        }
 
     def test_no_world_pays_back(self):
         """Three nevers are a band of three nulls."""
-        assert _band({"low": None, "best_estimate": None, "high": None}) == {
+        assert _band(PerSlot(low=None, best_estimate=None, high=None)) == {
             "min": None,
             "best": None,
             "max": None,
         }
 
-    def test_a_missing_world_is_refused_rather_than_read_as_never(self):
-        """None means "never within the horizon", so a world nobody computed must not become one.
+    def test_a_string_keyed_mapping_is_refused_rather_than_accepted(self):
+        """The envelope takes only the typed record; a slot-keyed mapping is not a codec input."""
+        with pytest.raises(TypeError, match="PerSlot"):
+            PaybackEnvelope.of(
+                {"low": 7, "best_estimate": 9, "high": 8}  # type: ignore[arg-type]
+            )
 
-        Reading a missing slot as None would state an open range (``latest`` None) that no curve
-        supports; the envelope names the missing world instead.
-        """
-        with pytest.raises(ValueError, match="high"):
-            PaybackEnvelope.of({"low": 7, "best_estimate": 9})
+    def test_an_uncomputed_comparison_refuses_to_invent_a_no_payback_verdict(self):
+        """Absence must not read as "never pays back in any world"."""
+        zero = UncertainValue.exact(0.0)
+        comparison = VariantComparison(
+            reference_id="reference",
+            variant_id="variant",
+            perspective_id="gross",
+            npv_delta_in_euro=zero,
+            equivalent_annual_cost_delta_in_euro=zero,
+            monthly_equivalent_cost_delta_in_euro=zero,
+            npv_delta_by_subject={},
+        )
+        with pytest.raises(ValueError, match="no discounted payback years"):
+            _ = comparison.discounted_payback_envelope
+
+    def test_an_all_none_per_slot_is_a_computed_no_payback_verdict(self):
+        """The computed "never in any world" result stays representable and distinct from absence."""
+        envelope = PaybackEnvelope.of(PerSlot(low=None, best_estimate=None, high=None))
+        assert envelope.to_band() == {"min": None, "best": None, "max": None}
 
     def test_the_envelope_is_ordered_for_every_combination(self):
         """With null as +infinity, earliest <= central <= latest for every triple of years."""
@@ -158,7 +184,9 @@ class TestTheEnvelope:
         for low in values:
             for best in values:
                 for high in values:
-                    envelope = PaybackEnvelope.of({"low": low, "best_estimate": best, "high": high})
+                    envelope = PaybackEnvelope.of(
+                        PerSlot(low=low, best_estimate=best, high=high)
+                    )
                     StagedDocument.assert_bands_ordered({"discounted_payback_year": envelope.to_band()})
 
 
@@ -209,7 +237,8 @@ class TestTheWrittenDocument:
             [baseline_stage(), envelope_stage(0), heat_pump_stage(4)], parameters, perspective
         )
         comparison = replace(
-            result.comparison, discounted_payback_years={"low": 11, "best_estimate": 9, "high": 9}
+            result.comparison,
+            discounted_payback_years=PerSlot(low=11, best_estimate=9, high=9),
         )
         result = replace(result, comparison=comparison)
         path = tmp_path / StagedDocument.FILE_NAME

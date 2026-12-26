@@ -14,20 +14,7 @@ import pytest
 
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
-from scripts.golden_kpis import (
-    ABS_TOL,
-    ADDRESS,
-    MISSING,
-    NEW,
-    REL_TOL,
-    UNIT,
-    VALUE,
-    GoldenFormatError,
-    compare,
-    golden_leaves,
-    load_golden,
-    read_golden,
-)
+from scripts.golden_kpis import ABS_TOL, ADDRESS, MISSING, NEW, REL_TOL, UNIT, VALUE, GoldenFormatError, compare, golden_leaves, load_golden, read_golden
 from tests.golden_leaf_factory import component, derived, general, key_of, leaf_map
 
 pytestmark = pytest.mark.base

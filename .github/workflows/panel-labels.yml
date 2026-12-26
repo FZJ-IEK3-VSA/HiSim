@@ -1,0 +1,36 @@
+# Puts the label 'review: panel' on the open pull requests the review panel should look at.
+#
+# The rule is code: scripts/pr_stack/panel.py. The panel's feeder takes only pull requests with this label.
+# Once an hour over all open pull requests rather than on each push, so that moving a whole stack starts one
+# job and not one per pull request. A label set with this workflow's token starts no other workflow.
+
+name: panel-labels
+
+on:
+  schedule:
+    # Off the hour: scheduled runs queue behind everyone else's on the hour.
+    - cron: '43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: read  # which version the panel saw
+
+concurrency:
+  group: panel-labels
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: label pull requests for the review panel
+    # A few API calls, and the gh CLI is there: a GitHub-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Apply the rule to every open pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -m scripts.pr_stack panel --all-open

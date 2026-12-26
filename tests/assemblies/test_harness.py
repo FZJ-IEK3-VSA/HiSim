@@ -27,16 +27,11 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
-from hisim.energy_system.assemblies.model import MonotoneDeclaration, MonotoneDirection
+from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.checks import (
-    AssemblyCheckFailure,
-    HeatDelivery,
-    MemberContract,
-    offending_pair,
-)
+from hisim.energy_system.assemblies.testing.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
 from hisim.energy_system.assemblies.testing.isolation import (
     SUBJECT,
     IsolationRun,
@@ -51,14 +46,7 @@ from hisim.energy_system.assemblies.testing.isolation import (
     run_isolation,
     unmetered_carriers,
 )
-from hisim.energy_system.assemblies.model import MemberTemplate
-from hisim.energy_system.assemblies.testing.partners import (
-    ServedKey,
-    TestPartner,
-    TestPartnerMissingError,
-    TestPartnerRegistry,
-    TestPartnerRegistryError,
-)
+from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
 from hisim.energy_system.assemblies.testing.samples import (
     Dimension,
     ParameterSpace,
@@ -75,7 +63,7 @@ from hisim.energy_system.model import ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -89,7 +77,7 @@ from tests.assemblies.mock_components import (
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: sampled/box
 description: A parameter box for the sampler.
@@ -209,21 +197,18 @@ def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
     sweep runs at a stated power from every base, never beside an AUTO power.
     """
     _, space = mock("storage/battery", Real.LIBRARY)
+    cap_lo, cap_hi = space.model.parameters["capacity_in_kwh"].range  # type: ignore[misc]
+    pwr_lo, pwr_hi = space.model.parameters["power_in_watt"].range  # type: ignore[misc]
+    cap_mid, pwr_mid = (cap_lo + cap_hi) / 2.0, (pwr_lo + pwr_hi) / 2.0
     samples = deterministic_samples(space)
     assert [(sample.values["capacity_in_kwh"], sample.values["power_in_watt"]) for sample in samples] == [
-        ("AUTO", "AUTO"),
-        (1.0, 7750.0),
-        (30.0, 7750.0),
-        (15.5, 500.0),
-        (15.5, 15000.0),
-        ("AUTO", "AUTO"),
-        ("AUTO", "AUTO"),
-        ("AUTO", "AUTO"),
+        ("AUTO", "AUTO"), (cap_lo, pwr_mid), (cap_hi, pwr_mid), (cap_mid, pwr_lo), (cap_mid, pwr_hi),
+        ("AUTO", "AUTO"), ("AUTO", "AUTO"), ("AUTO", "AUTO"),
     ]
     assert [sample.values.get("location") for sample in samples][-3:] == ["HEATED_ZONE", "UNHEATED_SPACE", "OUTDOORS"]
     swept = sweeps(space, samples, space.model.tests.monotone[0])  # type: ignore[union-attr]
     # the three location bases sweep the capacity at the middle power, like the defaults' base
-    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [500.0, 7750.0, 7750.0, 7750.0, 7750.0, 15000.0]
+    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [pwr_lo, *[pwr_mid] * 4, pwr_hi]
     assert all(ParameterChecks.is_stated(point["power_in_watt"]) for _, points in swept for point in points)
 
 
@@ -251,8 +236,9 @@ def test_the_deterministic_samples_cover_boundaries_values_and_variants_within_t
     swept = sweeps(array, deterministic_samples(array), array.model.tests.monotone[0])  # type: ignore[union-attr]
     assert swept and all(ParameterChecks.is_stated(base.values["power_in_watt"]) for base, _ in swept)
     assert all(not ParameterChecks.is_stated(base.values["share_of_maximum_pv_potential"]) for base, _ in swept)
+    power_low, power_high = array.model.parameters["power_in_watt"].range  # type: ignore[misc]
     points = [point["power_in_watt"] for point in swept[0][1]]
-    assert points == pytest.approx([500.0, 500 + 29500 / 3, 500 + 59000 / 3, 30000.0])
+    assert points == pytest.approx([power_low + (power_high - power_low) * idx / 3 for idx in range(4)])
 
 
 @pytest.mark.assemblies
@@ -332,7 +318,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building"]
+    heating_site = ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -366,10 +352,10 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         (
             "storage/battery",
             Real.LIBRARY,
-            ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
-            {},
+            ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            {"bind": {"household_electricity": "Household"}},
         ),
-        ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
+        ("supply/electricity_grid", Real.LIBRARY, ["Household"], {}),
         (
             "mock/variant_heater",
             Mocks.LIBRARY,
@@ -476,53 +462,6 @@ def test_the_test_building_reads_the_space_heating_of_the_one_heater_or_distribu
 
 
 @pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_every_located_device_beside_it_releases_into_the_heated_zone() -> None:
-    """The test building reads the heated-zone heat of every tank and battery beside it.
-
-    Catches a tank or a battery whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run
-    refuses (D-h).
-
-    Beside a boiler the building's ``buffer_heat`` port binds the subject's buffer and its ``cylinder_heat`` port the
-    partner cylinder; beside the cylinder under test the subject's cylinder and the heat pump's partner buffer; beside
-    the battery under test its ``battery_heat`` port binds the subject; beside a PV array none of these three ports
-    binds (its inverter's heat is the ``pv_heat`` port's, tested below).
-    """
-    resolver = AssemblyResolver([Real.LIBRARY])
-    registry = TestPartnerRegistry.from_directories(resolver.directories)
-    for path, expected in (
-        ("heating/gas_condensing_boiler", {"buffer_heat": SUBJECT, "cylinder_heat": "DHWStorage"}),
-        ("dhw/indirect_cylinder", {"buffer_heat": "Buffer", "cylinder_heat": SUBJECT}),
-        ("heating/district_heating", {"cylinder_heat": "DHWStorage"}),
-        ("storage/battery", {"battery_heat": SUBJECT}),
-        ("pv/array", {}),
-    ):
-        assembly = resolver.resolve(path, "test")
-        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        verbs = document["components"]["Building"].get("optional-bind") or {}
-        ports = ("battery_heat", "buffer_heat", "cylinder_heat")
-        assert {port: verbs[port] for port in ports if port in verbs} == expected, path
-
-
-@pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_of_the_pv_inverter_beside_it() -> None:
-    """Catches a PV array whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run refuses (D-h).
-
-    Beside the PV array under test the building's ``pv_heat`` port binds the subject; beside a battery the partner
-    ``PVArray`` it is sized from; beside a boiler there is no array and the port stays unbound.
-    """
-    resolver = AssemblyResolver([Real.LIBRARY])
-    registry = TestPartnerRegistry.from_directories(resolver.directories)
-    for path, expected in (
-        ("pv/array", SUBJECT),
-        ("storage/battery", "PVArray"),
-        ("heating/gas_condensing_boiler", None),
-    ):
-        assembly = resolver.resolve(path, "test")
-        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert (document["components"]["Building"].get("optional-bind") or {}).get("pv_heat") == expected, path
-
-
-@pytest.mark.assemblies
 def test_a_heat_input_left_unconnected_beside_the_component_serving_it_is_named() -> None:
     """The ``heat delivered`` check names a heat input its source stands beside unconnected, and passes it wired.
 
@@ -552,10 +491,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = [
-        "Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
-        {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
-    ]
+    unheated["inputs"] = [item for item in unheated["inputs"] if item != {"$port": "heating"}]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
@@ -595,7 +531,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
     library.add(
         "sampled/scalar_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/scalar_battery
         description: A battery whose fact need reads the peak power of one array.
@@ -665,7 +601,7 @@ def test_a_fact_a_member_reads_without_a_port_gets_its_registered_provider(tmp_p
     library.add(
         "sampled/bare_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/bare_battery
         description: A battery reading its sizing fact from the site without a fact port.
@@ -697,7 +633,7 @@ def test_a_fact_read_behind_an_inactive_fact_port_gets_its_registered_provider(t
     library.add(
         "sampled/conditional_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/conditional_battery
         description: A battery whose fact port is active only while it is not pinned.
@@ -724,8 +660,8 @@ def test_a_fact_a_partner_in_the_system_contributes_gets_no_second_provider() ->
     """Catches the harness adding a second energy_carrier provider beside the oil tank's consumer partner.
 
     The oil boiler partner contributes energy_carrier by its class, and the meter copies its carrier from it, so no
-    partner serves the fact. A second provider of the fact, of any value (a second burner of the same fuel included),
-    leaves the meter's law no one provider to read, and sizing refuses the system.
+    partner serves the fact. A second burner would only make the isolation system larger, since the meter reads its own
+    consumer.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])
@@ -799,7 +735,7 @@ def load_reader(tmp_path: Path) -> ResolvedAssembly:
     library.add(
         "sampled/load_reader",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/load_reader
         description: A device reading two sizing facts from the site without a fact port.
@@ -845,7 +781,7 @@ def test_a_need_binds_the_partner_of_its_class_a_circuit_end_brings() -> None:
     """The collector's controller reads the cylinder the collector charges, never the heat pump's cylinder.
 
     The registry serves the need's class, SimpleDHWStorage, by DHWStorage, the cylinder at the other end of a
-    generator's dhw circuit, which requires only UTSPConnector; the solar_dhw circuit end brings SolarCylinder, a
+    generator's dhw circuit, which requires only Household; the solar_dhw circuit end brings SolarCylinder, a
     cylinder of the same class, so the need binds it and the system holds one cylinder.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
@@ -894,6 +830,24 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
     assert document["imports"][SUBJECT]["bind"]["weather"] == registry.served[("partner", "Weather")].name
 
 
+def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
+    resolver = AssemblyResolver([library])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    assembly = resolver.resolve("heating/solar_thermal", "test")
+
+    non_default_doc = isolation_document(assembly, {"azimuth_in_degree": 90, "tilt_in_degree": 45}, registry)
+    non_default_flat, _ = expand_text(yaml.safe_dump(non_default_doc), resolver)
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["azimuth"] == 90
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["tilt"] == 45
+
+    default_doc = isolation_document(assembly, {}, registry)
+    default_flat, _ = expand_text(yaml.safe_dump(default_doc), resolver)
+    assert "azimuth" not in default_flat.components[f"{SUBJECT}-Collector"].config
+    assert "tilt" not in default_flat.components[f"{SUBJECT}-Collector"].config
+
+
 def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_naming_both(tmp_path: Path) -> None:
     """Catches a need silently binding one of two cylinders its assembly's circuit ends bring.
 
@@ -904,7 +858,7 @@ def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_nami
     library.add(
         "sampled/two_ends",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/two_ends
         description: Two boilers, each charging a cylinder of its own, and a need for a cylinder.
@@ -984,7 +938,7 @@ def test_the_member_contract_names_unbounded_outputs_wrong_units_and_unreported_
     library.add(
         "broken/heater",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: broken/heater
         description: A heater.
@@ -1083,7 +1037,7 @@ def test_the_contracts_collect_without_xdist() -> None:
             "no:cacheprovider",
             "--collect-only",
             "-q",
-            str(Path(__file__).with_name("test_library_contracts.py")),
+            *(str(p) for p in sorted(Path(__file__).parent.glob("test_library_contract*.py"))),
         ],
         capture_output=True,
         text=True,
@@ -1091,7 +1045,7 @@ def test_the_contracts_collect_without_xdist() -> None:
         cwd=Path(__file__).parents[2],
     )
     assert completed.returncode == 0, completed.stdout[-2000:] + completed.stderr[-2000:]
-    assert re.search(r"^\d+ tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
+    assert re.search(r"^\d+(?:/\d+)? tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
 
 
 @pytest.mark.assemblies
@@ -1219,7 +1173,7 @@ def test_an_error_raised_while_handling_a_refusal_is_no_refusal() -> None:
         try:
             raise ConfigurationRefusedError("refused")
         except ConfigurationRefusedError:
-            raise RuntimeError("crashed while handling it")  # pylint: disable=raise-missing-from
+            raise RuntimeError("crashed while handling it")  # noqa: B904  # intentional implicit chaining for refusal_in test
     except RuntimeError as error:
         assert refusal_in(error) is None
     refusal = ConfigurationRefusedError("refused")

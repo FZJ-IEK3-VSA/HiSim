@@ -14,10 +14,7 @@ from typing import Optional
 
 import pytest
 
-from hisim.components.controller_l1_example_controller import (
-    SimpleController,
-    SimpleControllerConfig,
-)
+from hisim.components.controller_l1_example_controller import SimpleController, SimpleControllerConfig
 from hisim.config import ComponentID
 
 

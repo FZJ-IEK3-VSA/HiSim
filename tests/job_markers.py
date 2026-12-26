@@ -2,7 +2,7 @@
 
 Each job of ``.github/workflows/tests.yml`` runs one job marker, except the catch-all
 ``pytest (others)``, which runs every test that carries none of the other jobs' markers: the tests of
-``mpc``, ``hpcharness`` and ``upstream_history``, and an unmarked test. A test's job marker thus decides
+``mpc``, ``upstream_history`` and ``verification``, and an unmarked test. A test's job marker thus decides
 where and how often it runs (``system_docs/testing.md`` §2). A test with none runs only in
 ``pytest (others)`` and is missed by ``pytest -m base``; a test with two can run in two jobs. The rule
 "a test carries exactly one job marker of the table" is checked here, for every collected test, in every
@@ -27,6 +27,14 @@ from typing import ClassVar, FrozenSet, Iterable, List, Protocol, Sequence
 import pytest
 
 
+class Marker(Protocol):
+    """What the check reads of a marker: its name, as :class:`pytest.Mark` offers."""
+
+    @property
+    def name(self) -> str:
+        """Return the marker's name, e.g. ``base``."""
+
+
 class MarkedTest(Protocol):
     """What the check reads of a collected test: its node id and its markers, as :class:`pytest.Item` offers."""
 
@@ -34,14 +42,14 @@ class MarkedTest(Protocol):
     def nodeid(self) -> str:
         """Return the test's node id, ``tests/test_x.py::TestA::test_b``."""
 
-    def iter_markers(self) -> Iterable[pytest.Mark]:
+    def iter_markers(self) -> Iterable[Marker]:
         """Return the markers of the test, its class and its module (``pytest.Item.iter_markers``)."""
 
 
 class JobMarkers:
     """The job markers of the table in ``system_docs/testing.md`` §2, and the rule that a test carries one.
 
-    The two group markers carried beside a job marker, ``worked_examples`` and ``xdist_group``
+    The group markers carried beside a job marker, ``worked_examples``, ``xdist_group`` and ``criterion``
     (:attr:`GROUP_NAMES`), are not job markers and are not counted. Every marker ``pytest.ini`` declares is
     one or the other, which ``tests/test_job_markers.py`` keeps true.
     """
@@ -58,16 +66,17 @@ class JobMarkers:
             "nightly",
             "renovisor_probes",
             "postprocessingoptions",
-            "utsp",
+            "local_lpg",
             "mpc",
-            "hpcharness",
             "upstream_history",
             "verification",
+            "golden_year",
+            "golden_week",
         }
     )
     #: The guide's group markers: they select a group inside a job, are carried beside a job marker, and are
     #: not counted. A marker pytest.ini declares that is in neither set fails ``tests/test_job_markers.py``.
-    GROUP_NAMES: ClassVar[FrozenSet[str]] = frozenset({"worked_examples", "xdist_group"})
+    GROUP_NAMES: ClassVar[FrozenSet[str]] = frozenset({"worked_examples", "xdist_group", "criterion"})
 
     @classmethod
     def of(cls, test: MarkedTest) -> List[str]:

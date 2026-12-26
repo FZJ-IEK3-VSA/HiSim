@@ -1,0 +1,61 @@
+{
+ "comment": "User-facing eligibility questionnaire catalog for the Netherlands (roadmap/cost_spec.md §5.7). AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED: written from RVO's page texts together with hisim/subsidy_catalog/NL.json; no person has verified the wording or the legal reading behind it. Languages shipped in v1: de + en (spec Q31).",
+ "questions": [
+  {
+   "field": "applicant.actor",
+   "answer_kind": "CHOICE",
+   "options": [
+    "OWNER_OCCUPIER",
+    "LANDLORD",
+    "CONDOMINIUM_ASSOCIATION",
+    "TENANT"
+   ],
+   "question": {
+    "de": "In welcher Rolle stellen Sie den Foerderantrag?",
+    "en": "In what role are you applying for the grant?"
+   },
+   "option_labels": {
+    "de": {
+     "OWNER_OCCUPIER": "Selbstnutzende:r Eigentuemer:in",
+     "LANDLORD": "Vermieter:in",
+     "CONDOMINIUM_ASSOCIATION": "Eigentuemergemeinschaft (VvE)",
+     "TENANT": "Mieter:in"
+    },
+    "en": {
+     "OWNER_OCCUPIER": "Owner-occupier",
+     "LANDLORD": "Landlord",
+     "CONDOMINIUM_ASSOCIATION": "Owners' association (VvE)",
+     "TENANT": "Tenant"
+    }
+   },
+   "help": {
+    "de": "Die ISDE fuer Wohnhaeuser erhalten nur Eigentuemer:innen, die selbst im Haus wohnen. Fuer Vermieter:innen und Eigentuemergemeinschaften gibt es eigene Programme (SVOH, SVVE), die hier nicht enthalten sind.",
+    "en": "Only owners who live in the home themselves get the ISDE for homes. Landlords and owners' associations have programmes of their own (SVOH, SVVE), which are not in this catalogue."
+   }
+  },
+  {
+   "field": "applicant.main_residence",
+   "answer_kind": "BOOLEAN",
+   "question": {
+    "de": "Ist das Haus Ihr Hauptwohnsitz?",
+    "en": "Is the home your main residence?"
+   },
+   "help": {
+    "de": "Die ISDE verlangt, dass Sie selbst in der Wohnung wohnen.",
+    "en": "The ISDE requires that you live in the home yourself."
+   }
+  },
+  {
+   "field": "building.construction_year",
+   "answer_kind": "YEAR",
+   "question": {
+    "de": "In welchem Jahr wurde das Haus gebaut?",
+    "en": "In which year was the home built?"
+   },
+   "help": {
+    "de": "Gefoerdert werden Haeuser mit Baujahr bis 2018. Spaetere nur, wenn die Baugenehmigung vor dem 1. Juli 2018 beantragt wurde.",
+    "en": "Homes built up to 2018 qualify. Later ones only if the building permit was applied for before 1 July 2018."
+   }
+  }
+ ]
+}

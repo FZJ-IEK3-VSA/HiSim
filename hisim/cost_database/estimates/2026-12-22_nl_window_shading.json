@@ -1,0 +1,1260 @@
+{
+  "batch": "2026-12-22_nl_window_shading",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: the Netherlands, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for the Netherlands, and two values for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/nl-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/nl-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/nl/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/nl/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory. Run one call at a time. It also converts `.xlsx` spreadsheets, one row per line. Look at what was saved: an error or consent page is not a read page.\n2. **Official Dutch sources first**: CBS, RVO, Milieu Centraal, Belastingdienst, Rijksoverheid, ACM, PBL, TNO, CO2emissiefactoren.nl. Then other Dutch pages, then Belgian or German ones, then others.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own. One page may serve many items. If you found fewer, say so in the reasoning and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, moving a price of an earlier year to 2026 with a published CBS price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nPart 1 is to be **looked up**: estimate a value there only if no page states it or its parts. Parts 2 to 4 are **estimated** from the best evidence, unless a cost study publishes the item.\n\nIf an official source gives a price of an earlier year, use it with the CBS index rather than replacing it by a sales page.\n\n## The RVO cost figures come first in parts 2 and 3\n\nThe Dutch enterprise agency RVO publishes investment costs of energy measures in existing dwellings (kostenkentallen), as a report and, for dwellings at the price level of June 2026, as a spreadsheet: <https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>. The platform is <https://kostenkentallen.rvo.nl>. Read how the figures are defined before you use them.\n\nUse them like this, so that both estimators do the same arithmetic:\n\n- Look for the item there first. If one or more of its measures are this item, the price is `derived` from them; other pages only check it.\n- Take a single-family house (`egw`), a single dwelling (`enk`) and the middle size (`mid`), and the total building cost including the surcharges, not the direct cost.\n- `best_estimate`: the measure closest to the item, or the mean of several that fit equally well. The band comes from the cheapest and the dearest variant that is still this item, over sizes and materials, widened if other pages show that households pay clearly less or more.\n- The figures are without VAT. Add it by the VAT rule below; the spreadsheet states labour and material separately.\n- If the measure contains less or more than the item (for example no removal, or a second device), correct it and say how.\n- Name the measure's code in the reasoning.\n\nIf the item is not there, use the other sources.\n\n## Numbers and bands\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and providers (cheap and expensive cases), not how unsure you are. For a published single number, all three are equal. For an estimated factor or rate, the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate, as a fraction |\n| `vat_reduced_rate` | reduced VAT rate that applies to some work on dwellings, as a fraction, and to which work it applies in 2026 |\n| `vat_solar_panels` | VAT rate on solar panels for a dwelling, as a fraction |\n| `energy_tax_electricity_in_euro_per_kwh` | energy tax on electricity in 2026, first band, state with or without VAT |\n| `energy_tax_gas_in_euro_per_m3` | energy tax on natural gas in 2026, first band, state with or without VAT |\n| `energy_tax_credit_in_euro_per_year` | the yearly energy tax credit per connection in 2026, state with or without VAT |\n| `gas_gross_calorific_value_in_kwh_per_m3` | gross calorific value of Dutch household gas |\n| `net_metering_end_year` | first year without net metering of solar electricity |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n| `euro_per_pound` | exchange rate, with its date; only if a price in pounds is used, else null |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff, about 2,500 to 3,500 kWh a year | generation for the Dutch grid, without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | payment for solar electricity fed into the grid, after net metering has ended | 0 by definition |\n| `NATURAL_GAS` | natural gas, per kWh of gross calorific value, about 1,000 m3 a year | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (huisbrandolie) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `PELLETS` | wood pellets in bags or blown in, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district heating network, small user, per kWh of heat | average of the Dutch networks, per kWh of heat delivered: emissions at the heat sources, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen for heating a house, per kWh of gross calorific value, if it were sold today | 0 at the point of use by definition |\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, including VAT and energy tax, without fixed amounts. Any carbon price that ETS2 will add later is not in it. For fuels sold by litre, m3 or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh, net of any fee the supplier charges per kWh fed in.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts, supply and network and meter rent together, including VAT. **Do not deduct the energy tax credit**; it is looked up separately in 1a.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh, with the scope of the table. If the official list has several scopes, take the one the table names and mention the others.\n- `tax_and_levy_share`: the part of the working price that is VAT, energy tax and other levies, as a fraction of the working price.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (PBL Klimaat- en Energieverkenning, CPB, European Commission).\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts and what official projections and the price-stability rules say.\n\n## Parts 2 to 4: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy** (such as ISDE), in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**: RVO's middle single-family house: 125 m2 floor area on two storeys and an attic, a ground floor of 55 m2, cavity walls, 91 m2 of external wall without openings, a pitched roof of 75 m2, 10 windows with 22 m2 in all, 2 outside doors, 3 wet rooms, 10 radiators, a crawl space, a gas boiler, a design heat load of 10 kW. **For heat generators, one kW is one kW of this design heat load**: divide the whole job by 10 kW, even if the device on sale is larger.\n\n## Part 2: 66 items for the Netherlands, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above |\n| `service_life_in_years` | a | years until the part is typically renewed. For an assessment: the years its result stays valid |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price; see the rule |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | the VAT contained, as a fraction of the price without VAT; see the rule |\n\n**Rule for maintenance.** It is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance.\n- It is **exactly 0** for a service that leaves no part behind (`HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`) and for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece (`WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `RADIATOR_REFLECTOR_PANELS`).\n- For **every other item** it is a band whose `best_estimate` is above 0, because the part moves, carries electricity or water, or stands in the weather.\n\n**Method for embodied CO2** (production of the installed materials, life-cycle stages A1 to A3):\n- List the materials with their weights, multiply by published factors, and name the factor source. Use a manufacturer's declaration (EPD, or TM65 for the A1 to A3 lines only) where one exists.\n- Count everything the job installs: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- It is exactly 0 for a service that leaves no part behind.\n\n**Rule for VAT.** Look up which rate applies to material and which to labour for this kind of work on a dwelling older than two years. If both rates apply, give the effective rate: the VAT contained in your typical price divided by that price without VAT, and state the labour share you used.\n\n### Heat generators, unit: kW\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor and indoor unit, connected to the existing heating system; no storage, no new radiators\n2. `GAS_HEATER`: a condensing gas boiler (HR-ketel) with flue and thermostat connection\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed\n6. `DISTRICT_HEATING`: the heat exchanger set (afleverset) and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels or an electric boiler\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as far as it is sold or announced\n\n### Solar, battery and storage, unit: kW of peak power, kWh, litre or m2, named at the item\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting and connection\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with inverter or connection to an existing one\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a hot-water store of 500 litres for heating and hot water together\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 500 litres in the heating circuit\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: a hot-water cylinder of 250 litres with a heat exchanger\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump and control; without the store\n\n### Heat distribution, meters and control, unit: m2 of floor area, or one unit, named at the item\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating in all rooms, laid into or onto the existing floors, with manifold; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: radiators in all rooms with valves and pipes, replacing the old ones\n17. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter\n18. `GAS_METER`: unit **one**: what the household pays once when the network operator changes its gas meter at its request; not a private sub-meter\n19. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price\n\n### Building envelope, unit: m2 of the element\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or crawl space\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n29. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n30. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n31. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n\n### Whole-house ventilation, unit: one system for the reference house\n\n32. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n33. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n34. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n35. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n36. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n\n### Assessments, a report each, unit: one job\n\n37. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n38. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n39. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n40. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n41. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n42. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n\n### Facade finishes, unit: m2 of external wall\n\n43. `FACADE_RENDER`: renewing the render: remove or repair the old one, new render, painted where needed; no insulation\n44. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or plastic boards on battens; no insulation\n45. `FACADE_FACING_MASONRY`: renewing the face of a brick wall: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n46. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n\n### Roof coverings, unit: m2 of roof covering\n\n47. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n48. `ROOF_COVERING_CLAY_TILES`: clay tiles\n49. `ROOF_COVERING_SLATE`: natural slate\n50. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n51. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n52. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n\n### Window shading, unit: m2 of window, all 10 windows in one job\n\n53. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall\n54. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box\n55. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall\n56. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n57. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n58. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n\n### Heating controls, appliances and charger, unit: one job, set or unit for the reference house\n\n59. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n60. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n61. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n62. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n63. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house with cable, protection and any extra group in the consumer unit; never the car\n\n### Cooling and small hydro power, unit: kW, of rated cooling capacity or of electrical power\n\n64. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, 3.5 kW of cooling\n65. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, 5 kW of cooling\n66. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n## Part 3: 55 envelope prices for the Netherlands\n\nOne field, `price_in_euro_per_m2`: EUR per m2 of insulated surface, or of window or door, as defined above, including the lining, membrane or protective layer the measure needs to be finished. Assume the thickness usual in a Dutch retrofit (the level the ISDE subsidy asks for) and **state it in the reasoning**. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed; m2 of window | high-efficiency double glazing (HR++) |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## Part 4: two items for Ireland\n\nThe same five fields and rules as part 2, but for a private household in **Ireland**, with Irish prices, Irish VAT and Irish pages first (SEAI, Revenue):\n\n- `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; unit **m2 of floor area of the house**\n- `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; unit **m2 of insulated strip**\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {\"...\": \"...\"}}, \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the effective rate contained and why\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"ireland\": {\"AIR_SEALING\": {\"...\": \"as in items\"}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/nl/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 300.0,
+        "best_estimate": 500.0,
+        "max": 820.0
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten",
+        "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+        "src_web_homedeal_rolluiken_elektrische_rolluiken_prijzen"
+      ],
+      "reasoning": "Ten windows of 2.2 m2. Werkspot: built-in shutters 300 to 600 EUR plus 150 to 250 for mounting each. That is for a prepared opening; building the box into an existing brick wall needs a new lintel seat, breaking and making good, about 250 more. The motor adds 100 to 200, a sensor from 180 for a group, remote control 100: 1,100 EUR a window.",
+      "second_estimate": {
+        "value": {
+          "min": 300,
+          "best_estimate": 500,
+          "max": 850
+        },
+        "sources_read": [
+          "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+          "src_web_homedeal_rolluiken_rolluiken_prijzen",
+          "src_web_bobex_nl_be_rolluiken",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "Slimster and Homedeal: aluminium shutter of 2.7 m2 400 to 550 EUR by hand, 450 to 650 electric, fitted. A built-in box costs more: fitting 150 to 250 instead of 100 to 200, and in an existing wall the lintel zone must be opened and made good, taken as 230 per window. Window of 2.2 m2. Electric shutter 540, building work 230, wiring 160 (RVO WB222: 114 direct per window), share of sensors and control 170: 1,100 / 2.2 m2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.014,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten"
+      ],
+      "reasoning": "Werkspot gives 50 to 100 EUR a year for upkeep of shutters, taken for the whole house; motors fail.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.015,
+          "max": 0.03
+        },
+        "sources_read": [],
+        "reasoning": "Straps of repairs and motors: Bobex 80 to 200 EUR per repair; about 160 EUR a year for ten windows at 11,000.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14.0,
+        "best_estimate": 21.0,
+        "max": 28.0
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "Werkspot 15 to 25 years for aluminium, German table 20 to 30; motors less.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 28
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: shutters 20 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 45.0,
+        "best_estimate": 68.0,
+        "max": 105.0
+      },
+      "sources_read": [
+        "src_web_selve_media_3e_61_a7_1758699066_epd_roller_20shutter_pdf"
+      ],
+      "reasoning": "The German trade's declaration gives 60.8 kg per m2 of shutter with drive; box, reveal and cable about 7.",
+      "second_estimate": {
+        "value": {
+          "min": 42.3,
+          "best_estimate": 65.1,
+          "max": 104
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 5.5 kg aluminium x 9.11, 1.5 kg rigid plastics, PU/PIR foam x 3.35, 1 kg small electrical parts x 5.65, 1.5 kg steel products x 2.86 = 65.1 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 325.0,
+        "best_estimate": 535.0,
+        "max": 880.0
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten",
+        "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+        "src_web_homedeal_rolluiken_elektrische_rolluiken_prijzen"
+      ],
+      "reasoning": "Ten windows of 2.2 m2. Werkspot: built-in shutters 300 to 600 EUR plus 150 to 250 for mounting each. That is for a prepared opening; building the box into an existing brick wall needs a new lintel seat, breaking and making good, about 250 more. The motor adds 100 to 200, a sensor from 180 for a group, remote control 100. An insulated box about 75 EUR more a window, an own figure.",
+      "second_estimate": {
+        "value": {
+          "min": 330,
+          "best_estimate": 540,
+          "max": 900
+        },
+        "sources_read": [
+          "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+          "src_web_homedeal_rolluiken_rolluiken_prijzen",
+          "src_web_bobex_nl_be_rolluiken",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "Slimster and Homedeal: aluminium shutter of 2.7 m2 400 to 550 EUR by hand, 450 to 650 electric, fitted. A built-in box costs more: fitting 150 to 250 instead of 100 to 200, and in an existing wall the lintel zone must be opened and made good, taken as 230 per window. Window of 2.2 m2. As the automated shutter, plus 40 per m2 of window for the insulated box (about 90 per window). No page states the surcharge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.013,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten"
+      ],
+      "reasoning": "As without insulation.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.014,
+          "max": 0.028
+        },
+        "sources_read": [],
+        "reasoning": "As the uninsulated one.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 14.0,
+        "best_estimate": 21.0,
+        "max": 28.0
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "As without insulation.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 28
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: shutters 20 years; the box lasts longer.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 47.0,
+        "best_estimate": 72.0,
+        "max": 112.0
+      },
+      "sources_read": [
+        "src_web_selve_media_3e_61_a7_1758699066_epd_roller_20shutter_pdf"
+      ],
+      "reasoning": "The German trade's declaration gives 60.8 kg per m2 of shutter with drive; box, reveal and cable 7, insulation 4.",
+      "second_estimate": {
+        "value": {
+          "min": 45.1,
+          "best_estimate": 69.4,
+          "max": 111
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 5.5 kg aluminium x 9.11, 1.5 kg rigid plastics, PU/PIR foam x 3.35, 1 kg polystyrene x 4.37, 1 kg small electrical parts x 5.65, 1.5 kg steel products x 2.86 = 69.4 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 220.0,
+        "best_estimate": 390.0,
+        "max": 650.0
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten",
+        "src_web_slimster_zonwering_kosten_rolluiken_prijzen"
+      ],
+      "reasoning": "Ten windows of 2.2 m2. Werkspot: built-in shutters 300 to 600 EUR plus 150 to 250 for mounting each. That is for a prepared opening; building the box into an existing brick wall needs a new lintel seat, breaking and making good, about 250 more. 860 EUR a window.",
+      "second_estimate": {
+        "value": {
+          "min": 190,
+          "best_estimate": 320,
+          "max": 560
+        },
+        "sources_read": [
+          "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+          "src_web_homedeal_rolluiken_rolluiken_prijzen",
+          "src_web_bobex_nl_be_rolluiken",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "Slimster and Homedeal: aluminium shutter of 2.7 m2 400 to 550 EUR by hand, 450 to 650 electric, fitted. A built-in box costs more: fitting 150 to 250 instead of 100 to 200, and in an existing wall the lintel zone must be opened and made good, taken as 230 per window. Window of 2.2 m2. Shutter by hand 460, building work 230, lead-through and finish 15: 705 / 2.2 m2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.003,
+        "best_estimate": 0.008,
+        "max": 0.02
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Straps and slats; no motor.",
+      "second_estimate": {
+        "value": {
+          "min": 0.003,
+          "best_estimate": 0.009,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Straps, slats and winders: about 65 EUR a year for ten windows at 7,000.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 16.0,
+        "best_estimate": 24.0,
+        "max": 30.0
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "Werkspot 15 to 25 years for aluminium, German table 20 to 30.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 22,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: shutters 20 years; without motor a little longer.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 38.0,
+        "best_estimate": 59.0,
+        "max": 92.0
+      },
+      "sources_read": [
+        "src_web_selve_media_3e_61_a7_1758699066_epd_roller_20shutter_pdf"
+      ],
+      "reasoning": "The German trade's declaration gives 60.8 kg per m2 of shutter with drive; about 7 less without a drive, 5 more for the box.",
+      "second_estimate": {
+        "value": {
+          "min": 38.1,
+          "best_estimate": 58.6,
+          "max": 93.7
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 5.5 kg aluminium x 9.11, 1.5 kg rigid plastics, PU/PIR foam x 3.35, 1.2 kg steel products x 2.86 = 58.6 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 245.0,
+        "best_estimate": 425.0,
+        "max": 710.0
+      },
+      "sources_read": [
+        "src_web_werkspot_rolluiken_prijzen_kosten",
+        "src_web_slimster_zonwering_kosten_rolluiken_prijzen"
+      ],
+      "reasoning": "Ten windows of 2.2 m2. Werkspot: built-in shutters 300 to 600 EUR plus 150 to 250 for mounting each. That is for a prepared opening; building the box into an existing brick wall needs a new lintel seat, breaking and making good, about 250 more. 860 EUR a window and about 75 more for an insulated box, an own figure.",
+      "second_estimate": {
+        "value": {
+          "min": 220,
+          "best_estimate": 360,
+          "max": 610
+        },
+        "sources_read": [
+          "src_web_slimster_zonwering_kosten_rolluiken_prijzen",
+          "src_web_homedeal_rolluiken_rolluiken_prijzen",
+          "src_web_bobex_nl_be_rolluiken",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "Slimster and Homedeal: aluminium shutter of 2.7 m2 400 to 550 EUR by hand, 450 to 650 electric, fitted. A built-in box costs more: fitting 150 to 250 instead of 100 to 200, and in an existing wall the lintel zone must be opened and made good, taken as 230 per window. Window of 2.2 m2. As the shutter by hand, plus 40 per m2 of window for the insulated box. No page states the surcharge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.003,
+        "best_estimate": 0.008,
+        "max": 0.02
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Straps and slats; no motor.",
+      "second_estimate": {
+        "value": {
+          "min": 0.003,
+          "best_estimate": 0.008,
+          "max": 0.018
+        },
+        "sources_read": [],
+        "reasoning": "As the uninsulated one.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 16.0,
+        "best_estimate": 24.0,
+        "max": 30.0
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "As without insulation.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 22,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: shutters 20 years; the box lasts longer.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 40.0,
+        "best_estimate": 63.0,
+        "max": 98.0
+      },
+      "sources_read": [
+        "src_web_selve_media_3e_61_a7_1758699066_epd_roller_20shutter_pdf"
+      ],
+      "reasoning": "The German trade's declaration gives 60.8 kg per m2 of shutter with drive; about 7 less without a drive, 5 more for the box, insulation 4.",
+      "second_estimate": {
+        "value": {
+          "min": 40.9,
+          "best_estimate": 62.9,
+          "max": 101
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 5.5 kg aluminium x 9.11, 1.5 kg rigid plastics, PU/PIR foam x 3.35, 1 kg polystyrene x 4.37, 1.2 kg steel products x 2.86 = 62.9 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 40.0,
+        "best_estimate": 88.0,
+        "max": 190.0
+      },
+      "sources_read": [
+        "src_web_slimster_raamdecoratie_kosten",
+        "src_web_slimster_raamdecoratie_kosten_rolgordijnen"
+      ],
+      "reasoning": "Slimster: roller blinds 50 to 125 EUR, pleated 50 to 250 and venetian blinds 75 to 200 each at a common size, mounting 40 to 100 each. For 2.2 m2 about 135 plus 60.",
+      "second_estimate": {
+        "value": {
+          "min": 40,
+          "best_estimate": 90,
+          "max": 190
+        },
+        "sources_read": [
+          "src_web_slimster_raamdecoratie_kosten_rolgordijnen",
+          "src_web_slimster_raamdecoratie_kosten_plissegordijnen"
+        ],
+        "reasoning": "Slimster, window of 1.5 m2: roller blind 50 to 125, pleated blind 50 to 250, fitting 40 to 100 each, with VAT. For 2.2 m2: blind 135 plus fitting 60 = 195 / 2.2 m2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.005,
+        "max": 0.015
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. A cord or bracket.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0,
+          "best_estimate": 0.005,
+          "max": 0.015
+        },
+        "sources_read": [],
+        "reasoning": "A cord or a spring now and then.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 8.0,
+        "best_estimate": 13.0,
+        "max": 20.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a life for exactly this item. Fabric and cords.",
+      "second_estimate": {
+        "value": {
+          "min": 8,
+          "best_estimate": 12,
+          "max": 18
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: made-to-measure blinds 15 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 3.0,
+        "best_estimate": 6.0,
+        "max": 12.0
+      },
+      "sources_read": [
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "1.6 kg per m2 of fabric, aluminium tube and rail. Factors: Ökobaudat 2024 and Defra 2025 values as listed by GreenCalculus. ",
+      "second_estimate": {
+        "value": {
+          "min": 4.19,
+          "best_estimate": 8.39,
+          "max": 15.1
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 0.6 kg rigid plastics, PU/PIR foam x 3.35, 0.7 kg aluminium x 9.11 = 8.39 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_MANUAL@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 75.0,
+        "best_estimate": 165.0,
+        "max": 340.0
+      },
+      "sources_read": [
+        "src_web_slimster_raamdecoratie_kosten",
+        "src_web_slimster_smart_home_kosten_slimme_raamdecoratie"
+      ],
+      "reasoning": "Slimster: smart roller blinds 80 to 400, pleated 80 to 520, venetian 100 to 500 EUR each without mounting; mounting 40 to 100, a bridge 30 to 270 for the house. For 2.2 m2 about 270 + 70 + 15.",
+      "second_estimate": {
+        "value": {
+          "min": 80,
+          "best_estimate": 170,
+          "max": 330
+        },
+        "sources_read": [
+          "src_web_slimster_smart_home_kosten_slimme_raamdecoratie",
+          "src_web_hornbach_p_motionblinds_retrofit_cmd_03_bluetooth_motor_voor"
+        ],
+        "reasoning": "Slimster: smart roller blinds 80 to 400, smart pleated blinds 80 to 520 each, fitting 40 to 100, hub 30 to 270. Hornbach: motor alone 124 EUR. Per window 290 + 65 fitting + 20 share of hub = 375 / 2.2 m2.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.003,
+        "best_estimate": 0.012,
+        "max": 0.03
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Batteries, a motor.",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.012,
+          "max": 0.03
+        },
+        "sources_read": [],
+        "reasoning": "Batteries and motor faults: about 45 EUR a year on 3,750.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 7.0,
+        "best_estimate": 11.0,
+        "max": 16.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a life for exactly this item. Battery motors and radio standards.",
+      "second_estimate": {
+        "value": {
+          "min": 7,
+          "best_estimate": 10,
+          "max": 15
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM 15 years for made-to-measure blinds; motors and batteries last less.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 6.0,
+        "best_estimate": 12.0,
+        "max": 22.0
+      },
+      "sources_read": [
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "As by hand plus a motor of 0.6 kg a window. Factors: Ökobaudat 2024 and Defra 2025 values as listed by GreenCalculus. ",
+      "second_estimate": {
+        "value": {
+          "min": 6.39,
+          "best_estimate": 11.6,
+          "max": 20.9
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 0.7 kg rigid plastics, PU/PIR foam x 3.35, 0.8 kg aluminium x 9.11, 0.35 kg small electrical parts x 5.65 = 11.6 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SHADING_INSIDE_AUTOMATIC@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    }
+  ]
+}

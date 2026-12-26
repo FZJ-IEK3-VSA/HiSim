@@ -1711,7 +1711,9 @@ class StagedParameters:
                 ParameterKeys.ESCALATION_ENERGY: {carrier.value: rate for carrier, (rate, _origin) in rates},
             },
             ParameterKeys.ENERGY_PRICES: {
-                carrier.value: {key: cls._band_of(value) for key, value, _origin in price.fields()}
+                carrier.value: {
+                    key: value.per_slot().to_band() for key, value, _origin in price.fields()
+                }
                 for carrier, price in prices
             },
             ParameterKeys.INVESTMENT_OVERRIDES: [dict(quote) for quote in investment_overrides],
@@ -1739,8 +1741,3 @@ class StagedParameters:
         if price_basis_year is None or plan_start_year is None or plan_start_year == price_basis_year:
             return None
         return {ParameterKeys.PRICE_LEVEL_FROM: price_basis_year, ParameterKeys.PRICE_LEVEL_TO: plan_start_year}
-
-    @staticmethod
-    def _band_of(value: UncertainValue) -> Dict[str, float]:
-        """One amount as the document writes a band, and as :meth:`ParameterReader.band` reads it."""
-        return {"min": value.minimum, "best": value.best_estimate, "max": value.maximum}

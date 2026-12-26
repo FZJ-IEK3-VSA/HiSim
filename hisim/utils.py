@@ -1,21 +1,17 @@
 """ Contains various utility functions and utility classes. """
 
+import copy
 import gc
 import inspect
 import json
 import os
-from functools import lru_cache
-from functools import reduce as freduce
-from functools import wraps
+from functools import lru_cache, reduce as freduce, wraps
 from timeit import default_timer as timer
-from typing import Any, Dict, List, Optional, Tuple
-import copy
+from typing import Any, Dict, List
 
 import psutil
 
 from hisim import log
-from hisim.caching import CacheClient, CacheEntry
-from hisim.simulationparameters import CacheLocations, SimulationParameters
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago"
 __copyright__ = "Copyright 2021-2022, FZJ-IEK-3 "
@@ -38,17 +34,10 @@ def get_input_directory() -> str:
 # Retrieves hisim directory absolute path
 hisim_abs_path = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))  # type: ignore
 hisim_inputs = os.path.join(hisim_abs_path, "inputs")
-hisim_results = os.path.join(hisim_abs_path, "results")
-hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "report")  # noqa
 
 HISIMPATH: Dict[str, Any] = {
     "inputs": hisim_inputs,
-    "cache_dir": os.path.join(hisim_abs_path, "inputs", "cache"),
-    "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
-    "utsp_results": hisim_results,
-    "utsp_example_results": os.path.join(hisim_inputs, "LPGResults_for_tests", "Results"),
-    "utsp_example_reports": os.path.join(hisim_inputs, "LPGResults_for_tests", "Reports"),
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
     "housing_reference_temperatures": os.path.join(
         hisim_inputs,
@@ -61,11 +50,6 @@ HISIMPATH: Dict[str, Any] = {
         "housing",
         "data_processed",
         "heater_efficiencies.csv",
-    ),
-    "fuel_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_fuels.csv"),
-    "component_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_devices.csv"),
-    "occupancy_scaling_factors_per_country": os.path.join(
-        hisim_inputs, "loadprofiles", "WHY_reference_data", "scaling_factors_demand.csv"
     ),
     "occupancy": {
         "CHR01 Couple both at Work": {
@@ -114,34 +98,6 @@ HISIMPATH: Dict[str, Any] = {
                 "SumProfiles.HH1.Warm Water.csv",
             ),
         },
-        "AVG": {
-            "number_of_residents": [
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.High.HH1.json",
-                ),
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.Low.HH1.json",
-                ),
-            ],
-            "electricity_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "AVG.csv",
-            ),
-            "water_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "WarmWater.csv",
-            ),
-        },
     },
     "photovoltaic": {
         "sandia_modules_new": os.path.join(hisim_inputs, "photovoltaic", "data_processed", "sandia_modules_new.csv"),
@@ -159,7 +115,6 @@ HISIMPATH: Dict[str, Any] = {
         "data_raw",
         "VDI 4655",
     ),
-    "report": os.path.join(hisim_abs_path, "results", "report.pdf"),
     "advanced_battery": {
         "parameter": os.path.join(hisim_abs_path, "inputs", "advanced_battery", "parameter", "PerModPAR.xlsx"),
         "reference_case": os.path.join(
@@ -214,7 +169,7 @@ def _load_smart_appliances_file() -> Dict[str, Any]:
     return data
 
 
-def load_smart_appliance(name: str) -> Any:  # noqa
+def load_smart_appliance(name: str) -> Any:
     """Load a single smart appliance entry by name.
 
     The smart-devices database is parsed once per process (see
@@ -238,113 +193,7 @@ def load_smart_appliance(name: str) -> Any:  # noqa
     return copy.deepcopy(_load_smart_appliances_file()[name])
 
 
-def get_cache_file(
-    component_key: str,
-    parameter_class: Any,
-    my_simulation_parameters: SimulationParameters,
-    cache_dir_path: Optional[str] = None,
-    extra_key_material: str = "",
-) -> Tuple[bool, str]:  # noqa
-    """Return ``(exists, path)`` for the cache entry of a configuration under the given simulation parameters.
-
-    The key material is built here with :func:`build_cache_key_string`; where the entry lives and whether an
-    existing one is valid is :func:`get_cache_entry`. The signature and return value are unchanged, so no
-    component had to change when the client was introduced.
-
-    ``exists`` is advisory: two processes may both miss the same key and both compute the entry, which
-    wastes work but is harmless. Never write to the returned path directly; use
-    :func:`hisim.caching.atomic_cache_write`, otherwise a concurrent reader can see a half-written file.
-
-    Args:
-        component_key: filename prefix, today the component's instance name.
-        parameter_class: a dataclass with ``to_json``; its ``component_id.building`` is cleared before hashing.
-        my_simulation_parameters: provides the default directory and the simulation part of the key.
-        cache_dir_path: optional directory override; see :func:`get_cache_entry`.
-        extra_key_material: appended to the key material, for what the configuration and the simulation
-            parameters do not show, such as the fingerprint of the code that computed the entry. The writer
-            appends the same string to the material it records.
-
-    Returns:
-        Tuple[bool, str]: ``(exists, absolute_path)``.
-
-    Raises:
-        ValueError: if ``my_simulation_parameters`` is None or the key material is implausibly short.
-    """
-    key_material = build_cache_key_string(parameter_class, my_simulation_parameters) + extra_key_material
-    entry = get_cache_entry(component_key, key_material, my_simulation_parameters, cache_dir_path)
-    return entry.exists, entry.path
-
-
-def get_cache_entry(
-    component_key: str,
-    key_material: str,
-    my_simulation_parameters: SimulationParameters,
-    cache_dir_path: Optional[str] = None,
-) -> CacheEntry:
-    """Return the cache entry named after ``key_material``: where it is or will be, and whether a valid one exists.
-
-    The entry's filename is ``<component_key>_<sha256 of key_material>.cache``; the lookup itself -- filename,
-    validation of an existing entry against its ``.meta`` file -- is :meth:`hisim.caching.CacheClient.lookup_across`.
-    This function decides which directories are read. For example, a run whose parameters list no cache
-    directories and with no ``HISIM_CACHE_DIRECTORIES`` set reads and writes its ``cache_dir_path``.
-
-    The locations are the ``cache_dir_path`` argument when it is given, else
-    ``my_simulation_parameters.cache_locations()`` -- the parameters' own list, else the list in
-    ``HISIM_CACHE_DIRECTORIES``, else the single ``cache_dir_path``, read in order and written to the first
-    writable directory (hisim-renovisor-translator-epc.22). The argument wins over the environment so that a
-    test pointing at its own directory keeps working on a machine where the variable is set.
-
-    Args:
-        component_key: filename prefix, today the component's instance name.
-        key_material: the string that identifies what produced the entry; its hash names the file, and
-            :meth:`hisim.caching.CacheEntry.writing` records it beside the entry.
-        my_simulation_parameters: provides the default cache locations.
-        cache_dir_path: optional directory override; see the order above.
-
-    Returns:
-        CacheEntry: the entry, with ``exists`` True only for a validated hit. Write it through
-            :meth:`hisim.caching.CacheEntry.writing`, never to its path directly.
-    """
-    client = CacheClient.from_environment()
-    # The explicit argument outranks the parameter list and the environment, which are then not
-    # consulted. A test pointing at its own directory keeps working on a machine where
-    # HISIM_CACHE_DIRECTORIES is set.
-    locations = CacheLocations([cache_dir_path]) if cache_dir_path is not None else my_simulation_parameters.cache_locations()
-    return client.lookup_across(component_key, key_material, locations)
-
-
-def build_cache_key_string(parameter_class: Any, my_simulation_parameters: SimulationParameters) -> str:
-    """Return the string a cache entry's filename is hashed from and its ``.meta`` file records.
-
-    The same string is used by the lookup (hashed into the filename), by the writer (stored beside the
-    entry) and by the validation (re-hashed and compared with the filename), so it is built in one place.
-
-    What is hashed is ``parameter_class.cache_key_view()`` when the class provides it (every
-    ``ConfigBase`` does): a copy with the fields that do not affect the result cleared and any paths made
-    portable. A parameter class without that method -- tests pass minimal stand-ins -- is hashed as it is.
-
-    Args:
-        parameter_class: the configuration; must provide ``to_json``.
-        my_simulation_parameters: contributes start, end, resolution, year, timesteps and country.
-
-    Returns:
-        str: the configuration JSON followed by the simulation parameters' unique key.
-
-    Raises:
-        ValueError: if ``my_simulation_parameters`` is None, or the result is too short to be a real
-            configuration.
-    """
-    if my_simulation_parameters is None:
-        raise ValueError("Simulation parameters was none.")
-    view_method = getattr(parameter_class, "cache_key_view", None)
-    hashed = view_method() if callable(view_method) else parameter_class
-    json_str = hashed.to_json() + my_simulation_parameters.get_unique_key()
-    if len(json_str) < 5:
-        raise ValueError("Empty json detected for caching. This is a bug.")
-    return str(json_str)
-
-
-def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # noqa
+def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:
     """Returns the paths for the SQL exported files from the Load Profile Generator.
 
     Args:
@@ -368,7 +217,7 @@ def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # 
     raise ValueError("Target export from Load Profile Generator does not exist")
 
 
-def measure_execution_time(my_function):  # noqa
+def measure_execution_time(my_function):
     """Utility function that works as decorator for measuring execution time.
 
     Args:
@@ -393,7 +242,7 @@ def measure_execution_time(my_function):  # noqa
     return function_wrapper_for_measuring_execution_time
 
 
-def measure_memory_leak(my_function):  # noqa
+def measure_memory_leak(my_function):
     """Decorator that measures RSS memory delta before/after a call.
 
     Logs the difference in MB via ``log.trace``. Intended for profiling
@@ -423,7 +272,7 @@ def measure_memory_leak(my_function):  # noqa
     return function_wrapper_for_measuring_memory_leak
 
 
-def measure_memory_leak_with_error(my_function):  # noqa
+def measure_memory_leak_with_error(my_function):
     """Decorator that measures RSS memory delta and raises if it exceeds 100 MB.
 
     Logs the difference in MB via ``log.information`` and raises
@@ -557,27 +406,3 @@ def set_attributes_of_dataclass_from_dict(dataclass_, dict_, nested=None):
                     f"""Attribute `{attribute}` from JSON cannot be found
                     in `{dataclass_.__class__.__name__}`."""
                 )
-
-
-def get_environment_variable(key: str, default: Optional[str] = None) -> str:
-    """Get environment variable. Raise error if variable not found.
-
-    Args:
-        key: environment variable name.
-        default: optional fallback.
-
-    Returns:
-        str: the value.
-
-    Raises:
-        ValueError: if the variable is unset (or set to an empty string) and
-            no truthy default is provided.
-    """
-    value = os.getenv(key, default)
-    if not value:
-        raise ValueError(
-            f"""Could not determine value of environment variable: {key}.
-                         Make sure to set it in an `.env` file inside the HiSim root folder
-                         or somewhere within your system environment."""
-        )
-    return value

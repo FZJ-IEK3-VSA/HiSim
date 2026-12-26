@@ -1,0 +1,1570 @@
+{
+  "batch": "2026-12-22_es_envelope_overlay",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Spain between Bilbao and Barcelona, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Spain. The houses stand in the Basque Country around Bilbao and in the provinces from there to Barcelona. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/es-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/es-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/es/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Which region a value is for\n\nOne price per item will be used for all houses from Bilbao to Barcelona, so give the price level of that region. If Bilbao and Barcelona differ, the best estimate stands for the Bilbao area and the band covers both.\n\n**Look in this order and stop when the evidence suffices:**\n\n1. **Basque Country**: the energy agency EVE, the statistics office Eustat, the construction cluster Eraikune, the Basque government's price base, price annexes of Basque public tenders on euskadi.eus, energy cooperatives and firms in Bizkaia, Gipuzkoa and Álava\n2. **Catalonia**: the energy institute ICAEN, the price bank BEDEC of ITeC, price annexes of Catalan tenders, firms in and around Barcelona\n3. **The regions between them**: Navarre, La Rioja, Aragon\n4. **Spain**: IDAE, CYPE's price generator, INE, CNMC, MITECO, OCU, consumer portals\n5. **Abroad**, first Portugal, France and Italy, only for things Spain has no price for\n\n**Every value says on which level it rests**: `level` holds one of `basque_country`, `catalonia`, `neighbouring_region`, `spain`, `abroad` per field. Take the level of the page that decides the value, not of the best page you looked at. For each part of the brief, `regional_search` says which Basque and Catalan sources you looked for and what you found, also when it was nothing. Do not correct a Spanish price to the region unless an opened page states the difference for this kind of work.\n\nThe Canary Islands, Ceuta and Melilla have other taxes and are out: do not use prices from there.\n\n### What we know about the sources\n\nPages tested on 22 December 2026. This saves time; it is not a list of sources you must use.\n\n- **EVE** (<https://www.eve.eus/es-es/ayudas>) opens. Its programmes state the highest costs it accepts per kW; such a limit is a check, not a price.\n- **Basque price base** (Base de Precios de la Edificación y Urbanización, Euskadiprecios): its old address no longer exists and the last edition found was of 2015. Look for a newer one once. A price of 2015 is only usable for ratios.\n- **BEDEC** (<https://metabase.itec.cat/bedec/ca/>) opens, but the prices come through a search form that `fetch.py` cannot fill in. Prices also appear in Catalan tender documents.\n- **CYPE's price generator** (<https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones.html> and its other chapters) opens and shows the price and its parts. Use the part for renovation (rehabilitación), not new buildings.\n- **AVEBIOM** publishes a quarterly price index for pellets and wood chips with taxes and transport.\n- **The tax agency** (<https://sede.agenciatributaria.gob.es>), **INE**, **CNMC**, **MITECO** and **BOE** open.\n\n### Turning a database price into a household's price\n\nCYPE says of its prices: \"Estos precios no incluyen: Costes indirectos, Gastos generales de la empresa constructora, Beneficio industrial del contratista, Impuestos y gastos financieros\". Convert every database price the same way: direct cost × 1.03 (indirect costs) × 1.19 (13 % overheads and 6 % profit, as in article 131 of Real Decreto 1098/2001), then VAT. If a price already contains one of these, leave it out and say so.\n\nA database prices a site of medium size and difficulty. One household with one house often pays more. So compare at least one real offer, bill or price statistic wherever one exists. `best_estimate` is your judgement on both together; say how far they are apart.\n\nMove a price of an earlier year to 2026 with a published index of INE, Eustat or Idescat for this kind of work or product. Show the factor.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/es/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Each price rests on at least two opened pages, where they exist**; the air conditioners on three. One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n3. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n4. **A search result is not a source**, and neither is the summary a search tool writes. List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n5. **If a site refuses automated access, move on** to another source.\n6. **Exchange rates are looked up**: open a page that states the rate and its date.\n7. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, or moving a price of an earlier year to 2026 with a published index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate (IVA), as a fraction |\n| `vat_reduced_rate_renovation` | reduced rate that applies to renovation work on dwellings, as a fraction |\n| `vat_electricity` | VAT rate on household electricity in December 2026, as a fraction |\n| `vat_natural_gas` | the same for natural gas |\n| `vat_pellets_and_wood_chips` | the same for pellets and wood chips |\n| `vat_heating_oil` | the same for heating oil |\n| `vat_solar_panels` | VAT rate on solar panels bought with their installation for a dwelling, as a fraction |\n| `electricity_tax_rate` | electricity tax (Impuesto Especial sobre la Electricidad) in December 2026, as a fraction |\n| `gas_tax_in_euro_per_kwh` | tax on natural gas (Impuesto sobre Hidrocarburos) for heating a dwelling, without VAT, per kWh of gross calorific value |\n| `price_of_contracted_power_in_euro_per_kw_and_year` | what one more kW of contracted power costs a household a year, with taxes |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n\n**The tax cuts of 2026.** Real Decreto-ley 7/2026 cut the VAT on electricity, gas, pellets and fuels and the electricity tax from 22 March 2026 for a limited time; later decrees changed it. Look up when each cut ended and what applies in December 2026. **All prices below are the average of 2026 without these cuts**: take the net price averaged over 2026 as far as it is published, and put the normal taxes on it. Name the cuts and their end in the reasoning. If a cut has become permanent, use it and say so.\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, 2,500 to 5,000 kWh a year, average over all hours of the day; start from the regulated tariff PVPC (2.0TD) and compare the free market | generation for the peninsular grid per kWh, newest full calendar year of Red Eléctrica; without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | what the household gets per kWh of surplus solar power under simplified compensation (compensación simplificada) | exactly 0 |\n| `NATURAL_GAS` | natural gas from the network, per kWh of **gross** calorific value (PCS), 8,000 to 15,000 kWh a year; start from the regulated tariff TUR and compare the free market | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (gasóleo C) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel (gasóleo A) at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, for the blend sold at the pump |\n| `PELLETS` | wood pellets ENplus A1 delivered to a household, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a network, small user, per kWh of heat; look first at the networks in Barcelona, San Sebastián and Vitoria | emissions of Spanish networks per kWh of heat delivered, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nIf an official list has several scopes, take the one the table names and mention the others.\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, with VAT and every tax, without fixed amounts. The carbon price that ETS2 will add later is not in it. For fuels sold by litre or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh; say how the monthly limit of the compensation works and what is lost through it.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with taxes: supply, network, contracted power and meter rent. For electricity use a contracted power of 4.6 kW. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to end the contract and have the connection removed or sealed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, energy taxes and levies in the working price, as a fraction of it. Network charges are not a tax. Say what you did with the charges (cargos) in the electricity price.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household will pay the **ETS2** price on top of the working price. Emissions under the older system ETS1 (power plants, large heat plants) are not in it, because their price is already in the working price. It is exactly 0 for `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `PELLETS`, `WOOD_CHIPS` and `HYDROGEN`. For `DISTRICT_HEATING`, look for how the heat is made and how much of the fuel is outside ETS1, and give a band.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (Spain's energy and climate plan PNIEC, the Bank of Spain, the European Commission). 2026 was a year of crisis prices for gas and oil: say how you treat the start.\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts in Spain and what official projections and the price-stability rules say.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy, tax deduction or payment for energy-saving certificates (CAE)**, in euro. Spanish offers often show the price after such a deduction: add it back and say so.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the technical project, the works licence (licencia de obra), its tax (ICIO) and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state one of these separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators, roller shutters) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference house**: a detached or end-of-row house of about 1970 with 140 m2 of floor area on two storeys, walls of brick or hollow block with an empty cavity, 150 m2 of external wall without openings, a pitched roof of 85 m2 with clay tiles, an unheated basement or garage under the ground floor of 70 m2, 10 windows with 20 m2 in all, single or old double glazing and roller shutters in boxes, 2 outside doors, 3 wet rooms, 10 radiators, an old gas boiler or, for oil and wood boilers, an old oil boiler with its tank, a design heat load of 10 kW. **For heat generators, one kW is one kW of the design heat load**: divide the whole job by 10, even if the device on sale is larger.\n\n### The second size\n\nThe price of a boiler hardly grows with its power; the price of solar panels grows almost in step. The tool needs to know which. So for the items marked **(second size: ...)** also give `whole_job_at_second_size_in_euro`: the price of the **whole job** at that size, not per unit.\n\n- **How the tool uses the two prices.** It draws the curve price = a × size^b through the two best estimates and prices every size on it. The bands of the first size are scaled along. The curve is used in this range:\n\n| item | range in which the curve is used |\n|---|---|\n| heat generators | 5 to 30 kW of design heat load |\n| solar panels | 2 to 20 kW of peak power |\n| battery | 4 to 25 kWh |\n| buffer tank and combined store | 100 to 1,500 litres |\n| hot-water cylinder | 120 to 500 litres |\n| solar water heater | 3 to 15 m2 of collector |\n| air conditioner, split | 2 to 7 kW of cooling |\n| air conditioner, multi-split | 4 to 14 kW of cooling |\n| air conditioner, VRF | 10 to 30 kW of cooling |\n\n- Take both prices from the same source where one prices several sizes: a cost function, a cost study, a price list by power, or offers of one firm. Prices of two different sources differ for other reasons than size. Do not make the second price from the first times a factor.\n- The jobs at both sizes are the same job in a larger house. For a heat generator that includes what grows with the house, such as the pellet store, and leaves out what does not, such as the chimney sweep's inspection.\n- The range in the table is the one the price pair must hold for. If the pages show another course, for example a jump where a second device or another permit is needed, say so in the reasoning and at which size. If a page prices a size near an end of the range, name its price in the reasoning.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\nTwo pages of the tax agency decide it, <https://sede.agenciatributaria.gob.es/Sede/iva/iva-operaciones-inmobiliarias/que-tipo-se-aplica-obras-viviendas.html> and the same address with `/obras-construccion-rehabilitacion.html` at its end:\n\n- \"Como norma general, el tipo aplicable será el general (21%).\"\n- \"Sin embargo, tributarán al tipo reducido (10%) las ejecuciones de obra de renovación y reparación en edificaciones destinadas principalmente a viviendas\", if the client is a private person who uses the dwelling, a community of owners or a landlord who lets it as a main home; if the building was finished at least two years before; if the bill is paid through a bank; and if \"La persona que realice las obras no aporte materiales para su ejecución o, en el caso de que los aporte, su coste no exceda del 40 por ciento de la base imponible de la operación.\"\n- The rate is one for the whole job, never a mix: \"Una obra por un importe total de 10.000 €, si los materiales aportados ascienden a 5.000 €, tributa, sin embargo, al tipo general.\"\n- \"La entrega sin instalación de puertas, ventanas, armarios, muebles de cocina, etc, para la realización de obras en edificaciones tributarán en todo caso al tipo general del 21%\".\n\nSo for each item estimate the share of the materials, devices included, in the price without VAT. Up to 40 % the rate is 0.10, above it 0.21. **State the share.** Where firms' prices lie on both sides of 40 %, the best estimate is the more frequent case and the band goes from 0.10 to 0.21. What a household buys without installation carries the standard rate.\n\nThe second page has a wider rule for a whole rehabilitation project, in which insulation and heating can carry 10 % whatever their materials cost: more than half of the project must be work on structure, facades or roofs, and it must cost more than a quarter of the building's value without the land. Do not assume it for a single measure. Say in the reasoning of the insulation, facade and roof items if the job alone could meet it.\n\nLook up how the agency treats services such as assessments and tests, and whether solar panels, heat pumps and air conditioners have a rule of their own.\n\n### Service life\n\nLook at a published table first: one of ITeC, IDAE or the Spanish certification rules, else the German building ministry's (BBSR, \"Nutzungsdauern von Bauteilen\") or VDI 2067. Give the years until the part is typically renewed. For an assessment: the years its result stays valid.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary (the boiler and gas inspections of the RITE rules included), filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for a service that leaves no part behind, for a passive part protected from the weather, for what needs no upkeep anyone pays for, and for the meters, whose upkeep the standing charge pays for: `HOT_WATER_TANK_AND_PIPE_INSULATION`, `HYDRAULIC_BALANCING`, `ELECTRICITY_METER`, `GAS_METER`, `WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `DIY_AIR_LEAK_SEALING`, `HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`, `WOODEN_BEAM_END_SURVEY`, `FACADE_HYDROPHOBIC_COATING`, `ROOF_REFLECTIVE_PAINT`, `SHADING_INSIDE_PERMANENT`, `WINDOW_THERMAL_COVERS`, `RADIATOR_REFLECTOR_PANELS`, `LOW_ENERGY_LIGHTING`, `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example in BEDEC's environmental data, in the German database ÖKOBAUDAT or in the Swiss list KBOB, *Ökobilanzdaten im Baubereich*;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `CONSUMER_UNIT`: count what is built in (support, plaster, cables, the unit), not what is removed.\n- It is exactly 0 for a service that leaves no part behind: `HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`, `WOODEN_BEAM_END_SURVEY`.\n- Count everything the job installs, to the job boundary above. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **Solar panels**: the modules, one inverter, the mounting frame and the cables, per kW of peak power, without a battery. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 87 items, five or six fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `whole_job_at_second_size_in_euro` | EUR | only for the items marked (second size) |\n| `service_life_in_years` | a | see the rule |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\n### Heat generators, unit: kW of design heat load (`heat_generators`)\n\n1. `HEAT_PUMP`: unit **kW of design heat load**: an air-to-water heat pump (aerotermia), fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system; **no** hot-water cylinder, **no** buffer tank, **no** new radiators. Spanish offers usually contain a cylinder: take it out and say how much (second size: 20 kW)\n2. `GAS_HEATER`: a condensing gas boiler (caldera de condensación) with the change of the flue and the controls, replacing an old boiler (second size: 20 kW)\n3. `OIL_HEATER`: a condensing oil boiler (caldera de gasóleo) with flue; the tank stays (second size: 20 kW)\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a pellet store (second size: 20 kW)\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler (caldera de astillas) with feed, flue and a chip store (second size: 20 kW)\n6. `DISTRICT_HEATING`: the transfer station and the connection of the house to an existing district heating network (red de calor), as the household pays it (second size: 20 kW)\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels, storage heaters or an electric boiler; say which one your price is for (second size: 20 kW)\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so (second size: 20 kW)\n\n### Solar, battery and stores (`solar_and_stores`)\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting, connection, legalisation and registration for self-consumption with surplus; no battery (second size: 12 kW)\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed in the same contract as a solar system (second size: 16 kWh)\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a combined store of 500 litres for heating and hot water, insulated, with connections (second size: 1,000 litres)\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank (depósito de inercia) of 300 litres in the heating circuit, insulated, with connections (second size: 800 litres)\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder (interacumulador) of 250 litres with a heat exchanger, replacing an old one (second size: 400 litres)\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the store (second size: 10 m2)\n15. `HOT_WATER_TANK_AND_PIPE_INSULATION`: unit **one house**: a firm insulates an existing, poorly insulated hot-water system in one visit: a fitted jacket of at least 80 mm around the 250-litre cylinder, and tubular insulation, as thick as the pipe's diameter, on 15 m of hot-water pipe that can be reached, with its bends and valves. The best estimate is the price of a firm. If households usually do it themselves, say so and name the cost of the material in the reasoning; do not put it into the band\n\n### Heat distribution, meters and control (`heat_distribution_and_meters`)\n\n16. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating (suelo radiante) in all rooms, laid as a low system **on top of the existing floors** or milled into the screed, with manifolds and the pipes to them; the floor covering is not in the price\n17. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: new radiators of the usual size and kind (steel panel or aluminium) in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n18. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: unit **m2 of floor area of the house**: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too\n19. `HYDRAULIC_BALANCING`: unit **one house**: hydraulic balancing (equilibrado hidráulico) of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record\n20. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter. If it is free, the price is 0: say so\n21. `GAS_METER`: unit **one**: the same for its gas meter\n22. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Air conditioning, unit: kW of rated cooling capacity. **These four prices matter most in Spain** (`air_conditioning`)\n\n23. `AIR_CONDITIONER_SPLIT`: a reversible air conditioner that cools and heats: one outdoor and one indoor wall unit, 3.5 kW of cooling, inverter, energy class A++ or better (second size: 7 kW, one outdoor and one indoor unit)\n24. `AIR_CONDITIONER_MULTI_SPLIT`: one outdoor unit with 3 indoor wall units, 7 kW, installed (second size: 10 kW with 4 indoor units)\n25. `AIR_CONDITIONER_VRF`: a variable refrigerant flow system with 6 indoor units, 14 kW, for a large house, installed (second size: 28 kW)\n26. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit (climatizador evaporativo) without refrigerant, 5 kW of cooling, installed\n\nThe price holds the units, wall or roof bracket, up to 5 m of refrigerant pipe per indoor unit, condensate drain, the electrical supply with its own circuit and protection, commissioning and the installer's certificate. For each of the first three items use **at least three opened pages**, one of them with prices of an installer or shop in the Basque Country or Catalonia, and compare a price database with real offers. Say in the reasoning of `AIR_CONDITIONER_MULTI_SPLIT` what a ducted system (aire acondicionado por conductos) for the same house costs, because it is common in Spain. Say also whether a flat costs more or less than the house, and why.\n\n### Building envelope, unit: m2 of the element (`envelope_elements`)\n\n27. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n28. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n29. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n30. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n31. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n32. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n33. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement, garage or a crawl space (forjado sanitario) that can be entered\n34. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n35. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n36. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window. Spanish offers often contain a new roller shutter with its box: take it out and say how much\n37. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n38. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n39. `DIY_AIR_LEAK_SEALING`: unit **one house**: the household seals air leaks itself with draught strips, sealant, foam, a letterbox cover and a chimney balloon. Materials only; its time costs nothing\n\n### Whole-house ventilation and dehumidifiers, unit: one system for the reference house (`ventilation`)\n\n40. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n41. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n42. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n43. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n44. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n45. `PASSIVE_STACK_VENTILATION`: unit **one house**: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets\n46. `DEHUMIDIFIER_STAND_ALONE`: unit **one appliance**: a portable dehumidifier for a house, bought by the household\n47. `DEHUMIDIFIER_VENTILATING`: unit **one house**: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed\n\n### Assessments, a report each, unit: one job (`assessments`)\n\n48. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n49. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n50. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n51. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n52. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n53. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n54. `WOODEN_BEAM_END_SURVEY`: unit **one survey**: finding the wooden floor-joist ends in the external wall, documenting their condition and judging their risk of rot before internal insulation, with moisture measurements and a few opened spots, by a surveyor or building physicist, as a written report. The service life is the time until a new survey is needed\n\n### Facade finishes, unit: m2 of external wall (`facades`)\n\n55. `FACADE_RENDER`: renewing the render (revoco, mortero monocapa): remove or repair the old one, new render, painted where needed; no insulation\n56. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or metal boards on battens; no insulation\n57. `FACADE_FACING_MASONRY`: renewing the face of a wall of facing brick (ladrillo caravista) or stone: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n58. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n59. `FACADE_HYDROPHOBIC_COATING`: unit **m2 of external wall**: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning and access it needs\n\n### Roof coverings, unit: m2 of roof covering (`roof_coverings`)\n\n60. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n61. `ROOF_COVERING_CLAY_TILES`: clay tiles\n62. `ROOF_COVERING_SLATE`: natural slate\n63. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n64. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n65. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n66. `ROOF_REFLECTIVE_PAINT`: unit **m2 of roof covering**: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n### Window shading, unit: m2 of window, all 10 windows in one job (`window_shading`)\n\n67. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: external venetian blinds, screens or awnings on the face of the wall or window, motorised with sun or time control\n68. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: the same, worked by hand\n69. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter (persiana) whose box is built into the wall; the house has old shutters, so the price is for new shutter, guides, box lining and motor\n70. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box (cajón de persiana aislado)\n71. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall, replacing the old shutter\n72. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n73. `SHADING_INSIDE_PERMANENT`: unit **m2 of window**: a solar-control film fixed on the glass by a firm\n74. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n75. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n76. `WINDOW_THERMAL_COVERS`: unit **m2 of window**: thermal (insulated, lined) curtains or insulating blinds against heat loss, with their rails, bought and hung by the household\n\n### Controls, appliances, charger, electrics and chimney, unit: one job, set or unit for the reference house (`controls_appliances_building_works`)\n\n77. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n78. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n79. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n80. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n81. `LOW_ENERGY_LIGHTING`: unit **one house**: replacing all 30 lamps of the house with LED lamps, some of them spotlights; lamps only, fitted by the household\n82. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house or in its garage with cable, protection, the extra circuit and the paperwork the network operator asks for; never the car\n83. `CONSUMER_UNIT`: unit **one house**: replacing the consumer unit (cuadro eléctrico) and the wiring of the circuits behind it, renewed together as one job, with removal of the old wiring, making good and the electrician's certificate (boletín, CIE)\n84. `CHIMNEY_REMOVAL_COMPLETE`: unit **one chimney**: a disused chimney removed from the stack above the roof down through all storeys to the ground floor, with structural support, closing the roof and making good walls, floors and ceilings; structural engineer and permit in the price\n85. `CHIMNEY_REMOVAL_INTERNAL`: unit **one chimney**: only the chimney breast inside the house removed; the stack above stays and is supported. With making good; structural engineer and permit in the price\n\n### Small hydro and wind power, unit: kW of electrical power (`small_power`)\n\n86. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n87. `WINDTURBINE`: unit **kW of rated electrical power**: a small wind turbine of 5 kW for one house, on its own mast, with foundation, inverter, permit and grid connection\n\n## Part 4: 56 envelope prices\n\nThree fields: `price_in_euro_per_m2` is EUR per m2 of insulated surface, or of window or door, as defined in part 2, including the lining, membrane or protective layer the measure needs to be finished. `vat_rate` follows the VAT rule. `thickness_in_mm` is the thickness the price is for: assume what a renovation needs to meet the Spanish building code (CTE DB-HE) in winter climate zone D; it is `null` for windows and doors. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed, without a roller shutter; m2 of window | low-emissivity double glazing with argon |\n| `windows.triple_glazed` | the same | low-emissivity triple glazing |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"regional_search\": {\"country_data\": \"which Basque and Catalan sources you looked for, and what you found\", \"...\": \"one per part\"},\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\", \"level\": \"spain\"}, \"...\": \"all six\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\", \"level\": \"spain\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\", \"level\": \"abroad\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\", \"level\": \"basque_country\"}, \"...\": \"all five or six\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"vat_rate\": \"the share of the materials and why\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {}, \"vat_rate\": {}, \"thickness_in_mm\": {}}, \"reasoning\": {\"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nThe parts of `regional_search` are `country_data`, `heat_generators`, `solar_and_stores`, `heat_distribution_and_meters`, `air_conditioning`, `envelope_elements`, `ventilation`, `assessments`, `facades`, `roof_coverings`, `window_shading`, `controls_appliances_building_works`, `small_power`, `envelope_prices`. A fact of the whole EU, such as an ETS2 rule, has the level `abroad`.\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/es/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, that a VAT rate is one of the two, that a second size costs more than the first, the levels and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer pages behind the price than asked for, how many prices rest on each level, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 140.0,
+        "best_estimate": 190.0,
+        "max": 265.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_15",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_16",
+        "src_web_habitissimo_presupuestos_aislamiento_sate"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: ETICS with rock wool of 60 mm 108.32 and 137.77 EUR/m2 direct. 110 for 80 mm at a middle maker + scaffold 18, sills and reveals 6, preparing the wall 8 EUR/m2 direct = 142 x 1.348 = 191. Habitissimo: rock wool 90 to 120 EUR/m2 without VAT, scaffold and licence. Thickness: 80 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K for walls; a cavity wall of about 1.3 W/m2K needs R = 1.7 more, 60 to 70 mm at 0.036; 80 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 112,
+          "best_estimate": 158,
+          "max": 240
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_16",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_14",
+          "src_web_habitissimo_presupuestos_aislamiento_sate",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "CYPE: rock wool system with 60 mm 137.77 EUR/m2 direct (one maker's system at list price); EPS system 72.96, whose board is 9 EUR; a rock wool board of 100 mm costs about 20 to 25. Scaffolding 14 is in it. habitissimo gives 60 to 120 EUR/m2 without VAT, scaffolding and licence. Together about 111 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 157 EUR/m2. Thickness: 100 mm. To reach about 0.41 W/m2K for a renewed wall in winter zone D (building code, known to me, not opened) with 0.034 to 0.040 W/mK on a wall with empty cavity: 60 to 80 mm; 100 mm is customary there.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 108.0,
+        "best_estimate": 152.0,
+        "max": 225.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_14",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_37",
+        "src_web_reus_seu_documentpublic_download_27208",
+        "src_web_habitissimo_presupuestos_aislamiento_sate"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: ETICS with 60 mm EPS 72.96 and 77.71 EUR/m2 direct; public job in Reus (Catalonia, 2024) 57.22 for 120 mm EPS. 78 + scaffold 18, sills and reveals 6, preparing the wall 8 EUR/m2 direct = 110 x 1.348 = 148; project, licence and small-house extra bring 152 EUR/m2. Thickness: 80 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K for walls; a cavity wall of about 1.3 W/m2K needs R = 1.7 more, 60 to 70 mm at 0.036; 80 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 90,
+          "best_estimate": 130,
+          "max": 195
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_14",
+          "src_web_habitissimo_presupuestos_aislamiento_sate",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "CYPE: EPS system with 60 mm on an existing facade 72.96 EUR/m2 direct, +5 for 100 mm. XPS adds 5 to 10, PIR and phenolic boards 15 to 30. Scaffolding 14 is in it. habitissimo gives 60 to 120 EUR/m2 without VAT, scaffolding and licence. Together about 92 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 130 EUR/m2. Thickness: 100 mm. To reach about 0.41 W/m2K for a renewed wall in winter zone D (building code, known to me, not opened) with 0.034 to 0.040 W/mK on a wall with empty cavity: 60 to 80 mm; 100 mm is customary there.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 155.0,
+        "best_estimate": 225.0,
+        "max": 330.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_12",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_14",
+        "src_web_habitissimo_presupuestos_aislamiento_sate"
+      ],
+      "reasoning": "CYPE: expanded cork of 25 mm for ETICS 30.28 EUR/m2 direct with glue and anchors, so about 72 for 80 mm; base coat, mesh and finish 42; scaffold 18, sills and reveals 6, preparing the wall 8 EUR/m2 direct: 146 x 1.2257 x 1.21 = 217 EUR/m2; few firms offer it: 225. Thickness: 80 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K for walls; a cavity wall of about 1.3 W/m2K needs R = 1.7 more, 60 to 70 mm at 0.036; 80 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 125,
+          "best_estimate": 190,
+          "max": 290
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv",
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv_2",
+          "src_web_habitissimo_presupuestos_aislamiento_sate",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "CYPE: system with vegetable insulation boards of 60 mm 89.73 EUR/m2 direct, cork system of a maker 144.77; +10 to 20 for 100 mm. Scaffolding 14 is in it. habitissimo gives 60 to 120 EUR/m2 without VAT, scaffolding and licence. Together about 122 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 21 % VAT = 190 EUR/m2. Thickness: 100 mm. To reach about 0.41 W/m2K for a renewed wall in winter zone D (building code, known to me, not opened) with 0.034 to 0.040 W/mK on a wall with empty cavity: 60 to 80 mm; 100 mm is customary there. Wood fibre and cork have 0.038 to 0.045 W/mK.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[hemp_lime_blocks]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 180.0,
+        "best_estimate": 265.0,
+        "max": 390.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_3",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_14"
+      ],
+      "reasoning": "No Spanish price for hemp-lime blocks on a facade was found. Blocks of 150 mm about 50 EUR/m2, laying with lime mortar and ties 38, support at the base 12, lime render in two coats 36 (CYPE single-layer mortar 35.86), scaffold and reveals 24 = 160 direct + small-lot surcharge 15 = 175 x 1.483 = 260 EUR/m2. Thickness: 150 mm. Block thickness on sale 120 to 300 mm at about 0.07 W/mK; 150 mm gives R = 2.1 and meets 0.41 W/m2K.",
+      "second_estimate": {
+        "value": {
+          "min": 160,
+          "best_estimate": 235,
+          "max": 360
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_4",
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "No Spanish price page opened. Built up from CYPE parts: scaffolding 14, footing or steel angle 15, hemp-lime blocks of 150 mm 50 (my estimate), mortar and ties 6, laying one m2 0.9 hours of a mason and half of a helper 32, lime render in two coats 32.24 as in CYPE. The comparison is the bio-based composite system. Together about 150 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 21 % VAT = 234 EUR/m2. Thickness: 150 mm. 0.41 W/m2K in zone D with 0.07 W/mK needs about 120 to 150 mm; blocks are sold from 90 to 300 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[straw_bale]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 150.0,
+        "best_estimate": 245.0,
+        "max": 390.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_13",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_3"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: straw bales 16.17 EUR/m3 direct for the bales in a timber floor, so the straw costs little. Timber frame and base 55, setting bales 22, lime render in three coats on mesh 62, deeper reveals and roof edge 25, scaffold 18 = 182 x 1.348 = 245 EUR/m2. Rarely done on existing houses; no offer was found. Thickness: 370 mm. The bale sets it: 37 x 47 cm.",
+      "second_estimate": {
+        "value": {
+          "min": 155,
+          "best_estimate": 240,
+          "max": 390
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_4",
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fv",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "No Spanish price page opened. Built up: scaffolding 14, timber frame before the wall 45, bales with laying 28, roof edge and sills set forward 20, reed or mesh and lime render in three coats 53 (CYPE's smooth render 32.24 for one system). Straw is cheap, the frame, the render and the longer eaves are not. Hardly ever done on existing houses. Together about 160 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 227 EUR/m2. Thickness: 360 mm. The bale sets it: 300 to 450 mm; more than the code asks for.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_insulation[lime_cork_clay_based_insulating_plaster]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 100.0,
+        "best_estimate": 152.0,
+        "max": 235.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_8",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_3"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: insulating lime mortar with cork 46.67 EUR/m2 direct in a usual layer; for 60 mm about 72, finish 13, scaffold and reveals 24, preparing 4 = 113 x 1.348 = 152 EUR/m2. Thickness: 60 mm. At 0.05 to 0.07 W/mK 60 mm do not reach 0.41 W/m2K; thicker layers are not usual.",
+      "second_estimate": {
+        "value": {
+          "min": 75,
+          "best_estimate": 128,
+          "max": 205
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fac_5",
+          "src_web_generadordeprecios_rehabilitacion_fachadas_y_particiones_fac_6",
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_9",
+          "src_web_habitissimo_presupuestos_proyectar_corcho",
+          "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_andami"
+        ],
+        "reasoning": "CYPE: systems with insulating lime mortar on facades 104.12 and 92.90 EUR/m2 direct, less 15 for a simpler mesh and thickness; sprayed cork (a few mm) 31.45. habitissimo: cork sprayed on a facade 32 EUR/m2. Scaffolding 14 added. Together about 95 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 134 EUR/m2. Thickness: 50 mm. More than 60 to 80 mm cannot be applied; with 0.05 to 0.07 W/mK the code's value for a whole renovation is not reached with the wall alone.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 48.0,
+        "best_estimate": 73.0,
+        "max": 112.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+        "src_web_euskadi_contenidos_informacion_rehabilitacion_galtzaraborda",
+        "src_web_habitissimo_presupuestos_trasdosados"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: lining with mineral wool 41.97 to 43.58 EUR/m2 direct; Basque public job (Gipuzkoa 2024) 35.72 with double board and 50 mm wool. 42 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 54 x 1.348 = 73. Habitissimo 40 to 70. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 42,
+          "best_estimate": 62,
+          "max": 95
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "CYPE: free-standing lining with mineral wool, Isover 41.97, Rockwool 43.58 EUR/m2 direct (thin wool); +3 for 80 mm. Vapour barrier 2, filling, painting and moving of sockets and radiators 5 to 6 are added. habitissimo: lining with insulation 40 to 70 EUR/m2. Together about 46 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 62 EUR/m2. Thickness: 80 mm. About 0.41 W/m2K for a wall in winter zone D (building code, known to me, not opened) with 0.035 W/mK: 60 to 80 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 47.0,
+        "best_estimate": 75.0,
+        "max": 122.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad",
+        "src_web_habitissimo_presupuestos_trasdosados"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: board with 30 mm EPS glued on 38.61 EUR/m2 direct; for 60 mm EPS 44, with PIR 54. 44 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 56 x 1.348 = 75. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 70,
+          "max": 115
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_14",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "CYPE: XPS of 40 mm glued behind a directly fixed board 13.53 EUR/m2 direct for the insulation only; the lining without insulation about 28. With 70 mm 20 to 28 for XPS or PIR. Vapour barrier 2, filling, painting and moving of sockets and radiators 5 to 6 are added. habitissimo: lining with insulation 40 to 70 EUR/m2. Together about 51 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 69 EUR/m2. Thickness: 70 mm. About 0.41 W/m2K for a wall in winter zone D (building code, known to me, not opened) with 0.035 W/mK: 60 to 80 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 45.0,
+        "best_estimate": 70.0,
+        "max": 112.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_15"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: free-standing lining without insulation 26.35 EUR/m2 direct; foam in a cavity of 40 mm 8.84. Sprayed foam of 60 mm 13 + lining 26 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 51 x 1.348 = 69. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 42,
+          "best_estimate": 64,
+          "max": 105
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_habitissimo_presupuestos_aislar_garaje",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "CYPE: polyurethane sprayed on a roof slab, 30 mm with levelling mortar 18.60 EUR/m2 direct; 60 to 70 mm of closed-cell foam on a wall about 14 to 16, a free-standing plasterboard lining 28. habitissimo prices a garage ceiling with foam at 6 EUR/m2. Vapour barrier 2, filling, painting and moving of sockets and radiators 5 to 6 are added. habitissimo: lining with insulation 40 to 70 EUR/m2. Together about 47 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 63 EUR/m2. Thickness: 70 mm. About 0.41 W/m2K for a wall in winter zone D (building code, known to me, not opened) with 0.035 W/mK: 60 to 80 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 65.0,
+        "best_estimate": 98.0,
+        "max": 155.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2"
+      ],
+      "reasoning": "CYPE: panel of wood fibre 40 mm with vapour layer on a roof 41.21 EUR/m2 direct; lining 26.35. Wood-fibre 60 mm 28 + lining 26 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 66 x 1.483 = 98. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 56,
+          "best_estimate": 87,
+          "max": 140
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "CYPE: rigid wood-fibre board of 40 mm 20.23 EUR/m2 direct with dowels; 80 mm about 31. Lining 28. Vapour barrier 2, filling, painting and moving of sockets and radiators 5 to 6 are added. habitissimo: lining with insulation 40 to 70 EUR/m2. Together about 59 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 88 EUR/m2. Thickness: 80 mm. About 0.41 W/m2K for a wall in winter zone D (building code, known to me, not opened) with 0.035 W/mK: 60 to 80 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 56.0,
+        "best_estimate": 85.0,
+        "max": 135.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_19",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: hemp mat of 40 mm between battens 11.95 EUR/m2 direct; 60 mm 17 + vapour layer 4 + lining 26.35 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 60 x 1.348 = 81; small quantities: 85. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 76,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "CYPE's wool lining 41.97 EUR/m2 direct with mats of hemp, sheep's wool, cotton or cellulose instead of mineral wool: 80 mm cost 14 to 20 instead of 5 to 8 (my estimate). Vapour barrier 2, filling, painting and moving of sockets and radiators 5 to 6 are added. habitissimo: lining with insulation 40 to 70 EUR/m2. Together about 52 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 77 EUR/m2. Thickness: 80 mm. About 0.41 W/m2K for a wall in winter zone D (building code, known to me, not opened) with 0.035 W/mK: 60 to 80 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_dry_lining_insulation[hemp_lime_blocks]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 100.0,
+        "best_estimate": 150.0,
+        "max": 235.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_8",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2"
+      ],
+      "reasoning": "No Spanish price was found. Blocks of 100 mm 36, laying with lime mortar 28, lime plaster in two coats 24 + sockets, radiators, reveals, skirting, painting 12 EUR/m2 direct = 100 x 1.483 = 148 EUR/m2. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.41 W/m2K; R = 1.7 needs about 60 mm at 0.035, 40 mm with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 80,
+          "best_estimate": 125,
+          "max": 195
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_10",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_habitissimo_presupuestos_poner_trasdosado"
+        ],
+        "reasoning": "No Spanish price page opened. Hemp-lime blocks of 120 mm 40 (my estimate), mortar and ties 5, laying 24, lime plaster 15 (CYPE: light lime and perlite plaster 18.34 EUR/m2 direct). Together about 84 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 125 EUR/m2. Thickness: 120 mm. 0.41 W/m2K with 0.07 W/mK would need 120 to 150 mm; the loss of room limits it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.internal_thermal_plaster_insulation[lime_cork_clay_based_insulating_plaster]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 55.0,
+        "best_estimate": 86.0,
+        "max": 140.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_8",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_3"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: insulating lime mortar with cork 46.67 EUR/m2 direct (reinforced); finish and paint 11, reveals and sockets 6 = 64 x 1.348 = 86. Thickness: 45 mm. Plaster at 0.05 to 0.07 W/mK is laid at most about 60 mm thick; it alone does not meet 0.41 W/m2K.",
+      "second_estimate": {
+        "value": {
+          "min": 38,
+          "best_estimate": 66,
+          "max": 115
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_10",
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_11",
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_12",
+          "src_web_habitissimo_presupuestos_proyectar_corcho"
+        ],
+        "reasoning": "CYPE: light mortar of lime and perlite in a thin coat 18.34, of gypsum and perlite 15.41, sprayed cork 30.73 EUR/m2 direct. 40 mm of insulating plaster take about 3 to 4 times the mortar of the thin coat (30), primer, mesh and finishing coat 14, painting 5. habitissimo: sprayed cork inside 24 to 28 EUR/m2 for a few mm. Together about 49 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 66 EUR/m2. Thickness: 40 mm. Limited by the application; the code's value for walls is not reached with it alone.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.cavity_wall_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 18.0,
+        "best_estimate": 28.0,
+        "max": 44.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_38",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_39",
+        "src_web_habitissimo_presupuestos_insuflar_aislante_termico"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: blowing mineral wool from outside into a 40 mm cavity 18.05 to 19.75 EUR/m2 direct; checking the cavity, closing the holes in the render's colour and access 2 = 21 x 1.348 = 28. Habitissimo: 15 to 25 EUR/m2, a facade of 40 m2 about 800 EUR. Thickness: 50 mm. The cavity sets the thickness, usually 40 to 80 mm; the code does not ask for more when only the cavity is filled.",
+      "second_estimate": {
+        "value": {
+          "min": 17,
+          "best_estimate": 26,
+          "max": 42
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_38",
+          "src_web_habitissimo_presupuestos_insuflar_aislante_termico",
+          "src_web_habitissimo_presupuestos_aislar_con_lana_de_roca"
+        ],
+        "reasoning": "CYPE: glass wool flakes blown into the cavity 18.05 EUR/m2 direct, holes closed. habitissimo: 15 to 25 EUR/m2 in general, 800 EUR for 40 m2 of facade, rock wool sometimes more than 40. From inside or outside, without scaffolding on two storeys. Together about 18.05 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 27 EUR/m2. Thickness: 60 mm. The width of the empty cavity, usually 40 to 100 mm in Spanish double-leaf walls.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.cavity_wall_insulation[eps_beads]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 17.0,
+        "best_estimate": 27.0,
+        "max": 42.0
+      },
+      "sources_read": [
+        "src_web_habitissimo_presupuestos_insuflar_aislante_termico",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_20"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). Habitissimo: beads in a double wall of 20 m2 about 500 EUR = 25 EUR/m2, a terraced house about 1,500 EUR. CYPE's price for mineral wool from outside, 17.45 EUR/m2 direct, x 1.348 = 24. 27 with closing the holes. Thickness: 50 mm. The cavity sets the thickness, usually 40 to 80 mm; the code does not ask for more when only the cavity is filled.",
+      "second_estimate": {
+        "value": {
+          "min": 17,
+          "best_estimate": 26,
+          "max": 42
+        },
+        "sources_read": [
+          "src_web_habitissimo_presupuestos_insuflar_aislante_termico",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_38"
+        ],
+        "reasoning": "habitissimo: beads blown into a double wall 500 EUR for 20 m2 (a small job, 25 EUR/m2), 1,300 EUR for a roof of 50 m2, all blown insulation 15 to 25 EUR/m2; per house 2,300 EUR for beads and 1,900 for mineral wool. CYPE prices the same work with glass wool at 18.05 EUR/m2 direct. Beads run better and need fewer holes, the graphite beads cost slightly more. Thickness: 60 mm. The width of the empty cavity, usually 40 to 100 mm in Spanish double-leaf walls.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.cavity_wall_insulation[hemp_lime_blown_in_insulation,cellulose_blown_in_insulation,straw_blown_in_insulation,textile_insulation,wood_fiber_blow_in]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 17.0,
+        "best_estimate": 28.0,
+        "max": 45.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_21",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_22",
+        "src_web_habitissimo_presupuestos_aislar_con_celulosa"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: cellulose in an 80 mm cavity 21.44, granulated cork in 48 mm 18.57 EUR/m2 direct from inside. Habitissimo: cellulose injected 15 to 35 EUR/m2, on average 24. 28 EUR/m2. Thickness: 60 mm. The cavity sets the thickness, usually 40 to 80 mm; the code does not ask for more when only the cavity is filled.",
+      "second_estimate": {
+        "value": {
+          "min": 16,
+          "best_estimate": 27,
+          "max": 45
+        },
+        "sources_read": [
+          "src_web_habitissimo_presupuestos_aislar_con_celulosa",
+          "src_web_habitissimo_presupuestos_insuflar_aislante_termico",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_38"
+        ],
+        "reasoning": "habitissimo: cellulose injected into walls about 24 EUR/m2, 15 to 35 in general; per house 2,500 EUR against 1,900 for mineral wool. CYPE's work with glass wool 18.05 EUR/m2 direct. In damp cavities cellulose is not used. Thickness: 60 mm. The width of the empty cavity, usually 40 to 100 mm in Spanish double-leaf walls.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_ceiling_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 24.0,
+        "best_estimate": 38.0,
+        "max": 66.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_5",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_7"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: mineral wool 40 mm under a slab 14.08 EUR/m2 direct, rock-wool mortar 24.89. For 60 mm boards with a finished face 23 + cutting around pipes and lamps, edges 5 EUR/m2 direct = 28 x 1.348 = 38. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K towards unheated rooms; a slab of 1.6 W/m2K needs R = 0.9, 40 mm; 60 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 26,
+          "best_estimate": 45,
+          "max": 85
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_5",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_7",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_23",
+          "src_web_habitissimo_presupuestos_aislar_garaje"
+        ],
+        "reasoning": "CYPE: mineral wool under a floor slab 14.08 EUR/m2 direct (thin and not covered), sprayed rock wool mortar 24.89, dense wool with plaster coat 55.77. 80 mm of faced boards with dowels. habitissimo: garage ceiling 6 to 25 EUR/m2. Together about 30 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 44 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_ceiling_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 21.0,
+        "best_estimate": 35.0,
+        "max": 60.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_5"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: EPS 30 mm under a slab 12.88 EUR/m2 direct; 60 mm 18, thin coat or painted face 3 + cutting around pipes and lamps, edges 5 EUR/m2 direct = 26 x 1.348 = 35. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K towards unheated rooms; a slab of 1.6 W/m2K needs R = 0.9, 40 mm; 60 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 22,
+          "best_estimate": 39,
+          "max": 70
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
+          "src_web_habitissimo_presupuestos_aislar_garaje"
+        ],
+        "reasoning": "CYPE: EPS boards under a floor slab 12.88 EUR/m2 direct in a small thickness; 80 mm +4, a fire-safe coat or boards where the garage asks for it +9. habitissimo: garage ceiling 6 to 25 EUR/m2. Together about 26 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 39 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_ceiling_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 40.0,
+        "best_estimate": 62.0,
+        "max": 98.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_23",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_23"
+      ],
+      "reasoning": "CYPE: cork boards 25 mm under a slab 17.06 EUR/m2 direct; rock wool with a plasterboard ceiling 55.77. Wood-wool or wood-fibre composite board 60 mm fixed 37 + cutting around pipes and lamps, edges 5 EUR/m2 direct = 42 x 1.483 = 62. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K towards unheated rooms; a slab of 1.6 W/m2K needs R = 0.9, 40 mm; 60 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 34,
+          "best_estimate": 58,
+          "max": 95
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_5",
+          "src_web_habitissimo_presupuestos_aislar_garaje"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm fixed with dowels 20.23 EUR/m2 direct on a wall; 80 mm about 31, work overhead and edges +8. Wood-wool composite boards for garage ceilings cost about the same. Together about 39 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 58 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_ceiling_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 85.0,
+        "best_estimate": 125.0,
+        "max": 185.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_24",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25"
+      ],
+      "reasoning": "CYPE: cellular glass of 70 mm for a foundation slab 92.96 and against walls 119.75 EUR/m2 direct, with high compressive strength. A lighter 60 mm board fixed overhead 78 + cutting around pipes and lamps, edges 5 EUR/m2 direct + mesh = 85 x 1.483 = 126. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K towards unheated rooms; a slab of 1.6 W/m2K needs R = 0.9, 40 mm; 60 mm is usual.",
+      "second_estimate": {
+        "value": {
+          "min": 75,
+          "best_estimate": 115,
+          "max": 175
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
+          "src_web_habitissimo_presupuestos_aislar_garaje"
+        ],
+        "reasoning": "CYPE: cellular glass boards of 70 mm glued with bitumen adhesive on walls in the ground 119.75 EUR/m2 direct, of which 106 are material at list price. Under a ceiling with less adhesive and a usual discount about 78 with a thin coat. Together about 78 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 116 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_internal_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 53.0,
+        "best_estimate": 82.0,
+        "max": 130.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+        "src_web_habitissimo_presupuestos_trasdosados"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: lining with mineral wool 41.97; moisture-resistant boards +4, sealed or drained wall 5, sockets, corners, painting 10 = 61 x 1.348 = 82. Habitissimo: lining for hard conditions 50 to 90. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 69,
+          "max": 110
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: free-standing lining with rock wool 43.58 EUR/m2 direct, moisture-proof boards. Repair of damp spots and a sealing slurry on a part of the wall 6 are in it. habitissimo: waterproofing 20 to 30 EUR/m2, lining with insulation 40 to 70. Together about 51 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 69 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_internal_insulation[xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 52.0,
+        "best_estimate": 82.0,
+        "max": 130.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_26",
+        "src_web_habitissimo_presupuestos_trasdosados"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: glued board with EPS 38.61 (30 mm); XPS 50 mm with board 46; sealing the wall 5, corners, painting 10 = 61 x 1.348 = 82. On the floor: XPS 40 mm 17.62 plus dry boards. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 48,
+          "best_estimate": 74,
+          "max": 122
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_14",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: XPS of 40 mm 13.53 EUR/m2 direct for the insulation, about 19 for 80 mm; lining with moisture-proof boards 30. On the floor XPS with a new dry floor costs about the same. Repair of damp spots and a sealing slurry on a part of the wall 6 are in it. habitissimo: waterproofing 20 to 30 EUR/m2, lining with insulation 40 to 70. Together about 55 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 74 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_internal_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 48.0,
+        "best_estimate": 76.0,
+        "max": 122.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: lining 26.35, sprayed polyurethane of 30 mm 18.60 EUR/m2 direct (on a roof); 50 mm closed-cell 20 + lining 26 + corners, painting 10 = 56 x 1.348 = 76. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 70,
+          "max": 115
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: sprayed polyurethane of 30 mm with mortar on a slab 18.60 EUR/m2 direct; 70 mm on a wall about 16, lining 30. Repair of damp spots and a sealing slurry on a part of the wall 6 are in it. habitissimo: waterproofing 20 to 30 EUR/m2, lining with insulation 40 to 70. Together about 52 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 70 EUR/m2. Thickness: 70 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_internal_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,hemp_semi_flexible_mats,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 68.0,
+        "best_estimate": 102.0,
+        "max": 160.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_27",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2"
+      ],
+      "reasoning": "CYPE: cork board 25 mm 17.37 EUR/m2 direct; 50 mm cork or wood fibre 30 + lining 26.35 + sealing and painting 13 = 69 x 1.483 = 102. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 58,
+          "best_estimate": 92,
+          "max": 150
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_18",
+          "src_web_habitissimo_presupuestos_poner_trasdosado",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct, 80 mm about 31; lining or lime plaster 25. Only in dry basements; cork boards cost more. Repair of damp spots and a sealing slurry on a part of the wall 6 are in it. habitissimo: waterproofing 20 to 30 EUR/m2, lining with insulation 40 to 70. Together about 62 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 92 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_external_insulation[xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 108.0,
+        "best_estimate": 168.0,
+        "max": 265.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_8",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: XPS 40 mm against the ground 15.84 EUR/m2 direct; 60 mm 19. Digging the wall free 2 to 2.5 m deep with shoring and storing soil 45, cleaning and waterproofing 24, dimpled sheet 6, drain pipe 9, backfill and making good 22 = 125 x 1.348 = 168. No page prices the whole job. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm; 60 to 80 is usual when the wall is dug free.",
+      "second_estimate": {
+        "value": {
+          "min": 110,
+          "best_estimate": 175,
+          "max": 300
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_8",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: XPS on the outside of walls in the ground 15.84 EUR/m2 direct, +6 for 80 mm; cleaning and two layers of sealing 20. Digging out to 2 to 2.5 m beside the house with a small digger, shoring, transport and backfill 55 to 65, drain and protection sheet 10, repaving 12 (my estimates); habitissimo names about 100 EUR/m2 for waterproofing a basement on average. Together about 123 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 174 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.basement_external_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 200.0,
+        "best_estimate": 295.0,
+        "max": 420.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_8"
+      ],
+      "reasoning": "CYPE: cellular glass of 70 mm against a wall in the ground 119.75 EUR/m2 direct; digging, waterproofing, sheet, drain, backfill 106 less joint sealing contained 27 = 199 x 1.483 = 295. Thickness: 70 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 60 mm; 60 to 80 is usual when the wall is dug free.",
+      "second_estimate": {
+        "value": {
+          "min": 170,
+          "best_estimate": 258,
+          "max": 400
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_8",
+          "src_web_habitissimo_presupuestos_impermeabilizar_sotano"
+        ],
+        "reasoning": "CYPE: cellular glass of 70 mm glued in bitumen 119.75 EUR/m2 direct at list price, 95 with a usual discount; it seals at the same time. Digging out to 2 to 2.5 m beside the house with a small digger, shoring, transport and backfill 55 to 65, drain and protection sheet 10, repaving 12 (my estimates); habitissimo names about 100 EUR/m2 for waterproofing a basement on average. Together about 181 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 268 EUR/m2. Thickness: 80 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.solid_ground_floor_insulation[xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 48.0,
+        "best_estimate": 72.0,
+        "max": 112.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40",
+        "src_web_habitissimo_presupuestos_hacer_aislamiento_termico"
+      ],
+      "reasoning": "CYPE: XPS on an existing floor with dry boards above 46.09 EUR/m2 direct; 50 mm instead of 40: 47 + trimming doors, edges 5 EUR/m2 direct; less the final floor work not needed 3 = 49 x 1.483 = 72. Habitissimo: XPS of 60 mm on 100 m2 of floor 1,250 EUR for the insulation alone. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 50 mm; room height limits it.",
+      "second_estimate": {
+        "value": {
+          "min": 36,
+          "best_estimate": 60,
+          "max": 100
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_28",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_26",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "CYPE: XPS of 40 mm for floating floors 13.32 EUR/m2 direct, 60 mm about 17; the maker's system on an existing floor with covering 46.09. Levelling, edge strips, foil and a new reinforced screed of 40 to 50 mm 20, shortening of doors and raising of thresholds 4. The floor covering is not in it. habitissimo: insulating a floor 45 EUR/m2 on average, 10 to 85. Together about 42 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 62 EUR/m2. Thickness: 60 mm. About 0.65 W/m2K is the limit towards the ground in zone D (known to me, not opened): 40 to 60 mm; the room height sets the limit.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.solid_ground_floor_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 56.0,
+        "best_estimate": 86.0,
+        "max": 132.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_41",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17"
+      ],
+      "reasoning": "CYPE: rock wool board with dry floor on an existing floor 52.01 EUR/m2 direct (15 mm wool). Wood fibre 60 mm 23 more than thin wool less 20 = 53 + trimming doors, edges 5 EUR/m2 direct = 58 x 1.483 = 86. Thickness: 60 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 50 mm; room height limits it.",
+      "second_estimate": {
+        "value": {
+          "min": 46,
+          "best_estimate": 78,
+          "max": 130
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct, pressure-proof boards of 60 mm about 25; dry floor of gypsum-fibre or screed 24. Levelling, edge strips, foil and a new reinforced screed of 40 to 50 mm in this sum, shortening of doors and raising of thresholds 4. The floor covering is not in it. habitissimo: insulating a floor 45 EUR/m2 on average, 10 to 85. Together about 53 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 79 EUR/m2. Thickness: 60 mm. About 0.65 W/m2K is the limit towards the ground in zone D (known to me, not opened): 40 to 60 mm; the room height sets the limit.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.solid_ground_floor_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 120.0,
+        "best_estimate": 175.0,
+        "max": 255.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_24",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40"
+      ],
+      "reasoning": "CYPE: cellular glass of 70 mm under a slab 92.96 EUR/m2 direct; 50 mm 76, separating layer and thin screed 36 + trimming doors, edges 5 EUR/m2 direct = 117 x 1.483 = 174. Thickness: 50 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K against the ground: 40 to 50 mm; room height limits it.",
+      "second_estimate": {
+        "value": {
+          "min": 80,
+          "best_estimate": 130,
+          "max": 205
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_28",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "CYPE: cellular glass of 70 mm on walls 119.75 EUR/m2 direct at list price; laid dry or in bitumen on a floor 60 mm about 62. Levelling, edge strips, foil and a new reinforced screed of 40 to 50 mm 20, shortening of doors and raising of thresholds 4. The floor covering is not in it. habitissimo: insulating a floor 45 EUR/m2 on average, 10 to 85. Together about 88 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 131 EUR/m2. Thickness: 60 mm. About 0.65 W/m2K is the limit towards the ground in zone D (known to me, not opened): 40 to 60 mm; the room height sets the limit.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.solid_ground_floor_insulation[cement_based_insulating_screed_perlite,cement_based_insulating_screed_eps,cement_based_insulating_screed_vermiculite]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 32.0,
+        "best_estimate": 52.0,
+        "max": 85.0
+      },
+      "sources_read": [
+        "src_web_euskadi_contenidos_informacion_rehabilitacion_galtzaraborda",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_40"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). No page for exactly this layer was opened. Light screed with EPS or perlite 80 mm 20, levelling coat 11 (a Basque public job has 21.34 EUR/m2 for a mortar layer of a floor), edges, pumping small amounts 7 = 38 x 1.348 = 52. Thickness: 80 mm. At about 0.06 to 0.09 W/mK 80 mm give R = 1.1, enough for 0.65 W/m2K against the ground.",
+      "second_estimate": {
+        "value": {
+          "min": 28,
+          "best_estimate": 48,
+          "max": 82
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_29",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_28",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "No page of its own opened. Insulating screed with perlite, EPS or vermiculite of 80 mm 17 (0.08 m3 at 120 to 150 EUR and pumping; my estimate), covering layer of mortar 12, foil, strips, doors and thresholds 6. The comparison: CYPE's EPS element for floors 22.92 and XPS 13.32 EUR/m2 direct. habitissimo: ground floor 25 EUR/m2, floors 10 to 85. Together about 35 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 52 EUR/m2. Thickness: 80 mm. With 0.07 to 0.10 W/mK 80 mm do not reach the limit towards the ground alone; the ground itself helps.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.suspended_ground_floor_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 28.0,
+        "best_estimate": 48.0,
+        "max": 82.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_2",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_30"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: rock wool of 50 mm between timbers 23.96 EUR/m2 direct; 100 mm 29, net or battens below 3; lifting and relaying boards on part of the area 4 = 36 x 1.348 = 48. Timber ground floors are rare in the region; no offer was found. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K; the joists allow 80 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 24,
+          "best_estimate": 43,
+          "max": 75
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_31",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "CYPE: 80 mm of light wool laid 10.35 EUR/m2 direct, mineral wool under a wooden floor 14.77; 100 mm between joists 14. Lifting, numbering and relaying the boards with new nails 14, support net 3 to 4 are in it; from a crawl space it is cheaper. Timber ground floors are rare in Spain. habitissimo: ground floor 25 EUR/m2, floors 10 to 85. Together about 32 EUR/m2 direct x 1.03 x 1.19 + 10 % VAT = 43 EUR/m2. Thickness: 100 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual. The joists leave room for 100 mm and more.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.suspended_ground_floor_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 42.0,
+        "best_estimate": 68.0,
+        "max": 110.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_23",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_32"
+      ],
+      "reasoning": "CYPE: cork board 25 mm under a floor 17.06, cellulose 80 mm in a timber floor 21.92 EUR/m2 direct. Flexible wood fibre 100 mm 24, fitting 14, battens and windproof layer 8 = 46 x 1.483 = 68. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.65 W/m2K; the joists allow 80 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 38,
+          "best_estimate": 64,
+          "max": 105
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_31",
+          "src_web_habitissimo_presupuestos_aislamiento_suelo"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct; flexible or cut boards of 100 mm about 26. Lifting, numbering and relaying the boards with new nails 14, support net 3 to 4 are in it; from a crawl space it is cheaper. Timber ground floors are rare in Spain. habitissimo: ground floor 25 EUR/m2, floors 10 to 85. Together about 43 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 64 EUR/m2. Thickness: 100 mm. About 0.65 W/m2K is the limit towards unheated rooms and the ground in zone D (known to me, not opened): 50 mm would do; 80 mm is usual. The joists leave room for 100 mm and more.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 55.0,
+        "best_estimate": 94.0,
+        "max": 148.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_2",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: rock wool of 50 mm between timbers from inside 23.96 EUR/m2 direct, 120 mm about 32; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct, knee walls and corners 3 = 70 x 1.348 = 94. Habitissimo: insulating an attic ceiling 15 to 40 EUR/m2, without lining. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 56,
+          "best_estimate": 88,
+          "max": 135
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_3",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_17",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: 120 mm with membrane 37.16 EUR/m2 direct, plasterboard ceiling 40.42, on walls 41.97: insulation and membrane 28, lining 27, painting 5. Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 60 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 89 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 70.0,
+        "best_estimate": 114.0,
+        "max": 172.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). Boards of PIR or phenolic foam 100 mm cut between timbers 46 direct (CYPE: XPS 40 mm 17.62, EPS 30 mm 12.88); lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct, knee walls and corners 3 = about 85 x 1.348 = 114. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 64,
+          "best_estimate": 102,
+          "max": 165
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_14",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: XPS of 40 mm 13.53 EUR/m2 direct; 100 mm of PIR cut between and under rafters 36, joints taped, lining 27, painting 5. Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 69 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 102 EUR/m2. Thickness: 100 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm. PIR needs 80 to 100 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 52.0,
+        "best_estimate": 88.0,
+        "max": 135.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislamiento_tejado"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: polyurethane sprayed 30 mm 18.60 EUR/m2 direct on a roof; open-cell foam 120 mm from inside about 26; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct, knee walls and corners 3 = 65 x 1.348 = 88. Habitissimo: foam on a roof about 12 EUR/m2 for a thin layer. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 56,
+          "best_estimate": 90,
+          "max": 145
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "CYPE: sprayed polyurethane of 30 mm with mortar 18.60 EUR/m2 direct; 100 to 120 mm of foam between rafters 24, protection and masking 4, lining 27, painting 5. Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 61 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 90 EUR/m2. Thickness: 110 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 80.0,
+        "best_estimate": 126.0,
+        "max": 188.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "CYPE: wood fibre 40 mm with vapour layer 41.21 EUR/m2 direct (fixed above rafters); flexible or rigid wood fibre 120 mm between timbers 46; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct, knee walls and corners 3 = 85 x 1.483 = 126. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 72,
+          "best_estimate": 113,
+          "max": 175
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct; 120 mm in flexible or rigid boards 38, membrane 5, lining 27, painting 5. Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 76 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 113 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 66.0,
+        "best_estimate": 106.0,
+        "max": 160.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_19",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: hemp mat 40 mm 11.95 EUR/m2 direct; 120 mm 34 with fitting 6; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct, knee walls and corners 3 = 79 x 1.348 = 106. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 66,
+          "best_estimate": 103,
+          "max": 160
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_3",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE's mineral wool with membrane 37.16 EUR/m2 direct; mats of hemp, sheep's wool, cotton or cellulose of 120 mm cost about 24 to 30 instead of 15 (my estimate). Lining 27, painting 5. Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 70 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 104 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.room_in_roof_insulation[hemp_lime_blocks]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 110.0,
+        "best_estimate": 168.0,
+        "max": 255.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_8",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2"
+      ],
+      "reasoning": "No Spanish price was found and blocks suit only knee walls and gables; slopes get hemp-lime boards or mats. Blocks 42, laying 32, lime plaster 26, corners and paint 13 = 113 x 1.483 = 168. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm.",
+      "second_estimate": {
+        "value": {
+          "min": 100,
+          "best_estimate": 162,
+          "max": 255
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_10",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "No Spanish price page opened; blocks are practical only on knee walls and gables, on the slopes thin blocks or panels on battens. Blocks of 150 mm 50 (my estimate), battens and fixings 12, laying 32, lime plaster 15 (CYPE: lime and perlite plaster 18.34 EUR/m2 direct). Many edges, slopes and a knee wall make the work about a fifth slower than on a plain slope. habitissimo: attic conversion insulation 50 EUR/m2 on average, ceilings 15 to 40, mostly without lining and paint. Together about 109 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 162 EUR/m2. Thickness: 150 mm. 0.35 W/m2K with 0.07 W/mK would need 180 mm; the load on rafters and floor limits it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.warm_roof_insulation[eps_rigid_board,pir_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 118.0,
+        "best_estimate": 184.0,
+        "max": 280.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+        "src_web_habitissimo_presupuestos_aislamiento_tejado"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: roof insulated from outside with rock wool, old clay tiles taken off, new covering 140.06 EUR/m2 direct. With EPS or PIR instead (-4), old tiles relaid (-12), access and flashings 15 = 139 x 1.348 = 187. Habitissimo: lifting and relaying tiles with insulation from 52 EUR/m2 for simple cases. Thickness: 80 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 mm at 0.036, 80 with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 118,
+          "best_estimate": 178,
+          "max": 265
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_demoliciones_cubiertas_cap",
+          "src_web_generadordeprecios_rehabilitacion_cubiertas_inclinadas_repar",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_4",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado",
+          "src_web_habitissimo_presupuestos_rehabilitar_tejado"
+        ],
+        "reasoning": "Taking off, stacking and laying again the tiles with a share of new ones 58 (CYPE: taking off 17.83, repairing a covering 26.66 EUR/m2 direct), membrane and two layers of battens 17, edge scaffolding, gutters and flashings raised 27. habitissimo: insulation from outside 42 to more than 100 EUR/m2. 100 mm of EPS or PIR boards with long screws 22 (CYPE: insulation above timber roofs 31.02). Together about 124 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 176 EUR/m2. Thickness: 100 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm. PIR needs 80, EPS 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.warm_roof_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 145.0,
+        "best_estimate": 222.0,
+        "max": 335.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17"
+      ],
+      "reasoning": "CYPE: roof insulated from outside with rock wool, old clay tiles taken off, new covering 140.06 EUR/m2 direct. CYPE: wood fibre 40 mm with vapour layer above rafters 41.21; 100 mm about 58, that is 20 more than rock wool; old tiles relaid (-12), access and flashings 15... = 150 x 1.483 = 222. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 mm at 0.036, 80 with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 142,
+          "best_estimate": 212,
+          "max": 320
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_demoliciones_cubiertas_cap",
+          "src_web_generadordeprecios_rehabilitacion_cubiertas_inclinadas_repar",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado",
+          "src_web_habitissimo_presupuestos_rehabilitar_tejado"
+        ],
+        "reasoning": "Taking off, stacking and laying again the tiles with a share of new ones 58 (CYPE: taking off 17.83, repairing a covering 26.66 EUR/m2 direct), membrane and two layers of battens 17, edge scaffolding, gutters and flashings raised 27. habitissimo: insulation from outside 42 to more than 100 EUR/m2. 120 mm of wood-fibre boards with long screws 45, cork more (CYPE: 40 mm 20.23); the board replaces a part of the membrane. Together about 147 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 10 % VAT = 208 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.warm_roof_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 180.0,
+        "best_estimate": 268.0,
+        "max": 390.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_24"
+      ],
+      "reasoning": "CYPE: roof insulated from outside with rock wool, old clay tiles taken off, new covering 140.06 EUR/m2 direct. Cellular glass bonded on boards: CYPE 92.96 EUR/m2 direct for 70 mm of a stronger kind; 45 more than rock wool; old tiles relaid (-12), access 8 = 181 x 1.483 = 268. Hardly offered on houses. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 mm at 0.036, 80 with PIR.",
+      "second_estimate": {
+        "value": {
+          "min": 185,
+          "best_estimate": 285,
+          "max": 430
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_demoliciones_cubiertas_cap",
+          "src_web_generadordeprecios_rehabilitacion_cubiertas_inclinadas_repar",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_25",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_20",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "Taking off, stacking and laying again the tiles with a share of new ones 58 (CYPE: taking off 17.83, repairing a covering 26.66 EUR/m2 direct), membrane and two layers of battens 17, edge scaffolding, gutters and flashings raised 27. habitissimo: insulation from outside 42 to more than 100 EUR/m2. 120 mm of cellular glass laid in bitumen with metal plates for the battens 78 (CYPE: 70 mm 119.75 at list price). Made for flat roofs; rare on pitched ones. Together about 180 EUR/m2 direct x 1.03 x 1.19 x 1.05 for licence and local tax + 21 % VAT = 280 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rafter_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 55.0,
+        "best_estimate": 90.0,
+        "max": 148.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_2",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: rock wool of 50 mm between timbers from inside 23.96 EUR/m2 direct, 120 mm about 32; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct = 67 x 1.348 = 90. Habitissimo: insulating an attic ceiling 15 to 40 EUR/m2, without lining. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 120 mm with the share of timber.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 82,
+          "max": 125
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_3",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_2",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "CYPE: 120 mm of mineral wool with variable membrane 37.16 EUR/m2 direct at list price, 50 mm without 23.96, plasterboard ceiling 40.42: insulation and membrane 28, lining 24, painting 4. habitissimo: a roof insulated from inside about 30 EUR/m2, mostly without lining and paint. Together about 56 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 83 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rafter_insulation[pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 70.0,
+        "best_estimate": 110.0,
+        "max": 172.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_6",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). Boards of PIR or phenolic foam 100 mm cut between timbers 46 direct (CYPE: XPS 40 mm 17.62, EPS 30 mm 12.88); lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct = about 82 x 1.348 = 110. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 120 mm with the share of timber.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 95,
+          "max": 155
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_14",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "PIR or phenolic boards of 100 mm cut between the rafters with foam and tape 36, lining 24, painting 4; CYPE's ceiling 40.42 and XPS of 40 mm 13.53 EUR/m2 direct. habitissimo: a roof insulated from inside about 30 EUR/m2, mostly without lining and paint. Together about 64 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 95 EUR/m2. Thickness: 100 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm. PIR needs 80 to 100 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rafter_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 52.0,
+        "best_estimate": 84.0,
+        "max": 135.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislamiento_tejado"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: polyurethane sprayed 30 mm 18.60 EUR/m2 direct on a roof; open-cell foam 120 mm from inside about 26; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct = 62 x 1.348 = 84. Habitissimo: foam on a roof about 12 EUR/m2 for a thin layer. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 120 mm with the share of timber.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 83,
+          "max": 132
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_16",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "CYPE: sprayed polyurethane of 30 mm with mortar 18.60 EUR/m2 direct; 100 to 120 mm between rafters 24, masking 4, lining 24, painting 4. habitissimo: polyurethane foam on a roof 12 EUR/m2 for a thin layer. habitissimo: a roof insulated from inside about 30 EUR/m2, mostly without lining and paint. Together about 56 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 83 EUR/m2. Thickness: 110 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rafter_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 80.0,
+        "best_estimate": 122.0,
+        "max": 188.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "CYPE: wood fibre 40 mm with vapour layer 41.21 EUR/m2 direct (fixed above rafters); flexible or rigid wood fibre 120 mm between timbers 46; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct = 82 x 1.483 = 122. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 120 mm with the share of timber.",
+      "second_estimate": {
+        "value": {
+          "min": 66,
+          "best_estimate": 104,
+          "max": 162
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct; 120 mm 37, membrane 5, lining 24, painting 4. habitissimo: a roof insulated from inside about 30 EUR/m2, mostly without lining and paint. Together about 70 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 104 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rafter_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 66.0,
+        "best_estimate": 102.0,
+        "max": 160.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_19",
+        "src_web_generadordeprecios_rehabilitacion_revestimientos_y_trasdosad_2",
+        "src_web_habitissimo_presupuestos_aislar_buhardilla"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: hemp mat 40 mm 11.95 EUR/m2 direct; 120 mm 34 with fitting 6; lining on studs 26.35, membrane 4, joints and painting 6 EUR/m2 direct = 76 x 1.348 = 102. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 120 mm with the share of timber.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 95,
+          "max": 148
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_3",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_19",
+          "src_web_habitissimo_presupuestos_aislamiento_tejado"
+        ],
+        "reasoning": "CYPE's mineral wool with membrane 37.16 EUR/m2 direct; mats of hemp, sheep's wool, cotton or cellulose of 120 mm about 24 to 30 instead of 15 (my estimate); lining 24, painting 4. habitissimo: a roof insulated from inside about 30 EUR/m2, mostly without lining and paint. Together about 64 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 95 EUR/m2. Thickness: 120 mm. About 0.35 W/m2K for a roof in winter zone D (building code, known to me, not opened), usual rafter depth and 0.035 to 0.040 W/mK: 100 to 120 mm.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.rolled_out_attic_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 14.0,
+        "best_estimate": 26.0,
+        "max": 44.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: glass wool 80 mm laid over an unused attic 10.35, rock wool felt 15.18 EUR/m2 direct; two layers with 150 mm 19 = 26 EUR/m2. Thickness: 150 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs; two layers of 80 mm are usual.",
+      "second_estimate": {
+        "value": {
+          "min": 13,
+          "best_estimate": 25,
+          "max": 42
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
+          "src_web_habitissimo_presupuestos_aislar_con_lana_de_roca",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: rolls of 80 mm of glass wool 10.35, of rock wool 15.18 EUR/m2 direct. A second layer of 100 mm needs no new travel. habitissimo: an attic with rock wool 560 EUR for 80 m2 (7 EUR/m2, thin). Together about 17 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 25 EUR/m2. Thickness: 180 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.top_floor_ceiling_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 16.0,
+        "best_estimate": 28.0,
+        "max": 48.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_42",
+        "src_web_habitissimo_presupuestos_aislar_techo"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: laid mineral wool of 80 mm 10.35 to 15.25 EUR/m2 direct; 140 mm with vapour layer, hatch and edges 21 x 1.348 = 28. Habitissimo: 7 to 40 EUR/m2. Thickness: 140 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm; 140 where not walked on.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 29,
+          "max": 50
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_30",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: rolls of 80 mm 10.35 and 15.18 EUR/m2 direct, 50 mm under the roof 14.85; for 180 mm in boards or two layers with vapour barrier, edges and hatch. habitissimo: attic floor 30 to 35 EUR/m2. Together about 19.5 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 29 EUR/m2. Thickness: 180 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.top_floor_ceiling_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 27.0,
+        "best_estimate": 45.0,
+        "max": 74.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_26",
+        "src_web_habitissimo_presupuestos_aislar_techo"
+      ],
+      "reasoning": "CYPE: XPS 40 mm laid on a base 17.62 EUR/m2 direct; 100 mm of EPS or XPS 26, joints and edges 4 = 30 x 1.483 = 45. Without a walking surface. Thickness: 100 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm; 140 where not walked on.",
+      "second_estimate": {
+        "value": {
+          "min": 24,
+          "best_estimate": 42,
+          "max": 75
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_28",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: XPS of 40 mm 13.32 EUR/m2 direct on floors; 140 mm of EPS 15, of XPS or PIR 30 in material, laying 5, vapour barrier and edges 3. habitissimo: attic floor 30 to 35 EUR/m2. Together about 28 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 42 EUR/m2. Thickness: 140 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.top_floor_ceiling_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 38.0,
+        "best_estimate": 60.0,
+        "max": 95.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_17",
+        "src_web_habitissimo_presupuestos_aislar_techo"
+      ],
+      "reasoning": "CYPE: wood fibre 40 mm with vapour layer 41.21 EUR/m2 direct on a roof slope. Laid flat on the attic floor 120 mm 37, edges 3 = 40 x 1.483 = 60. Thickness: 120 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm; 140 where not walked on.",
+      "second_estimate": {
+        "value": {
+          "min": 38,
+          "best_estimate": 67,
+          "max": 110
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "CYPE: wood-fibre board of 40 mm 20.23 EUR/m2 direct, 11 of it for the board; 160 to 180 mm in two layers about 38 in material, laying 6. habitissimo: attic floor 30 to 35 EUR/m2. Together about 45 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 67 EUR/m2. Thickness: 180 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.top_floor_ceiling_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 30.0,
+        "best_estimate": 49.0,
+        "max": 80.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_19",
+        "src_web_habitissimo_presupuestos_aislar_techo"
+      ],
+      "reasoning": "CYPE: hemp mat 40 mm 11.95 EUR/m2 direct; 140 mm in two layers 30, vapour layer 3 = 33 x 1.483 = 49. Thickness: 140 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm; 140 where not walked on.",
+      "second_estimate": {
+        "value": {
+          "min": 28,
+          "best_estimate": 50,
+          "max": 85
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_22",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_18",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "Mats of hemp, sheep's wool, cotton or cellulose of 180 mm about 25 to 30 in material (my estimate), laying 5, vapour check 2; CYPE's mineral wool rolls of 80 mm 15.18, vegetable board of 40 mm 20.23 EUR/m2 direct. habitissimo: attic floor 30 to 35 EUR/m2. Together about 34 EUR/m2 direct x 1.03 x 1.19 + 21 % VAT = 50 EUR/m2. Thickness: 180 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.top_floor_ceiling_insulation[cellulose_blown_in_insulation,straw_blown_in_insulation,wood_fiber_blow_in]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 16.0,
+        "best_estimate": 27.0,
+        "max": 44.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_32",
+        "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil_33",
+        "src_web_habitissimo_presupuestos_aislar_techo"
+      ],
+      "reasoning": "Direct x 1.2257 x 1.10 = x 1.348 (x 1.483 with 21 %). CYPE: cellulose 80 mm blown into a timber floor 21.92 EUR/m2 direct, mineral wool 40 mm blown over an attic 17.10; open blowing of 160 mm needs no boards: 20 x 1.348 = 27. Habitissimo: 13 to 25 EUR/m2, 1,500 EUR for 80 m2 of ceiling with cellulose. Thickness: 160 mm. thickness for zone D, renovation limits of table 3.1.1.a-HE1: 0.35 W/m2K for roofs: 100 to 120 mm; 140 where not walked on.",
+      "second_estimate": {
+        "value": {
+          "min": 13,
+          "best_estimate": 23,
+          "max": 40
+        },
+        "sources_read": [
+          "src_web_habitissimo_presupuestos_aislar_con_celulosa",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_21",
+          "src_web_habitissimo_presupuestos_aislar_buhardilla"
+        ],
+        "reasoning": "habitissimo: cellulose 10 to 20 EUR/m2, 15 on average, 15 to 25 sprayed on. For 200 mm on 70 m2 with travel of the machine, edge boards and hatch 23 EUR/m2 with VAT. CYPE's rolls of 80 mm 10.35 EUR/m2 direct for comparison. Thickness: 200 mm. 0.35 W/m2K needs 100 to 120 mm in winter zone D (known to me, not opened); on an open attic floor 160 to 200 mm are usual because more costs little. Blown material settles by 10 to 15 %.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.windows[any]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 270.0,
+        "best_estimate": 415.0,
+        "max": 700.0
+      },
+      "sources_read": [
+        "src_web_ocu_fincas_y_casas_gestion_urbanismo_y_construccion_analisis",
+        "src_web_certicalia_blog_cuanto_cuesta_cambiar_las_ventanas",
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_24",
+        "src_web_codigotecnico_pdf_documentos_he_dbhe_pdf"
+      ],
+      "reasoning": "OCU (31 firms in Madrid, Barcelona, Zaragoza and Pamplona, June 2025): 11 PVC windows with 4/16/4 and shutter, old ones removed, 8,117 EUR. Without the shutter (about 150 EUR a window) 590 EUR each or 390 EUR/m2 for about 1.5 m2; to 2026 +4 %; low-emissivity glass with argon is in most offers, 10 EUR more. Certicalia: PVC from 250, aluminium 350, timber 500 EUR/m2.",
+      "second_estimate": {
+        "value": {
+          "min": 250,
+          "best_estimate": 385,
+          "max": 680
+        },
+        "sources_read": [
+          "src_web_habitissimo_presupuestos_ventanas_pvc",
+          "src_web_habitissimo_presupuestos_cambiar_ventanas",
+          "src_web_habitissimo_presupuestos_ventanas_aluminio",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_24",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_25",
+          "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v"
+        ],
+        "reasoning": "habitissimo, windows of 1.2 x 1.2 m installed: tilt-and-turn in PVC 370 EUR, 250 to 450 with removal of the old one, aluminium with thermal break 570: 175 to 400 EUR/m2. CYPE: PVC window of only 0.32 m2 352.84 EUR and aluminium of 0.56 m2 with shutter box 606.76 EUR direct; small windows cost far more per m2. With argon, low-emissivity glass, sealing, inner trim and disposal, ten windows of 2 m2: 385 EUR/m2. A new shutter with its box is not in it: a monoblock adds 75 to 120 EUR/m2 (CYPE 73.39 EUR/m2 direct), taken out where offers contain it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.ES.external_doors[any]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 400.0,
+        "best_estimate": 790.0,
+        "max": 1700.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v_2",
+        "src_web_habitissimo_presupuestos_cambiar_puertas_casa",
+        "src_web_codigotecnico_pdf_documentos_he_dbhe_pdf"
+      ],
+      "reasoning": "As the item EXTERIOR_DOOR: CYPE's PVC door 877.16 EUR direct = 1,301 EUR, with removal and making good 1,490 EUR for 1.89 m2. Habitissimo: aluminium 450 to 1,900, PVC 200 to 900 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 370,
+          "best_estimate": 680,
+          "max": 1350
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v_2",
+          "src_web_generadordeprecios_rehabilitacion_l_carpinteria_cerrajeria_v_3",
+          "src_web_habitissimo_presupuestos_poner_puerta_blindada"
+        ],
+        "reasoning": "CYPE: entrance door of PVC 1.89 m2 877.16 EUR, simple aluminium 483.28 EUR direct = 688 and 379 EUR/m2 with uplifts and 21 % VAT, removal to be added. habitissimo: security doors 500 to 2,300 EUR each, 850 on average, changing the entrance door 1,000 EUR.",
+        "agrees": true
+      }
+    }
+  ]
+}

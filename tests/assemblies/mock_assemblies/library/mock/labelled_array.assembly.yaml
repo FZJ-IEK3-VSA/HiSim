@@ -3,7 +3,7 @@
 # real assembly has a display template or an enum parameter; the mock house imports this array as two instances. The
 # real array, pv/array, has the peak power or the share of the roof as `exactly_one_of`, which the expansion tests read
 # there.
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: mock/labelled_array
 description: One mock PV array on the roof, named by its face.

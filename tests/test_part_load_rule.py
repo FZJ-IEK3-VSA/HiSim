@@ -63,7 +63,7 @@ class RuleIteration:
         for _ in range(passes):
             ratios = tuple(
                 cls.next_ratio(ratio, start_in_celsius=start_in_celsius, end_in_celsius=end_in_celsius, target_in_celsius=target)
-                for ratio, target in zip(ratios, targets_in_celsius)
+                for ratio, target in zip(ratios, targets_in_celsius, strict=True)
             )
             history.append(ratios)
             end_in_celsius = store(ratios)
@@ -201,7 +201,7 @@ def test_a_device_whose_target_another_device_overshoots_decays_towards_zero_wit
 
     history = RuleIteration.iterate(shared_store, start_in_celsius=58.0, targets_in_celsius=[60.0, 59.5], passes=40)
     heat_pump_ratios = [ratios[1] for ratios in history]
-    assert all(later <= earlier for earlier, later in zip(heat_pump_ratios[1:], heat_pump_ratios[2:]))
+    assert all(later <= earlier for earlier, later in zip(heat_pump_ratios[1:], heat_pump_ratios[2:], strict=False))
     assert heat_pump_ratios[-1] < 1e-4
     assert 60.0 <= shared_store(history[-1]) <= 60.0 + PartLoadRule.TARGET_BAND_IN_KELVIN
 

@@ -32,24 +32,19 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import Component, Coordinates, SingleTimeStepValues
+from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Self, Sizable, Size, Sum, sized_field
 from hisim.config.contributions import FactContribution
 from hisim.config.engine import resolve_all
 from hisim.config.laws import SizingError
 from hisim.config.sizing import AUTO, SizedFieldMetadata, SizedTogether
-from hisim.components.advanced_battery_bslib import BatteryConfig
-from hisim.energy_system import (
-    EnergySystemBindingError,
-    EnergySystemErrorId,
-    EnergySystemFile,
-    EnergySystemSizingError,
-    expand_groups,
-)
+from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, EnergySystemFile, EnergySystemSizingError, expand_groups
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.sizing_bridge import resolve_sizing, sizing_sources_bridge
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.sizing import ConsumerPhrasing, KernelFailure
 from hisim.simulationparameters import SimulationParameters
 
@@ -100,7 +95,7 @@ class Systems:
         Returns:
             The parsed, unexpanded file.
         """
-        text = f"schema_version: 3\nname: sizing under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 6\nname: sizing under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod
@@ -556,7 +551,6 @@ def test_an_enum_typed_field_written_in_a_file_holds_the_member_afterwards() -> 
     equality check and fails only where a component compares by identity — the one failure this
     codec exists to prevent, and the one an equality assertion would not catch.
     """
-    from hisim.components.heat_distribution_system import HeatDistributionSystemType
 
     system = Systems.configure(
         """  hds:

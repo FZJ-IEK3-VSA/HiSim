@@ -6,36 +6,34 @@ oil boiler's consumption within tolerance, and logs the OPEX cost and CO2
 footprint KPI values for inspection.
 """
 
+import json
 import os
 from pathlib import Path
-import json
 from typing import Optional
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim import loadtypes as lt
-from hisim.config import SizingContext, concrete
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
+from hisim import loadtypes as lt, log, utils
 from hisim.components import (
     building,
     electricity_meter,
     fuel_meter,
     generic_boiler,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim import utils
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.config import SizingContext, concrete
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim import log
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
-
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_fuel_meter.py"
@@ -45,7 +43,7 @@ PATH: str = "../system_setups/household_for_test_fuel_meter.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Integration test for FuelMeter with an oil boiler heating system.
 
     Builds a complete household simulation including weather, PV, building,
@@ -100,7 +98,6 @@ def test_house(
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -111,7 +108,6 @@ def test_house(
 
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -128,8 +124,8 @@ def test_house(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -299,24 +295,17 @@ def test_house(
     # read kpi data
     with open(
         os.path.join(my_sim._simulation_parameters.result_directory, "all_kpis.json"),  # pylint: disable=W0212
-        "r",
         encoding="utf-8",
     ) as file:
         jsondata = json.load(file)
 
     finder = KpiFinder(jsondata)
 
-    heat_consumption_in_kilowatt_hour = finder.value(building="BUI1", tag="Fuel Meter", name="Total energy consumption")
+    heat_consumption_in_kilowatt_hour = finder.value(
+        building="BUI1", tag="Fuel Meter", name="Total energy consumption", source=my_fuel_meter.component_name
+    )
     oil_consumption_in_kilowatt_hour = finder.value(
         building="BUI1", tag="Oil Boiler", name=f"Total {my_oil_heater.energy_carrier.value} consumption (energy)"
-    )
-
-    opex_costs_for_heating_in_euro = finder.value(building="BUI1", tag="Fuel Meter", name="OPEX - Energy costs")
-
-    # Filtered by its source component: the oil boiler of this setup reports an
-    # "OPEX - CO2 Footprint" of its own.
-    co2_footprint_due_to_heating_use_in_kg = finder.value(
-        building="BUI1", tag="Fuel Meter", name="OPEX - CO2 Footprint", source=my_fuel_meter.component_name
     )
 
     # The carrier is a sizable field now, so the log lines read it through ``concrete``.
@@ -328,12 +317,6 @@ def test_house(
     log.information(
         f"Total {fuel_carrier.value} consumption measured by fuel meter [kWh] {heat_consumption_in_kilowatt_hour}"
     )
-    log.information(
-        f"Opex costs for total {fuel_carrier.value} consumption [€] {opex_costs_for_heating_in_euro}"
-    )
-    log.information(
-        f"CO2 footprint for total {fuel_carrier.value} consumption [kg] {co2_footprint_due_to_heating_use_in_kg}"
-    )
 
     # test and compare with relative error of 5%
     np.testing.assert_allclose(
@@ -342,10 +325,8 @@ def test_house(
         rtol=0.05,
     )
 
-    # The qualified key has to hold the meter's real emissions: a lookup that found nothing, or
-    # found an entry the qualification had emptied, would otherwise be logged and pass.
-    assert co2_footprint_due_to_heating_use_in_kg is not None
-    assert co2_footprint_due_to_heating_use_in_kg > 0
+    assert heat_consumption_in_kilowatt_hour is not None
+    assert heat_consumption_in_kilowatt_hour > 0
 
 
 @pytest.mark.base

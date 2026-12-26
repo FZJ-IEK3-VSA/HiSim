@@ -506,7 +506,7 @@ class MixedNode:
             conductances.append(inflow.mass_flow_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K)
         total_conductance = math.fsum(conductances + [ua_w_per_k])
         if total_conductance > 0.0:
-            weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, inflows)] + [ua_w_per_k * t_amb_c]
+            weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, inflows, strict=True)] + [ua_w_per_k * t_amb_c]
             t_inf = math.fsum(weighted) / total_conductance
             a = total_conductance * dt_s / heat_capacity_j_per_k
         else:
@@ -515,6 +515,6 @@ class MixedNode:
         phi = MixedNode.relaxation_mean_factor(a)
         t_mean = t_inf + (t0_c - t_inf) * phi
         t_end = t0_c + (t_inf - t0_c) * (a * phi)
-        heat_in = tuple(g * (inflow.temperature_c - t_mean) * dt_s for g, inflow in zip(conductances, inflows))
+        heat_in = tuple(g * (inflow.temperature_c - t_mean) * dt_s for g, inflow in zip(conductances, inflows, strict=True))
         loss = ua_w_per_k * (t_mean - t_amb_c) * dt_s
         return NodeStep(t_end_c=t_end, t_mean_c=t_mean, heat_in_j_per_inflow=heat_in, loss_j=loss)

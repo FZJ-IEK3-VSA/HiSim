@@ -63,7 +63,7 @@ class PlausibilityCategories:
     """
 
     #: The categories that make up an energy carrier's bill, the numerator of the effective
-    #: price check. The kernel's set itself; `views.ViewCategories` binds the same object.
+    #: price check. The kernel's derived set itself; `views.ViewCategories` binds the same object.
     BILL_CATEGORIES = CategoryRules.BILL_CATEGORIES
 
 
@@ -82,7 +82,9 @@ class PlausibilityConfig:
     eac_per_m2_range: Tuple[float, float] = (5.0, 80.0)  # EUR per m2 of reference area per year
     lcoh_range: Tuple[float, float] = (0.05, 0.50)  # EUR per kWh of delivered heat
     maintenance_ratio_range: Tuple[float, float] = (0.02, 0.80)  # dimensionless NPV ratio
-    band_width_warn: float = 3.5  # max/min of the NPV band; a factor, not a percentage
+    #: (max - min) of the NPV band over the gross costs. A band around its best estimate with max/min = 3.5, the
+    #: factor the limit was first stated as, has the width 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates.
+    band_width_over_gross_costs_warn: float = 1.1
     #: Relative tolerance of the subjects-sum-to-total invariant, scaled by the total NPV.
     reconciliation_tolerance: float = 1e-6
 
@@ -114,7 +116,7 @@ class PlausibilityConfig:
             eac_per_m2_range=tuple(raw.get("equivalent_annual_cost_per_m2_range", (5.0, 80.0))),
             lcoh_range=tuple(raw.get("levelized_cost_of_heat_range", (0.05, 0.50))),
             maintenance_ratio_range=tuple(raw.get("maintenance_to_investment_npv_ratio_range", (0.02, 0.80))),
-            band_width_warn=raw.get("band_width_max_over_min_warn", 3.5),
+            band_width_over_gross_costs_warn=raw.get("band_width_over_gross_costs_warn", 1.1),
             reconciliation_tolerance=raw.get("reconciliation_tolerance", 1e-6),
         )
 
@@ -359,15 +361,65 @@ def _flexibility_value_findings(reference: LifecycleCostResult) -> List[Plausibi
     return findings
 
 
+def _gross_costs_npv(result: LifecycleCostResult) -> float:
+    """Return the best-estimate NPV of everything the perspective pays, before any credit is taken off.
+
+    Example: 40,000 EUR of purchases, 30,000 EUR of energy and maintenance and a residual value of -10,000 EUR give a
+    total of 60,000 EUR and gross costs of 70,000 EUR. Loan principal is left out, because it pays back money that the
+    purchase already counts.
+
+    Args:
+        result: The evaluated perspective.
+
+    Returns:
+        The sum of the categories with a positive best estimate in EUR; 0.0 when nothing is paid.
+    """
+    return sum(
+        band.best_estimate
+        for category, band in result.npv_by_category.items()
+        if band.best_estimate > 0 and category != CostCategory.LOAN_PRINCIPAL
+    )
+
+
+def _band_width_findings(reference: LifecycleCostResult, config: PlausibilityConfig) -> List[PlausibilityFinding]:
+    """Warn when the band of the total is very wide, which usually means a typo in a data file.
+
+    The band is judged by its width, maximum - minimum, over the gross costs of `_gross_costs_npv`. Those stay positive
+    and do not shrink with the credits (residual value, feed-in, anyway credit, support). The ratio maximum / minimum
+    would react to credits as much as to uncertain data: costs of 80,000 to 120,000 EUR have the ratio 1.5, with a sure
+    credit of 70,000 EUR it is 5, though nothing became less certain.
+
+    Args:
+        reference: The reference perspective's result.
+        config: Holds the limit.
+
+    Returns:
+        One finding; none when the perspective pays nothing. Context keys: `horizon_in_years`, and `gross_costs` in EUR.
+    """
+    band = reference.total_npv_in_euro
+    gross_costs = _gross_costs_npv(reference)
+    if gross_costs <= 0:
+        return []
+    return [
+        _range_finding(
+            CheckIds.CHECK_BAND_WIDTH,
+            f"uncertainty band width (max-min)/gross costs ({reference.perspective_id})",
+            (band.maximum - band.minimum) / gross_costs,
+            (0.0, config.band_width_over_gross_costs_warn),
+            "x",
+            context={"horizon_in_years": float(reference.parameters.observation_period_in_years), "gross_costs": gross_costs},
+        )
+    ]
+
+
 def _magnitude_findings(
     reference: LifecycleCostResult, config: PlausibilityConfig
 ) -> List[PlausibilityFinding]:
     """Run the advisory range checks on the reference (first) perspective; each yields at most a WARN.
 
     In panel order: each carrier's effective price, the equivalent annual cost per m², the system cost per unit of
-    heat, the maintenance-to-investment ratio (a huge ratio means an absolute fee stored as a rate), the band width (a
-    very wide band usually means a typo in a data file), and the flexibility value. A check is skipped when its inputs
-    are missing; the band-width check needs a strictly positive minimum.
+    heat, the maintenance-to-investment ratio (a huge ratio means an absolute fee stored as a rate), the band width
+    and the flexibility value. A check is skipped when its inputs are missing.
     """
     findings = _effective_price_findings(reference, config)
     area = reference.reference_areas.preferred()
@@ -405,18 +457,7 @@ def _magnitude_findings(
                 context={"maintenance_npv": maintenance, "investment_npv": investment},
             )
         )
-    band = reference.total_npv_in_euro
-    if band.minimum > 0:
-        findings.append(
-            _range_finding(
-                CheckIds.CHECK_BAND_WIDTH,
-                f"uncertainty band width max/min ({reference.perspective_id})",
-                band.maximum / band.minimum,
-                (1.0, config.band_width_warn),
-                "x",
-                context={"horizon_in_years": float(reference.parameters.observation_period_in_years)},
-            )
-        )
+    findings.extend(_band_width_findings(reference, config))
     findings.extend(_flexibility_value_findings(reference))
     return findings
 
@@ -454,9 +495,9 @@ def _extrapolation_findings(simulated_period_fraction: Optional[float]) -> List[
 def _heat_without_hot_water_findings(heat_without_hot_water_in_kwh: Optional[float]) -> List[PlausibilityFinding]:
     """Warn when the heat-cost figure divides by room heat only, without hot water.
 
-    The system cost per unit of heat divides by the measured useful heat, rooms plus hot water
-    (`adapter.UsefulHeatSources`). If the building's hot-water source is not one the table lists, only room heat is
-    measured while the costs still pay for hot water, so the figure reads too high.
+    The system cost per unit of heat divides by the delivered heat read from the energy balance's ports, rooms plus
+    hot water. If the run delivered room heat but no hot water to the taps, only room heat is measured while the
+    costs still pay for hot water, so the figure reads too high.
 
     Args:
         heat_without_hot_water_in_kwh: The annual room-only heat the figure divides by, or None when the denominator is

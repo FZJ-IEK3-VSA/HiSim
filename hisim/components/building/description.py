@@ -4,22 +4,22 @@ A building description lists the envelope elements with their areas, U-values an
 that receive solar gains, the wall and roof planes that face the sky, the air change rates and the air volume, the
 ISO 13790 thermal mass and surface quantities, the apartment count and the thermal-bridging surcharge.
 ``BuildingModelParameters`` computes the conductances, capacities and the maximum heating demand from it and from
-nothing else of the building. A TABULA building gets its description
-from the TABULA building derivation (:meth:`BuildingDescription.from_tabula`).
+nothing else of the building. A TABULA building gets its description from the TABULA building derivation
+(``TabulaBuildingDerivation(config).description`` in ``tabula_derivation.py``).
+This module imports no other module of HiSim, so every other module of the building package can import it.
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
 an ``int`` or a ``float`` and finite (a ``bool`` is refused, nothing is coerced), and it must lie in the range its class
-declares.
+declares. Reading a description from a dictionary (``from_dict``) checks the written values first, so a text, a
+``bool``, ``None`` or 1.5 apartments is refused there too and not converted to the field's type.
 """
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Mapping, Optional, Tuple
+from dataclasses import dataclass, fields, is_dataclass
+from types import MappingProxyType
+from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
 
 from dataclasses_json import Undefined, dataclass_json
-
-if TYPE_CHECKING:
-    from hisim.components.building.config import BuildingConfig
 
 
 @dataclass(frozen=True)
@@ -93,32 +93,184 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
 
 
-def require_an_azimuth_exactly_when_tilted(owner: str, plane: str, tilt_angle_in_degrees: float, azimuth_angle_in_degrees: object) -> None:
-    """Refuse an azimuth on a horizontal plane and none on a tilted one; the tilt is checked before.
+def check_and_store_as_float(description: object, field_name: str, allowed: Range) -> None:
+    """Refuse a field of a description unless it is a number in its range, and store it as a ``float``.
 
-    For example, ``require_an_azimuth_exactly_when_tilted("WindowDescription", "window", 0.0, 180.0)`` raises a
-    ``ValueError`` that names ``WindowDescription.azimuth_angle_in_degrees`` and "a horizontal window (tilt 0)".
+    A record writes 1 and 1.0 differently and reads both as 1.0, so a description that kept a factor given as the
+    integer 1 would give a record that another run cannot repeat line by line.
 
     Args:
-        owner: The class whose azimuth is checked, for the message.
+        description: The frozen description whose ``__post_init__`` calls this.
+        field_name: The name of the field.
+        allowed: The interval the value must lie in.
+
+    Raises:
+        TypeError: If the value is not a number.
+        ValueError: If the number is not finite or lies outside the interval.
+    """
+    value = getattr(description, field_name)
+    require_a_number_in_range(type(description).__name__, field_name, value, allowed)
+    object.__setattr__(description, field_name, float(value))
+
+
+def check_and_store_azimuth(description: object, plane: str) -> None:
+    """Refuse an azimuth on a horizontal plane and none on a tilted one, and store a stated azimuth as a ``float``.
+
+    For example, a ``WindowDescription`` with the tilt 0 and the azimuth 180 raises a ``ValueError`` that names
+    ``WindowDescription.azimuth_angle_in_degrees`` and "a horizontal window (tilt 0)".
+
+    Args:
+        description: The frozen description whose ``__post_init__`` calls this after it checked the tilt; it has the
+            fields ``tilt_angle_in_degrees`` and ``azimuth_angle_in_degrees``.
         plane: What the plane is, for the message: "window" or "surface".
-        tilt_angle_in_degrees: The plane's tilt, already checked to lie in its range.
-        azimuth_angle_in_degrees: The azimuth as given; nothing is coerced.
 
     Raises:
         TypeError: If a tilted plane's azimuth is not an ``int`` or a ``float``, ``None`` among them.
         ValueError: If a horizontal plane states an azimuth, or a tilted plane's azimuth is not finite or outside
             ``Ranges.AZIMUTH_IN_DEGREES``.
     """
-    if tilt_angle_in_degrees == 0:
-        if azimuth_angle_in_degrees is not None:
-            raise ValueError(
-                f"{owner}.azimuth_angle_in_degrees must be None for a horizontal {plane} (tilt 0), not {azimuth_angle_in_degrees!r}"
-            )
-        return
-    require_a_number_in_range(owner, "azimuth_angle_in_degrees", azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
+    azimuth_angle_in_degrees = getattr(description, "azimuth_angle_in_degrees")
+    if getattr(description, "tilt_angle_in_degrees") != 0:
+        check_and_store_as_float(description, "azimuth_angle_in_degrees", Ranges.AZIMUTH_IN_DEGREES)
+    elif azimuth_angle_in_degrees is not None:
+        raise ValueError(
+            f"{type(description).__name__}.azimuth_angle_in_degrees must be None for a horizontal {plane} (tilt 0), "
+            f"not {azimuth_angle_in_degrees!r}"
+        )
 
 
+def require_a_number(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is a finite ``int`` or ``float``, whatever its size.
+
+    For example, ``require_a_number("ElementDescription", "area_in_m2", "100")`` raises a ``TypeError`` that names
+    ``ElementDescription.area_in_m2``, the value ``'100'`` and its type ``str``.
+
+    Raises:
+        TypeError: If the value is a ``bool``, ``None``, a string or anything else that is not an ``int`` or a ``float``.
+        ValueError: If the number is not finite.
+    """
+    require_a_number_in_range(owner, field_name, value, Range(-math.inf))
+
+
+def require_a_number_or_none(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is ``None`` or a finite number: a field that may be left open.
+
+    Raises:
+        TypeError: If the value is a ``bool``, a string or anything else that is neither ``None`` nor a number.
+        ValueError: If the number is not finite.
+    """
+    if value is not None:
+        require_a_number(owner, field_name, value)
+
+
+def require_an_integer(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is an ``int``; a ``bool`` and a float such as 2.0 are refused.
+
+    Raises:
+        TypeError: If the value is not an ``int``.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{owner}.{field_name} must be an integer, not {value!r} of type {type(value).__name__}")
+
+
+def require_a_text(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is a string.
+
+    Raises:
+        TypeError: If the value is not a ``str``.
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a text, not {value!r} of type {type(value).__name__}")
+
+
+#: The check a written value must pass for each annotation a description field can have, before ``from_dict``
+#: converts it. A nested description class and a tuple of them are walked into and have no entry here.
+WRITTEN_VALUE_CHECKS: Mapping[object, Callable[[str, str, object], None]] = MappingProxyType(
+    {
+        float: require_a_number,
+        Optional[float]: require_a_number_or_none,
+        int: require_an_integer,
+        str: require_a_text,
+    }
+)
+
+
+def refuse_written_values_of_the_wrong_type(description_class: type, written: object, path: str) -> None:
+    """Refuse a dictionary whose values ``from_dict`` would otherwise convert to the field types without a word.
+
+    ``dataclasses_json`` passes every written value through ``int()``, ``float()`` or ``str()`` before it builds the
+    class, so the checks of ``__post_init__`` never see the value as written: 1.5 apartments would arrive as 1,
+    ``True`` as the area 1.0, the text ``"100"`` as the number 100 and the source 123 as ``"123"``. This check reads
+    the dictionary first and walks into every element and window. An ``int`` where a float belongs passes, because it
+    is that number. A key no field has is left to ``from_dict``, which refuses it.
+
+    For example, ``{"area_in_m2": "100", "u_value_in_watt_per_m2_per_kelvin": 1.8}`` checked as an
+    ``ElementDescription`` at the path ``"BuildingDescription.door"`` raises a ``TypeError`` that names
+    ``BuildingDescription.door.area_in_m2``, the value ``'100'`` and its type ``str``.
+
+    Args:
+        description_class: The description class the dictionary is to be read as.
+        written: The dictionary as written, for example parsed from a YAML file.
+        path: Where the dictionary stands, for the message: the class name, then the field names down to it.
+
+    Raises:
+        TypeError: If a value is not of the kind its field holds: no dictionary where a class belongs, no list where
+            the windows belong, no number, integer or text where one belongs.
+        ValueError: If the dictionary lacks a field of the class, or a number is not finite.
+        NotImplementedError: If a field has an annotation this check knows no rule for.
+    """
+    if not isinstance(written, Mapping):
+        raise TypeError(
+            f"{path} must be a mapping with the fields of {description_class.__name__}, not {written!r} of type {type(written).__name__}"
+        )
+    missing = [field.name for field in fields(description_class) if field.name not in written]
+    if missing:
+        raise ValueError(f"{path} must state {', '.join(missing)}")
+    annotations = get_type_hints(description_class)
+    for field in fields(description_class):
+        annotation, value = annotations[field.name], written[field.name]
+        if is_dataclass(annotation) and isinstance(annotation, type):
+            refuse_written_values_of_the_wrong_type(annotation, value, f"{path}.{field.name}")
+        elif get_origin(annotation) is tuple:
+            if not isinstance(value, (list, tuple)):
+                raise TypeError(f"{path}.{field.name} must be a list, not {value!r} of type {type(value).__name__}")
+            for index, item in enumerate(value):
+                refuse_written_values_of_the_wrong_type(get_args(annotation)[0], item, f"{path}.{field.name}[{index}]")
+        elif annotation in WRITTEN_VALUE_CHECKS:
+            WRITTEN_VALUE_CHECKS[annotation](path, field.name, value)
+        else:
+            raise NotImplementedError(f"{path}.{field.name} has the annotation {annotation!r}, for which no check of a written value exists")
+
+
+DescriptionClass = TypeVar("DescriptionClass")
+
+
+def checking_written_values(description_class: Type[DescriptionClass]) -> Type[DescriptionClass]:
+    """Make the ``from_dict`` of a description class check the written values before it converts them; a class decorator.
+
+    It stands above ``dataclass_json``, which adds the converting ``from_dict``, and puts
+    :func:`refuse_written_values_of_the_wrong_type` in front of it. For example,
+    ``ElementDescription.from_dict({"area_in_m2": True, "u_value_in_watt_per_m2_per_kelvin": 1.8})`` then raises a
+    ``TypeError`` naming ``ElementDescription.area_in_m2`` and builds no element with the area 1.0.
+
+    Args:
+        description_class: A description class that ``dataclass_json`` has given its ``from_dict``.
+
+    Returns:
+        The same class, its ``from_dict`` now checking first.
+    """
+    converting_from_dict: Callable[..., DescriptionClass] = description_class.from_dict  # type: ignore[attr-defined]  # dataclass_json adds it
+
+    def from_dict(cls: Type[DescriptionClass], written: object, *, infer_missing: bool = False) -> DescriptionClass:
+        """Return the description a dictionary states, refusing a value that is not of the kind its field holds."""
+        refuse_written_values_of_the_wrong_type(cls, written, cls.__name__)
+        return converting_from_dict(written, infer_missing=infer_missing)
+
+    description_class.from_dict = classmethod(from_dict)  # type: ignore[attr-defined]  # dataclass_json adds it
+    return description_class
+
+
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class ElementDescription:
@@ -135,36 +287,53 @@ class ElementDescription:
     u_value_in_watt_per_m2_per_kelvin: float
 
     #: The interval of every numeric field.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "area_in_m2": Ranges.NOT_NEGATIVE,
-        "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
+            check_and_store_as_float(self, field_name, allowed)
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
-class OpaqueElementDescription(ElementDescription):
+class OpaqueElementDescription:
     """A floor, wall or roof element of the envelope: area, U-value and the adjustment factor b of ISO 13790.
 
     The adjustment factor scales the element's conductance for what lies behind it: 1 for outdoor air, less for an
-    unheated cellar or the ground.
+    unheated cellar or the ground. The class stands beside :class:`ElementDescription` and is no kind of it: a floor
+    is not accepted where a window belongs, nor a window where a floor belongs.
     """
 
+    #: The element's area, in m².
+    area_in_m2: float
+    #: The element's U-value, in W/(m²K). 0 is accepted: the TABULA catalogue states it beside positive areas.
+    u_value_in_watt_per_m2_per_kelvin: float
     #: The adjustment factor b, dimensionless, from 0 to 1.
     adjustment_factor: float
 
     #: The interval of every numeric field.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        **ElementDescription.RANGES,
-        "adjustment_factor": Ranges.UNIT_INTERVAL,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+            "adjustment_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
+
+    def __post_init__(self) -> None:
+        """Refuse a field that is not a finite number in its range, naming the field and the value."""
+        for field_name, allowed in self.RANGES.items():
+            check_and_store_as_float(self, field_name, allowed)
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class WindowDescription:
@@ -191,14 +360,16 @@ class WindowDescription:
     external_shading_vertical_reduction_factor: float
 
     #: The interval of every numeric field but the azimuth, which depends on the tilt.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "area_in_m2": Ranges.NOT_NEGATIVE,
-        "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
-        "frame_area_fraction_reduction_factor": Ranges.UNIT_INTERVAL,
-        "glass_solar_transmittance": Ranges.UNIT_INTERVAL,
-        "nonperpendicular_reduction_factor": Ranges.UNIT_INTERVAL,
-        "external_shading_vertical_reduction_factor": Ranges.UNIT_INTERVAL,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
+            "frame_area_fraction_reduction_factor": Ranges.UNIT_INTERVAL,
+            "glass_solar_transmittance": Ranges.UNIT_INTERVAL,
+            "nonperpendicular_reduction_factor": Ranges.UNIT_INTERVAL,
+            "external_shading_vertical_reduction_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a field outside its range, and an azimuth on a horizontal window or none on a tilted one.
@@ -207,12 +378,12 @@ class WindowDescription:
             TypeError: If a number is not an ``int`` or a ``float``, among them a tilted window's azimuth of ``None``.
             ValueError: If a number is not finite or outside its range, or a horizontal window states an azimuth.
         """
-        owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
-        require_an_azimuth_exactly_when_tilted(owner, "window", self.tilt_angle_in_degrees, self.azimuth_angle_in_degrees)
+            check_and_store_as_float(self, field_name, allowed)
+        check_and_store_azimuth(self, "window")
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class SkyFacingSurfaceDescription:
@@ -244,12 +415,14 @@ class SkyFacingSurfaceDescription:
 
     #: The interval of every numeric field but the azimuth, which depends on the tilt, and the absorptance, which may
     #: be ``None``.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "area_in_m2": Ranges.NOT_NEGATIVE,
-        "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-        "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
-        "external_shading_reduction_factor": Ranges.UNIT_INTERVAL,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+            "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
+            "external_shading_reduction_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a field outside its range, an azimuth on a horizontal surface or none on a tilted one.
@@ -258,14 +431,34 @@ class SkyFacingSurfaceDescription:
             TypeError: If a number is not an ``int`` or a ``float``, among them a tilted surface's azimuth of ``None``.
             ValueError: If a number is not finite or outside its range, or a horizontal surface states an azimuth.
         """
-        owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
-        require_an_azimuth_exactly_when_tilted(owner, "surface", self.tilt_angle_in_degrees, self.azimuth_angle_in_degrees)
+            check_and_store_as_float(self, field_name, allowed)
+        check_and_store_azimuth(self, "surface")
         if self.solar_absorptance is not None:
-            require_a_number_in_range(owner, "solar_absorptance", self.solar_absorptance, Ranges.UNIT_INTERVAL)
+            check_and_store_as_float(self, "solar_absorptance", Ranges.UNIT_INTERVAL)
 
 
+@dataclass(frozen=True)
+class ElementOrigin:
+    """Where the U-value and the adjustment factor of one element of a building came from.
+
+    The values themselves are in the description; this record says how they got there. For example, the wall of a
+    TABULA building with a configured U-value has the origin ``configured``, the fixed factor 1 and no factor from
+    the row.
+    """
+
+    #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
+    #: the row does not state the estimate that replaced it.
+    u_value_origin: str
+    #: The element's fixed adjustment factor, the one used whenever the U-value is configured.
+    fixed_adjustment_factor: float
+    #: Whether the adjustment factor is the row's U-value-times-area-weighted
+    #: ``b_Transmission`` factor rather than the fixed factor: true for floor, wall and roof
+    #: with a U-value from TABULA.
+    adjustment_factor_from_tabula_row: bool
+
+
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class BuildingDescription:
@@ -309,7 +502,8 @@ class BuildingDescription:
     conditioned_air_volume_in_m3: float
     #: The thermal capacity C_m of the building's thermal mass, in J/K.
     thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin: float
-    #: The effective mass area A_m, in m².
+    #: The effective mass area A_m, in m²; at most A_tot, because the share A_m / A_tot of the gains goes to the
+    #: thermal mass and the rest of them to the internal surfaces.
     effective_mass_area_in_m2: float
     #: The total internal surface area A_tot, in m².
     total_internal_surface_area_in_m2: float
@@ -319,44 +513,55 @@ class BuildingDescription:
     thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: float
 
     #: The interval of every plain numeric field; the apartment count is checked as an integer of its own.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "conditioned_floor_area_in_m2": Ranges.POSITIVE,
-        "use_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
-        "infiltration_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
-        "conditioned_air_volume_in_m3": Ranges.POSITIVE,
-        "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": Ranges.POSITIVE,
-        "effective_mass_area_in_m2": Ranges.POSITIVE,
-        "total_internal_surface_area_in_m2": Ranges.POSITIVE,
-        "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-    }
-    #: The class each element field must hold exactly: an opaque element carries an adjustment factor, a window or a
-    #: door none.
-    ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = {
-        "floor": OpaqueElementDescription,
-        "wall": OpaqueElementDescription,
-        "roof": OpaqueElementDescription,
-        "window": ElementDescription,
-        "door": ElementDescription,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "conditioned_floor_area_in_m2": Ranges.POSITIVE,
+            "use_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
+            "infiltration_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
+            "conditioned_air_volume_in_m3": Ranges.POSITIVE,
+            "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": Ranges.POSITIVE,
+            "effective_mass_area_in_m2": Ranges.POSITIVE,
+            "total_internal_surface_area_in_m2": Ranges.POSITIVE,
+            "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        }
+    )
+    #: How many times the window element's area the solar windows may have together. The two come from different
+    #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
+    #: a mistake.
+    MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
+    #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
+    #: is no home. Every TABULA row has 2.5 m.
+    ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
+    #: The class each element field must hold: an opaque element carries an adjustment factor, a window or a door
+    #: none.
+    ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = MappingProxyType(
+        {
+            "floor": OpaqueElementDescription,
+            "wall": OpaqueElementDescription,
+            "roof": OpaqueElementDescription,
+            "window": ElementDescription,
+            "door": ElementDescription,
+        }
+    )
 
     def __post_init__(self) -> None:
-        """Refuse an empty source, a wrong element, a solar window or surface that is not one, and a number out of its range.
+        """Refuse an empty source, a wrong element, window or surface, a number out of its range and A_m above A_tot.
 
         Raises:
             TypeError: If a field holds a value of the wrong type: the source not a string, an element not of its
                 class, the solar windows not a tuple of :class:`WindowDescription`, the sky-facing surfaces not a tuple
                 of :class:`SkyFacingSurfaceDescription`, a number not an ``int`` or a ``float``, the apartment count not
                 an ``int``.
-            ValueError: If the source is empty, or a number is not finite or outside its range.
+            ValueError: If the source is empty, a number is not finite or outside its range, or the effective mass
+                area exceeds the total internal surface area.
         """
         owner = type(self).__name__
-        if not isinstance(self.source, str):
-            raise TypeError(f"{owner}.source must be a text, not {self.source!r} of type {type(self.source).__name__}")
+        require_a_text(owner, "source", self.source)
         if not self.source.strip():
             raise ValueError(f"{owner}.source must name where the numbers come from, not {self.source!r}")
         for field_name, element_class in self.ELEMENT_CLASSES.items():
             element = getattr(self, field_name)
-            if type(element) is not element_class:  # pylint: disable=unidiomatic-typecheck  # an opaque element is no window
+            if not isinstance(element, element_class):
                 raise TypeError(f"{owner}.{field_name} must be a {element_class.__name__}, not {element!r}")
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
@@ -364,35 +569,55 @@ class BuildingDescription:
         if not isinstance(surfaces, tuple) or not all(isinstance(surface, SkyFacingSurfaceDescription) for surface in surfaces):
             raise TypeError(f"{owner}.sky_facing_surfaces must be a tuple of SkyFacingSurfaceDescription, not {surfaces!r}")
         for field_name, allowed in self.RANGES.items():
-            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
-        if isinstance(self.number_of_apartments, bool) or not isinstance(self.number_of_apartments, int):
-            raise TypeError(
-                f"{owner}.number_of_apartments must be an integer, not {self.number_of_apartments!r} "
-                f"of type {type(self.number_of_apartments).__name__}"
-            )
+            check_and_store_as_float(self, field_name, allowed)
+        require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")
+        if self.effective_mass_area_in_m2 > self.total_internal_surface_area_in_m2:
+            raise ValueError(
+                f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "
+                f"({self.total_internal_surface_area_in_m2!r}), not {self.effective_mass_area_in_m2!r}"
+            )
 
-    @classmethod
-    def from_tabula(cls, config: "BuildingConfig") -> "BuildingDescription":
-        """Return the description of the TABULA building a configuration specifies: the TABULA building derivation.
+    def refuse_contradictions(self, building: str) -> None:
+        """Refuse a description two of whose values cannot both be true of one building.
 
-        The derivation reads the TABULA row the configuration's ``building_code`` names, scales it to the configured
-        floor area, applies the configured area, U-value and apartment overrides and takes C_m and A_m from the
-        configured heat capacity class. Its ``source`` names the code, the class and every override that acted.
+        Each value alone passed its range before. The check is for a building whose author stated the description, so
+        it refuses only what no house explains. For example, 303 m³ of air over 121.2 m² of floor are rooms of 2.5 m and
+        pass, while 3030 m³ would be rooms of 25 m and are refused.
+
+        A window element without any entry in ``solar_windows`` is refused, because the house would get no sun without
+        a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
+        orientation.
 
         Args:
-            config: A building configuration that names a TABULA code.
-
-        Returns:
-            The building description of that TABULA building.
+            building: The name of the building, for the message.
 
         Raises:
-            ValueError: If the row has no consistent windows, or the derived description is refused by its ranges.
+            ValueError: If solar windows have an area and the window element has none, the window element has an area
+                and no solar window is stated, the solar windows are much larger than the window element
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), or the air volume over the floor area is no room
+                height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
         """
-        # Imported here because the derivation module builds descriptions and therefore imports this one.
-        from hisim.components.building.tabula_derivation import (  # pylint: disable=import-outside-toplevel
-            TabulaBuildingDerivation,
-        )
-
-        return TabulaBuildingDerivation(config).description
+        start = f"The description of the building {building!r} contradicts itself:"
+        window_area_in_m2 = self.window.area_in_m2
+        solar_window_area_in_m2 = sum(window.area_in_m2 for window in self.solar_windows)
+        if window_area_in_m2 > 0 and not self.solar_windows:
+            raise ValueError(
+                f"{start} window.area_in_m2 is {window_area_in_m2:g}, but solar_windows is empty, so no sun would reach the "
+                "house. State the windows by orientation; windows that get no sun have 0 m2 there."
+            )
+        if solar_window_area_in_m2 > self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA * window_area_in_m2:
+            raise ValueError(
+                f"{start} the areas of solar_windows add up to {solar_window_area_in_m2:g} m2, but window.area_in_m2 is "
+                f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
+                f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
+            )
+        room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
+        lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
+        if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):
+            raise ValueError(
+                f"{start} conditioned_air_volume_in_m3 is {self.conditioned_air_volume_in_m3:g} and "
+                f"conditioned_floor_area_in_m2 is {self.conditioned_floor_area_in_m2:g}, which would be rooms {room_height_in_m:.3g} m "
+                f"high. Between {lowest_in_m:g} m and {highest_in_m:g} m are possible."
+            )

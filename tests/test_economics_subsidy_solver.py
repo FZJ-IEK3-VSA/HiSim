@@ -12,16 +12,13 @@ import random
 from typing import List, Optional
 
 import pytest
-from hisim.economics.calculators.financing_application import (
-    FinancingConstants,
-    build_financing_flows,
-    compute_year0_net_investment,
-    resolve_loan_plan,
-)
+
+from hisim.economics.calculators.financing_application import FinancingConstants, LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -45,7 +42,7 @@ from hisim.economics.subsidies import (
     required_questions,
     solve_cumulation,
 )
-from hisim.economics.subsidies.solver import _support_value  # noqa: PLC2701 — targeted unit test
+from hisim.economics.subsidies.solver import _support_value  # targeted unit test
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -255,7 +252,10 @@ class TestSubsidyEngine:
         decision = solve_cumulation(catalog, make_measure(cost=40000.0), full_context(), 2024, DISCOUNT)
         upfront = sum(award.upfront_amount.best_estimate for award in decision.applied)
         assert upfront == pytest.approx(0.70 * 30000.0)
-        assert any(award.caps_binding_per_slot.get("best_estimate") for award in decision.applied)
+        assert any(
+            award.caps_binding_per_slot is not None and award.caps_binding_per_slot.best_estimate
+            for award in decision.applied
+        )
 
     def test_35c_excluded_by_beg(self, catalog):
         """§35c EStG never stacks with BEG grants."""
@@ -320,7 +320,7 @@ class TestSubsidyEngine:
 
     def test_tax_credit_schedule_shares(self, catalog):
         """§35c pays 35/35/30 over three years when BEG is not taken."""
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = next(scheme for scheme in catalog.schemes if scheme.id == "DE_TAX_35C_2024")
         awards = _combination_awards([scheme], make_measure(cost=10000.0), full_context(), None)
@@ -419,7 +419,7 @@ class TestAwardsRecordTheArithmeticBehindTheirAmount:
         instalments no longer sum to the product the caption shows — a split rebased on something
         other than the recorded basis, or a rate recorded that the schedule was not built from.
         """
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = next(scheme for scheme in catalog.schemes if scheme.id == "DE_TAX_35C_2024")
         award = _combination_awards([scheme], make_measure(cost=10000.0), full_context(), None)[0]
@@ -502,7 +502,7 @@ class TestTheOverallCapKeepsTheAwardArithmeticTrue:
             ],
             overall_cap_share=0.25,
         )
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         awards = {
             award.scheme_id: award
@@ -720,13 +720,13 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
 
     @classmethod
     def _booked_grant(
-        cls, decision: SubsidyDecision, measure: MeasureForSubsidy, financed_share: float
+        cls, decision: SubsidyDecision, measure: MeasureForSubsidy, financed_share: float, catalog: SubsidyCatalog
     ) -> UncertainValue:
         """Return the repayment grant financing books for one solved decision, as a positive euro band.
 
         Builds the year-0 timeline the evaluator would build from the decision's upfront awards, then runs the
-        evaluator's own chain: resolve the loan plan against the decision, sum the year-0 net investment and emit the
-        loan flows. The SUBSIDY entry under the financing subject is the booked grant; mirroring it back gives the
+        evaluator's own chain: resolve and record the loan plan against the decision and the catalog it was solved with,
+        sum the year-0 net investment and emit the loan flows. The SUBSIDY entry under the financing subject is the booked grant; mirroring it back gives the
         magnitude the solver's objective states. A timeline with no such entry books a zero band.
         """
         timeline = CashFlowTimeline()
@@ -745,8 +745,8 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
                         subsidy_scheme_id=award.scheme_id,
                     )
                 )
-        plan = resolve_loan_plan(
-            FinancingPlan(financed_share=financed_share, subsidized_by_scheme_id=cls.SOFT_LOAN_ID), [decision]
+        plan = LoanTermRecords.record(
+            FinancingPlan(financed_share=financed_share, subsidized_by_scheme_id=cls.SOFT_LOAN_ID), [decision], ProvenanceLedger(), catalog
         )
         flows = build_financing_flows(plan, compute_year0_net_investment(timeline), cls.HORIZON_IN_YEARS)
         return UncertainValue.sum(
@@ -778,7 +778,7 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
         )
         assert [award.scheme_id for award in decision.applied] == [self.SOFT_LOAN_ID]
         assert self._grant_value_of_choice(decision) == pytest.approx(3600.0)
-        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE)
+        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE, catalog)
         assert booked.best_estimate == pytest.approx(3600.0)
         assert self._grant_value_of_choice(decision) == pytest.approx(booked.best_estimate)
         maximum = decision.maximum_by_scheme[self.SOFT_LOAN_ID].amount_in_euro
@@ -790,7 +790,7 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
         catalog = make_catalog([self._loan_scheme(self.GRANT_SHARE)])
         decision = solve_cumulation(catalog, measure, full_context(), 2024, DISCOUNT, financed_share=1.0)
         assert self._grant_value_of_choice(decision) == pytest.approx(6000.0)
-        assert self._booked_grant(decision, measure, 1.0).best_estimate == pytest.approx(6000.0)
+        assert self._booked_grant(decision, measure, 1.0, catalog).best_estimate == pytest.approx(6000.0)
         # A solve that states no financing plan keeps the same default of a fully financed measure.
         without_a_plan = solve_cumulation(catalog, measure, full_context(), 2024, DISCOUNT)
         assert without_a_plan.discounted_support_in_euro == pytest.approx(decision.discounted_support_in_euro)
@@ -846,7 +846,7 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
         )
         assert {award.scheme_id for award in decision.applied} == {"DIRECT_GRANT", self.SOFT_LOAN_ID}
         assert self._grant_value_of_choice(decision) == pytest.approx(2400.0)
-        assert self._booked_grant(decision, measure, self.FINANCED_SHARE).best_estimate == pytest.approx(2400.0)
+        assert self._booked_grant(decision, measure, self.FINANCED_SHARE, catalog).best_estimate == pytest.approx(2400.0)
 
     def test_the_grant_follows_the_principal_in_every_band_slot(self):
         """A wide cost band and a mirrored grant: the three slot values equal financing's booked grant band.
@@ -866,7 +866,7 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
             catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
         )
         assert {award.scheme_id for award in decision.applied} == {"SHARE_GRANT", self.SOFT_LOAN_ID}
-        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE)
+        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE, catalog)
         getters = (
             ("low", lambda value: value.maximum),
             ("best_estimate", lambda value: value.best_estimate),
@@ -898,7 +898,7 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
             decision = solve_cumulation(
                 catalog, measure, full_context(), 2024, DISCOUNT, financed_share=financed_share
             )
-            booked = self._booked_grant(decision, measure, financed_share)
+            booked = self._booked_grant(decision, measure, financed_share, catalog)
             assert booked.best_estimate == pytest.approx(gross_in_euro * financed_share * grant_share)
             assert self._grant_value_of_choice(decision) == pytest.approx(booked.best_estimate)
 

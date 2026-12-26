@@ -1,0 +1,748 @@
+"""Contains the component that provides a household's LoadProfileGenerator data, computed for it or from a shipped profile."""
+
+import datetime
+import enum
+from dataclasses import dataclass
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+import pandas as pd
+from dataclasses_json import dataclass_json
+from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, TransportationDeviceSets, TravelRouteSets
+from pylpg.lpgpythonbindings import JsonReference
+
+from hisim import component as cp, loadtypes as lt, log, utils
+from hisim.components.configuration import PhysicsConfig
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
+from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.lpg import result_files, run_series
+from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
+from hisim.lpg.household_result import LpgHouseholdResult
+from hisim.lpg.local_time import LpgLocalTime
+from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, SummedOccupancySeries
+from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
+from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.workspace import PylpgWorkspace
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.preparation.step import PreparationStep, PreparedKind
+from hisim.preparation.store import SeriesNotPreparedError
+from hisim.simulationparameters import SimulationParameters
+
+
+class LpgDataAcquisitionMode(enum.Enum):
+    """Whether a household's profile is a shipped one or computed; ``SimulationParameters.lpg_source`` says by whom."""
+
+    USE_PREDEFINED_PROFILE = "use_predefined_profile"
+    USE_COMPUTED_PROFILE = "use_computed_profile"
+
+
+@dataclass_json
+@dataclass
+class LpgHouseholdConfig(ConfigBase):
+    """Config class for LpgHousehold. Contains the LoadProfileGenerator parameters and where the profile comes from.
+
+    The one preset is :meth:`preset_couple_both_at_work`, the household every example and every
+    fixture of this repository runs; any other household of the LoadProfileGenerator catalogue
+    comes from :meth:`for_household`.
+    """
+
+    MAIN_CLASS = "hisim.components.lpg_household.LpgHousehold"
+
+    component_id: ComponentID
+    #: Where the profile comes from: the shipped predefined one or a computation for this household.
+    data_acquisition_mode: LpgDataAcquisitionMode
+    #: The catalogue household to simulate, or one reference per apartment. In ``USE_COMPUTED_PROFILE`` mode each household
+    #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ..., so two equal
+    #: households get different profiles.
+    household: Union[JsonReference, List[JsonReference]]
+    energy_intensity: EnergyIntensityType
+    travel_route_set: Optional[JsonReference]
+    transportation_device_set: Optional[JsonReference]
+    charging_station_set: Optional[JsonReference]
+    name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
+    predefined_loadprofile_filepaths: Optional[str] = None
+    calculation_index_for_local_lpg: Optional[int] = None
+
+    @staticmethod
+    def household_electricity_facts(config: "LpgHouseholdConfig", ctx: Any) -> Dict[str, Any]:
+        """Provide the household's yearly electricity, the sum of its own profile over the run's calendar year, in kWh.
+
+        Registered in :attr:`SIZING_CONTRIBUTIONS` as an on-demand contribution: the sizing engine calls it only when a
+        law reads ``household_electricity_consumption_in_kwh_per_year``. It loads nothing: it reads the household's
+        prepared ``LPG_HOUSEHOLD_RESULT`` (``ctx.prepared_series``), one minute profile per household, lays each onto the
+        whole calendar year whatever the run's window, clipped to the minutes the profile delivers, and sums the
+        households in list order. It always sums the electricity with the flexible appliances, because the fact means
+        the household's whole electricity, whoever books it. A leap year
+        sums what the profile has: the shipped profiles have 365 days, so a leap year sums them from 1 January to
+        30 December, about the same kWh as any other year; a profile the LoadProfileGenerator computes covers the whole
+        requested year and is summed over all its 366 days.
+
+        An energy-system run prepares the household before it sizes. A Python setup prepares it first and passes the
+        simulator's store::
+
+            my_sim.prepare_series([my_occupancy_config])
+            LpgHouseholdConfig.household_electricity_facts(
+                my_occupancy_config,
+                ContributionContext(simulation_year=my_simulation_parameters.year, prepared_series=my_sim.prepared_series),
+            )
+
+        Example: the shipped CHR01 profile gives 2,972 kWh in 2021, for a one-day run of 2021 too, and in 2024.
+
+        Args:
+            config: this connector configuration.
+            ctx: the contribution's context (:class:`hisim.config.ContributionContext`), carrying ``simulation_year``
+                and the calculation's prepared series.
+
+        Returns:
+            Dict[str, Any]: ``{"household_electricity_consumption_in_kwh_per_year": <kWh>}``.
+
+        Raises:
+            SeriesNotPreparedError: if the context carries no prepared series, or none of this household.
+        """
+        name = config.component_id.key
+        if ctx.prepared_series is None:
+            raise SeriesNotPreparedError(
+                f"The yearly electricity of {name} reads its prepared LPG_HOUSEHOLD_RESULT, and the sizing was given no "
+                "prepared series: a Python setup calls Simulator.prepare_series([...]) and passes "
+                "ContributionContext(prepared_series=my_sim.prepared_series)."
+            )
+        seconds = LpgLocalTime.SECONDS_PER_MINUTE
+        parameters = SimulationParameters.full_year(year=int(ctx.one("simulation_year")), seconds_per_timestep=seconds)
+        series = SummedOccupancySeries.sum_of(
+            [
+                HouseholdRunSeries.of_household(
+                    minute_profile,
+                    year=parameters.year,
+                    window_start=parameters.start_date,
+                    window_end=parameters.end_date,
+                    seconds_per_timestep=seconds,
+                    clipped_to_the_profile=True,
+                    with_flexible_appliances=True,
+                    source=f"The LoadProfileGenerator profile of {name}",
+                )
+                for minute_profile in ctx.prepared_series.results_for(name, PreparedKind.LPG_HOUSEHOLD_RESULT)
+            ]
+        )
+        # Python floats, summed by the built-in sum as before: a sum over numpy scalars would add them in another way.
+        watts = series.electricity_consumption_in_watt.tolist()
+        return {"household_electricity_consumption_in_kwh_per_year": sum(watts) * seconds / 3_600_000}
+
+    #: How a request names its first and last day to the LoadProfileGenerator: ISO 8601, which it reads
+    #: unambiguously. A day-first ``01-07-2021`` is read month-first, as 7 January.
+    LPG_DATE_FORMAT: ClassVar[str] = "%Y-%m-%d"
+
+    @staticmethod
+    def lpg_requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[Union[LpgCalcSpec, ShippedProfileRequest]]:
+        """Return the requests of the household step ``LPG_HOUSEHOLD_RESULT``: the shipped profile, or one calcspec per household.
+
+        A configuration of the predefined mode requests its shipped profile, found by name
+        (:meth:`hisim.lpg.sources.ShippedProfileSource.result_files`), so a shipped profile that does not exist refuses
+        the configuration in the preparation phase. A computing configuration requests the calcspec of every household
+        (:meth:`calcspecs_of_the_households`).
+
+        Args:
+            config: the configuration, as the phase's unsized view.
+            simulation_parameters: the run's parameters, for the calendar year.
+            upstream: unused; the step reads no other kind.
+
+        Returns:
+            The requests, in list order.
+
+        Raises:
+            ValueError: if the configuration states ``calculation_index_for_local_lpg``, which the phase no longer reads.
+        """
+        del upstream
+        if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            profile_name = config.name_of_predefined_loadprofile
+            if profile_name is None:
+                profile_name = ShippedProfileSource.DEFAULT_PROFILE_NAME
+                log.information(
+                    f"You choose {config.data_acquisition_mode}, but did not specify a predefined loadprofile. "
+                    f"Using default profile {profile_name}."
+                )
+            return [ShippedProfileRequest(profile_name, ShippedProfileSource.result_files(profile_name, config.predefined_loadprofile_filepaths))]
+        if config.calculation_index_for_local_lpg is not None:
+            raise ValueError(
+                f"{config.component_id.key} states calculation_index_for_local_lpg={config.calculation_index_for_local_lpg}, "
+                "which is no longer read: the preparation phase computes every household of a calculation in one batch, "
+                "in working directories numbered from PylpgWorkspace.default_base_index(). Remove the field, or set "
+                f"{PylpgWorkspace.INDEX_ENVIRONMENT_VARIABLE} to choose the base index."
+            )
+        return list(LpgHouseholdConfig.calcspecs_of_the_households(config, simulation_parameters))
+
+    @staticmethod
+    def run_series_requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[HouseholdRunSeriesRequest]:
+        """Return the request of the household step ``HOUSEHOLD_RUN_SERIES``: its LPG results, the run's window and timestep.
+
+        Example: an occupancy of two households run as a week at 900 s asks for the keys of both results, the week
+        and 900; the producer cuts both profiles to the week and sums them in list order.
+
+        Args:
+            config: the configuration, as the phase's unsized view; unused, as it decides only the LPG results.
+            simulation_parameters: the run's parameters.
+            upstream: the occupancy's own ``LPG_HOUSEHOLD_RESULT`` results, in list order.
+
+        Returns:
+            One request.
+        """
+        del config
+        lpg_results = upstream[PreparedKind.LPG_HOUSEHOLD_RESULT]
+        return [
+            HouseholdRunSeriesRequest(
+                lpg_result_keys=tuple(prepared.key for prepared in lpg_results),
+                year=simulation_parameters.year,
+                window_start=simulation_parameters.start_date.isoformat(),
+                window_end=simulation_parameters.end_date.isoformat(),
+                seconds_per_timestep=simulation_parameters.seconds_per_timestep,
+                with_flexible_appliances=True,
+                minute_profiles=tuple(prepared.result for prepared in lpg_results),
+            )
+        ]
+
+    #: The household's two preparation steps: its LPG results, keyed by calcspec and the reader's code and seeded
+    #: 1, 2, 3, ... over the calculation, and its run series, summed over the households and held in memory.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
+            requests_of=lpg_requests_of,
+            produce_missing=LpgProfileStore.produce_household_results,
+            key_module=result_files,
+            number_requests=LpgCalcSpec.numbered,
+        ),
+        PreparationStep(
+            kind=PreparedKind.HOUSEHOLD_RUN_SERIES,
+            reads=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
+            requests_of=run_series_requests_of,
+            produce_missing=HouseholdRunSeries.produce_missing,
+            key_module=run_series,
+        ),
+    )
+
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(
+            facts=("household_electricity_consumption_in_kwh_per_year",),
+            compute=household_electricity_facts,
+            reads=("simulation_year",),
+            prepared=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
+            on_demand=True,
+        ),
+    )
+
+    @staticmethod
+    def calcspecs_of_the_households(config: Any, simulation_parameters: SimulationParameters) -> Tuple[LpgCalcSpec, ...]:
+        """Return the calcspec of every household the LoadProfileGenerator computes for an occupancy, in list order.
+
+        Each household of a list is a calcspec of its own, equal households too. The calcspecs carry pylpg's default
+        seed (:attr:`LpgCalcSpec.UNSEEDED_RANDOM_SEED`) until the preparation phase numbers them
+        (:meth:`LpgCalcSpec.numbered`). The days are the run's calendar year (:meth:`lpg_request_days`); the
+        run's window and timestep are not part of a calcspec, because they are applied when the run series are cut
+        from the profile.
+
+        Example: ``[CHR01, CHR01]`` gives two equal calcspecs of CHR01, which the phase seeds 1 and 2.
+
+        Args:
+            config: the occupancy configuration, or its unsized view.
+            simulation_parameters: the run's parameters, for the calendar year.
+
+        Returns:
+            Tuple[LpgCalcSpec, ...]: one calcspec per household.
+        """
+        households = config.household if isinstance(config.household, list) else [config.household]
+        first_day, last_day = LpgHouseholdConfig.lpg_request_days(simulation_parameters)
+        lpg_release = PylpgWorkspace.lpg_release()
+        mobility_sets = [
+            None if mobility_set is None else LpgCatalogueReference.of(mobility_set)
+            for mobility_set in (config.travel_route_set, config.transportation_device_set, config.charging_station_set)
+        ]
+        return tuple(
+            LpgCalcSpec(
+                household=LpgCatalogueReference.of(household),
+                energy_intensity=config.energy_intensity,
+                travel_route_set=mobility_sets[0],
+                transportation_device_set=mobility_sets[1],
+                charging_station_set=mobility_sets[2],
+                first_day=first_day,
+                last_day=last_day,
+                random_seed=LpgCalcSpec.UNSEEDED_RANDOM_SEED,
+                lpg_release=lpg_release,
+            )
+            for household in households
+        )
+
+    @classmethod
+    def lpg_request_days(cls, parameters: SimulationParameters) -> Tuple[str, str]:
+        """Return the first and the last day the LoadProfileGenerator simulates for a run, as it reads them.
+
+        The generator always simulates the run's whole calendar year, whatever the run's length or start, and the
+        run's window is cut from that year when the run series are made (:mod:`hisim.lpg.run_series`). The household
+        a generator simulates depends on how many days it simulates, so a week asked for on its own differs from the
+        same week of the year; with the year always asked for, a window gets the same profile as the same days of a
+        full-year run (owner decision of 2026-10-19).
+
+        The request starts on 1 January of the run's year and ends on 1 January of the next year, that day
+        included, as the generator simulates its end day. The extra 1 January is the end day the local full-year
+        request always had, so a local full-year run's request, and its profile, stay as they were. No window needs
+        it to cover the hour the wall clock runs ahead in summer: a run lies within one calendar year
+        (:class:`hisim.simulationparameters.SimulationParameters` refuses one that does not), and its last
+        minute, on 31 December at the latest, is on standard time.
+
+        Example: a day, a week, a July week and the whole of 2021 are all requested as
+        ``("2021-01-01", "2022-01-01")``. Written day-first, ``08-01-2021`` was read as 1 August.
+
+        Args:
+            parameters: the run's simulation parameters.
+
+        Returns:
+            Tuple[str, str]: the first and the last day, in :attr:`LPG_DATE_FORMAT`.
+        """
+        first_day = datetime.date(parameters.start_date.year, 1, 1)
+        last_day = datetime.date(parameters.start_date.year + 1, 1, 1)
+        return first_day.strftime(cls.LPG_DATE_FORMAT), last_day.strftime(cls.LPG_DATE_FORMAT)
+
+    @preset(note="CHR01, a couple both at work, on the shipped predefined profile")
+    @classmethod
+    def preset_couple_both_at_work(cls, name: str) -> "LpgHouseholdConfig":
+        """The reference household of this repository: CHR01, a couple both at work.
+
+        Every example household and every occupancy fixture in HiSim runs this profile, and it
+        is shipped with the repository as a predefined result so that a simulation needs no
+        local LoadProfileGenerator installation. Any other household
+        of the LoadProfileGenerator catalogue is an identifier rather than a variant, which is
+        why this class ships this one preset and :meth:`for_household` for everything else.
+        """
+        return cls.for_household(name, household=Households.CHR01_Couple_both_at_Work)
+
+    @classmethod
+    def predefined_households(cls) -> Tuple[str, ...]:
+        """Names the LoadProfileGenerator households whose profiles ship with the repository.
+
+        The predefined mode reads a precomputed profile out of ``hisim/inputs/loadprofiles``
+        instead of asking the LoadProfileGenerator for one, which is what lets the examples and
+        the test suite run without a local installation. Only a household whose profile is
+        actually shipped can be simulated that way; every other household of the catalogue has
+        to be computed by the LoadProfileGenerator.
+
+        Returns:
+            The names, sorted, of the catalogue households the predefined mode can serve.
+        """
+        catalogue = {
+            reference.Name
+            for reference in vars(Households).values()
+            if isinstance(reference, JsonReference) and reference.Name is not None
+        }
+        return tuple(sorted(catalogue & set(utils.HISIMPATH["occupancy"])))
+
+    @classmethod
+    def predefined_profile_of(
+        cls,
+        household: Union[JsonReference, List[JsonReference]],
+        data_acquisition_mode: LpgDataAcquisitionMode,
+    ) -> Optional[str]:
+        """Returns the predefined profile that serves one household, or ``None``.
+
+        Only the predefined mode reads a profile by name; the computing mode hands the
+        household references to the LoadProfileGenerator itself and leave the name empty. The
+        check exists because the name, not the household, decides what the predefined mode
+        actually simulates: without it, asking for a household whose profile is not shipped
+        would quietly produce the profile of a different household.
+
+        Args:
+            household: The catalogue household, or one reference per apartment.
+            data_acquisition_mode: Where the profile comes from.
+
+        Returns:
+            The name of the profile to read, or ``None`` when the LoadProfileGenerator computes
+            the household.
+
+        Raises:
+            ValueError: If the predefined mode cannot serve the request, because several
+                households were given or because no profile for this one is shipped.
+        """
+        if data_acquisition_mode is not LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            return None
+        computing_modes = ", ".join(
+            mode.value
+            for mode in LpgDataAcquisitionMode
+            if mode is not LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
+        )
+        if isinstance(household, list):
+            raise ValueError(
+                f"{len(household)} households were given, and only the LoadProfileGenerator itself "
+                f"can simulate more than one; pass data_acquisition_mode as one of "
+                f"{computing_modes}."
+            )
+        shipped = cls.predefined_households()
+        if household.Name not in shipped:
+            raise ValueError(
+                f"no predefined profile for the household '{household.Name}' ships with this "
+                f"repository, and the predefined mode would therefore simulate a different "
+                f"household; shipped households: {', '.join(shipped)}. Pass "
+                f"data_acquisition_mode as one of {computing_modes} to have the "
+                f"LoadProfileGenerator compute this household."
+            )
+        # pylpg ships no type information, so the name is typed here.
+        name: str = household.Name
+        return name
+
+    def _clear_non_key_fields(self, view: "LpgHouseholdConfig") -> None:
+        """Clear the field that only places the run from the copy hashed into the occupancy cache key.
+
+        ``calculation_index_for_local_lpg`` (which working directory the generator used) does not change the profile.
+        Every other field stays key material, including ``predefined_loadprofile_filepaths``: an external profile
+        directory decides the result, and it is machine-specific by nature, so an entry computed from one is not
+        portable.
+
+        Args:
+            view: the copy to adjust.
+        """
+        view.calculation_index_for_local_lpg = None
+
+    @constructor(note="the household catalogue of the LoadProfileGenerator")
+    @classmethod
+    def for_household(
+        cls,
+        name: str,
+        household: Union[JsonReference, List[JsonReference]],
+        data_acquisition_mode: LpgDataAcquisitionMode = LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE,
+        energy_intensity: EnergyIntensityType = EnergyIntensityType.EnergySaving,
+        travel_route_set: Optional[JsonReference] = None,
+        transportation_device_set: Optional[JsonReference] = None,
+        charging_station_set: Optional[JsonReference] = None,
+    ) -> "LpgHouseholdConfig":
+        """Builds an occupancy reading one household — or several — of the LPG catalogue.
+
+        The LoadProfileGenerator's households are a catalogue of hundreds of references, and a
+        multi-apartment building passes a list of them for one occupancy component, so the
+        household is an identifier space rather than a set of variants. The mobility references
+        default to the ones every HiSim setup uses, because they only matter once a car or a
+        charging station is part of the system and are then usually left as they are.
+
+        The household is only honoured as far as the chosen mode can honour it. In the default
+        predefined mode the profile is read from disk by name, so the household must be one of
+        the shipped ones (:meth:`predefined_households`) and anything else is refused rather
+        than silently replaced; the computing mode passes the references to the
+        LoadProfileGenerator and accept the whole catalogue, a list of apartments included.
+
+        Args:
+            name: Instance name of the component being configured; it becomes its identity.
+            household: The catalogue household to simulate, or one reference per apartment.
+            data_acquisition_mode: Where the profile comes from — the shipped predefined
+                profile or a local LoadProfileGenerator.
+            energy_intensity: How economically the residents are assumed to behave.
+            travel_route_set: Commuting distances of the residents; the ten-kilometre set when
+                omitted.
+            transportation_device_set: Vehicles available to the residents; a bus and one small
+                car when omitted.
+            charging_station_set: Charging equipment at home; the 11 kW home charger when
+                omitted.
+
+        Returns:
+            A configuration simulating that household in the requested mode.
+
+        Raises:
+            ValueError: If the predefined mode cannot serve the requested household.
+        """
+        return cls(
+            component_id=ComponentID(name=name),
+            data_acquisition_mode=data_acquisition_mode,
+            name_of_predefined_loadprofile=cls.predefined_profile_of(household, data_acquisition_mode),
+            household=household,
+            energy_intensity=energy_intensity,
+            travel_route_set=(
+                travel_route_set
+                if travel_route_set is not None
+                else TravelRouteSets.Travel_Route_Set_for_10km_Commuting_Distance
+            ),
+            transportation_device_set=(
+                transportation_device_set
+                if transportation_device_set is not None
+                else TransportationDeviceSets.Bus_and_one_30_km_h_Car
+            ),
+            charging_station_set=(
+                charging_station_set
+                if charging_station_set is not None
+                else ChargingStationSets.Charging_At_Home_with_11_kW
+            ),
+        )
+
+
+class LpgHousehold(cp.DataSourceComponent):
+    """Component that provides data from the LoadProfileGenerator.
+
+    This component provides the heating generated, the electricity and water consumed
+    by the residents. Their cars drive as their own data source, ``CarDriving``, reads from the same result. The electricity
+    always includes the flexible appliances (the washing machine, the dryer and the dishwasher).
+    The data is computed by the LoadProfileGenerator, which simulates the specified
+    household, or read from a profile shipped with the repository.
+    """
+
+    cost_relevance = CostRelevance.FREE_OF_COST
+
+    # Outputs
+    NumberOfResidents: str = "NumberOfResidents"
+    HeatingByResidents: str = "HeatingByResidents"
+    HeatingByDevices: str = "HeatingByDevices"
+    ElectricalPowerConsumption: str = "ElectricalPowerConsumption"
+    ElectricalEnergyConsumption: str = "ElectricalEnergyConsumption"
+    WaterConsumption: str = "WaterConsumption"
+    #: The residents' body heat, released into the building, in W; equal to ``HeatingByResidents``.
+    BodyHeatToBuildingInWatt: str = "BodyHeatToBuildingInWatt"
+    #: The appliances' electricity that does not heat the building, in W: consumption minus device heat gains.
+    ApplianceElectricityNotReleasedIndoorsInWatt: str = "ApplianceElectricityNotReleasedIndoorsInWatt"
+
+    # Similar components to connect to:
+    # None
+    @utils.measure_execution_time
+    def __init__(
+        self,
+        my_simulation_parameters: SimulationParameters,
+        config: LpgHouseholdConfig,
+        my_display_config: DisplayConfig = DisplayConfig(),
+    ) -> None:
+        """Initializes the component; it looks its series up when the run prepares it (:meth:`i_prepare_simulation`).
+
+        Args:
+            my_simulation_parameters: the run's parameters.
+            config: the occupancy configuration.
+            my_display_config: how the component is shown in the results.
+        """
+        self.household_config: LpgHouseholdConfig = config
+        self.my_simulation_parameters = my_simulation_parameters
+        self.config = config
+        component_name = self.get_component_name()
+        super().__init__(
+            name=component_name,
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=my_display_config,
+        )
+        # The run's series, looked up in the run's preparation (:meth:`i_prepare_simulation`): read-only arrays the
+        # preparation phase made, kept by reference. Empty until then.
+        self.electricity_consumption: np.ndarray = np.zeros(0)
+        self.heating_by_devices: np.ndarray = np.zeros(0)
+        self.water_consumption: np.ndarray = np.zeros(0)
+        self.heating_by_residents: np.ndarray = np.zeros(0)
+        self.number_of_residents: np.ndarray = np.zeros(0)
+
+        # dummy value as long as there is no way to consider multiple households in one house
+        self.scaling_factor_according_to_number_of_apartments: float = 1.0
+
+        self.number_of_residents_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.NumberOfResidents,
+            lt.LoadTypes.ANY,
+            lt.Units.ANY,
+            output_description="Number of people at home.",
+        )
+        self.heating_by_residents_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.HeatingByResidents,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=f"here a description for LPG {self.HeatingByResidents} will follow.",
+            energy_port=EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE,
+        )
+        self.heating_by_devices_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.HeatingByDevices,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description="Inner device heat gains, which heat the building (not intentionally)",
+            energy_port=EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE,
+        )
+        self.electricity_output_channel: cp.ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.ElectricalPowerConsumption,
+            load_type=lt.LoadTypes.ELECTRICITY,
+            unit=lt.Units.WATT,
+            postprocessing_flag=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+            output_description="Electrical power consumption by residents.",
+            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ELECTRICITY),
+        )
+
+        self.electricity_energy_output_channel: cp.ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.ElectricalEnergyConsumption,
+            load_type=lt.LoadTypes.ELECTRICITY,
+            unit=lt.Units.WATT_HOUR,
+            output_description="Electrical energy consumption by residents.",
+        )
+
+        self.water_consumption_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterConsumption,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.LITER,
+            output_description=f"here a description for LPG {self.WaterConsumption} will follow.",
+        )
+
+        # The occupancy moves energy (complete Sankey spec, §5.3): it takes the appliances' electricity from the
+        # electricity meter that reads it and the residents' body heat from the residents, and releases the device heat
+        # gains and the body heat into the building, which reads both. The LoadProfileGenerator gives the device
+        # heat gains as a profile of its own, so the electricity they do not account for leaves the house with
+        # waste water, exhaust air and light. An output carries one port, so the body heat is booked on two: its way
+        # out to the building on HeatingByResidents, which the building reads, and its way in from the residents on
+        # an output of its own, which needs no reader.
+        self.body_heat_to_building_channel: cp.ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.BodyHeatToBuildingInWatt,
+            load_type=lt.LoadTypes.HEATING,
+            unit=lt.Units.WATT,
+            output_description=(
+                "The residents' body heat the occupancy takes in from the residents, in W; equal to "
+                "HeatingByResidents, which the building reads as its gain."
+            ),
+            energy_port=EnergyPort(
+                lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT, environment=lt.EnvironmentNode.RESIDENTS
+            ),
+        )
+        self.appliance_electricity_not_released_indoors_channel: cp.ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.ApplianceElectricityNotReleasedIndoorsInWatt,
+            load_type=lt.LoadTypes.ELECTRICITY,
+            unit=lt.Units.WATT,
+            output_description=(
+                "The appliances' electricity that does not become a heat gain of the building, in W: the electrical "
+                "power consumption minus the device heat gains. It leaves the house with waste water, exhaust air "
+                "and light."
+            ),
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ELECTRICITY),
+        )
+
+    def i_save_state(self) -> None:
+        """Empty method as component has no state."""
+        pass
+
+    def i_restore_state(self) -> None:
+        """Empty method as component has no state."""
+        pass
+
+    def i_prepare_simulation(self) -> None:
+        """Looks the occupancy's run series up in the calculation's prepared series.
+
+        The preparation phase made the series before sizing (``HOUSEHOLD_RUN_SERIES``,
+        :meth:`LpgHouseholdConfig.run_series_requests_of`); the component keeps a reference to them and computes
+        nothing. A component whose configuration did not pass the phase raises
+        :class:`hisim.preparation.store.SeriesNotPreparedError`.
+        """
+        series: SummedOccupancySeries = self.prepared_series.result_for(self.component_name, PreparedKind.HOUSEHOLD_RUN_SERIES)
+        self.electricity_consumption = series.electricity_consumption_in_watt
+        self.heating_by_devices = series.heating_by_devices_in_watt
+        self.water_consumption = series.water_consumption_in_liter
+        self.heating_by_residents = series.heating_by_residents_in_watt
+        self.number_of_residents = series.number_of_residents
+
+    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
+        """Gets called after the iterations are finished at each time step for potential debugging purposes."""
+        pass
+
+    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
+        """Sets the current output values with the series read in the preparation (:meth:`i_prepare_simulation`)."""
+        stsv.set_output_value(self.number_of_residents_channel, self.number_of_residents[timestep])
+        stsv.set_output_value(self.heating_by_residents_channel, self.heating_by_residents[timestep])
+        stsv.set_output_value(self.heating_by_devices_channel, self.heating_by_devices[timestep])
+        stsv.set_output_value(self.electricity_output_channel, self.electricity_consumption[timestep])
+        stsv.set_output_value(self.body_heat_to_building_channel, self.heating_by_residents[timestep])
+        stsv.set_output_value(
+            self.appliance_electricity_not_released_indoors_channel,
+            self.electricity_consumption[timestep] - self.heating_by_devices[timestep],
+        )
+        stsv.set_output_value(
+            self.electricity_energy_output_channel,
+            self.electricity_consumption[timestep] * self.my_simulation_parameters.seconds_per_timestep / 3600,
+        )
+        stsv.set_output_value(self.water_consumption_channel, self.water_consumption[timestep])
+
+    def computed_household_results(self) -> Tuple[LpgHouseholdResult, ...]:
+        """Return the prepared results of the households the LoadProfileGenerator computed; none for a shipped profile.
+
+        A Python setup reads from them which cars the households have, to build a ``CarDriving`` for each, after it prepared the
+        occupancy (``Simulator.prepare_series``).
+
+        Raises:
+            SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
+        """
+        household_results = self.prepared_series.results_for(self.component_name, PreparedKind.LPG_HOUSEHOLD_RESULT)
+        if self.household_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            return ()
+        return household_results
+
+    def write_to_report(self):
+        """Adds a report entry for this component."""
+        return self.household_config.get_string_dict()
+
+    def get_component_kpi_entries(
+        self,
+        all_outputs: List[cp.ComponentOutput],
+        postprocessing_results: pd.DataFrame,
+    ) -> List[KpiEntry]:
+        """Calculates KPIs for the respective component and return all KPI entries as list."""
+        occupancy_total_electricity_consumption_in_kilowatt_hour: Optional[float] = None
+        occupancy_total_water_consumption_in_liter: Optional[float] = None
+        occupancy_total_water_consumption_in_kwh: Optional[float] = None
+        list_of_kpi_entries: List[KpiEntry] = []
+        for index, output in enumerate(all_outputs):
+            if output.component_name == self.component_name:
+                if output.field_name == self.ElectricalPowerConsumption and output.unit == lt.Units.WATT:
+                    occupancy_total_electricity_consumption_in_watt_series = postprocessing_results.iloc[:, index]
+                    occupancy_total_electricity_consumption_in_kilowatt_hour = (
+                        KpiHelperClass.compute_total_energy_from_power_timeseries(
+                            power_timeseries_in_watt=occupancy_total_electricity_consumption_in_watt_series,
+                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                        )
+                    )
+                if output.field_name == self.WaterConsumption and output.unit == lt.Units.LITER:
+                    occupancy_total_water_consumption_in_liter = round(sum(postprocessing_results.iloc[:, index]), 1)
+                    # calculate warm water energy consumption
+                    if occupancy_total_water_consumption_in_liter is not None:
+                        # https://www.internetchemie.info/chemie-lexikon/daten/w/wasser-dichtetabelle.php
+                        density_water_at_40_degree_celsius_in_kg_per_liter = 0.992
+                        drain_water_temperature = HouseholdWarmWaterDemandConfig.freshwater_temperature
+                        warm_water_temperature = (
+                            HouseholdWarmWaterDemandConfig.ww_temperature_demand
+                            - HouseholdWarmWaterDemandConfig.temperature_difference_hot
+                        )
+                        specific_heat_capacity_of_water_in_watthour_per_kilogram_per_celsius = (
+                            PhysicsConfig.get_properties_for_energy_carrier(
+                                energy_carrier=lt.LoadTypes.WATER
+                            ).specific_heat_capacity_in_watthour_per_kg_per_kelvin
+                        )
+                        occupancy_total_water_consumption_in_kwh = (
+                            1e-3
+                            * specific_heat_capacity_of_water_in_watthour_per_kilogram_per_celsius
+                            * occupancy_total_water_consumption_in_liter
+                            * density_water_at_40_degree_celsius_in_kg_per_liter
+                            * (warm_water_temperature - drain_water_temperature)
+                        )
+
+        # make kpi entry
+        occupancy_total_electricity_consumption_entry = KpiEntry(
+            name="Residents' total electricity consumption",
+            unit="kWh",
+            value=occupancy_total_electricity_consumption_in_kilowatt_hour,
+            tag=KpiTagEnumClass.RESIDENTS,
+            description=self.component_name,
+        )
+        occupancy_total_water_consumption_entry = KpiEntry(
+            name="Residents' total warm water consumption",
+            unit="l",
+            value=occupancy_total_water_consumption_in_liter,
+            tag=KpiTagEnumClass.RESIDENTS,
+            description=self.component_name,
+        )
+        occupancy_total_water_consumption_energy_entry = KpiEntry(
+            name="Residents' total warm water energy consumption",
+            unit="kWh",
+            value=occupancy_total_water_consumption_in_kwh,
+            tag=KpiTagEnumClass.RESIDENTS,
+            description=self.component_name,
+        )
+
+        list_of_kpi_entries = [
+            occupancy_total_electricity_consumption_entry,
+            occupancy_total_water_consumption_entry,
+            occupancy_total_water_consumption_energy_entry,
+        ]
+        return list_of_kpi_entries

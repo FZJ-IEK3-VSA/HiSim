@@ -2,7 +2,9 @@
 # `kinds`: a title and a colour per component class (meters by component name: the balance report gives meters no
 # class); a class without an entry takes its role's colour from `role_colors` and its instance name as title.
 # `port_names`: the display name of a flow, by "<class of the port's component>.<port>", then by port name, optionally {in:, out:} by the
-# flow's direction; without an entry a flow is named after the boundary node at its other end, else its port.
+# flow's direction; a flow whose port has no entry and that carries a source port is then looked up by
+# "<source class>.<source port>", then by source port name; without an entry a flow is named after the
+# boundary node at its other end, else its port.
 schema: hisim.sankey_style/1
 kinds:
   PVSystem:                  {title: "PV system", color: "#f2c94c"}
@@ -16,7 +18,7 @@ kinds:
   DistrictHeating:           {title: "District heating\nsubstation", color: "#bc6c25"}
   ElectricHeating:           {title: "Electric heater", color: "#d1495b"}
   SolarThermalSystem:        {title: "Solar thermal", color: "#f2d14c"}
-  SimpleAirConditioner:      {title: "Air conditioner", color: "#48cae4"}
+  AirConditioner:            {title: "Air conditioner", color: "#48cae4"}
   # storages and distribution
   SimpleHotWaterStorage:     {title: "Buffer", color: "#f4a261"}
   SimpleDHWStorage:          {title: "Hot-water tank", color: "#f6bd60"}
@@ -24,15 +26,15 @@ kinds:
   undeclared:                {title: "undeclared", color: "#c9c9c9"}
   # consumers
   Building:                  {title: "Building", color: "#9c89b8"}
-  UtspLpgConnector:          {title: "Household", color: "#84a59d"}
+  LpgHousehold:          {title: "Household", color: "#84a59d"}
   Battery:                   {title: "Battery", color: "#90be6d"}
   CarBattery:                {title: "Car battery", color: "#6a994e"}
   Car:                       {title: "Car", color: "#4f7f52"}
 
 port_names:
   PVSystem.ElectricityOutput: "PV electricity (AC)"
-  UtspLpgConnector.ElectricalPowerConsumption: "Household electricity"
-  SimpleAirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
+  LpgHousehold.ElectricalPowerConsumption: "Household electricity"
+  AirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
   ElectricityFromGridInWatt: "Grid import"
   ElectricityToGridInWatt: "Grid export"
   ChargingPower: "Battery charging"
@@ -53,6 +55,7 @@ port_names:
   WaterOutputDhwMassFlowRate: "Hot-water heat"
   WaterMassFlowHDS: "Heating water"
   HeatReceivedInWatt: "Heat to the rooms"
+  HeatToHeatedZoneInWatt: "Heat released into the rooms"
   SolarGainThroughWindows: "Solar gains"
   HeatingByDevices: "Appliance heat to the building"
   HeatingByResidents: "Body heat to the building"
@@ -60,6 +63,7 @@ port_names:
   ApplianceElectricityNotReleasedIndoorsInWatt: "Appliance electricity\nnot released indoors"
   TransmissionLossOpaqueInWatt: "Transmission, opaque"
   VentilationLossInWatt: "Ventilation"
+  AiringLossInWatt: "Window airing"
   TransmissionLossWindowsAndDoorsInWatt: "Transmission,\nwindows and doors"
   GainsLostThroughWindowsInWatt: "Gains lost through windows"
   StandbyHeatLoss: "Standby loss"

@@ -16,18 +16,17 @@
 # declarations, ranked as the twin ranks them. The defaults reproduce household_electric_heating_building_sizer (D9): a
 # parameter at its preset's value, AUTO or none writes no config line (G9).
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/electric_resistive
 description: Direct electric resistive heating of the building, also charging a DHW cylinder.
 
 parameters:
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 20000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 40000},
      description: 'Maximal electric power and so the maximal heat; AUTO is the building''s heating load. The heater
-       caps only the steps that also heat water; a space-heating-only step follows the building''s demand.'}
-     # range: the panel heaters of a small flat (2 kW) up to the direct heating of a large old house (20 kW)
-     # the uncapped space-heating-only steps are a component bug, hisim-component-physics-4g9.30
+       caps both space-heating-only and parallel steps at this power.'}
+     # range: the request's generator-power box, 2 to 40 kW (D35)
 
 components:
   Controller:
@@ -64,19 +63,19 @@ interface:
 
 tests:
   # One day at 900 s beside the site partners (the building it heats, the cylinder, an energy manager, the grid). The
-  # heater turns every watt drawn into a watt of heat, at most the largest power of the box (20 kW): powers <= 25 kW,
-  # per-step energies <= 25 kW x 0.25 h, both with a 25 % margin. The water the heater sends to the cylinder stays
+  # heater turns every watt drawn into a watt of heat, at most the largest power of the box (40 kW): powers <= 50 kW,
+  # per-step energies <= 50 kW x 0.25 h, both with a 25 % margin. The water the heater sends to the cylinder stays
   # liquid. The controller's one temperature output is the lift the cylinder asks for.
   bounds:
-    - {output: Heater.ThermalOutputShPower, unit: WATT, min: 0, max: 25000}
-    - {output: Heater.ThermalOutputShEnergy, unit: WATT_HOUR, min: 0, max: 6250}
-    - {output: Heater.ElectricOutputShPower, unit: WATT, min: 0, max: 25000}
-    - {output: Heater.ElectricOutputShEnergy, unit: WATT_HOUR, min: 0, max: 6250}
+    - {output: Heater.ThermalOutputShPower, unit: WATT, min: 0, max: 50000}
+    - {output: Heater.ThermalOutputShEnergy, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Heater.ElectricOutputShPower, unit: WATT, min: 0, max: 50000}
+    - {output: Heater.ElectricOutputShEnergy, unit: WATT_HOUR, min: 0, max: 12500}
     - {output: Heater.WaterOutputDhwTemperature, unit: CELSIUS, min: 0, max: 100}             # measured at most 75 °C
-    - {output: Heater.ThermalOutputDhwPower, unit: WATT, min: 0, max: 25000}
-    - {output: Heater.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 6250}
-    - {output: Heater.ElectricOutputDhwPower, unit: WATT, min: 0, max: 25000}
-    - {output: Heater.ElectricOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 6250}
+    - {output: Heater.ThermalOutputDhwPower, unit: WATT, min: 0, max: 50000}
+    - {output: Heater.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Heater.ElectricOutputDhwPower, unit: WATT, min: 0, max: 50000}
+    - {output: Heater.ElectricOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
     - {output: Controller.DeltaTemperatureNeededForDHW, unit: CELSIUS, min: 0, max: 80}
       # the lift the cylinder asks for: from a cold cylinder to the 60 °C aim plus the hysteresis (measured 0 to 35 K)
     - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 60, max: 80}
@@ -88,4 +87,4 @@ tests:
       # a slightly different tank temperature (total 84.0 kWh at 8 kW, 83.8 kWh at 14 kW, measured in the kind order)
   expect:
     - {kpi: Total energy consumption, member: Heater, min: 69, max: 95}
-      # 80.9 kWh measured at the defaults on the test day (1 January, Aachen), 8.9 kWh of it for DHW
+      # 80.5 kWh measured at the defaults on the test day (1 January, Aachen), 10.0 kWh of it for DHW

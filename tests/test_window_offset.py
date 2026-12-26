@@ -21,19 +21,20 @@ the four anchors that make the lookup trustworthy:
 
 import datetime
 import pathlib
-from typing import Any, Dict
+from typing import Any, Callable, ClassVar, Dict, List
 
 import pandas as pd
 import pytest
 
-from hisim import sim_repository
 from hisim.caching import CacheSettings
 from hisim.component import SingleTimeStepValues
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSeriesInputs
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset, WindowOffsetError
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -52,36 +53,39 @@ class ShippedSources:
 
     WEATHER_DIRECTORY: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent / "hisim" / "inputs" / "weather"
 
-    PATHS: Dict[WeatherDataSourceEnum, str] = {
+    PATHS: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "test-reference-years_1995-2012_1-location/data_processed/aachen_center",
         WeatherDataSourceEnum.NSRDB: "NSRDB/Madrid/Madrid",
         WeatherDataSourceEnum.NSRDB_15MIN: "NSRDB_15min/Potsdam/742114_52.41_13.06_2019.csv",
         WeatherDataSourceEnum.DWD_10MIN: "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv",
         WeatherDataSourceEnum.DWD_15MIN: "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv",
         WeatherDataSourceEnum.EPW: "EPW/Denver_Intl_AP/725650TYCST.epw",
+        WeatherDataSourceEnum.OPEN_METEO: "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv",
     }
 
     #: The first label of each reader's raw frame: the anchor the source's own rows carry.
-    RAW_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
+    RAW_FIRST_LABEL: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:30:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:30:00+01:00",
-        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:30:00-07:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+01:00",
     }
 
     #: The first label of the one-minute frame the producer computes from: the hourly sources are
     #: padded back to midnight by the interpolation, the others start where their file does.
-    DELIVERED_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
+    DELIVERED_FIRST_LABEL: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:00:00+01:00",
-        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:00:00-07:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+01:00",
     }
 
     @classmethod
@@ -128,7 +132,7 @@ def write_era5_file(tmp_path: pathlib.Path) -> str:
     )
     path = tmp_path / "era5_2021.csv"
     with open(path, "w", encoding="utf-8") as stream:
-        stream.write("location,longitude,latitude\nSomewhere,6.08,50.77\n")
+        stream.write("location,longitude,latitude,utc_offset_in_hours\nSomewhere,6.08,50.77,0\n")
         rows.to_csv(stream, index=False)
     return str(path)
 
@@ -216,7 +220,7 @@ def test_the_offset_is_the_row_labelled_with_the_start_and_the_window_must_fit()
         WindowOffset.resolve(pd.DatetimeIndex([]), datetime.datetime(2021, 1, 1), 24, 3600, "the profile")
     with pytest.raises(WindowOffsetError, match="carries a time zone"):
         WindowOffset.resolve(
-            hourly, datetime.datetime(2021, 1, 1, tzinfo=datetime.timezone.utc), 24, 3600, "the profile"
+            hourly, datetime.datetime(2021, 1, 1, tzinfo=datetime.UTC), 24, 3600, "the profile"
         )
 
 
@@ -248,7 +252,7 @@ def test_a_full_leap_year_of_weather_is_refused_when_the_weather_prepares(tmp_pa
     component = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
-    component.set_sim_repo(sim_repository.SimRepository())
+    fft.prepare_components(component)
 
     with pytest.raises(WindowOffsetError, match="2020 is a leap year"):
         component.i_prepare_simulation()
@@ -298,28 +302,227 @@ def test_the_dwd_15min_reader_lays_the_whole_file_onto_the_year() -> None:
     raw = calculation.read_dwd_15min_data(path, 2024)
 
     assert len(raw.index) == 366 * 96
-    assert raw.index[-1] == pd.Timestamp("2024-12-31 23:45", tz="UTC")
+    assert raw.index[-1] == pd.Timestamp("2024-12-31 23:45+01:00")
 
 
 @pytest.mark.base
-def test_a_utc_source_whose_last_sample_is_before_midnight_refuses_a_minutely_full_year(tmp_path: pathlib.Path) -> None:
-    """The quarter-hourly NSRDB file ends at 23:45, so its one-minute frame lacks the year's last 14 minutes.
+def test_a_utc_source_whose_last_sample_is_before_midnight_covers_a_minutely_full_year(tmp_path: pathlib.Path) -> None:
+    """The quarter-hourly NSRDB file ends at 23:45, and that sample is held to the year's last minute.
 
-    A full minutely year is refused at the lookup, naming the missing end, instead of failing at
-    timestep 525 586; at 900 s the same file covers the year.
+    The one-minute frame used to lack the last 14 minutes, so a full minutely year was refused.
     """
     one_minute = one_minute_index(WeatherDataSourceEnum.NSRDB_15MIN, tmp_path)
 
-    with pytest.raises(WindowOffsetError, match="ends before the run does"):
-        WindowOffset.resolve(
-            calculation.timestep_labels(one_minute, 60), datetime.datetime(2021, 1, 1), 525600, 60, "the source"
-        )
-    assert (
-        WindowOffset.resolve(
-            calculation.timestep_labels(one_minute, 900), datetime.datetime(2021, 1, 1), 35040, 900, "the source"
-        )
-        == 0
+    for seconds_per_timestep, timesteps in ((60, 525600), (900, 35040)):
+        labels = calculation.timestep_labels(one_minute, seconds_per_timestep)
+        assert WindowOffset.resolve(labels, datetime.datetime(2021, 1, 1), timesteps, seconds_per_timestep, "the source") == 0
+
+
+@pytest.mark.base
+def test_a_utc_file_of_a_place_in_utc_keeps_its_frame_bit_for_bit() -> None:
+    """London stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label."""
+    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/London/337089_51.49_-0.10_2019.csv"
+    source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
+    source.index = pd.date_range("2019-01-01 00:00", periods=24 * 4 * 365, freq="900s", tz="UTC")
+    expected = source.rename(
+        columns={
+            "Temperature": "T",
+            "Wind Speed": "Wspd",
+            calculation.RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB_15MIN]: (
+                calculation.RelativeHumidity.COLUMN
+            ),
+        }
     )
+
+    raw = calculation.read_nsrdb_15min_data(str(path), 2019)
+
+    pd.testing.assert_frame_equal(raw, expected)
+
+
+@pytest.mark.base
+def test_a_file_in_its_places_standard_time_keeps_its_rows() -> None:
+    """Stockholm's rows stand in UTC+1, the place's standard time, so none is moved, dropped or repeated."""
+    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv"
+    source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
+
+    raw = calculation.read_nsrdb_15min_data(str(path), 2019)
+
+    assert str(raw.index[0]) == "2019-01-01 00:00:00+01:00"
+    assert str(raw.index[-1]) == "2019-12-31 23:45:00+01:00"
+    assert raw["GHI"].tolist() == source["GHI"].tolist()
+    assert raw["T"].tolist() == source["Temperature"].tolist()
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("label", ["Time Zone", "Local Time Zone"])
+@pytest.mark.parametrize("time_zone", ["not-a-number", "nan", "inf", "-inf", "1.5", "15", "-15", "24", "8760"])
+def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
+    tmp_path: pathlib.Path, time_zone: str, label: str
+) -> None:
+    """A corrupt offset in the header, the rows' or the place's, is refused by name instead of turning the year by it."""
+    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/London/337089_51.49_-0.10_2019.csv"
+    lines = source.read_text(encoding="utf-8").splitlines()
+    names = lines[0].split(",")
+    values = lines[1].split(",")
+    values[names.index(label)] = time_zone
+    lines[1] = ",".join(values)
+    target = tmp_path / f"nsrdb_time_zone_{time_zone}.csv"
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"states {label}") as error:
+        calculation.read_nsrdb_15min_data(str(target), 2019)
+
+    assert str(target) in str(error.value)
+    assert time_zone in str(error.value)
+
+
+@pytest.mark.base
+class TestInStandardTime:
+    """:func:`calculation.in_standard_time`, on rows whose value is the hour they stand at in their own clock."""
+
+    @staticmethod
+    def hours_seen(rows_per_hour: int, rows_offset: float, place_offset: float, days: int = 365) -> pd.Series:
+        """Return the moved year: per label, the hour of the year of the row it got."""
+        rows = pd.DataFrame({"hour": [row / rows_per_hour for row in range(days * 24 * rows_per_hour)]})
+        return calculation.in_standard_time(rows, 2024 if days == 366 else 2019, rows_offset_in_hours=rows_offset, place_offset_in_hours=place_offset)["hour"]
+
+    @pytest.mark.parametrize("rows_per_hour", [1, 2, 4, 6])
+    @pytest.mark.parametrize("rows_offset, place_offset", [(0, 1), (0, 2), (1, 0), (0, -7), (1, 1), (0, 0)])
+    def test_every_row_keeps_its_instant(self, rows_per_hour: int, rows_offset: float, place_offset: float) -> None:
+        """At the place's noon of 21 June the rows' own clock is behind by the difference of the two offsets."""
+        hours = self.hours_seen(rows_per_hour, rows_offset, place_offset)
+        noon = hours.loc[pd.Timestamp("2019-06-21 12:00").tz_localize(hours.index.tz)]
+
+        assert noon == 171 * 24 + 12 - (place_offset - rows_offset)
+        assert hours.index[0].utcoffset() == datetime.timedelta(hours=place_offset)
+        assert (hours.index[0].hour, hours.index[-1].hour) == (0, 23)
+
+    def test_an_hour_the_file_does_not_hold_repeats_the_nearest_one(self) -> None:
+        """For UTC rows of a place at UTC+1 the first hour is repeated and the last one dropped; west of the rows' clock the other way round."""
+        hours = self.hours_seen(2, 0, 1)
+        assert hours.iloc[:6].tolist() == [0.0, 0.5, 0.0, 0.5, 1.0, 1.5]
+        assert hours.iloc[-1] == 8758.5
+
+        assert self.hours_seen(1, 0, 2).iloc[:4].tolist() == [0.0, 0.0, 0.0, 1.0]
+        assert self.hours_seen(1, 1, 0).iloc[[0, -2, -1]].tolist() == [1.0, 8759.0, 8759.0]
+
+    def test_a_leap_year_and_a_mid_hour_label(self) -> None:
+        """366 days keep their 31 December, and an hourly mean stands at the middle of its hour."""
+        hours = self.hours_seen(4, 0, 1, days=366)
+        assert str(hours.index[-1]) == "2024-12-31 23:45:00+01:00"
+
+        means = calculation.in_standard_time(
+            pd.DataFrame({"value": range(8760)}), 2019, rows_offset_in_hours=0, place_offset_in_hours=1, minutes_to_first_label=30
+        )
+        assert str(means.index[0]) == "2019-01-01 00:30:00+01:00"
+
+    @pytest.mark.parametrize("rows", [0, 96, 8759])
+    def test_rows_that_are_no_year_are_refused(self, rows: int) -> None:
+        """Turning a day or an incomplete year would put its end at its beginning."""
+        with pytest.raises(ValueError, match=f"The {rows} rows of the weather file are not a year"):
+            calculation.in_standard_time(pd.DataFrame({"value": range(rows)}), 2019, rows_offset_in_hours=0, place_offset_in_hours=1)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("stated, expected", [("1", 1.0), ("+2", 2.0), ("-7.0", -7.0), ("0", 0.0)])
+def test_a_stated_offset_is_read(stated: str, expected: float) -> None:
+    """The headers spell an offset as a whole number of hours, with or without a sign."""
+    assert calculation.standard_time_offset_in_hours(stated, label="Time Zone", clock="the clock of its rows", filepath="file") == expected
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("stated", [None, "", "CET", "nan", "1.5", "15"])
+def test_a_missing_or_impossible_offset_is_refused(stated: Any) -> None:
+    """The error names the file and the entry it needs."""
+    with pytest.raises(ValueError, match="'?file.csv'? states.*Time Zone"):
+        calculation.standard_time_offset_in_hours(stated, label="Time Zone", clock="the clock of its rows", filepath="file.csv")
+
+
+def _madrid(folder: pathlib.Path, edit: Callable[[List[str]], List[str]]) -> str:
+    """Write the shipped file of Madrid with its lines edited, and return its source path, which has no extension."""
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB/Madrid/Madrid.dat").read_text(encoding="utf-8").splitlines(keepends=True)
+    (folder / "Madrid.dat").write_text("".join(edit(lines)), encoding="utf-8")
+    return str(folder / "Madrid")
+
+
+@pytest.mark.base
+def test_an_hourly_nsrdb_file_without_its_standard_time_is_refused(tmp_path: pathlib.Path) -> None:
+    """The hourly files say nothing else about their clock, so a file without the line cannot be placed."""
+    source_path = _madrid(tmp_path, lambda lines: [line for line in lines if not line.startswith("Normalzeit")])
+
+    with pytest.raises(ValueError, match="states no 'Normalzeit' in its header"):
+        calculation.read_nsrdb_data(source_path, 2019)
+
+
+@pytest.mark.base
+def test_an_hourly_nsrdb_file_of_two_years_is_refused(tmp_path: pathlib.Path) -> None:
+    """Twice the rows are two years, not one year of half-hours."""
+    source_path = _madrid(tmp_path, lambda lines: lines + lines[12:])
+
+    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 hours of a 365-day year"):
+        calculation.read_nsrdb_data(source_path, 2019)
+
+
+@pytest.mark.base
+def test_the_standard_time_of_an_hourly_nsrdb_file_may_stand_anywhere_above_its_table(tmp_path: pathlib.Path) -> None:
+    """Here it stands in the tenth line of the eleven, and is a bare UTC."""
+    source_path = _madrid(tmp_path, lambda lines: [*lines[:4], *lines[5:10], "Normalzeit : UTC\n", *lines[10:]])
+
+    assert calculation.read_nsrdb_data(source_path, 2019).index[0] == pd.Timestamp("2019-01-01 00:30", tz="UTC")
+
+
+@pytest.mark.base
+def test_a_quarter_hourly_file_without_the_clock_of_its_rows_is_told_what_is_missing(tmp_path: pathlib.Path) -> None:
+    """The error asks for the clock of the rows and not for the place's standard time, which another entry states."""
+    lines = (ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    path = tmp_path / "file.csv"
+    path.write_text("".join([lines[0].replace(",Time Zone", ",Zone"), *lines[1:]]), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="states no 'Time Zone' in its header.*how many hours the clock of its rows is ahead of UTC"):
+        calculation.read_nsrdb_15min_data(str(path), 2019)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "data_source, relative_path, noon_of_21_june",
+    [
+        (WeatherDataSourceEnum.DWD_TRY, "test-reference-years_1995-2012_1-location/data_processed/aachen_center", "12:37"),
+        (WeatherDataSourceEnum.NSRDB, "NSRDB/Madrid/Madrid", "13:16"),
+        (WeatherDataSourceEnum.NSRDB, "NSRDB/Athens/Athens", "12:27"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/London/337089_51.49_-0.10_2019.csv", "12:02"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv", "11:49"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Nicosia/1809004_35.17_33.38_2019.csv", "11:48"),
+        (WeatherDataSourceEnum.DWD_10MIN, "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv", "12:37"),
+        (WeatherDataSourceEnum.DWD_15MIN, "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv", "12:35"),
+        (WeatherDataSourceEnum.EPW, "EPW/Denver_Intl_AP/725650TYCST.epw", "12:00"),
+        (WeatherDataSourceEnum.OPEN_METEO, "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv", "13:13"),
+    ],
+)
+def test_the_sun_stands_highest_at_the_places_own_solar_noon(
+    data_source: WeatherDataSourceEnum, relative_path: str, noon_of_21_june: str
+) -> None:
+    """Every source delivers the sun in the place's standard time.
+
+    The noon follows from the place's longitude alone: 12:00 less four minutes per degree east of its zone's meridian, plus
+    two minutes on 21 June. That the irradiance stands in the same clock is ``tests/test_weather_and_household_clock.py``.
+    """
+    path = str(ShippedSources.WEATHER_DIRECTORY / relative_path)
+    place = calculation.get_coordinates(path, data_source)
+    year = 2024 if data_source == WeatherDataSourceEnum.DWD_15MIN else 2019
+    series = calculation.produce_weather_series(
+        WeatherSeriesInputs(
+            data_source=data_source,
+            source_content_hash="0" * 64,
+            year=year,
+            seconds_per_timestep=300,
+            latitude_in_degrees=float(place["latitude"]),
+            longitude_in_degrees=float(place["longitude"]),
+            source_path=path,
+        )
+    )
+    noon = series.loc[f"{year}-06-21", "altitude"].idxmax()
+    expected_noon = pd.Timestamp(f"{year}-06-21 {noon_of_21_june}")
+    assert abs(noon - expected_noon) <= pd.Timedelta(minutes=5)
 
 
 @pytest.mark.base
@@ -371,8 +574,8 @@ def test_the_dst_phase_pins_on_the_delivered_aachen_frame(tmp_path: pathlib.Path
 
 
 @pytest.mark.base
-def test_a_utc_source_resolves_july_without_a_daylight_saving_correction(tmp_path: pathlib.Path) -> None:
-    """A UTC source has no daylight saving: 1 July is 181 days of quarter hours after 1 January, 17 376."""
+def test_a_quarter_hourly_source_resolves_july_without_a_daylight_saving_correction(tmp_path: pathlib.Path) -> None:
+    """A fixed standard time has no daylight saving: 1 July is 181 days of quarter hours after 1 January, 17 376."""
     one_minute = one_minute_index(WeatherDataSourceEnum.NSRDB_15MIN, tmp_path)
     labels = calculation.timestep_labels(one_minute, 900)
 
@@ -394,8 +597,7 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
     component: weather.Weather = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component)
     return component
 
 
@@ -403,10 +605,10 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
 def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same July week prepared twice over one cache directory publishes the same series, read from row 4344.
+    """The same July week prepared twice over one cache directory has the same series, read from row 4344.
 
     The first preparation computes the year and files it; the second reads it back. Both resolve the
-    window to row 4344 and publish the 168 values from there, and those are not January's.
+    window to row 4344, and the 168 values from there are not January's.
 
     Catches: a window lost on the way through the cache -- labels not written or not read back, which
     would resolve a warm run to another row or refuse it -- and the window not moving at all.
@@ -416,17 +618,12 @@ def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
     warm = prepared_july_weather(tmp_path)
 
     assert cold.window_offset_in_timesteps == warm.window_offset_in_timesteps == 4344
-    for key in (
-        weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE,
-        weather.Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE,
-        weather.Weather.RUN_WINDOW_APPARENT_ZENITH,
-    ):
-        cold_series = cold.simulation_repository.get_entry(key)
-        assert len(cold_series) == 168
-        assert list(cold_series) == list(warm.simulation_repository.get_entry(key)), key
-    july_temperatures = cold.simulation_repository.get_entry(weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE)
-    assert list(july_temperatures) == cold.temperature_list[4344:4512]
-    assert list(july_temperatures) != cold.temperature_list[:168]
+    for name in WeatherYearSeries.COLUMN_PER_SERIES:
+        cold_window = getattr(cold.year_series, name)[4344:4512]
+        assert len(cold_window) == 168
+        assert cold_window.tobytes() == getattr(warm.year_series, name)[4344:4512].tobytes(), name
+    temperatures = cold.year_series.temperature_outside_in_celsius
+    assert list(temperatures[4344:4512]) != list(temperatures[:168])
 
 
 @pytest.mark.base
@@ -435,9 +632,9 @@ def test_a_july_window_feeds_july_into_the_weather_outputs_at_every_timestep(
 ) -> None:
     """The per-timestep outputs of a July week read row 4344 + t, not row t.
 
-    The published window is pinned above; this pins the other path the weather serves, the outputs
+    The window's row is pinned above; this pins the outputs
     other components are wired to. Catches: ``i_simulate`` dropping the window offset, which would hand
-    every wired consumer January's temperature and irradiance while the published series say July.
+    every wired consumer January's temperature and irradiance while the PV system computes with July's.
     """
     monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
     july = prepared_july_weather(tmp_path)
@@ -448,6 +645,7 @@ def test_a_july_window_feeds_july_into_the_weather_outputs_at_every_timestep(
 
     for timestep in (0, 1, 167):
         july.i_simulate(timestep, stsv, False)
-        assert stsv.values[july.air_temperature_output.global_index] == july.temperature_list[4344 + timestep]
-        assert stsv.values[july.ghi_output.global_index] == july.ghi_list[4344 + timestep]
-    assert july.temperature_list[4344:4347] != july.temperature_list[0:3]
+        assert stsv.values[july.air_temperature_output.global_index] == july.year_series.temperature_outside_in_celsius[4344 + timestep]
+        assert stsv.values[july.ghi_output.global_index] == july.year_series.global_horizontal_irradiance_in_watt_per_square_meter[4344 + timestep]
+    temperatures = july.year_series.temperature_outside_in_celsius
+    assert list(temperatures[4344:4347]) != list(temperatures[0:3])

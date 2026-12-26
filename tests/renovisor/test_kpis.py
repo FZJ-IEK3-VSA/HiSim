@@ -16,32 +16,24 @@ import datetime
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim.renovisor.apply import AddedLayer
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import ComfortGrades, GradeScale
-from hisim.renovisor.kpis import (
-    LifecycleCo2,
-    ComfortSources,
-    HeatingAdequacySources,
-    KpiBuilder,
-    KpiDocument,
-    KpiField,
-    KpiSchema,
-    KpiSources,
-    MockedKpis,
-)
 from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.kpis import ComfortSources, HeatingAdequacySources, KpiBuilder, KpiDocument, KpiField, KpiSchema, KpiSources, LifecycleCo2, MockedKpis
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
-from hisim.renovisor.request import Material
 from hisim.renovisor.provenance import Period
+from hisim.renovisor.request import Material
 from hisim.renovisor.result import RealizedRecord
 from hisim.renovisor.vocabulary import Provenance, ThermalElement
 
@@ -117,10 +109,15 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
         The resolved layers; every element is 100 m2, which keeps the arithmetic checkable by eye.
     """
     areas = ElementAreas(
-        areas={element: 100.0 for element in ThermalElement},
-        sources={element: "a test" for element in ThermalElement},
+        areas=dict.fromkeys(ThermalElement, 100.0),
+        statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
-    return EnvelopeLayers.of(additions, areas)
+    return EnvelopeLayers.of(additions, areas, measure_paths_of(*additions))
+
+
+def measure_paths_of(*additions: AddedLayer) -> Dict[str, str]:
+    """Return a request path per measure of the additions, as if the package listed them in this order."""
+    return {addition.measure_id: f"package.measures[{index}]" for index, addition in enumerate(additions)}
 
 
 def a_material() -> Material:
@@ -244,7 +241,7 @@ def test_the_energy_label_is_a_labelled_null() -> None:
 
 
 def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_area() -> None:
-    """Decision Q22 under rule 5: the request's own kg CO2 per m2 times the element's area."""
+    """The material's kg CO2 per m2, scaled from the thickness it holds for to the installed 100 mm, times the element's area."""
     material = a_material()
     layers = layers_of(
         AddedLayer(
@@ -259,19 +256,22 @@ def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_ar
     block = build(document_of({}), one_day(), layers)
 
     value = block.values[KpiField.EMBODIED_CO2.value]
-    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None
-    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 100.0)
+    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None and material.thickness_for_u_0_3_cm is not None
+    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 10.0 / material.thickness_for_u_0_3_cm * 100.0)
     assert value["provenance"] == Provenance.SIMULATED.value
 
 
-def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> None:
-    """A material whose row states no CO2 footprint makes the figure absent, not zero."""
+@pytest.mark.parametrize("footprint_in_kg_per_m2, thickness_in_cm", [(None, None), (None, 11.8), (21.2, None)])
+def test_embodied_carbon_is_absent_without_a_footprint_or_its_thickness(footprint_in_kg_per_m2: Optional[float], thickness_in_cm: Optional[float]) -> None:
+    """A row without a CO2 footprint, or without the thickness it holds for, makes the figure absent, not zero; the reason names both fields."""
     layers = layers_of(
         AddedLayer(
             element=ThermalElement.FACADE,
             placement="external_wall_external",
             thickness_in_mm=100,
-            material=Material(asp_id="pir", thermal_conductivity_w_mk=0.022),
+            material=Material(
+                asp_id="pir", thermal_conductivity_w_mk=0.022, co2_footprint_a1_a3_c3_c4_kg_m2=footprint_in_kg_per_m2, thickness_for_u_0_3_cm=thickness_in_cm
+            ),
             measure_id="external_insulation",
         )
     )
@@ -279,8 +279,8 @@ def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> Non
     block = build(document_of({}), one_day(), layers)
 
     assert KpiField.EMBODIED_CO2.value not in block.values
-    reasons = {entry.field: entry.reason for entry in block.missing}
-    assert "co2_footprint_a1_a3_c3_c4_kg_m2" in reasons[f"kpis.{KpiField.EMBODIED_CO2.value}"]
+    reason = next(entry.reason for entry in block.missing if entry.field == f"kpis.{KpiField.EMBODIED_CO2.value}")
+    assert "states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the thickness_for_u_0_3_cm it holds for" in reason
 
 
 def test_a_package_without_an_envelope_measure_has_no_embodied_carbon_field() -> None:
@@ -293,7 +293,7 @@ def test_a_package_without_an_envelope_measure_has_no_embodied_carbon_field() ->
 
 def test_a_layer_with_no_element_area_makes_the_whole_figure_missing() -> None:
     """A partial sum over some of a building's insulation would read as the whole building's."""
-    areas = ElementAreas(areas={}, sources={})
+    areas = ElementAreas(areas={}, statements={})
     layers = EnvelopeLayers.of(
         (
             AddedLayer(
@@ -305,6 +305,7 @@ def test_a_layer_with_no_element_area_makes_the_whole_figure_missing() -> None:
             ),
         ),
         areas,
+        {"rolled_out_attic_insulation": "package.measures[0]"},
     )
 
     block = build(document_of({}), one_day(), layers)
@@ -375,37 +376,157 @@ def test_the_map_pane_describes_every_kpi_field() -> None:
     assert described == {field.value for field in KpiField}
 
 
+class Checks:
+    """The check an emission factor an AI set carries once a person checked it."""
+
+    CHECK = HumanCheck(checked_by="A. Person", checked_on=datetime.date(2027, 1, 15), what_was_checked="the factor against its source")
+
+
+def emission_inputs(author: EvidenceAuthor) -> LifecycleCo2:
+    """Return the engine's CO2 accounting of one electricity bill, its emission factor set by `author`."""
+    ledger = ProvenanceLedger()
+    factor = ledger.record(
+        ParameterProvenance(
+            parameter="energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", value=0.28, origin=ParameterOrigin.DATABASE_ENTRY,
+            unit="kg/kWh", source_ids=("src_ai_estimates",), evidence_class=EvidenceClass.JUDGEMENT, author=author,
+            checked=Checks.CHECK if author is EvidenceAuthor.AI_CHECKED_BY_HUMAN else None,
+        )
+    )
+    bought = ledger.record(
+        ParameterProvenance(parameter="simulation.ELECTRICITY.energy_bought", value=8928.6, origin=ParameterOrigin.SIMULATION_OUTPUT, unit="kWh/a", detail="a test")
+    )
+    return LifecycleCo2(
+        {
+            "operational_co2_by_year_in_kg": [0.0, 2500.0, 2500.0],
+            "operational_co2_by_carrier_in_kg": {"ELECTRICITY": 50000.0},
+            "emission_factor_by_carrier_in_kg_per_kwh": {"ELECTRICITY": 0.28},
+            "operational_provenance_ids_by_carrier": {"ELECTRICITY": [bought, factor]},
+        },
+        ledger,
+    )
+
+
 def test_emissions_come_from_the_cost_engine_with_the_dwellings_own_factors() -> None:
     """The legacy CO2 KPI is not read: its factor table has rows for DE and AT only.
 
     The cost engine prices and weighs the run against ``energy_prices_<country>.json`` for the
     country the economic parameters name, so an Irish dwelling's operational carbon is Ireland's
-    grid. Over a whole year the figure is a measurement of the run and therefore ``SIMULATED``.
+    grid. Over a whole year, with a reviewed emission factor, the figure is a measurement of the run and
+    therefore ``SIMULATED``; its inputs are the factor and the energy bought.
     """
-    co2 = LifecycleCo2(
-        {
-            "operational_co2_by_year_in_kg": [0.0, 2500.0, 2500.0],
-            "operational_co2_by_carrier_in_kg": {"ELECTRICITY": 50000.0},
-            "emission_factor_by_carrier_in_kg_per_kwh": {"ELECTRICITY": 0.28},
-        }
-    )
-
-    block = build(document_of({}), a_full_year(), layers_of(), co2)
+    block = build(document_of({}), a_full_year(), layers_of(), emission_inputs(EvidenceAuthor.HUMAN))
 
     value = block.values[KpiField.EMISSIONS.value]
     assert value["value"] == pytest.approx(2500.0)
-    assert value["provenance"] == Provenance.SIMULATED.value
+    assert (value["provenance"], value["partial_reasons"]) == (Provenance.SIMULATED.value, [])
     assert "IE" in value["source"]
     assert "ELECTRICITY at 0.28 kg/kWh" in value["source"]
+    assert [record.parameter for record in block.inputs[KpiField.EMISSIONS.value]] == [
+        "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "simulation.ELECTRICITY.energy_bought"
+    ]
 
 
-def test_emissions_are_partial_over_a_part_year_and_absent_without_the_engine() -> None:
-    """A part-year figure is the engine's extrapolation; no engine export means no figure."""
-    co2 = LifecycleCo2({"operational_co2_by_year_in_kg": [0.0, 2500.0]})
+@pytest.mark.parametrize(
+    "author, full_year, reasons",
+    [
+        (EvidenceAuthor.AI, True, ["unreviewed_input"]),
+        (EvidenceAuthor.AI_CHECKED_BY_HUMAN, True, []),
+        (EvidenceAuthor.HUMAN, False, ["short_run"]),
+        (EvidenceAuthor.AI, False, ["short_run", "unreviewed_input"]),
+    ],
+)
+def test_emissions_are_partial_over_a_part_year_or_on_an_unreviewed_factor(author, full_year, reasons) -> None:
+    """A part-year figure is the engine's extrapolation; an emission factor an AI set and nobody checked is unreviewed."""
+    block = build(document_of({}), a_full_year() if full_year else one_day(), layers_of(), emission_inputs(author))
+    value = block.values[KpiField.EMISSIONS.value]
+    assert value["partial_reasons"] == reasons
+    assert value["provenance"] == (Provenance.PARTIAL.value if reasons else Provenance.SIMULATED.value)
 
-    partial = build(document_of({}), one_day(), layers_of(), co2)
-    assert partial.values[KpiField.EMISSIONS.value]["provenance"] == Provenance.PARTIAL.value
 
+class NotSimulated:
+    """The figures a measure HiSim does not simulate could change, and a full-year run that states them all."""
+
+    ENERGY = ("energy_demand_in_kilowatt_hour_per_year", "emissions_in_kg_co2_per_year", "self_sufficiency_in_percent")
+    ROOMS = (
+        "summer_heat_protection", "comfort/heating", "comfort/cooling", "underheating/degree_hours_below_threshold_in_kelvin_hours",
+        "generator_reach/design_day_supply_temperature_in_celsius", "generator_reach/cannot_reach_design_day_supply",
+        "generator_reach/emitter_shortfall_in_hours",
+    )
+    COMPLETE = ("generator_reach/maximal_supply_temperature_in_celsius", "indoor_air_quality", "disruption_days_by_level")
+
+    @staticmethod
+    def leaves(measures) -> dict:
+        """The KPI leaves of a run of a package with the given measures, nested ones as ``field/leaf``."""
+        names = [KpiSources.ENERGY_DEMAND_NAME, KpiSources.SELF_SUFFICIENCY_NAME, ComfortSources.UNDERHEATING_NAME, ComfortSources.OVERHEATING_NAME]
+        names += [*HeatingAdequacySources.UNDERHEATING.values(), *HeatingAdequacySources.GENERATOR_REACH_KPIS.values()]
+        values = KpiBuilder(
+            document=document_of(dict.fromkeys(names, 40.0)),
+            period=a_full_year(),
+            layers=layers_of(),
+            lifecycle_co2=emission_inputs(EvidenceAuthor.HUMAN),
+            country="IE",
+            design_day_supply=DesignDaySupply(
+                required_supply_temperature_in_celsius=55.0, maximal_supply_temperature_in_celsius=60.0, generator="heat pump", source="the record"
+            ),
+            energy_effect_not_simulated=measures,
+        ).build().values
+        return {
+            f"{field}/{leaf}" if "provenance" not in block else field: entry
+            for field, block in values.items()
+            for leaf, entry in (block.items() if "provenance" not in block else [("", block)])
+        }
+
+
+def test_an_unsimulated_measure_makes_every_figure_it_could_change_partial() -> None:
+    """Hydraulic balancing acts on the energy use and on the heating: every simulated figure names it, a constant does not."""
+    leaves = NotSimulated.leaves(("hydraulic_balancing",))
+
+    for name in NotSimulated.ENERGY + NotSimulated.ROOMS:
+        assert (leaves[name]["provenance"], leaves[name]["partial_reasons"]) == (Provenance.PARTIAL.value, ["energy_effect_not_simulated"]), name
+        what = "energy use" if name in NotSimulated.ENERGY else "the rooms and their heating"
+        assert leaves[name]["source"].endswith(f"; leaves out the effect on {what} of hydraulic_balancing, which HiSim does not simulate"), name
+    for name in NotSimulated.COMPLETE:
+        assert leaves[name]["partial_reasons"] == [], name
+
+
+def test_a_measure_that_changes_only_electricity_leaves_the_room_figures_complete() -> None:
+    """A car charged at home changes the electricity bought, not the temperature of the rooms; beside it only the other measure is named."""
+    leaves = NotSimulated.leaves(("vehicles",))
+    assert all(leaves[name]["provenance"] == Provenance.PARTIAL.value for name in NotSimulated.ENERGY)
+    assert all(leaves[name]["provenance"] == Provenance.SIMULATED.value for name in NotSimulated.ROOMS)
+
+    both = NotSimulated.leaves(("vehicles", "window_shading"))
+    assert "of vehicles, window_shading," in both["self_sufficiency_in_percent"]["source"]
+    assert "of window_shading," in both["comfort/cooling"]["source"]
+
+
+def test_the_missing_energy_effect_comes_after_the_other_reasons() -> None:
+    """A one-day run with an unreviewed factor and a measure HiSim does not simulate states all three, in order."""
+    block = KpiBuilder(
+        document=document_of({}),
+        period=one_day(),
+        layers=layers_of(),
+        lifecycle_co2=emission_inputs(EvidenceAuthor.AI),
+        country="IE",
+        energy_effect_not_simulated=("hydraulic_balancing",),
+    ).build()
+
+    assert block.values[KpiField.EMISSIONS.value]["partial_reasons"] == ["short_run", "unreviewed_input", "energy_effect_not_simulated"]
+
+
+def test_without_such_a_measure_every_figure_stays_simulated() -> None:
+    """The default package: every figure of a full year stays SIMULATED, its source unchanged."""
+    leaves = NotSimulated.leaves(())
+    assert all(leaves[name]["provenance"] == Provenance.SIMULATED.value for name in NotSimulated.ENERGY + NotSimulated.ROOMS)
+    assert not [name for name, leaf in leaves.items() if "leaves out" in leaf["source"]]
+    block = build(document_of({KpiSources.ENERGY_DEMAND_NAME: 3000.0}), a_full_year(), layers_of(), emission_inputs(EvidenceAuthor.HUMAN))
+
+    value = block.values[KpiField.ENERGY_DEMAND.value]
+    assert (value["provenance"], value["partial_reasons"]) == (Provenance.SIMULATED.value, [])
+
+
+def test_emissions_are_absent_without_the_engine() -> None:
+    """No engine export means no figure."""
     absent = build(document_of({}), a_full_year(), layers_of(), None)
     assert KpiField.EMISSIONS.value not in absent.values
     reasons = {entry.field: entry.reason for entry in absent.missing}
@@ -646,7 +767,7 @@ def test_a_missing_realized_record_is_read_as_its_reason(tmp_path: Path) -> None
 def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_path: Path) -> None:
     """A record the loader refuses is not dropped silently: the reason carries the loader's message (here EF-12)."""
     (tmp_path / RealizedRecord.FILE_NAME).write_text(
-        "schema_version: 3\nname: broken\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 6\nname: broken\nsetup_kind: demo\ncomponents:\n"
         "  controller:\n    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n",
         encoding="utf-8",
     )

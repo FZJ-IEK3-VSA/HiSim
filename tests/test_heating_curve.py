@@ -2,27 +2,20 @@
 
 import datetime
 import math
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import building
-from hisim.components.heating_curve import (
-    EmitterDesign,
-    HeatDistributionSystemType,
-    HeatingCurveController,
-    HeatingCurveControllerConfig,
-)
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController, HeatingCurveControllerConfig
 from hisim.components.weather import Weather, WeatherConfig
-from hisim.components.weather.calculation import (
-    calculate_previous_three_days_average_outside_temperature,
-)
+from hisim.components.weather.calculation import calculate_previous_three_days_average_outside_temperature
 from hisim.config import ComponentID, SizingContext
-from hisim.sim_repository import SimRepository
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 
 @pytest.mark.base
@@ -359,10 +352,9 @@ class TestThreeDayPastHeatingSeason:
         """
         parameters = SimulationParameters.full_year(2021, 900)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        weather.set_sim_repo(SimRepository())
-        weather.i_prepare_simulation()
+        fft.prepare_alone(weather)
         steps_per_day = parameters.timesteps_per_day
-        series = weather.previous_three_days_average_outside_temperature_list_in_celsius
+        series = weather.year_series.previous_three_days_average_temperature_outside_in_celsius
         seasons = [
             HeatingCurveController.is_heating_season(
                 previous_three_days_average_outside_temperature_in_celsius=series[day_index * steps_per_day],
@@ -372,13 +364,14 @@ class TestThreeDayPastHeatingSeason:
         ]
         switches = sum(seasons[index] != seasons[index - 1] for index in range(1, len(seasons)))
         dates = [datetime.date(2021, 1, 1) + datetime.timedelta(days=day_index) for day_index in range(len(seasons))]
-        july_august_heating_days = [d.isoformat() for d, on in zip(dates, seasons) if on and d.month in (7, 8)]
-        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons) if on and d.month == 6]
+        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons, strict=True) if on and d.month == 6]
 
         assert len(seasons) == 365
         assert sum(seasons) == 244
         assert switches == 22
-        assert july_august_heating_days == []
+        assert not any(on for d, on in zip(dates, seasons, strict=True) if d.month in (7, 8))
+        # The golden gate's October week (SimulationParameters.one_week_october) is chosen for these two switches.
+        assert [on for d, on in zip(dates, seasons, strict=True) if d.month == 10][:7] == [True, True, False, False, True, True, True]
         assert june_heating_days == [
             "2021-06-01",
             "2021-06-02",
@@ -395,20 +388,19 @@ class TestThreeDayPastHeatingSeason:
         """Catches a mid-year run reading only June 30 (14.70 °C) and turning July 1 into winter heating season."""
         parameters = SimulationParameters.one_week_july(2021, 60)
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        weather.set_sim_repo(SimRepository())
-        weather.i_prepare_simulation()
+        fft.prepare_alone(weather)
         curve, day_mean, three_day_mean, set_point_output, stsv = TestWiredCurve.curve_with_inputs()
         stsv.set_output_value(set_point_output, 20.0)
         offset = weather.window_offset_in_timesteps
         # Day 0 of July week is 2021-07-01: mean of June 28-30 is ~15.60 °C > 15.0 °C, so every step is off-season.
-        assert weather.previous_three_days_average_outside_temperature_list_in_celsius[offset] == pytest.approx(
+        assert weather.year_series.previous_three_days_average_temperature_outside_in_celsius[offset] == pytest.approx(
             15.60, abs=0.05
         )
         for timestep in range(0, parameters.timesteps, 60):
             row = offset + timestep
-            stsv.set_output_value(day_mean, weather.daily_average_outside_temperature_list_in_celsius[row])
+            stsv.set_output_value(day_mean, weather.year_series.daily_average_temperature_outside_in_celsius[row])
             stsv.set_output_value(
-                three_day_mean, weather.previous_three_days_average_outside_temperature_list_in_celsius[row]
+                three_day_mean, weather.year_series.previous_three_days_average_temperature_outside_in_celsius[row]
             )
             curve.i_simulate(timestep, stsv, False)
             assert stsv.values[curve.heating_season_channel.global_index] == 0.0
@@ -599,7 +591,7 @@ class TestEmitterScale:
     #: without the sizing margin (scale L / Q_n) and with it (scale L / Q_n x 1.1), each in °C to one decimal.
     #: Radiators kept from an unrenovated house (16,270 W) in refurbished houses of 6,030 W and 3,596 W; emitters
     #: rated exactly at the load; and new emitters sized at 1.1 times the load, which reach their design supply.
-    DESIGN_DAY_TABLE = [
+    DESIGN_DAY_TABLE: ClassVar = [
         (HeatDistributionSystemType.RADIATOR, 16270.0, 6030.0, 43.3, 45.1),
         (HeatDistributionSystemType.RADIATOR, 16270.0, 3596.0, 35.7, 36.8),
         (HeatDistributionSystemType.RADIATOR, 8000.0, 8000.0, 70.0, 73.8),

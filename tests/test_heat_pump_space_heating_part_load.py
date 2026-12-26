@@ -8,29 +8,22 @@ while its minimum times still see it heating, and the controller's ratio and tar
 without a buffer and while it does not heat.
 """
 
-from typing import ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Tuple
 
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim import component as cp, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpOperation,
-    HeatPumpStepConditions,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -214,19 +207,32 @@ class ControllerStep:
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 38.0,
         WITHOUT_HEAT_PUMP: 30.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     @staticmethod
-    def outputs(
-        *, state: str = "heating", force_convergence: bool = False, wired: bool = True, **values: float
-    ) -> Dict[str, float]:
-        """Every output of one pass, the controller starting in ``state``; ``wired=False`` leaves the buffer out."""
+    def outputs(**settings: Any) -> Dict[str, float]:
+        """Every output of one pass; the settings are those of :meth:`run`."""
+        controller, stsv = ControllerStep.run(**settings)
+        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
+
+    @staticmethod
+    def run(
+        *,
+        state: str = "heating",
+        force_convergence: bool = False,
+        wired: bool = True,
+        upper_temperature_offset_in_celsius: float = 5.0,
+        **values: float,
+    ) -> Tuple[MoreAdvancedHeatPumpHPLibControllerSpaceHeating, cp.SingleTimeStepValues]:
+        """The controller and the values after one pass from ``state``; ``wired=False`` leaves the buffer out."""
         config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(
             SizingContext(
                 set_heating_temperature_in_celsius=21.0,
                 heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             )
         )
+        config.upper_temperature_offset_for_state_conditions_in_celsius = upper_temperature_offset_in_celsius
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
         )
@@ -251,7 +257,7 @@ class ControllerStep:
         for fake in fakes:
             stsv.values[fake.global_index] = {**ControllerStep.VALUES, **values}.get(fake.field_name, 0.0)
         controller.i_simulate(timestep=0, stsv=stsv, force_convergence=force_convergence)
-        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
+        return controller, stsv
 
 
 def test_the_controller_sets_the_ratio_that_ends_the_buffer_half_the_upper_offset_above_the_supply() -> None:
@@ -282,17 +288,16 @@ def test_the_energy_manager_s_raise_lifts_the_target() -> None:
 
 def test_the_target_follows_the_configured_upper_offset() -> None:
     """The target lies half the band's upper offset above the supply: 36.5 °C at a 3 K offset, 35 °C at none."""
-    target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.space_heating_target_temperature_in_celsius
-    assert target(
-        supply_temperature_set_in_celsius=35.0,
-        storage_temperature_modifier_in_kelvin=0.0,
-        upper_temperature_offset_in_kelvin=3.0,
-    ) == 36.5
-    assert target(
-        supply_temperature_set_in_celsius=35.0,
-        storage_temperature_modifier_in_kelvin=0.0,
-        upper_temperature_offset_in_kelvin=0.0,
-    ) == 35.0
+    target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius
+    assert ControllerStep.outputs(upper_temperature_offset_in_celsius=3.0)[target] == 36.5
+    assert ControllerStep.outputs(upper_temperature_offset_in_celsius=0.0)[target] == 35.0
+
+
+def test_the_space_heating_target_is_summed_inline_not_by_a_trivial_wrapper() -> None:
+    """A helper around the target sum would split off one addition the controller reads at a glance."""
+    assert not hasattr(
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating, "space_heating_target_temperature_in_celsius"
+    )
 
 
 def test_a_buffer_at_its_target_that_its_draw_would_empty_is_charged() -> None:
@@ -307,3 +312,31 @@ def test_without_a_buffer_off_and_in_a_forced_pass_the_ratio_follows_its_other_r
     assert ControllerStep.outputs(wired=False)[ratio] == 1.0
     assert ControllerStep.outputs(state="off", WaterTemperatureInput=40.0)[ratio] == 0.0
     assert ControllerStep.outputs(force_convergence=True, ActualPartLoadRatioSh=0.4)[ratio] == 0.4
+
+
+@pytest.mark.parametrize("raise_in_kelvin", [0.0, 5.0])
+def test_near_the_supply_limit_the_ratio_ends_the_buffer_below_the_target(raise_in_kelvin: float) -> None:
+    """At a 58 °C supply and the 60 °C limit the target is 60 °C, but a charge ends at 55.5 °C, with and without a raise.
+
+    A whole step would end the buffer at 60 °C, so a ratio aimed at the target would run on and pass the switch-off point.
+    """
+    controller, stsv = ControllerStep.run(
+        WaterTemperatureInput=50.0,
+        SpaceHeatingSupplyTemperatureSetInCelsius=58.0,
+        SimpleHotWaterStorageTemperatureModifier=raise_in_kelvin,
+        WaterTemperatureAtEndOfStepFromWaterStorageInCelsius=60.0,
+        WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius=50.0,
+    )
+    _, expected = StartOfStepPartLoadRule.raising_signal_and_ratio(
+        actual_signal=1.0,
+        actual_ratio=1.0,
+        end_temperature_in_celsius=60.0,
+        end_temperature_without_circuit_in_celsius=50.0,
+        target_temperature_in_celsius=55.5,
+        minimal_signal=1.0,
+    )
+    decided = controller.decide(timestep=0, stsv=stsv, state=controller.state_at_step_start)
+    assert 0.0 < expected < 1.0
+    assert decided.target_temperature_sh_in_celsius == 60.0
+    assert decided.requested_part_load_ratio_sh == pytest.approx(expected)
+    assert decided.part_load_ratio_without_raise_sh == pytest.approx(expected)

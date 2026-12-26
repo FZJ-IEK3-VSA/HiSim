@@ -14,25 +14,12 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hisim.economics import views
-# The refusal type of the view layer, reached through `views`, the surface presentation may
-# import (`tests/test_economics_import_lint.py`).
-from hisim.economics.views import CostDataError
 from hisim.economics.presentation_style import PresentationStyle, SequentialRamp, group_of
+
 # The two captions this module shares with `report_plots.py`: the payback sentence under the
 # cash curve's lower panel and the treemap's disclosure. They are printed by both renderers,
 # so they are authored once, in the module that holds the report's wording.
 from hisim.economics.report_prose import payback_interval_sentence, treemap_disclosure
-from hisim.economics.results import (
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    PaybackEnvelope,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import Slot
-
-
-from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.reporting.charts import (
     _attribution_tornado_svg,
     _bridge_svg,
@@ -48,13 +35,15 @@ from hisim.economics.reporting.charts import (
     _treemap_svg,
     _xy_lines_svg,
 )
-from hisim.economics.reporting.scaffold import (
-    ReportSections,
-    _ChapterContext,
-    _explanation_html,
-    _section_open,
-)
+from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, _explanation_html, _section_open
+from hisim.economics.reporting.summary import _band_str, _fmt
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import PerSlot, Slot
 
+# The refusal type of the view layer, reached through `views`, the surface presentation may
+# import (`tests/test_economics_import_lint.py`).
+from hisim.economics.views import CostDataError
 
 #: One lane of `charts._gantt_svg`: `(label, spans, events, colour)`, where a span is `(start
 #: year, end year or None for "to the horizon", span label)` and an event is `(year, label,
@@ -274,32 +263,30 @@ def _liquidity_section_html(
             "comparison was computed for, or no comparison at all."
         )
     nominal = views.cumulative_nominal_cost_series(result)
-    years = list(range(len(nominal[Slot.BEST_ESTIMATE])))
+    years = list(range(len(nominal.best_estimate)))
     worst_year, worst_amount = views.worst_liquidity_position(result)
     nominal_svg = _xy_lines_svg(
-        series=[("best-estimate scenario", list(zip(years, nominal[Slot.BEST_ESTIMATE])),
+        series=[("best-estimate scenario", list(zip(years, nominal.best_estimate, strict=True)),
                  "var(--g0)", 2.2, "")],
-        bands=[(list(zip(years, nominal[Slot.LOW])), list(zip(years, nominal[Slot.HIGH])), "var(--g0)")],
+        bands=[(list(zip(years, nominal.low, strict=True)), list(zip(years, nominal.high, strict=True)), "var(--g0)")],
         y_label="cumulative nominal cost [EUR] - costs plotted upward",
         annotations=[(worst_year, worst_amount,
                       f"deepest out-of-pocket {_fmt(worst_amount)} EUR in year {worst_year}")],
     )
     if comparison is not None:
         curves = comparison.cumulative_discounted_savings_in_euro
-        low = _savings_curve(curves, "low", comparison)
-        best_estimate = _savings_curve(curves, "best_estimate", comparison)
-        high = _savings_curve(curves, "high", comparison)
+        low = _savings_curve(curves, Slot.LOW, comparison)
+        best_estimate = _savings_curve(curves, Slot.BEST_ESTIMATE, comparison)
+        high = _savings_curve(curves, Slot.HIGH, comparison)
         crossings = views.band_zero_crossings(
-            {"low": low, "best_estimate": best_estimate, "high": high}
+            PerSlot(low=low, best_estimate=best_estimate, high=high)
         )
         lower_label = "cumulative discounted savings [EUR] (reference - variant)"
         envelope = PaybackEnvelope.of(crossings)
         payback_note = payback_interval_sentence(envelope.earliest, envelope.central, envelope.latest)
     else:
         discounted = views.cumulative_discounted_cost_series(result)
-        low, best_estimate, high = (
-            discounted[Slot.LOW], discounted[Slot.BEST_ESTIMATE], discounted[Slot.HIGH]
-        )
+        low, best_estimate, high = discounted.low, discounted.best_estimate, discounted.high
         lower_label = "cumulative discounted cost [EUR] - ends at the NPV"
         payback_note = (
             "Without a reference variant there is no payback question, so the lower panel shows "
@@ -307,9 +294,9 @@ def _liquidity_section_html(
         )
     discounted_years = list(range(len(best_estimate)))
     discounted_svg = _xy_lines_svg(
-        series=[("best-estimate scenario", list(zip(discounted_years, best_estimate)),
+        series=[("best-estimate scenario", list(zip(discounted_years, best_estimate, strict=True)),
                  "var(--g0)", 2.2, "")],
-        bands=[(list(zip(discounted_years, low)), list(zip(discounted_years, high)), "var(--g0)")],
+        bands=[(list(zip(discounted_years, low, strict=True)), list(zip(discounted_years, high, strict=True)), "var(--g0)")],
         y_label=lower_label,
     )
     return (
@@ -321,13 +308,13 @@ def _liquidity_section_html(
 
 
 def _savings_curve(
-    curves: Dict[str, List[float]], slot: str, comparison: VariantComparison
+    curves: Optional[PerSlot[List[float]]], slot: Slot, comparison: VariantComparison
 ) -> List[float]:
-    """Return one band slot's cumulative savings curve, raising a named error when it is missing.
+    """Return one slot's cumulative savings curve, raising a named error when it is missing or empty.
 
     Args:
-        curves: The comparison's `cumulative_discounted_savings_in_euro`.
-        slot: The slot key to read: `"low"`, `"best_estimate"` or `"high"`.
+        curves: The comparison's `cumulative_discounted_savings_in_euro`, or None when uncomputed.
+        slot: The world to read.
         comparison: The comparison the curves came from, named in the error.
 
     Returns:
@@ -336,13 +323,14 @@ def _savings_curve(
     Raises:
         CostDataError: If the comparison carries no curve for the slot.
     """
-    if slot not in curves:
+    curve: Optional[List[float]] = None if curves is None else curves[slot]
+    if not curve:
         raise CostDataError(
             f"The comparison of perspective {comparison.perspective_id!r} carries no "
-            f"{slot!r} cumulative savings curve (it has {sorted(curves)}), so the cash curve "
+            f"{slot.value!r} cumulative savings curve, so the cash curve "
             "cannot draw its band or state its payback."
         )
-    return curves[slot]
+    return curve
 
 
 def _uncertainty_section_html(result: LifecycleCostResult, context: _ChapterContext) -> str:
@@ -759,20 +747,21 @@ def _levy_world_verdicts(levy: Any) -> str:
     verdicts collapse into one sentence.
 
     Args:
-        levy: The perspective's `results.ModernizationLevySummary`; an empty `binding_mechanism_by_slot` (older stored
-            results) adds nothing. Typed `Any` because `results` exposes it only through the statement.
+        levy: The perspective's `results.ModernizationLevySummary`; a `binding_mechanism_by_slot` with None in every
+            slot (older stored results) adds nothing. Typed `Any` because `results` exposes it only through the
+            statement.
 
     Returns:
         A sentence to append to the levy note, or the empty string.
     """
     verdicts = levy.binding_mechanism_by_slot
-    if not verdicts:
+    slots = [(slot, verdicts[slot]) for slot in (Slot.BEST_ESTIMATE, Slot.LOW, Slot.HIGH) if verdicts[slot] is not None]
+    if not slots:
         return ""
-    slots = [slot for slot in (Slot.BEST_ESTIMATE, Slot.LOW, Slot.HIGH) if slot in verdicts]
-    distinct = {verdicts[slot] for slot in slots}
-    if len(distinct) == 1:
+    distinct = {verdict for _slot, verdict in slots}
+    if len(slots) == len(Slot) and len(distinct) == 1:
         return f" Binding mechanism in all three worlds: <b>{_esc(next(iter(distinct)))}</b>."
-    stated = "; ".join(f"{slot.value} {_esc(verdicts[slot])}" for slot in slots)
+    stated = "; ".join(f"{slot.value} {_esc(verdict)}" for slot, verdict in slots)
     return f" Binding mechanism per world: <b>{stated}</b>."
 
 
@@ -932,12 +921,12 @@ def _cost_of_credit_block_html(
     years = list(range(len(amortization.outstanding_balance_in_euro)))
     balance_svg = _xy_lines_svg(
         series=[
-            ("outstanding balance", list(zip(years, amortization.outstanding_balance_in_euro)),
+            ("outstanding balance", list(zip(years, amortization.outstanding_balance_in_euro, strict=True)),
              "var(--g0)", 2.2, ""),
             ("annual debt service", list(zip(years, [
                 interest + principal
-                for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro)
-            ])), "var(--g5)", 1.6, "5 4"),
+                for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
+            ], strict=True)), "var(--g5)", 1.6, "5 4"),
         ],
         y_label="EUR (nominal) - one axis for both, so the early years look small on purpose",
         height=200,
@@ -1072,11 +1061,11 @@ def _wealth_benchmark_section_html(
     parameter = benchmark.parameter_series_by_slot
     series.append((
         f"parameter rate {benchmark.parameter_rate:.1%}",
-        _points(years, parameter[Slot.BEST_ESTIMATE]), "var(--ink-1)", 2.4, "",
+        _points(years, parameter.best_estimate), "var(--ink-1)", 2.4, "",
     ))
     trajectories = _xy_lines_svg(
         series=series,
-        bands=[(_points(years, parameter[Slot.LOW]), _points(years, parameter[Slot.HIGH]),
+        bands=[(_points(years, parameter.low), _points(years, parameter.high),
                 "var(--g0)")],
         y_label="advantage of renovating [EUR] - above zero means renovating is ahead",
         height=250,
@@ -1125,7 +1114,7 @@ def _points(years: List[int], values: List[float]) -> List[Tuple[float, float]]:
             "does. Both come from the perspective's observation period, so they cannot "
             "legitimately differ."
         )
-    return [(float(year), value) for year, value in zip(years, values)]
+    return [(float(year), value) for year, value in zip(years, values, strict=True)]
 
 
 def _treemap_section_html(result: LifecycleCostResult, context: _ChapterContext) -> str:

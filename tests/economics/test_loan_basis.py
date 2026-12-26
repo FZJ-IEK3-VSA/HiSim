@@ -15,19 +15,22 @@ from typing import List
 
 import pytest
 
-from hisim.economics.calculators.financing_application import (
-    Year0NetInvestment,
-    build_financing_flows,
-    compute_year0_net_investment,
-)
+from hisim.economics.calculators.financing_application import LoanTermRecords, RecordedLoanPlan, Year0NetInvestment, build_financing_flows, compute_year0_net_investment
 from hisim.economics.financing import FinancingPlan, loan_flows, loan_principal_in_euro
-from hisim.economics.staged import StagedEvaluator, _StageCharges
+from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.staged import StagedEvaluator
+from hisim.economics.staged_charges import StageCharges
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 
 HORIZON = 30
+
+
+def _recorded(plan: FinancingPlan) -> RecordedLoanPlan:
+    """The plan with its terms recorded in a fresh ledger, as a cash perspective's evaluation records them."""
+    return LoanTermRecords.record(plan, [], ProvenanceLedger(), None)
 
 
 def _year_zero_of_issue_66() -> List[CashFlowEntry]:
@@ -92,7 +95,7 @@ class TestGrantsExceedingTheInvestmentInOneSlot:
         timeline = CashFlowTimeline()
         for entry in _year_zero_of_issue_66():
             timeline.add(entry)
-        flows = build_financing_flows(FinancingPlan(), compute_year0_net_investment(timeline), HORIZON)
+        flows = build_financing_flows(_recorded(FinancingPlan()), compute_year0_net_investment(timeline), HORIZON)
 
         _assert_sign_clean_and_ordered(flows)
         disbursement = next(flow for flow in flows if flow.category is CostCategory.LOAN_DISBURSEMENT)
@@ -107,7 +110,7 @@ class TestGrantsExceedingTheInvestmentInOneSlot:
 
     def test_the_financed_basis_is_the_net_clamped_per_slot(self) -> None:
         """``max(0, x)`` per slot; a non-negative slot keeps its value, a signed zero included."""
-        net = Year0NetInvestment(UncertainValue(best_estimate=-0.0, minimum=-3900.0, maximum=4800.0))
+        net = Year0NetInvestment(UncertainValue(best_estimate=-0.0, minimum=-3900.0, maximum=4800.0), ())
         basis = loan_principal_in_euro(net.amount, 1.0)
         assert (basis.minimum, basis.best_estimate, basis.maximum) == (0.0, 0.0, 4800.0)
 
@@ -120,7 +123,7 @@ class TestAnOrdinaryLoanIsUnchanged:
         net = UncertainValue(best_estimate=12345.678, minimum=9876.54321, maximum=15000.000001)
         plan = FinancingPlan(financed_share=0.8, nominal_interest_rate=0.037, term_in_years=15)
 
-        flows = build_financing_flows(plan, Year0NetInvestment(net), HORIZON)
+        flows = build_financing_flows(_recorded(plan), Year0NetInvestment(net, ()), HORIZON)
 
         disbursement, schedule = loan_flows(plan, net.scale(plan.financed_share))
         assert flows[0].amount_in_euro == disbursement.as_revenue()
@@ -139,11 +142,12 @@ class TestTheStagedLoan:
         result = SimpleNamespace(
             timeline=SimpleNamespace(entries=_year_zero_of_issue_66()),
             subsidy_decisions=[],
+            ledger=ProvenanceLedger(),
         )
-        charges = _StageCharges(charged={}, carried_over=set(), rates={}, default_rate=0.0)
+        charges = StageCharges(charged={}, carried_over=set(), rates={}, default_rate=0.0)
 
         flows = StagedEvaluator._stage_loan(  # pylint: disable=protected-access
-            result, 3, charges, FinancingPlan(), HORIZON  # type: ignore[arg-type]
+            result, 3, charges, FinancingPlan(), None, HORIZON  # type: ignore[arg-type]
         )
 
         _assert_sign_clean_and_ordered(flows)

@@ -88,7 +88,7 @@ class Guide:
 
     @classmethod
     def markers_of_others(cls) -> Set[str]:
-        """Return the markers whose CI job is the catch-all ``pytest (others)``, ``{"mpc", "hpcharness", ...}``."""
+        """Return the markers whose CI job is the catch-all ``pytest (others)``, ``{"mpc", "upstream_history", ...}``."""
         return {name for markers, job in cls.rows() if job.startswith(cls.OTHERS_JOB) for name in markers}
 
 

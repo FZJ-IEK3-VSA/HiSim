@@ -169,8 +169,7 @@ jobs:
           - name: others
             marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes and not golden_year"
             allow_empty: "true"
-            # 1.9 GB peak, 35 s: two workers are the most the short shard gains from, and they leave the
-            # HPC-harness worker-pool tests, which time child processes, cores to spare.
+            # 1.9 GB peak: two workers are plenty for the short catch-all shard.
             workers: 2
 
     steps:

@@ -44,7 +44,7 @@ Detailed evidence lives in the phase documents and `roadmap/declarative_energy_s
 | v1 executor default lookup | method-name matching, `hisim/json_executor.py:_get_default_config` |
 | Existing design work | `config_presets` (18 commits: `hisim/config/`, 3 pilots), `json_v2` (`hisim/scenario_v2/`, grouped connections, realized record, A3/A4 decisions) |
 
-**Stakeholders and consumers.** Existing: RenoVisor (`hisim/renovisor/mapping.py:_select_setup`), building sizer (`hisim/building_sizer_utils/interface_configs/`), HPC harness (`roadmap/hpc_harness_spec.md` on `json_v2`). Hypothetical, not constraints: webtool, template creator.
+**Stakeholders and consumers.** Existing: RenoVisor (`hisim/renovisor/mapping.py:_select_setup`), building sizer (`hisim/building_sizer_utils/interface_configs/`), HPC harness (extracted to standalone repo `hisim-hpc-harness`, `docs/hpc_harness_spec.md`). Hypothetical, not constraints: webtool, template creator.
 
 **Kind of change:** behavior change + migration. Format, executor and sizing mechanism are replaced; identical concrete inputs must yield identical results (C1).
 

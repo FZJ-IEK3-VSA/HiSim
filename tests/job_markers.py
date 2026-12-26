@@ -2,7 +2,7 @@
 
 Each job of ``.github/workflows/tests.yml`` runs one job marker, except the catch-all
 ``pytest (others)``, which runs every test that carries none of the other jobs' markers: the tests of
-``mpc``, ``hpcharness`` and ``upstream_history``, and an unmarked test. A test's job marker thus decides
+``mpc``, ``upstream_history`` and ``verification``, and an unmarked test. A test's job marker thus decides
 where and how often it runs (``system_docs/testing.md`` §2). A test with none runs only in
 ``pytest (others)`` and is missed by ``pytest -m base``; a test with two can run in two jobs. The rule
 "a test carries exactly one job marker of the table" is checked here, for every collected test, in every
@@ -68,7 +68,6 @@ class JobMarkers:
             "postprocessingoptions",
             "local_lpg",
             "mpc",
-            "hpcharness",
             "upstream_history",
             "verification",
             "golden_year",

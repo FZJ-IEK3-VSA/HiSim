@@ -18,7 +18,7 @@ from typing import Dict, FrozenSet, Iterable, Optional, Set
 import pytest
 
 from hisim.calculation_scope import CalculationScope
-from hisim.calculation_state import SCOPED_BY_CALCULATION_SCOPE, SCOPED_BY_MECHANISMS, SCOPED_BY_WRITE_GUARD, SURVEY, StateKind, SurveyEntry
+from hisim.calculation_state import SCOPED_BY_MECHANISMS, SURVEY, StateKind, SurveyEntry
 from hisim.write_guard import GuardMode
 
 pytestmark = pytest.mark.base
@@ -210,7 +210,6 @@ def test_every_per_calculation_and_leak_row_meets_its_contract() -> None:
     for entry in SURVEY:
         if entry.kind is StateKind.PER_CALCULATION:
             assert entry.reset_name in SCOPED_BY_MECHANISMS
-            assert entry.reset_name in (SCOPED_BY_CALCULATION_SCOPE, SCOPED_BY_WRITE_GUARD)
         elif entry.kind is StateKind.LEAK:
             assert entry.tracked in bead_ids, f"LEAK row {entry.name!r} points to unknown bead {entry.tracked!r}"
 

@@ -1,6 +1,5 @@
 """ Battery implementation built upon the bslib library. It contains a Battery Class together with its Configuration and State. """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -10,8 +9,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
-
-# Import modules from HiSim
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
@@ -222,9 +219,8 @@ class Battery(PhysicsComponent):
     #: that starts on an empty battery cannot discharge on its first night and one that starts full cannot store
     #: its first day's PV surplus; half charged, the battery can do either from the first step. Source: owner's
     #: request of 2026-10-14 (decided 2026-10-15, bead ``hisim-component-physics-4g9.64``), every storage starts
-    #: about half charged. Neither the "Battery losses" KPI nor the battery's OPEX counts the
-    #: energy it holds at the start as a loss: both subtract the change of the stored energy from the charged
-    #: minus the discharged energy.
+    #: about half charged. The "Battery losses" KPI does not count the energy it holds at
+    #: the start as a loss: it subtracts the change of the stored energy from the charged minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
 
     #: The name of the KPI of the energy the battery drew while it idled, in kWh.
@@ -332,8 +328,8 @@ class Battery(PhysicsComponent):
             output_description=(
                 "The whole AC power at the battery's connection, in W: positive while it charges or idles, negative "
                 f"while it discharges; its {self.StandbyPowerInWatt} included. The energy manager reads it as the "
-                f"battery's realized power; the battery KPIs, economics energy balance, and cycle aging read it "
-                f"less {self.StandbyPowerInWatt}, while OPEX loss pricing includes standby."
+                f"battery's realized power; the battery KPIs and the energy balance of the cost "
+                f"engine read it less {self.StandbyPowerInWatt}."
             ),
         )
         self.dc_battery_power_channel: ComponentOutput = self.add_output(
@@ -820,23 +816,6 @@ class Battery(PhysicsComponent):
         """Write to report."""
         return self.battery_config.get_string_dict()
 
-    @staticmethod
-    def get_battery_aging_information(config: BatteryConfig) -> Tuple[float, float]:
-        """Calculate battery aging.
-
-        This is used to calculate investment costs for battery per simulated period.
-        Battery aging is ROUGHLY approximated by costs for each virtual charging cycle used in simulated period
-        (costs_per_cycle = investment / lifetime_in_cycles).
-        """
-        # Todo: Think about better approximation for costs of battery aging
-
-        virtual_number_of_full_charge_cycles = (
-            config.charge_in_kwh / concrete(config.custom_battery_capacity_generic_in_kilowatt_hour)
-        )
-        # virtual_number_of_full_discharge_cycles = self.battery_config.discharge_in_kwh / self.battery_config.custom_battery_capacity_generic_in_kilowatt_hour
-
-        return virtual_number_of_full_charge_cycles, config.lifetime_in_cycles
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -849,8 +828,6 @@ class Battery(PhysicsComponent):
         Everything monetary comes from the database unless the config carries an explicit figure
         (from the building sizer or a RenoVisor request), in which case it is passed through as a
         per-field override together with the `override_source` the provenance ledger requires.
-        The legacy `get_cost_capex` above is deliberately left as it is; the parity report
-        compares the two.
 
         Returns:
             The facts for this battery; never None, since the class declares `PRICED`.

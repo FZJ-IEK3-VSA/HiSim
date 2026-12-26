@@ -41,7 +41,7 @@ def test_the_ids_are_unique_and_the_moving_records_name_a_family_and_a_stage() -
 
 
 def test_the_inventory_holds_every_row_of_its_design_record() -> None:
-    """Catches records lost or duplicated when a family pull request edits the list: 186 checks, 114 of which move.
+    """Catches records lost or duplicated when a family pull request edits the list: 185 checks, 114 of which move.
 
     The design record listed 199 and 128. PR 5 split the cost declarations into two rules with two errors
     (``components.cost_relevance_declared`` and ``components.priced_has_cost_facts``), kept five checks of the
@@ -55,9 +55,10 @@ def test_the_inventory_holds_every_row_of_its_design_record() -> None:
     run (``results.heating_only_loop_never_cools``, ``AR-11``, bead hisim-false-cooling-edge-7130). The four checks of the grouped files (``EF-R6``, ``EF-R7``, ``EF-R9``
     and ``EF-R10``) went with the tool that made those files,
     and ``gate.parity`` with the scripts that compared a Python setup with its recorded file.
-    ``gate.twin_freshness`` and the ten ``recorder`` checks went with the recorder of Python setups.
+    ``gate.twin_freshness`` and the ten ``recorder`` checks went with the recorder of Python setups, and ``run.building_sizer_kpi_json`` with
+    the file it checked.
     """
-    assert len(Inventory.RECORDS) == 186
+    assert len(Inventory.RECORDS) == 185
     assert sum(record.moves for record in Inventory.RECORDS) == 114
 
 

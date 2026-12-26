@@ -34,8 +34,6 @@ from tests.renovisor.test_request_pointers import resolve
 
 pytestmark = pytest.mark.system_setups
 
-#: Where the base files the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 #: The ``--parameters`` block the plan is priced with: the shape ``economics-backend-spec.md``
 #: §2.1 sends and ``economics_result.json`` publishes, with no country in it.
@@ -92,7 +90,6 @@ def _run(document: Dict[str, Any], directory: Path, name: str) -> Path:
         request_path=request_path,
         output_directory=out,
         period=Period.ONE_WEEK_15MIN,
-        base_files_directory=BASE_FILES,
     ).run()
     assert code == ExitCode.FINISHED, f"the {name} run did not finish"
     return out

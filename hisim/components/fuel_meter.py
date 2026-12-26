@@ -23,8 +23,8 @@ class FuelMeterConfig(ConfigBase):
     """Fuel Meter Config.
 
     Holds the component identity, the fuel this meter measures (oil, pellets, wood chips or
-    district heat) and the two constants its legacy OPEX report turns kilowatt hours back into
-    litres and kilograms with. The named default is :meth:`preset_standard`, and it leaves all
+    district heat) and the heating value and
+    density of that fuel. The named default is :meth:`preset_standard`, and it leaves all
     three ``AUTO``: a meter accounts what the generator beside it burns, so the carrier and the
     two constants are copied off that generator's configuration rather than stated a second
     time. A system whose generator states none of them pins them instead.
@@ -51,12 +51,8 @@ class FuelMeterConfig(ConfigBase):
     #: The fuel this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     fuel_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)
-    #: Lower heating value used by this component's *own* legacy OPEX report (`get_cost_opex`),
-    #: which still converts kWh into liters and kilograms to price them against
-    #: `EmissionFactorsAndCostsForFuelsConfig`. It no longer plays any part in lifecycle-cost
-    #: pricing: since decision D26 the cost engine bills every carrier in kWh and converts the
-    #: EUR/l resp. EUR/t database quote itself, using the `PhysicsConfig` heating value as the
-    #: single source. Setting this field therefore changes the legacy OPEX numbers only.
+    #: Heating value of the fuel. No calculation reads it: the KPIs of the meter are in kWh, and the cost engine bills
+    #: every carrier in kWh and converts a quote in EUR/l or EUR/t itself, by the heating value of `PhysicsConfig`.
     #: Sizable and optional: left ``AUTO`` it is copied from the generator by
     #: :data:`HEATING_VALUE_LAW`, and ``None`` is a legitimate value -- district heat burns
     #: nothing -- which is why the declaration says ``optional=True``. A generator that
@@ -65,7 +61,7 @@ class FuelMeterConfig(ConfigBase):
     heating_value_of_fuel_in_kwh_per_liter: Sizable[Optional[float]] = sized_field(
         rule=HEATING_VALUE_LAW, optional=True
     )
-    #: Density of the fuel, used by the same legacy OPEX report. Sizable and optional for the
+    #: Density of the fuel; no calculation reads it either. Sizable and optional for the
     #: same two reasons as the heating value above.
     fuel_density_in_kg_per_m3: Sizable[Optional[float]] = sized_field(rule=DENSITY_LAW, optional=True)
 
@@ -162,8 +158,8 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        #: The carrier this meter accounts and the two constants its legacy OPEX report turns
-        #: kilowatt hours back into litres and kilograms with, read off the configuration once.
+        #: The carrier this meter accounts and the heating value and density
+        #: of that fuel, read off the configuration once.
         #: All three are sizable, so a law may have filled them in; ``concrete`` is the read
         #: site's statement that they have been resolved by the time a component is built.
         self.fuel_loadtype: lt.LoadTypes = concrete(self.config.fuel_loadtype)
@@ -217,7 +213,7 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
 
         The channel this meter declares wildcards the load type, because it is a class-level
         declaration and a class cannot know which fuel the instance in a given household was
-        configured for. The instance does know: :meth:`get_cost_opex` prices and books emissions
+        configured for. The instance does know: the cost engine prices and books emissions
         for ``fuel_loadtype`` alone. Nothing between the two would notice a wood-chip feed
         arriving at a meter configured for oil — the numbers would be summed, priced as oil and
         reported without a word — so the mismatch is refused here, where the configured carrier
@@ -437,6 +433,7 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
             description=self.component_name,
         )
         return [energy_consumption]
+
 
 @dataclass
 class FuelMeterState:

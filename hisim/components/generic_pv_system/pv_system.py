@@ -13,14 +13,12 @@ What is left here is the component around that series: its inputs and outputs, t
 ratios with, and the cost and KPI declarations.
 """
 
-# Generic/Built-in
 import datetime
 import math
 from typing import Any, List, Tuple
 
 import pandas as pd
 
-# Owned
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PvWattsInverter
@@ -90,9 +88,6 @@ class PVSystem(cp.PhysicsComponent):
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
         Panel tilt from horizontal. The default is 90°.
-    source_weight : int, optional
-        Weight of component, relevant if there is more than one PV System,
-        defines hierachy in control. The default is 1.
     name : str, optional
         Name of pv panel within simulation. The default is 'PVSystem'
 

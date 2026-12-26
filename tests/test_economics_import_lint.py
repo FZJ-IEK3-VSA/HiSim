@@ -39,8 +39,8 @@ sentence:
 *whether* a number is plausible rather than rendering the decision, so those names are banned
 by name.
 
-**The other direction.** `exports.py` (result serialization) and `audit.py` (the legacy parity
-harness — it computes by design, §2.4 W4.6) are *not* presentation and are not linted against
+**The other direction.** `exports.py` (result serialization) and `audit.py` (the cost audit table)
+are *not* presentation and are not linted against
 the engine. What they must not do is import `reporting` or `report_plots`: the dependency runs
 from presentation to the engine's outputs, never back.
 
@@ -194,7 +194,7 @@ class TestEngineDoesNotImportPresentation:
 
     @pytest.mark.parametrize("module_name", NON_PRESENTATION_MODULES)
     def test_no_engine_side_module_imports_a_renderer(self, module_name):
-        """A result serializer or a parity harness that renders is a seam violation.
+        """A result serializer or a cost audit that renders is a seam violation.
 
         The forbidden set is the presentation side of `PRESENTATION_MODULES` minus the one module
         that is shared on purpose. `presentation_style` is deliberately importable from either

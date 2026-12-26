@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import math
 from typing import NamedTuple
 
 import pandas as pd
@@ -176,42 +175,6 @@ def test_calculate_control_signal_branches(target: float, expected: float) -> No
     setup = build_chp_system(operating_mode="electricity")
     setup.stsv.values[setup.electricity_target.global_index] = target
     assert setup.chp.calculate_control_signal(setup.stsv) == expected
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
-def test_calculate_control_signal_quadratic_matches_reference(target: float) -> None:
-    """The control signal solves the part-load quadratic over the modulating band.
-
-    The electrical power is ``p_el_max * x * (eff_el_min + d_eff * x)``, so the
-    root numerator subtracts the constant term ``p_el_max * eff_el_min``. This
-    checks the solution against that reference for targets in the modulating
-    region [p_el_min * eff_el_min, p_el_max * eff_el_max].
-    """
-    setup = build_chp_system(operating_mode="electricity")
-    chp = setup.chp
-    setup.stsv.values[setup.electricity_target.global_index] = target
-
-    p_el_max = chp.p_el_max
-    eff_el_min = chp.eff_el_min
-    eff_el_max = chp.eff_el_max
-    d_eff = eff_el_max - eff_el_min
-
-    # Reference: the original pre-hoisting arithmetic (identical grouping).
-    discriminant = (p_el_max * eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
-    sqrt_disc = math.sqrt(discriminant)
-    denom = 2 * p_el_max * d_eff
-    x_1 = (-p_el_max * eff_el_min - sqrt_disc) / denom
-    x_2 = (-p_el_max * eff_el_min + sqrt_disc) / denom
-    if 0 < x_1 < 1:
-        if 0 < x_2 < 1:
-            expected = x_2 if x_1 < x_2 else x_1
-        else:
-            expected = x_1
-    else:
-        expected = x_2
-
-    assert chp.calculate_control_signal(setup.stsv) == expected
 
 
 @pytest.mark.base

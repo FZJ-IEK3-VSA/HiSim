@@ -387,6 +387,7 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
 
         return list_of_kpi_entries
 
+
 @dataclass
 class HeatingMeterState:
     """Mutable state holding cumulative heat energy totals for the HeatingMeter.

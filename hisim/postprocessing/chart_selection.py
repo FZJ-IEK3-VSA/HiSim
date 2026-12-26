@@ -87,6 +87,20 @@ class ChartSelection:
         """Return the outputs without charts that had one value over the whole run."""
         return [output for output in self.outputs_without_charts if output.is_constant]
 
+    def note_on_the_rest(self) -> str:
+        """Return one line for the log that names every output without charts and why it has none.
+
+        Example: ``No charts for 2 outputs: Battery.MinimumPower (constant at -10000 W), Weather.Azimuth (no aggregate declared)``.
+
+        Returns:
+            The line; it names no output when every output has charts.
+        """
+        named = [
+            f"{output.component_name}.{output.field_name} ({output.reason()}{' ' + output.unit if output.is_constant else ''})"
+            for output in self.outputs_without_charts
+        ]
+        return f"No charts for {len(named)} outputs: {', '.join(named)}"
+
     @classmethod
     def of_results(cls, all_outputs: List[ComponentOutput], results: pd.DataFrame) -> "ChartSelection":
         """Sort the outputs of a run into those that get charts and those that do not.

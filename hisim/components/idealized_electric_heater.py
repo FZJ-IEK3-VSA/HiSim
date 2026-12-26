@@ -7,8 +7,6 @@ and the heater, a device without limits or losses, delivers what it is told.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-# Owned
 from typing import ClassVar, List
 
 import pandas as pd
@@ -152,6 +150,7 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
             Its report title.
         """
         return ["Idealized Electric Heater Controller"]
+
 
 class IdealizedElectricHeater(cp.PhysicsComponent):
     """The idealized electric heater: a device without limits or losses that delivers the thermal power it is told.

@@ -11,7 +11,6 @@ from dataclasses_json import dataclass_json
 from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, TransportationDeviceSets, TravelRouteSets
 from pylpg.lpgpythonbindings import JsonReference
 
-# Owned
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
@@ -747,4 +746,3 @@ class LpgHousehold(cp.DataSourceComponent):
             occupancy_total_water_consumption_energy_entry,
         ]
         return list_of_kpi_entries
-

@@ -236,8 +236,7 @@ class FuelMeter(NamedComponentSource):
     The config still carries a `heating_value_of_fuel_in_kwh_per_liter`, deliberately set to a
     value (10.0) that differs from the `PhysicsConfig` one, because the point of the stub is that
     the extraction no longer reads it: the meter's kWh reach `energy_bought_in_kwh` untouched and
-    it is the *price* that gets divided by a heating value, at resolution time. The field survives
-    for the component's own legacy OPEX report only.
+    it is the *price* that gets divided by a heating value, at resolution time.
     """
 
     cost_relevance = CostRelevance.METER
@@ -1277,7 +1276,6 @@ _ENERGY_BALANCE_MODULES = {
     "Car": "generic_car",
     "ElectricHeating": "generic_electric_heating",
     "AirConditioner": "air_conditioner",
-    "SimpleAirConditioner": "simple_air_conditioner",
     "IdealizedElectricHeater": "idealized_electric_heater",
     "SolarThermalSystem": "solar_thermal_system",
     "Transformer": "transformer_rectifier",

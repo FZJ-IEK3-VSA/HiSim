@@ -163,9 +163,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     the paths of the module databases live, which is why the component resolves them and passes them
     in.
 
-    Catches: a producer reaching for ``Component``, ``loadtypes``, ``utils`` or the singleton
-    repository, which would make it uncallable without a simulator and its key hostage to unrelated
-    edits.
+    Catches: a producer reaching for ``Component``, ``loadtypes`` or ``utils``, which would make it
+    uncallable without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(pv_calculation)
 
@@ -356,7 +355,6 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
     assert not fields & {
         "power_in_watt",
         "share_of_maximum_pv_potential",
-        "source_weight",
         "time",
         "component_id",
         "device_co2_footprint_in_kg",

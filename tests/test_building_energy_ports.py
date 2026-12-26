@@ -39,12 +39,18 @@ class BuildingDay:
     #: The channel names of the building's energy ports, input or output, by their role in its balance.
     INPUTS: ClassVar[List[str]] = [
         Building.HeatReceivedInWatt,
+        Building.HeatDeliveredByAirConditionerInWatt,
         Building.ThermalPowerCHP,
         Building.SolarGainThroughWindows,
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
-    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt]
+    OUTPUTS: ClassVar[List[str]] = [Building.HeatRemovedByCoolingInWatt, Building.HeatRemovedByAirConditionerInWatt]
+    #: The attribute names of the two inputs of an air conditioner's heat.
+    AIR_CONDITIONER_CHANNELS: Tuple[str, str] = (
+        "heat_removed_by_air_conditioner_channel",
+        "heat_delivered_by_air_conditioner_channel",
+    )
     LOSSES: ClassVar[List[str]] = [
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
@@ -84,8 +90,14 @@ class BuildingDay:
             **replaced_inputs,
         }
         received, removed = cls.directions_in_watt(input_vectors["thermal_power_delivered_channel"])
-        input_vectors.update({"heat_received_channel": received, "heat_removed_by_cooling_channel": removed})
-        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel"):
+        no_unit = [0.0] * SyntheticDayProfiles.TIMESTEPS
+        input_vectors.update(
+            {
+                "heat_received_channel": received, "heat_removed_by_cooling_channel": removed,
+                **{name: replaced_inputs.get(name, no_unit) for name in cls.AIR_CONDITIONER_CHANNELS},
+            }
+        )
+        for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel", *cls.AIR_CONDITIONER_CHANNELS):
             channel: cp.ComponentInput = getattr(building, channel_name)
             source_output = cp.ComponentOutput(
                 OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
@@ -192,6 +204,35 @@ def test_heat_from_a_cooling_device_leaves_through_the_cooling_port(redirected_s
     assert [step[Building.HeatRemovedByCoolingInWatt] for step in steps] == [-value for value in cooling_in_watt]
     assert all(step[Building.HeatReceivedInWatt] == 0.0 for step in steps)
     assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in steps)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("channel_name", "port_name", "other_heat_in_watt"),
+    [
+        ("heat_removed_by_air_conditioner_channel", Building.HeatRemovedByAirConditionerInWatt, 1500.0),
+        ("heat_delivered_by_air_conditioner_channel", Building.HeatDeliveredByAirConditionerInWatt, 2500.0),
+    ],
+)
+def test_an_air_conditioner_works_in_a_building_that_is_heated_too(
+    channel_name: str, port_name: str, other_heat_in_watt: float, redirected_solar_gain_cache
+) -> None:
+    """Heat of 2000 W and an air conditioner of 500 W in the same step are both booked, and the building closes.
+
+    Its indoor temperature is that of a building that gets 1500 W beside a cooling and 2500 W beside a heating unit. Catches
+    a building that reads only one of the two devices.
+    """
+    del redirected_solar_gain_cache
+    steps = SyntheticDayProfiles.TIMESTEPS
+    both = BuildingDay.run(
+        OneDaySnapshot.DEFAULT_VARIANT_NAME,
+        {"thermal_power_delivered_channel": [2000.0] * steps, channel_name: [500.0] * steps},
+    )
+    other_heat = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {"thermal_power_delivered_channel": [other_heat_in_watt] * steps})
+    assert all(step[Building.HeatReceivedInWatt] == 2000.0 and step[port_name] == 500.0 for step in both)
+    assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in both)
+    temperature = Building.TemperatureIndoorAir
+    assert [step[temperature] for step in both] == pytest.approx([step[temperature] for step in other_heat])
 
 
 @pytest.mark.base
@@ -319,6 +360,8 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
         Building.ThermalPowerCHP: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatReceivedInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatRemovedByCoolingInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
+        Building.HeatRemovedByAirConditionerInWatt: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
+        Building.HeatDeliveredByAirConditionerInWatt: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         Building.HeatingByResidents: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
         Building.HeatingByDevices: (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
     }

@@ -39,11 +39,13 @@ on:
   workflow_run:
     workflows:
       - tests
+      - tests (pants)
       - quality
       - docs-build
       - golden-check
       - golden-year
       - golden-year-in-pants
+      - golden-week-in-pants
       - golden-update
       - assemblies nightly
       - nightly main

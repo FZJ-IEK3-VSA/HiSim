@@ -342,7 +342,7 @@ def battery_with_set_point_input(
 
 
 class TestStoredEnergyAndLosses:
-    """The battery publishes the change of its stored energy, and its OPEX losses subtract it."""
+    """The battery publishes the change of its stored energy, and its losses subtract it."""
 
     #: The capacity of the battery of :func:`battery_with_set_point_input`, in Wh.
     CAPACITY_IN_WATT_HOUR = 10_000.0

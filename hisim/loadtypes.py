@@ -274,6 +274,9 @@ class Units(str, enum.Enum):
     CELSIUS = "°C"
     KELVIN = "K"
 
+    # Temperature change per power
+    KELVIN_PER_WATT = "K/W"
+
     # Degrees
     DEGREES = "Degrees"
 
@@ -344,6 +347,7 @@ class OutputAggregation(str, enum.Enum):
             {
                 Units.CELSIUS,
                 Units.KELVIN,
+                Units.KELVIN_PER_WATT,
                 Units.ANY,
                 Units.METER_PER_SECOND,
                 Units.DEGREES,
@@ -492,6 +496,20 @@ class GasSupply(str, enum.Enum):
 
 
 @enum.unique
+class AirConditionerType(str, enum.Enum):
+
+    """What kind of air conditioner with a refrigerant a unit is, which decides what it costs.
+
+    ``SPLIT`` has one indoor unit, ``MULTI_SPLIT`` several on one outdoor unit, and ``VRF`` (variable refrigerant flow) many,
+    each with its own share of the refrigerant. All three are simulated alike, as one unit that cools the whole house.
+    """
+
+    SPLIT = "SPLIT"
+    MULTI_SPLIT = "MULTI_SPLIT"
+    VRF = "VRF"
+
+
+@enum.unique
 class DesignSupplyClass(str, enum.Enum):
 
     """The supply temperatures a heat generator with a water circuit is built for, which set its emitters' design point.
@@ -590,7 +608,7 @@ class ComponentType(str, enum.Enum):
     # existing-asset register matches by asset class: the space-heating buffer goes with the heat
     # generator, the domestic-hot-water cylinder with the hot-water supply, and a measure that
     # replaces one must not look like it replaced the other. THERMAL_ENERGY_STORAGE stays for
-    # the legacy CAPEX path and for any vessel that is neither.
+    # any vessel that is neither.
     SPACE_HEATING_STORAGE = "SpaceHeatingStorage"
     DOMESTIC_HOT_WATER_STORAGE = "DomesticHotWaterStorage"
     HEATERS: ClassVar = [HEAT_PUMP, GAS_HEATER]

@@ -26,7 +26,8 @@ contract's cross-statement rules, the frozen catalogue table and every semantic 
 :mod:`~hisim.renovisor.apply` (one function per measure, which builds the house model from the
 inventory's occurrences and applies the package to a deep copy of it), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
 :mod:`~hisim.renovisor.tabula` (which archetype a dwelling is simulated as),
-:mod:`~hisim.renovisor.translate` (the house into one composed base file),
+:mod:`~hisim.renovisor.composer` (the starting energy system, put together from a site template and assemblies),
+:mod:`~hisim.renovisor.translate` (the house written into it),
 :mod:`~hisim.renovisor.emitters` (the emitters a package keeps or replaces, the heat pump's rating
 at their design-day supply, and the result's flag of a generator that cannot reach it),
 :mod:`~hisim.renovisor.report` (the account of every leaf) and
@@ -127,7 +128,7 @@ the translator's own build rather than a user's request.
 #: An insulation layer whose thickness the request leaves open is as thick as the country's grant needs, where that is more than the usual one.
 #: A new door in Ireland whose U-value the request leaves open is as good as the country's grant needs: 1.4 instead of 1.8 W/(m2K) with two panes.
 #: The economics count an insulation layer's own embodied CO2, as result.json does, instead of its cost class's.
-#: Insulation above the rafters books no yearly upkeep where the package lays a new covering on it, which books its own.
+#: Insulation above the rafters books no yearly upkeep where the covering on it, new or kept, books its own.
 #: The mapping report gains ``writes``, one entry per value written into the energy-system file with the request paths it came
 #: from and how, and ``fields[].value`` is the value as sent, or the default taken, no longer the written one.
 #: ``7.0.0`` the translator starts from the base files composed of assemblies (``*.composed.energy_system.yaml``).
@@ -142,4 +143,35 @@ the translator's own build rather than a user's request.
 #: other difference replaces it. Only what a plan buys is paid for, and the measure's ``cost`` block, in euro per kWp, prices it.
 #: ``7.2.0`` the economics count the embodied CO2 of an ``external_foundation_insulation`` that states its material and its
 #: thickness, planned or in the house, as that material's at that thickness, no longer as its cost class's figure per m2.
-TRANSLATOR_VERSION: str = "7.2.0"
+#: ``7.3.0`` the starting energy system is put together from a site template and assemblies instead of read from
+#: ``energy_systems/``. No simulated value changes. ``base_file`` of the mapping report and of ``result.json`` names the site
+#: template (``hydronic_buffer.site.yaml``), the line of the heat generator names the imported assembly as its target, the line
+#: of a house without a solar thermal collector has the target ``imports.solar`` and a shorter note, and the command-line option
+#: ``--base-files`` is gone.
+#: ``7.4.0`` a solar thermal collector is simulated beside every heat generator, no longer only beside a gas boiler and an
+#: air-source heat pump. With a battery, the energy manager also shifts the heat pump of a house with a collector into the photovoltaic
+#: surplus, as it does without one, so such a house buys less electricity.
+#: The mapping report names ``imports.solar`` as the target of a planned collector, as it does for a house without one.
+#: ``7.5.0`` an air conditioner is simulated: it cools the house outside the heating season to the cooling set point, which
+#: ``temperature_setpoints`` now sets too, and the house's windows stay shut. An evaporative cooler is priced and not
+#: simulated, as before. The unit is priced by the capacity of its cooling point nearest 35 °C instead of its largest one, and
+#: one that states no cooling point at the 2 kW it is simulated with. A cooling set point outside 16 to 35 °C and a cooling
+#: point rated outside 15 to 55 °C outdoors are refused.
+#: ``7.6.0`` the measure ``optimize_behaviour_for_self_consumption_of_pv`` is simulated in a house with a heat pump and
+#: photovoltaics: a house without a battery gets an energy manager, which uses surplus solar power for the heat pump and, unless the heating control is one, is priced as
+#: a device. In a house without a heat pump the measure stays ``not_implemented_yet``.
+#: ``7.7.0`` an air conditioner that states no cooling point is sized for its house instead of always having 2 kW: the cooling
+#: the house needs at its cooling set point on all but the three days with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0
+#: or 7.1 kW, above that to the next 0.5 kW. A planned unit is sized for the house after the package, one the house has for the
+#: house before it. The simulation and the price use the same size.
+#: ``7.8.0`` the occupants also open the windows in the heating season when it is too warm inside and cooler outside. In a
+#: house with an air conditioner they keep them shut outside the heating season only.
+#: ``7.9.0`` in a house without an air conditioner the occupants also open the windows when the cooling set point is 22 °C or
+#: lower, the temperature they air down to; before, they never opened them there.
+#: ``7.10.0`` an air conditioner is simulated with every stated cooling point, no longer only the one nearest 35 °C, and with a
+#: minimum power, a ramp and minimum run and idle times. In the energy-system file it is the component
+#: ``cooling-AirConditioner`` of the assembly ``cooling/air_conditioner``, whose parameters are ``cooling_points`` and
+#: ``minimum_power_share`` instead of ``nominal_cooling_power_in_watt`` and ``rated_energy_efficiency_ratio``. The size of a
+#: unit, its price and the cost subjects are unchanged. Because every cooling point is simulated, one whose efficiency converted
+#: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
+TRANSLATOR_VERSION: str = "7.10.0"

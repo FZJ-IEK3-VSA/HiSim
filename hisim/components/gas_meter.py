@@ -1,8 +1,7 @@
 """Gas meter module providing a DynamicComponent-based gas meter.
 
 The GasMeter tracks gas production and consumption per timestep, accumulates the
-running totals in GasMeterState, and supplies OPEX/CAPEX and KPI data for the
-post-processing cost and emission computation.
+running totals in GasMeterState, and supplies the KPIs of the gas used.
 """
 
 from dataclasses import dataclass
@@ -294,7 +293,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
 
         Both channels this meter declares wildcard the load type, because they are class-level
         declarations and a class cannot know which gas the instance in a given household was
-        configured for. The instance does know: :meth:`get_cost_opex` prices and books emissions
+        configured for. The instance does know: the cost engine prices and books emissions
         for ``gas_loadtype`` alone. Nothing between the two would notice a green-hydrogen
         feed arriving at a meter configured for natural gas — the numbers would be summed, priced
         as natural gas and reported without a word — so the mismatch is refused here, where the
@@ -559,6 +558,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         list_of_kpi_entries.append(total_energy_consumption_in_kwh_entry)
 
         return list_of_kpi_entries
+
 
 @dataclass
 class GasMeterState:

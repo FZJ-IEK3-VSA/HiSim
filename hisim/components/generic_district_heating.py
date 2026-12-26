@@ -5,7 +5,6 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
 import logging
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple

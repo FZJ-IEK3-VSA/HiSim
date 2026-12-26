@@ -317,10 +317,6 @@ class BuildingConfig(ConfigBase):
         Returns:
             SizingContext: A context with the building-derived facts filled in.
         """
-        # Imported here because information.py imports this module; the call is long after both
-        # are loaded.
-        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
         information = BuildingModelParameters(config=self)
         return SizingContext(
             heating_load_in_watt=information.max_thermal_building_demand_in_watt,

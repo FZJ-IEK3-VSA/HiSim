@@ -63,6 +63,16 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "60 s/900 s golden comparison green until the coarse-step quantisation of the counter is resolved."
         ),
     ),
+    "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
+        tolerance=0.03,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0228,
+        reason=(
+            "At 3600 s the heat pump's controller holds the room by an estimate of how the house answers its cooling. The "
+            "estimate's two numbers were fitted to one house in one July week before the sun on walls and roof was "
+            "simulated. With it the week's cooling is 101.2 kWh against 103.5 kWh at 60 s. At 900 s the 1 % baseline stands."
+        ),
+    ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,

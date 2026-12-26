@@ -5,64 +5,24 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
-# import importlib
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim.components import dual_circuit_system
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater, HeatingMode, SetTemperatureConfig
-from hisim import hydronics
+from hisim import hydronics, loadtypes as lt
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
+from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
+from hisim.components.shared import SetTemperatureConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import (
-    DesignSupplyClass,
-    EnergyBalanceCarrier,
-    EnergyRole,
-    LoadTypes,
-    Units,
-    ComponentType,
-    OutputAggregation,
-)
-from hisim.component import (
-    L1ControllerComponent,
-    PhysicsComponent,
-    ComponentConnection,
-    SingleTimeStepValues,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.components.heat_distribution_system import HeatDistribution
-from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.simple_water_storage import SimpleDHWStorage
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, Units
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -113,17 +73,6 @@ class DistrictHeatingConfig(ConfigBase):
     #: default and the only value it supports yet: the substation has no space-heating pump and heats the flow the
     #: heat distribution system pumps, passing it on. True is refused until a pump model for that side exists.
     pumps_space_heating_loop: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the connection up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Largest thermal power the connection may draw from the network, the contracted connected
     #: load. Sizable: left ``AUTO`` it is the building's heating load exactly, the connection
     #: covering the design load with no reserve.
@@ -181,8 +130,7 @@ class DistrictHeatingConfig(ConfigBase):
         The only preset the class has, and it pins almost nothing: a connection to a network has
         no technology to name and no catalogue to pick from -- what distinguishes one from
         another is how much power it is contracted for, and that stays ``AUTO`` so it is copied
-        from the building's heating load. Space heating only, with the investment costs left to
-        the cost database.
+        from the building's heating load. Space heating only.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -267,7 +215,9 @@ class DistrictHeating(PhysicsComponent):
     DistrictHeatDrawn = "DistrictHeatDrawn"
 
     #: The lift over which the hot-water circuit's pump flow carries the connected load, in K: the pump runs at
-    #: ``m = P_connected / (c * 100 K)``, so a connected load of 15 kW pumps 0.0359 kg/s.
+    #: ``m = P_connected / (c * 100 K)``, so a connected load of 15 kW pumps 0.0359 kg/s. The owner fixed this flow
+    #: at the connected load over a 100 K lift on 2026-10-09 (owner decision: the flow the former
+    #: ``P_connected * lift / 100 K`` regulation implied).
     DHW_PUMP_DESIGN_LIFT_IN_KELVIN: ClassVar[float] = 100.0
 
     def __init__(
@@ -278,7 +228,7 @@ class DistrictHeating(PhysicsComponent):
     ) -> None:
         """Construct all the neccessary attributes."""
         if my_display_config is None:
-            my_display_config = DisplayConfig(display_in_webtool=True)
+            my_display_config = DisplayConfig()
         self.district_heating_config = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -475,29 +425,27 @@ class DistrictHeating(PhysicsComponent):
         self,
     ):
         """Get Controller District Heating default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_class = DistrictHeatingController
         connections = []
-        controller_classname = component_class.get_classname()
+        controller_classname = "DistrictHeatingController"
         connections.append(
             ComponentConnection(
                 DistrictHeating.HeatingMode,
                 controller_classname,
-                component_class.OperatingMode,
+                "HeatingMode",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.DeltaTemperatureNeededForDHW,
                 controller_classname,
-                component_class.DeltaTemperatureNeededForDHW,
+                "DeltaTemperatureNeededForDHW",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.DeltaTemperatureNeededForSH,
                 controller_classname,
-                component_class.DeltaTemperatureNeededForSH,
+                "DeltaTemperatureNeededForSH",
             )
         )
         if self.config.with_domestic_hot_water_preparation:
@@ -505,7 +453,7 @@ class DistrictHeating(PhysicsComponent):
                 ComponentConnection(
                     DistrictHeating.SupplyTemperatureSetForDHWInCelsius,
                     controller_classname,
-                    component_class.SupplyTemperatureSetForDHWInCelsius,
+                    "SupplyTemperatureSetForDHWInCelsius",
                 )
             )
         return connections
@@ -515,21 +463,20 @@ class DistrictHeating(PhysicsComponent):
     ):
         """Get heat distribution system default connections."""
 
-        component_class = HeatDistribution
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "HeatDistribution"
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputTemperatureSh,
                 hws_classname,
-                component_class.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputMassFlowRateFromHeatDistributionSystem,
                 hws_classname,
-                component_class.WaterMassFlowHDS,
+                "WaterMassFlowHDS",
             )
         )
         return connections
@@ -550,21 +497,20 @@ class DistrictHeating(PhysicsComponent):
             ``WaterInputMassFlowRateReturningDhw``.
         """
 
-        component_class = SimpleDHWStorage
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputTemperatureDhw,
                 hws_classname,
-                component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputMassFlowRateReturningDhw,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatGenerator,
+                "WaterMassFlowRateToHeatGenerator",
             )
         )
         return connections
@@ -589,7 +535,10 @@ class DistrictHeating(PhysicsComponent):
         """Doublecheck."""
         pass
 
-    #: The largest lift the controller may ask for, in K; a larger one points at a broken controller.
+    #: The largest lift the controller may ask for, in K; a larger one points at a broken controller. A stated
+    #: plausibility estimate borrowed from the hot-water pump's 100 K design lift
+    #: (:attr:`DHW_PUMP_DESIGN_LIFT_IN_KELVIN`); :meth:`_check_delta_temperature` applies the same 100 K bound to
+    #: both the hot-water and space-heating circuits.
     MAXIMAL_PLAUSIBLE_LIFT_IN_KELVIN: ClassVar[float] = 100.0
 
     def i_simulate(
@@ -651,7 +600,7 @@ class DistrictHeating(PhysicsComponent):
         self,
         stsv: SingleTimeStepValues,
         timestep: int,
-        heating_mode: "dual_circuit_system.HeatingMode",
+        heating_mode: "lt.HeatingMode",
         hot_water_power_in_watt: float,
     ) -> "SpaceHeatingCircuit":
         """Return the space-heating circuit of a step with a space-heating request.
@@ -806,12 +755,12 @@ class DistrictHeating(PhysicsComponent):
             t_return_c=return_temperature_in_celsius,
         )
 
-    def get_cost_opex(
+    def get_component_kpi_entries(
         self,
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
+    ) -> List[KpiEntry]:
+        """Calculates KPIs for the respective component and return all KPI entries as list."""
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
@@ -821,11 +770,10 @@ class DistrictHeating(PhysicsComponent):
                 and output.field_name == self.ThermalOutputShPower
                 and output.unit == Units.WATT
             ):
-                sh_consumption_in_kwh = round(
+                sh_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
             if (
                 output.component_name == self.component_name
@@ -833,177 +781,40 @@ class DistrictHeating(PhysicsComponent):
                 and output.field_name == self.ThermalOutputDhwPower
                 and output.unit == Units.WATT
             ):
-                dhw_consumption_in_kwh = round(
+                dhw_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
         assert sh_consumption_in_kwh is not None
         assert dhw_consumption_in_kwh is not None
-        total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
+        sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
-        emissions_and_cost_factors = (
-            EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                self.my_simulation_parameters.year, self.my_simulation_parameters.country
-            )
-        )
-        co2_per_unit = (
-            emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-        )
-        euro_per_unit = (
-            emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-        )
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_consumption_in_kwh,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=sh_consumption_in_kwh,
-            loadtype=LoadTypes.DISTRICTHEATING,
-            kpi_tag=KpiTagEnumClass.DISTRICT_HEATING,
-        )
-
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: DistrictHeatingConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = ComponentType.DISTRICT_HEATING
-        kpi_tag = KpiTagEnumClass.DISTRICT_HEATING
-        unit = Units.KILOWATT
-        size_of_energy_system = concrete(config.connected_load_in_w) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
-    def get_component_kpi_entries(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> List[KpiEntry]:
-        """Calculates KPIs for the respective component and return all KPI entries as list."""
-
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        assert isinstance(self.config, DistrictHeatingConfig)
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
-
-        # Energy related KPIs
-        energy_consumption = KpiEntry(
-            name="Total energy consumption",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        sh_energy_consumption = KpiEntry(
-            name="Energy consumption for space heating",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_space_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(sh_energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name="Energy consumption for domestic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Energy costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total energy consumption",
+                unit="kWh",
+                value=total_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for space heating",
+                unit="kWh",
+                value=sh_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for domestic hot water",
+                unit="kWh",
+                value=dhw_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+        ]
 
 
 @dataclass_json
@@ -1027,7 +838,11 @@ class DistrictHeatingControllerConfig(ConfigBase):
     #: the controller reads the vessel's temperature and can prioritise it over space heating.
     with_domestic_hot_water_preparation: bool = False
     #: Width of the hysteresis band on the water temperature, in kelvin: how far below the
-    #: requested flow temperature the water may fall before heat is taken again.
+    #: requested flow temperature the water may fall before heat is taken again. The 15 K is a stated estimate
+    #: resting on the shipped bands of the sibling dual-circuit controllers: 15 K at the electric heater
+    #: (`ElectricHeatingControllerConfig`) and 10 K at the boiler (`GenericBoilerControllerConfig`); no
+    #: district-heating controller datasheet or measurement was available, so the wider 15 K band is kept,
+    #: putting the 60 °C charge's switch-on point at 45 °C.
     hysteresis_water_temperature_offset_in_celsius: float = 15.0
     #: Whether space heating and hot water may be served in the same time step. False makes
     #: the two exclusive, with hot water taking precedence.
@@ -1040,7 +855,8 @@ class DistrictHeatingControllerConfig(ConfigBase):
 
         The field defaults are that controller: space heating only, exclusive of hot water
         where the connection prepares it as well, and a fifteen-kelvin hysteresis band on
-        the water temperature.
+        the water temperature (the stated estimate on
+        :attr:`hysteresis_water_temperature_offset_in_celsius`).
 
         Args:
             name: Instance name of the controller in the simulation.
@@ -1178,14 +994,14 @@ class DistrictHeatingController(L1ControllerComponent):
         """Get simple_water_storage default connections."""
 
         connections = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage,
                 storage_classname,
                 # the tank's start-of-step temperature T0: the controller decides on a value the step's
                 # iteration does not move
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -1196,12 +1012,12 @@ class DistrictHeatingController(L1ControllerComponent):
         """Get heat ditribution default connections."""
 
         connections = []
-        source_classname = HeatDistribution.get_classname()
+        source_classname = "HeatDistribution"
         connections.append(
             ComponentConnection(
                 DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem,
                 source_classname,
-                HeatDistribution.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         return connections
@@ -1216,13 +1032,13 @@ class DistrictHeatingController(L1ControllerComponent):
         return [
             ComponentConnection(
                 DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                "HeatingCurveController",
+                "SpaceHeatingSupplyTemperatureSetInCelsius",
             ),
             ComponentConnection(
                 DistrictHeatingController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 
@@ -1251,12 +1067,15 @@ class DistrictHeatingController(L1ControllerComponent):
         pass
 
     def i_save_state(self) -> None:
-        """Save the current state."""
+        """Make the mode the step ended with the next step's start mode."""
         self.previous_controller_mode = self.controller_mode
 
     def i_restore_state(self) -> None:
-        """Restore the previous state."""
-        self.controller_mode = self.previous_controller_mode
+        """Restore nothing: every pass decides from the start-of-step mode, which no pass changes.
+
+        The end-of-step mode is not reset either. An unforced pass overwrites it; under forced convergence it stays
+        the mode of the last unforced pass, the one the held output shows.
+        """
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -1328,7 +1147,7 @@ class DistrictHeatingController(L1ControllerComponent):
 
         self.controller_mode = DiverterValve.determine_operating_mode(
             with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
-            current_controller_mode=self.controller_mode,
+            current_controller_mode=self.previous_controller_mode,
             is_heating_season=is_heating_season,
             water_temperature_input_sh_in_celsius=sh_current_temperature_deg_c,
             water_temperature_input_dhw_in_celsius=(
@@ -1378,24 +1197,6 @@ class DistrictHeatingController(L1ControllerComponent):
         else:
             raise ValueError("District Heating Controller control_signal unknown.")
         return delta_temperature_for_dhw_in_celsius, delta_temperature_for_space_heating_in_celsius
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: DistrictHeatingControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

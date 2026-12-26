@@ -16,9 +16,8 @@ closed beads and `obsolete/` keep their text.
 
 Besides these, the root holds only what packaging, licensing and the tools need: `LICENSE`, `AUTHORS.rst`,
 `CITATION.cff`, the configuration of the build and the checks (`pyproject.toml`, `setup.py`, `setup.cfg`,
-`pytest.ini`, `mypy*.ini`, `.pylintrc`, ...), the Dockerfiles and the logos `README.md` shows. No spec, plan,
-notes, log or todo list lives in the root. Three files that fit none of this are still there and wait for removal
-(hisim-agent-rules-h2ib.10).
+`pytest.ini`, `mypy*.ini`, `pylintrc-critical-only`, ...), the Dockerfiles and the logos `README.md` shows. No spec, plan,
+notes, log or todo list lives in the root.
 
 ## `system_docs/`: binding guidelines
 
@@ -34,6 +33,7 @@ authority. It changes by pull request, with the owner's agreement.
 | `results_and_interfaces.md` | How a result-changing change is made; which names are public interfaces. |
 | `module_graph.md` | Which module group may import which; the graph is `module_graph.yaml`, its baseline `tests/module_graph_baseline.yaml`. |
 | `testing.md` | Markers, the `base` budget, what a test must prove, test only what changed. |
+| `pull_request_reviews.md` | The order of reviews, what the first review checks, where the review panel's findings are, how they are handled. |
 | `documentation_map.md` | This page. |
 
 ## `roadmap/`: specs, plans and records
@@ -60,9 +60,10 @@ good is written into a guideline in `system_docs/`.
 ## Next to the code
 
 - **A `README.md` in a directory describes that directory**: `energy_systems/README.md`,
-  `system_setups/README.md`, `system_setups/economic_example/README.md`, `simulation_parameters/README.md`,
+  `examples/economics/README.md`, `energy_systems/parameters/README.md`, `simulation_parameters/README.md`,
   `golden_references/README.md`, `hisim/economics/README.md`, `hisim/cost_database/spot_series/README.md`,
-  `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, `hisim/renovisor/interface/README.md`, and the
+  `hisim/cost_database/estimates/README.md` (the batch files of AI cost estimates and the two-agent procedure),
+  `roadmap/renovisor/README.md`, `hisim/renovisor/interface/README.md`, and the
   data provenance notes under `hisim/inputs/`.
 - **Package usage pages** stay in their package: `hisim/renovisor/how_to_use.md`.
 - **A component record** stands beside the module of its component class, `RECORD_<ClassName>.md`: what the
@@ -95,7 +96,7 @@ good is written into a guideline in `system_docs/`.
 | `cost_spec.md` | `roadmap/cost_spec.md` |
 | `cost_module_issues.md` | `roadmap/cost_module_issues.md` |
 | `simulation_issues.md` | `roadmap/simulation_issues.md` |
-| `hpc_harnes_spec.md` | `roadmap/hpc_harness_spec.md` |
+| `hpc_harnes_spec.md` | `roadmap/hpc_harness_spec.md` (extracted to standalone repo `hisim-hpc-harness`, `docs/hpc_harness_spec.md`) |
 | `scripts/hisim_spec.md` | `roadmap/renovisor/hisim_input_spec_v1.md` |
 | `system_docs/config_defaults_spec.md` | `roadmap/declarative_energy_systems/config_defaults_spec.md` |
 | `LEARNINGS.md` | retired: agent notes of 2026-06 on the code base of then, superseded by `coding_style.md` and `testing.md` |

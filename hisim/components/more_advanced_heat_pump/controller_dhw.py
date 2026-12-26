@@ -8,46 +8,23 @@ controller's signal. Its configuration
 between steps (:class:`HeatPumpDhwControllerState`) live beside it.
 """
 
-import importlib
 import math
-from enum import Enum, unique
 from dataclasses import dataclass, field
+from enum import Enum, unique
 from typing import List, NamedTuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-from hisim.component import (
-    L1ControllerComponent,
-    ComponentInput,
-    ComponentOutput,
-    SingleTimeStepValues,
-    ComponentConnection,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    preset,
-)
-from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadControl
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
-from hisim.loadtypes import (
-    OutputAggregation,
-    LoadTypes,
-    Units,
-)
-
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
-from hisim.components.more_advanced_heat_pump.controller_space_heating import (
-    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
-)
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.loadtypes import LoadTypes, OutputAggregation, Units
+from hisim.part_load import PartLoadControl
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.simulationparameters import SimulationParameters
 
 
 # implement a HPLib controller l1 for dhw storage (tww)
@@ -68,7 +45,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
     field is sizable and the preset takes nothing but the instance name.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW"
 
     component_id: ComponentID
     #: lower set temperature of DHW Storage, given in °C
@@ -383,8 +360,8 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.SpaceHeatingStateFromController,
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname(),
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH,
+                "MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+                "State_SH",
             )
         ]
 
@@ -398,21 +375,16 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             The connections of ``ActualPartLoadRatioDhw`` and ``MaximalOutletTemperatureForDHWInCelsius`` to the heat
             pump's outputs of the same names.
         """
-        # The heat pump's module imports this controller for its own default connections, so this import waits for the call.
-        from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLib,
-        )
-
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.ActualPartLoadRatioDhw,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw,
+                "MoreAdvancedHeatPumpHPLib",
+                "ActualPartLoadRatioDhw",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.MaximalOutletTemperatureForDHWInCelsius,
+                "MoreAdvancedHeatPumpHPLib",
+                "MaximalOutletTemperatureForDHWInCelsius",
             ),
         ]
 
@@ -420,26 +392,22 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         self,
     ):
         """Get simple dhw water storage default connections: its start-of-step and its end-of-step temperature."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.simple_water_storage"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "SimpleDHWStorage")
         connections = []
-        dhw_classname = component_class.get_classname()
+        dhw_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage,
                 dhw_classname,
                 # the tank's start-of-step temperature T0: the controller decides on a value the step's
                 # iteration does not move
-                component_class.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
                 dhw_classname,
-                component_class.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         return connections
@@ -448,17 +416,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         self,
     ):
         """Get energy management system default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.controller_l2_energy_management_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "L2GenericEnergyManagementSystem")
         connections = []
-        ems_classname = component_class.get_classname()
+        ems_classname = "L2GenericEnergyManagementSystem"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier,
                 ems_classname,
-                component_class.DomesticHotWaterStorageTemperatureModifier,
+                "DomesticHotWaterStorageTemperatureModifier",
             )
         )
         return connections
@@ -723,22 +687,6 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         """
         self.publish(stsv=stsv, state=state)
         self.dhw_part_load.publish_held(stsv)
-
-    @staticmethod
-    def get_cost_capex(
-        config: MoreAdvancedHeatPumpHPLibControllerDHWConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self, all_outputs: List, postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:  # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""

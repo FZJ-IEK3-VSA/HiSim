@@ -17,9 +17,10 @@ every orientation.
 
 A row that states its windows per direction only -- zero reference areas, non-zero
 ``A_Window_<direction>`` columns -- is refused by name whether or not a window area is
-configured: scaled by 0 it would silently become a building without windows. The real rows of
-that kind are ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003``, the characterization golden's only
-``ZeroReferenceWindowAreaError`` entries of the default sweep.
+configured: scaled by 0 it would silently become a building without windows. The published table's
+only rows of that kind are ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003``. The corrections file
+gives them their total (``tests/test_tabula_corrections.py``), so the refusal is tested here on
+those rows without the correction.
 
 The real rows with no window data anywhere are the 121 ``DE.DistrictMZLerch`` rows, whose
 envelope geometry is zero for *every* element. With the minimal config they pass the window guard
@@ -34,9 +35,9 @@ from typing import Optional
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingModelParameters, ElementDescription, ZeroReferenceWindowAreaError
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.config import ComponentID
 
 #: The Spanish multi-family archetype whose TABULA rows list no reference window area at all
 #: (``A_Window_1 == A_Window_2 == 0``) while their per-direction areas are filled in.
@@ -88,13 +89,25 @@ def _minimal_config(
 
 @pytest.mark.base
 class TestARowWithWindowsPerDirectionOnly:
-    """``ES.ME.MFH.05`` states its windows per direction only, and is refused by name."""
+    """The published ``ES.ME.MFH.05`` rows state their windows per direction only, and are refused by name."""
+
+    @staticmethod
+    def _areas_of_the_published_row(building_code: str, window_area_in_m2: Optional[float] = None) -> None:
+        """Run the area pipeline over a row whose reference window area is 0, as the published table states it."""
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
+        published_row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == building_code].copy()
+        published_row["A_Window_1"] = 0.0
+        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+        derivation.buildingconfig = _minimal_config(building_code)
+        derivation.buildingconfig.window_area_in_m2 = window_area_in_m2
+        derivation.buildingdata_ref = published_row
+        derivation.get_building_area_parameters()
 
     @pytest.mark.parametrize("building_code", WINDOWS_PER_DIRECTION_ONLY_CODES)
     def test_the_row_is_refused_by_name(self, building_code: str) -> None:
         """Scaled by 0 the row would lose 153.69 m2 of windows; the error names code, columns and total."""
         with pytest.raises(ZeroReferenceWindowAreaError) as refusal:
-            BuildingModelParameters(config=_minimal_config(building_code))
+            self._areas_of_the_published_row(building_code)
 
         message = str(refusal.value)
         assert building_code in message
@@ -104,11 +117,8 @@ class TestARowWithWindowsPerDirectionOnly:
 
     def test_a_configured_window_area_does_not_rescue_the_row(self) -> None:
         """The refusal is the row's, not the config's: a window area changes nothing."""
-        config = _minimal_config(WINDOWS_PER_DIRECTION_ONLY_CODES[0])
-        config.window_area_in_m2 = 25.0
-
         with pytest.raises(ZeroReferenceWindowAreaError, match="only per direction"):
-            BuildingModelParameters(config=config)
+            self._areas_of_the_published_row(WINDOWS_PER_DIRECTION_ONLY_CODES[0], window_area_in_m2=25.0)
 
 
 @pytest.mark.base

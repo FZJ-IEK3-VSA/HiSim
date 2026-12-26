@@ -1,9 +1,10 @@
 """Tier 1 of the path verification: the anchor, one-change bases, the three stages and the report.
 
-Every test runs a handful of probes, never the whole set: ``python -m hisim.renovisor verify``
-runs all of them in CI (``.github/workflows/path-verification.yml``), and what is tested here is
-that the harness tells a probe that works from one that does not. The broken cases are made by breaking
-the translator or the probe on purpose, one at a time.
+Every test runs a handful of probes, never the whole set except the one sharing the
+``verification_report`` session fixture: the ``pytest (renovisor-probes)`` job of ``tests.yml``
+runs the whole set once alongside the capability-document tests, and what is tested here is that
+the harness tells a probe that works from one that does not. The broken cases are made by
+breaking the translator or the probe on purpose, one at a time.
 """
 
 import dataclasses
@@ -13,28 +14,17 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from hisim.renovisor import translate as translate_module
+from hisim import log
 from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import Targets, Translator
-from hisim import log
+from hisim.renovisor.roles import RoleWriter, WriteRole
+from hisim.renovisor.translate import Translator
 from hisim.renovisor.verify import LOG_DIRECTORY, VerifyExitCode, hisim_log_in, verify
 from hisim.renovisor.verify.leaves import ABSENT, RequestLeaves
 from hisim.renovisor.verify.probes import Completeness, MissingProbe, ProbeBases
 from hisim.renovisor.verify.render import ReportWriter
-from hisim.renovisor.verify.runner import (
-    Announced,
-    ArtefactCache,
-    Announcements,
-    Artefacts,
-    CellState,
-    IssueCode,
-    Refusal,
-    Stage,
-    VerificationReport,
-    VerificationRunner,
-)
+from hisim.renovisor.verify.runner import Announced, Announcements, ArtefactCache, Artefacts, CellState, IssueCode, Refusal, Stage, VerificationReport, VerificationRunner
 from hisim.renovisor.whitelist import TranslatorError
 
 #: The probe of the spec's own worked example: the external insulation's thickness.
@@ -46,7 +36,7 @@ PANES = "field:already_performed_measures.windows.glazing_panes=3"
 #: A leaf that lands on exactly one configuration field and nothing else, below an occurrence its base adds: a
 #: battery's state of health scales the usable capacity alone (the roof share that was this probe left with
 #: contract a2dc2f4).
-SHARE = "field:already_performed_measures.battery_system.state_of_health_in_percent=0.1"
+SHARE = "field:already_performed_measures.battery_system.state_of_health_in_percent=4"
 
 #: A leaf that lands on exactly one configuration field, measured from the heat pump its prelude states: the rated W35 SCOP.
 RATING = "field:already_performed_measures.heating_system.scop_en14825_w35=10"
@@ -224,16 +214,14 @@ class TestTheThreeStages:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The report says used, the file does not change: ○, listed as a finding, not a failure."""
-        original = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original(self, component, field_name, *arguments, **keywords))
+            return bool(original(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         report = _run(VerificationRunner(), RATING)
         verdict = _verdict(report, RATING)
 
@@ -248,12 +236,13 @@ class TestTheThreeStages:
         original = Translator.translate
 
         def refusing_the_share(self: Translator, request: Request, applied: Any) -> Any:
-            if (request.house_document.get("battery") or {}).get("state_of_health_in_percent") == 0.1:
+            if (request.house_document.get("battery") or {}).get("state_of_health_in_percent") == 4:
                 raise TranslatorError("broken on purpose")
             return original(self, request, applied)
 
         monkeypatch.setattr(Translator, "translate", refusing_the_share)
-        report = _run(VerificationRunner(), SHARE)
+        runner = VerificationRunner()
+        report = runner.run(_probes(SHARE))
         verdict = _verdict(report, SHARE)
 
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
@@ -263,6 +252,8 @@ class TestTheThreeStages:
         assert row["error"] == "TranslatorError: broken on purpose"
         assert "Traceback (most recent call last)" in row["traceback"]
         assert "refusing_the_share" in row["traceback"]
+        with pytest.raises(RuntimeError, match=SHARE):
+            tuple(runner.results)
 
     def test_a_base_that_does_not_translate_is_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The state-of-health probe translates, its base block:battery_system raises: ✖ in sys and a failure naming the base."""
@@ -358,7 +349,7 @@ class TestRefusals:
 
     def test_a_subset_of_one_refused_pair_is_verified(self, runner: VerificationRunner) -> None:
         """A SCOP beside a gas boiler is refused, and its field has no entry in the subset; the run gives a verdict all the same."""
-        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=2.5,type_of_system=conventional_gas_heating"
         [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         report = runner.run([pair])
 
@@ -642,16 +633,14 @@ class TestTheReport:
 
     def test_findings_alone_never_fail_the_run(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """A no-effect finding and a pair held to its condition, no failure: exit 0, the finding in the report."""
-        original_write = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original_write = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original_write(self, component, field_name, *arguments, **keywords))
+            return bool(original_write(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         original_run = VerificationRunner.run
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:
@@ -667,12 +656,12 @@ class TestTheReport:
         assert all(not IssueCode(finding["code"]).is_failure for finding in written["findings"])
 
     def test_the_run_logs_under_the_report_and_restores_the_logger(self, tmp_path: Path) -> None:
-        """hisim.log writes to ../logs of the working directory unless set up; verify points it at DIR/logs."""
-        before = (log.logger.logging_path, log.logger.before_result_dir_created)
+        """hisim.log keeps its messages in memory until it is set up; verify points it at DIR/logs."""
+        before = (log.current_logger().logging_path, log.current_logger().before_result_dir_created)
         with hisim_log_in(tmp_path / LOG_DIRECTORY):
             log.information("written by the path-verification test")
-            assert log.logger.logging_path == str(tmp_path / LOG_DIRECTORY)
-        assert (log.logger.logging_path, log.logger.before_result_dir_created) == before
+            assert log.current_logger().logging_path == str(tmp_path / LOG_DIRECTORY)
+        assert (log.current_logger().logging_path, log.current_logger().before_result_dir_created) == before
         assert "written by the path-verification test" in (
             tmp_path / LOG_DIRECTORY / "hisim_simulation.log"
         ).read_text(encoding="utf-8")

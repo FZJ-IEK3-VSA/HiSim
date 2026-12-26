@@ -34,20 +34,12 @@ from __future__ import annotations
 import dataclasses
 import enum
 from dataclasses import dataclass
-from typing import (
-    TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union,
-)
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union
 
 from dataclasses_json import config as dataclasses_json_config
 
 from hisim import log
-from hisim.config.laws import (
-    ConfigSizingError,
-    NothingToSizeError,
-    OwnFieldsView,
-    SizingLaw,
-    normalize_law,
-)
+from hisim.config.laws import ConfigSizingError, NothingToSizeError, OwnFieldsView, SizingLaw, normalize_law
 from hisim.config.presets import replace_config
 
 if TYPE_CHECKING:
@@ -56,7 +48,7 @@ if TYPE_CHECKING:
 ConfigT = TypeVar("ConfigT")
 
 
-class _AutoSize:
+class AutoSize:
     """Singleton sentinel for "compute this field from the SizingContext".
 
     The sentinel is a distinct object rather than a string, so that ``Sizable[str]``
@@ -71,9 +63,9 @@ class _AutoSize:
     #: file cannot express a *device* literally named "AUTO" — a deliberate trade-off.
     WIRE_SPELLING: ClassVar[str] = "AUTO"
 
-    _instance: ClassVar[Optional["_AutoSize"]] = None
+    _instance: ClassVar[Optional["AutoSize"]] = None
 
-    def __new__(cls) -> "_AutoSize":
+    def __new__(cls) -> "AutoSize":
         """Returns the one shared instance, creating it on first use."""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
@@ -83,22 +75,22 @@ class _AutoSize:
         """Represents the sentinel by its wire spelling, which reads well in errors."""
         return "AUTO"
 
-    def __deepcopy__(self, memo: Any) -> "_AutoSize":
+    def __deepcopy__(self, memo: Any) -> "AutoSize":
         """Preserves the singleton through deep copies, keeping 'is AUTO' checks valid."""
         del memo
         return self
 
-    def __copy__(self) -> "_AutoSize":
+    def __copy__(self) -> "AutoSize":
         """Preserves the singleton through shallow copies, same reason as deepcopy."""
         return self
 
 
-AUTO = _AutoSize()
+AUTO = AutoSize()
 
 
 #: Type alias for a sizable field's value: the concrete value, the AUTO sentinel, or —
 #: the per-preset escape hatch — a SizingLaw overriding the field's declared law.
-Sizable = Union[ConfigT, _AutoSize, SizingLaw]
+Sizable = Union[ConfigT, AutoSize, SizingLaw]
 
 
 @dataclass(frozen=True)
@@ -123,9 +115,14 @@ class SizingRecordEntry:
     inputs: Tuple[Tuple[str, Any], ...] = ()
 
 
-def _encode_sizable(value: Any) -> Any:
+def is_auto(value: Any) -> bool:
+    """Returns whether a sizable value is the AUTO sentinel."""
+    return value is AUTO
+
+
+def encode_sizable(value: Any) -> Any:
     """Turns the AUTO sentinel into its wire spelling; concrete values pass through."""
-    return _AutoSize.WIRE_SPELLING if value is AUTO else value
+    return AutoSize.WIRE_SPELLING if value is AUTO else value
 
 
 def _accepted_enum_spellings(enum_type: Type[enum.Enum]) -> str:
@@ -167,9 +164,9 @@ def _refuse_ambiguous_enum_spellings(enum_type: Type[enum.Enum]) -> None:
             member's name.
     """
     for name, member in enum_type.__members__.items():
-        if _AutoSize.WIRE_SPELLING in (name, member.value):
+        if AutoSize.WIRE_SPELLING in (name, member.value):
             raise TypeError(
-                f"{enum_type.__name__}.{name} is spelled {_AutoSize.WIRE_SPELLING!r}, which a sizable "
+                f"{enum_type.__name__}.{name} is spelled {AutoSize.WIRE_SPELLING!r}, which a sizable "
                 f"field reads as the AUTO sentinel; rename the member or its value."
             )
         other = enum_type.__members__.get(member.value) if isinstance(member.value, str) else None
@@ -234,7 +231,7 @@ def _sizable_decoder(value_type: Optional[type], field_label: Optional[str] = No
         # the AUTO sentinel itself. It must pass through unchanged: coercing it with ``value_type``
         # would turn it into the string "AUTO" for str-typed fields (silently -- ``str(AUTO)`` is the
         # wire spelling), and the engine would then treat the field as already set.
-        if raw is AUTO or (isinstance(raw, str) and raw == _AutoSize.WIRE_SPELLING):
+        if raw is AUTO or (isinstance(raw, str) and raw == AutoSize.WIRE_SPELLING):
             return AUTO
         if value_type is None or raw is None or isinstance(raw, value_type):
             return raw
@@ -249,7 +246,7 @@ def _sizable_decoder(value_type: Optional[type], field_label: Optional[str] = No
             raise ValueError(
                 f"{field_label or 'this field'} is set to {raw!r}, which names no member of "
                 f"{enum_type.__name__}; write one of {_accepted_enum_spellings(enum_type)}, "
-                f"or {_AutoSize.WIRE_SPELLING}."
+                f"or {AutoSize.WIRE_SPELLING}."
             ) from error
 
     return decode
@@ -333,7 +330,7 @@ def sized_field(
         metadata[SizedFieldMetadata.OPTIONAL] = True
     if unit is not None:
         metadata[SizedFieldMetadata.UNIT] = unit
-    metadata.update(dataclasses_json_config(encoder=_encode_sizable, decoder=_sizable_decoder(value_type)))
+    metadata.update(dataclasses_json_config(encoder=encode_sizable, decoder=_sizable_decoder(value_type)))
     # invalid-field-call is a false positive here: this helper returns the field()
     # descriptor for use inside a dataclass body, exactly like dataclasses_json.config.
     return dataclasses.field(default=default, metadata=metadata, **field_kwargs)  # pylint: disable=invalid-field-call
@@ -708,7 +705,7 @@ def _fact_inputs(fact: str, ctx: "SizingContext", fact_sources: Optional[Mapping
                 f"the many read of '{fact}' names the providers {', '.join(provider)} but carries {value!r}; a many "
                 "read carries one value per provider"
             )
-        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values))
+        return tuple((f"{name}.{fact}", item) for name, item in zip(provider, values, strict=True))
     return ((f"{provider}.{fact}" if provider else fact, value),)
 
 
@@ -821,10 +818,9 @@ def resolve_config(
         own.record(field_name, value)
         record.append(_resolution_entry(field_name, effective_law, value, ctx, own, fact_sources))
     # replace_config rather than dataclasses.replace: the resolved copy must keep the preset
-    # stamp, which is an attribute and not a field, or the recorder would write the config out
-    # as a full literal block instead of its preset plus the overrides (F-13).
+    # stamp, which is an attribute and not a field.
     result = replace_config(config, **resolved)
-    setattr(result, "sizing_record", tuple(record))
+    setattr(result, "sizing_record", tuple(record))  # noqa: B010  # runtime-attached attribute on generic ConfigT
     if record:
         key = getattr(getattr(config, "component_id", None), "key", type(config).__name__)
         log.debug(

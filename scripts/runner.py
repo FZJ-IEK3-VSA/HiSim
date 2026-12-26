@@ -1,11 +1,9 @@
 """Config-driven execution core for the golden-reference system.
 
 This module turns a JSON config (``scripts/golden_config.json``) into
-:class:`~hisim.simulationparameters.SimulationParameters`, runs a setup via
-:func:`hisim.hisim_main.main`, reads the resulting ``all_kpis.json``, and
+:class:`~hisim.simulationparameters.SimulationParameters`, runs the entry's energy-system file
+(:func:`run_energy_system_file`), reads the resulting ``all_kpis.json``, and
 turns it into the golden leaf map (``scripts/golden_kpis.py``, :func:`golden_leaves`).
-An entry whose ``path`` names an energy-system file (``*.energy_system.yaml``) instead of a
-Python setup runs that file through the declarative executor (:func:`run_energy_system_file`).
 
 The pure helpers (``load_config``, ``build_simulation_parameters``,
 ``resolve_setup_path``, ``filter_config``, ``select_pairs``, ``config_hash``,
@@ -21,6 +19,8 @@ of its own pair. The child is this file, run as a script with :data:`ChildRuns.C
 """
 from __future__ import annotations
 
+import argparse
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -32,21 +32,22 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional, Sequence, cast
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, cast
 
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, rename_address
+from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.runner`` (tests) and ``runner`` (CLI from scripts/)
-    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_horizons import HorizonVocabulary  # type: ignore[import-not-found]
+    from golden_kpis import golden_leaves, renamed_leaves  # type: ignore[import-not-found]
     from golden_matrix import pair_seconds  # type: ignore[import-not-found]
 except ModuleNotFoundError:
-    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_horizons import HorizonVocabulary
+    from scripts.golden_kpis import golden_leaves, renamed_leaves
     from scripts.golden_matrix import pair_seconds
 
 
@@ -59,12 +60,9 @@ class SetupConfig:
 
     id: str
     path: str
-    #: The horizons this setup participates in (``"day"``/``"week"``/``"july_week"``/``"year"``), or
-    #: ``None`` for all of them. Every shipped setup runs both the week and the full year
-    #: (owner decision 2026-10-11: every system setup has a full-year golden) and the July week
-    #: (hisim-midyear-windows-9g2.8); the shipped config sets it for no setup today
-    #: (``tests/test_golden_matrix.py``).
-    horizons: Optional[list[str]] = None
+    #: The ids of the parameter sets this setup runs, or ``None`` for all of them. ``household_heatpump_without_energy_manager``
+    #: runs ``one_week_60s`` alone; ``tests/test_golden_matrix.py`` lists the setups that have such a restriction.
+    parameter_sets: Optional[list[str]] = None
     #: The recorded wall time of each of its pairs on a GitHub runner, in seconds, by parameter-set
     #: id: the config's ``seconds`` entry. The CI shards are balanced by it, and a pair run in a
     #: child process gets a timeout from it (:meth:`ChildRuns.timeout_in_seconds`).
@@ -88,9 +86,8 @@ class SetupConfig:
     def is_energy_system_file(self) -> bool:
         """Whether this entry names an energy-system file rather than a Python setup.
 
-        An entry is either a Python setup, ``system_setups/<stem>.py``, or an energy system written
-        in YAML alone, ``energy_systems/<stem>.energy_system.yaml``, a file with no Python setup
-        behind it. The second kind is recognised by the suffixes the ``hisim`` command line itself
+        An entry is either an energy system, ``energy_systems/<stem>.energy_system.yaml``, or a Python setup.
+        The first kind is recognised by the suffixes the ``hisim`` command line itself
         dispatches on (:class:`hisim.hisim_main.EnergySystemMode`), so the runner and the command
         line agree on what an energy-system file is.
 
@@ -102,30 +99,29 @@ class SetupConfig:
 
         return self.path.endswith(EnergySystemMode.SUFFIXES)
 
-    def runs_factory(self, factory: str) -> bool:
-        """Whether this setup participates in parameter sets built by ``factory``.
+    def runs_parameter_set(self, parameter_set_id: str) -> bool:
+        """Whether this setup runs one parameter set of the config.
 
         The rule itself lives in :class:`HorizonVocabulary`, shared with the CI matrix
         emitter, so the pairs the gate fans out and the pairs a local run selects can never
         silently disagree.
 
         Args:
-            factory: the ``SimulationParameters`` factory name of a parameter set.
+            parameter_set_id: the id of a parameter set of the config.
 
         Returns:
-            bool: True when the setup carries no restriction, or the factory's horizon
-            is among the ones it names.
+            bool: True when the setup carries no restriction or names the parameter set.
         """
-        return bool(HorizonVocabulary.runs_factory(self.horizons, factory))
+        return bool(HorizonVocabulary.runs_parameter_set(self.parameter_sets, parameter_set_id))
 
     def runs_local_lpg_household(self, repo_root: Path) -> bool:
-        """Whether this setup computes a household with the local LoadProfileGenerator.
+        """Whether this setup has a computed LoadProfileGenerator household, whichever source computes it.
 
         The answer is read from the setup's recorded energy system (:func:`resolve_twin_path`),
-        not from running it: a household is a ``UtspLpgConnector`` entry, and it is computed
-        locally when its configuration, preset and ``config`` block applied, has the data
-        acquisition mode ``USE_LOCAL_LPG``. Example: ``household_gas_building_sizer`` records
-        ``data_acquisition_mode: USE_LOCAL_LPG`` on its ``UTSPConnector`` and is recognised;
+        not from running it: a household is a ``LpgHousehold`` entry, and it is computed
+        when its configuration, preset and ``config`` block applied, has the data
+        acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
+        ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``Household`` and is recognised;
         ``basic_household`` uses its preset's shipped profile (``USE_PREDEFINED_PROFILE``) and is
         not. Such a setup computes the household's whole calendar year on a cache miss, whatever
         its run's window (:meth:`ChildRuns.lpg_year_allowance_in_seconds`).
@@ -137,20 +133,17 @@ class SetupConfig:
             repo_root: The repository the setup's path and its recorded energy system lie in.
 
         Returns:
-            True when at least one household of the setup is computed by the local LPG.
+            True when at least one household of the setup is computed.
 
         Raises:
             FileNotFoundError: if the setup's file exists but its recorded energy system does not.
-            ValueError: if the energy system imports assemblies; their households are only known
-                after the expansion of imports, which this reading does not do.
         """
         if not (repo_root / self.path).exists():
             return False
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
-        from hisim.components.loadprofilegenerator_utsp_connector import (
-            LpgDataAcquisitionMode,
-            UtspLpgConnectorConfig,
-        )
+        from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
+        from hisim.energy_system.assemblies.expansion import expand_imports
+        from hisim.energy_system.assemblies.resolver import AssemblyResolver
         from hisim.energy_system.classes import validate_classes
         from hisim.energy_system.configure import EntryConfigurator
         from hisim.energy_system.groups import expand_groups
@@ -160,16 +153,13 @@ class SetupConfig:
         twin = resolve_twin_path(self, repo_root)
         model = load_energy_system(twin)
         if model.imports:
-            raise ValueError(
-                f"{twin} imports assemblies ({', '.join(model.imports)}); the golden runner reads its "
-                "households only from a file without imports, such as a recorded energy system."
-            )
+            model, _ = expand_imports(model, AssemblyResolver.default())
         expanded, _ = expand_groups(model)
         resolver = PathResolver.default()
         for binding in validate_classes(expanded):
-            if issubclass(binding.config_class, UtspLpgConnectorConfig):
+            if issubclass(binding.config_class, LpgHouseholdConfig):
                 _, config = EntryConfigurator(binding, resolver, expanded.addresses.get(binding.name)).build()
-                if config.data_acquisition_mode is LpgDataAcquisitionMode.USE_LOCAL_LPG:
+                if config.data_acquisition_mode is LpgDataAcquisitionMode.USE_COMPUTED_PROFILE:
                     return True
         return False
 
@@ -184,6 +174,10 @@ class ParameterSetConfig:
     seconds_per_timestep: int
     post_processing_options: list[str]
     nondeterministic: bool = False
+    #: Who computes a LoadProfileGenerator household that is not in the inputs cache (a member name of
+    #: ``hisim.loadtypes.LpgSourceKind``), or ``None`` for the default of ``SimulationParameters``. Not a key of
+    #: ``golden_config.json``, as it changes no KPI: the command line sets it (:func:`with_lpg_source`).
+    lpg_source: Optional[str] = None
 
 
 @dataclass
@@ -199,7 +193,7 @@ class GoldenConfig:
     setups: list[SetupConfig]
     parameter_sets: list[ParameterSetConfig]
     #: An explicit ``(setup id, parameter set id)`` list, in the order to run it, or ``None`` for
-    #: every pair the horizons allow. Set by :func:`filter_config` for a CI shard.
+    #: every pair the setups' restrictions allow. Set by :func:`filter_config` for a CI shard.
     pairs: Optional[list[tuple[str, str]]] = None
 
 
@@ -272,15 +266,16 @@ def load_config(config_path: Path) -> GoldenConfig:
     if not isinstance(param_sets_raw, list) or not param_sets_raw:
         raise ValueError("Golden config 'parameter_sets' must be a non-empty list.")
 
+    known_parameter_sets = [entry["id"] for entry in param_sets_raw if isinstance(entry, dict) and "id" in entry]
     setups: list[SetupConfig] = []
     for idx, entry in enumerate(setups_raw):
         if not isinstance(entry, dict) or "id" not in entry or "path" not in entry:
             raise ValueError(f"Golden config setups[{idx}] must have 'id' and 'path'.")
-        horizons = entry.get("horizons")
-        HorizonVocabulary.check_horizons(horizons, f"Golden config setups[{idx}]")
+        restriction = entry.get("parameter_sets")
+        HorizonVocabulary.check_parameter_sets(restriction, known_parameter_sets, f"Golden config setups[{idx}]")
         pair_seconds(entry, "")  # refuses a malformed 'seconds' entry
         setups.append(
-            SetupConfig(id=entry["id"], path=entry["path"], horizons=horizons, seconds=dict(entry.get("seconds", {})))
+            SetupConfig(id=entry["id"], path=entry["path"], parameter_sets=restriction, seconds=dict(entry.get("seconds", {})))
         )
 
     parameter_sets: list[ParameterSetConfig] = []
@@ -340,7 +335,7 @@ def filter_config(
     Raises:
         ValueError: if a requested id matches no entry (a typo should fail loudly,
             not silently run nothing), or if both ids are given and the setup's
-            ``horizons`` exclude that parameter set — asking explicitly for a pair
+            ``parameter_sets`` exclude that parameter set — asking explicitly for a pair
             the gate never runs is a mistake, not an empty run. The same holds for
             every entry of ``pairs``, which must also not repeat a pair.
     """
@@ -367,10 +362,10 @@ def filter_config(
         raise ValueError(f"No setup with id {setup_id!r} in config.")
     if param_id is not None and not params:
         raise ValueError(f"No parameter set with id {param_id!r} in config.")
-    if setup_id is not None and param_id is not None and not setups[0].runs_factory(params[0].factory):
+    if setup_id is not None and param_id is not None and not setups[0].runs_parameter_set(params[0].id):
         raise ValueError(
-            f"Setup {setup_id!r} does not run parameter set {param_id!r}: its horizons are "
-            f"{setups[0].horizons}. Asking for the pair explicitly is a mistake, not an empty run."
+            f"Setup {setup_id!r} does not run parameter set {param_id!r}: it runs only "
+            f"{setups[0].parameter_sets}. Asking for the pair explicitly is a mistake, not an empty run."
         )
     return GoldenConfig(
         check_subdir=config.check_subdir,
@@ -379,10 +374,36 @@ def filter_config(
     )
 
 
-def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetConfig]]:
-    """Return every ``(setup, parameter_set)`` pair the config's horizons allow, in config order.
+def add_lpg_source_argument(parser: argparse.ArgumentParser) -> None:
+    """Add ``--lpg-source`` to the command line of a script that runs golden pairs."""
+    parser.add_argument(
+        "--lpg-source",
+        choices=[kind.name for kind in LpgSourceKind],
+        default=None,
+        help="Who computes a LoadProfileGenerator household that is not in the inputs cache: this machine (the default) or "
+        "the backend's pylpg service, which needs the key in RENOVISOR_LPG_KEY. CI uses the service.",
+    )
 
-    A setup that restricts its horizons is simply absent from the other horizons' pairs;
+
+def with_lpg_source(config: GoldenConfig, lpg_source: Optional[str]) -> GoldenConfig:
+    """Return the config with the source of the LoadProfileGenerator households set in every parameter set.
+
+    Example: with ``"PYLPG_SERVICE"`` every pair, in this process or a child, asks the service for a household the inputs
+    cache lacks; with ``None`` the config is returned as it is.
+
+    Args:
+        config: the config of the run.
+        lpg_source: a member name of :class:`~hisim.loadtypes.LpgSourceKind`, or ``None``.
+    """
+    if lpg_source is None:
+        return config
+    return replace(config, parameter_sets=[replace(parameter_set, lpg_source=lpg_source) for parameter_set in config.parameter_sets])
+
+
+def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetConfig]]:
+    """Return every ``(setup, parameter_set)`` pair the setups' restrictions allow, in config order.
+
+    A setup that names its parameter sets is absent from the pairs of the others;
     the golden matrix applies the identical rule, so CI slices and a full local run agree
     on what the gate covers. An explicit :attr:`GoldenConfig.pairs` list is returned as given,
     in its order (:func:`filter_config` has already checked every entry).
@@ -395,7 +416,7 @@ def select_pairs(config: GoldenConfig) -> list[tuple[SetupConfig, ParameterSetCo
         (setup, param)
         for setup in config.setups
         for param in config.parameter_sets
-        if setup.runs_factory(param.factory)
+        if setup.runs_parameter_set(param.id)
     ]
 
 
@@ -420,6 +441,8 @@ def build_simulation_parameters(
     factory = cast("Callable[[int, int], SimulationParameters]", getattr(SimulationParameters, parameter_set.factory))
     params = factory(parameter_set.year, parameter_set.seconds_per_timestep)
     params.result_directory = result_directory
+    if parameter_set.lpg_source is not None:
+        params.lpg_source = LpgSourceKind[parameter_set.lpg_source]
     for name in parameter_set.post_processing_options:
         params.post_processing_options.append(PostProcessingOptions[name])
     return params
@@ -431,42 +454,31 @@ def build_simulation_parameters(
 def resolve_setup_path(setup: SetupConfig, repo_root: Path) -> Path:
     """Resolve ``setup.path`` relative to ``repo_root`` and return the absolute ``Path``.
 
-    The path names either a Python setup (``.py``) or an energy-system file
-    (``.energy_system.yaml`` or ``.energy_system.yml``, :meth:`SetupConfig.is_energy_system_file`).
+    The path must name an energy-system file (``.energy_system.yaml`` or ``.energy_system.yml``,
+    :meth:`SetupConfig.is_energy_system_file`).
 
     Raises:
-        FileNotFoundError: if the file does not exist or is neither a ``.py`` file nor an
-            energy-system file.
+        FileNotFoundError: if the file does not exist or is not an energy-system file.
     """
     resolved = (repo_root / setup.path).resolve()
     if not resolved.exists():
         raise FileNotFoundError(f"Setup script not found: {setup.path} (resolved to {resolved})")
-    if resolved.suffix != ".py" and not setup.is_energy_system_file():
+    if not setup.is_energy_system_file():
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
         from hisim.hisim_main import EnergySystemMode
 
         raise FileNotFoundError(
-            "Setup must be a .py file or an energy-system file "
+            "Setup must be an energy-system file "
             f"(*{' or *'.join(EnergySystemMode.SUFFIXES)}): {setup.path} (resolved to {resolved})"
         )
     return resolved
 
 
 def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
-    """Resolve the recorded ``.energy_system.yaml`` twin of the setup.
-
-    Every setup has a committed twin in ``energy_systems/``, produced by the recorder and
-    held current by the energy-system freshness gate. This returns the absolute path of
-    that twin so the YAML golden check can run the identical system through the
-    declarative executor.
-
-    An entry that names an energy-system file (:meth:`SetupConfig.is_energy_system_file`) has
-    no recorded twin: it is a declarative file itself, so this returns that file, and YAML mode
-    runs it a second time through the executor directly.
+    """Return the energy-system file of an entry: the one it names, else ``energy_systems/<stem>.energy_system.yaml``.
 
     Raises:
-        FileNotFoundError: if the twin does not exist; the message names the recording
-            command that produces it.
+        FileNotFoundError: if there is no such file.
     """
     if setup.is_energy_system_file():
         return resolve_setup_path(setup, repo_root)
@@ -475,14 +487,24 @@ def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
     if not resolved.exists():
         raise FileNotFoundError(
             f"Recorded twin not found for setup {setup.id!r}: {twin_rel} (resolved to {resolved}). "
-            "Record it with 'hisim energy-system record'."
+            "Every entry of golden_config.json names its energy-system file itself."
         )
     return resolved
 
 
 def composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
-    """The setup's entry in the composed-twin table (:data:`COMPOSED_TWINS`), or ``None`` if it has no composed file."""
+    """The entry of a ``.py`` setup's composed file (:data:`COMPOSED_TWINS`), or ``None`` if it has none.
+
+    A setup that is a composed file itself has none beside it; :func:`canonical_composed_twin_of` finds its entry.
+    """
     return COMPOSED_TWINS.get(Path(setup.path).stem)
+
+
+def canonical_composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
+    """The composed-twin table entry when ``setup``'s primary path is a committed ``*.composed.energy_system.yaml``."""
+    if not setup.path.endswith(".composed.energy_system.yaml"):
+        return None
+    return COMPOSED_TWINS.get(setup.id)
 
 
 def resolve_composed_path(setup: SetupConfig, repo_root: Path) -> tuple[Path, ComposedTwin]:
@@ -541,6 +563,25 @@ def read_layout_faults(result_directory: Path) -> list[str]:
     return [str(fault) for fault in document.get("faults", [])] + [f"overlap left: {overlap}" for overlap in document.get("overlaps", [])]
 
 
+@contextlib.contextmanager
+def shorter_wait_for_the_lpg_service() -> Iterator[None]:
+    """Let a golden run give up on the pylpg service early enough to report the service's own reason.
+
+    The client waits 35 minutes for its households, but the golden-year and golden-update jobs end after 30 and a child after 10 at the least
+    (:meth:`ChildRuns.timeout_in_seconds`), so a long queue would show as a cancelled job or a killed child. Inside the block
+    the wait is :data:`ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS`, which the child's timeout adds on top of its own time.
+    """
+    # Imported lazily like the rest of the execution stack.
+    from hisim.lpg.service import PylpgServiceSource
+
+    usual = PylpgServiceSource.DEADLINE_IN_SECONDS
+    PylpgServiceSource.DEADLINE_IN_SECONDS = ChildRuns.LPG_YEAR_ALLOWANCE_IN_SECONDS
+    try:
+        yield
+    finally:
+        PylpgServiceSource.DEADLINE_IN_SECONDS = usual
+
+
 def run_one(
     setup: SetupConfig,
     parameter_set: ParameterSetConfig,
@@ -552,10 +593,8 @@ def run_one(
 
     Builds :class:`SimulationParameters`, resolves the setup, runs it, then reads
     turns ``<result_directory>/all_kpis.json`` into golden leaves. With ``mode="python"``
-    (default) it runs the ``.py`` setup via :func:`hisim.hisim_main.main`, or, for an entry that
-    names an energy-system file, that file via :func:`run_energy_system_file`; with
-    ``mode="yaml"`` it runs the recorded ``.energy_system.yaml`` twin through the
-    declarative executor, and with ``mode="composed"`` the setup's composed file
+    (default) it runs the energy-system file the entry names (:func:`run_energy_system_file`); with
+    ``mode="yaml"`` it runs :func:`resolve_twin_path` through the declarative executor, and with ``mode="composed"`` the setup's composed file
     (:func:`resolve_composed_path`), whose KPI leaves are then renamed to the twin's
     names (:func:`~hisim.energy_system.assemblies.twins.rename_address`). All receive the *same* built
     :class:`SimulationParameters`, so the runs are directly comparable. The oracle is
@@ -570,26 +609,23 @@ def run_one(
 
     try:
         params = build_simulation_parameters(parameter_set, result_directory)
-        # Imported lazily so the pure helpers stay importable without the full
-        # HiSim execution stack.
-        from hisim import hisim_main
-
         rename: Optional[Mapping[str, str]] = None
-        if mode in ("yaml", "composed"):
-            from hisim.energy_system.executor import build_energy_system
+        with shorter_wait_for_the_lpg_service():
+            if mode in ("yaml", "composed"):
+                from hisim.energy_system.executor import build_energy_system
 
-            if mode == "composed":
-                path, composed = resolve_composed_path(setup, repo_root)
-                rename = composed.rename
+                if mode == "composed":
+                    path, composed = resolve_composed_path(setup, repo_root)
+                    rename = composed.rename
+                else:
+                    path = resolve_twin_path(setup, repo_root)
+                built = build_energy_system(str(path), params)
+                built.simulator.run_all_timesteps()
             else:
-                path = resolve_twin_path(setup, repo_root)
-            built = build_energy_system(str(path), params)
-            built.simulator.run_all_timesteps()
-        elif setup.is_energy_system_file():
-            run_energy_system_file(resolve_setup_path(setup, repo_root), params)
-        else:
-            setup_path = resolve_setup_path(setup, repo_root)
-            hisim_main.main(str(setup_path), params)
+                run_energy_system_file(resolve_setup_path(setup, repo_root), params)
+                canonical = canonical_composed_twin_of(setup)
+                if canonical is not None:
+                    rename = canonical.rename
 
         kpi_path = Path(result_directory) / "all_kpis.json"
         if not kpi_path.exists():
@@ -607,7 +643,7 @@ def run_one(
             kpis=kpis,
             layout_faults=read_layout_faults(Path(result_directory)),
         )
-    except Exception:  # noqa: BLE001 - run_one must never raise
+    except Exception:  # run_one must never raise
         return RunResult(
             setup_id=setup.id,
             parameter_set_id=parameter_set.id,
@@ -645,7 +681,9 @@ def run_modes(
     for setup, param_set in select_pairs(config):
         for mode, subdir in subdirs.items():
             if mode == "composed" and composed_twin_of(setup) is None:
-                continue  # no composed file: golden_check.py lists the pair as skipped
+                continue  # no separate composed twin: golden_check.py lists the pair as skipped
+            if mode == "yaml" and setup.is_energy_system_file():
+                continue  # declarative primary setup already ran in canonical mode
             result_directory = base_root / subdir / setup.id / param_set.id
             result_directory.mkdir(parents=True, exist_ok=True)
             tasks.append(
@@ -660,7 +698,7 @@ def run_modes(
             result = run_one(task.setup, task.parameter_set, task.result_directory, repo_root, mode=task.mode)
             result.duration_s = round(time.monotonic() - started, 1)
             results.append(result)
-    return {mode: [r for t, r in zip(tasks, results) if t.mode == mode] for mode in subdirs}
+    return {mode: [r for t, r in zip(tasks, results, strict=True) if t.mode == mode] for mode in subdirs}
 
 
 def run_all(
@@ -689,7 +727,7 @@ def run_all_yaml(
 
 
 class ChildRuns:
-    """Runs pairs in child processes, a few at a time, the way ``record_all_setups.py --jobs`` does.
+    """Runs pairs in child processes, a few at a time.
 
     Each child is this file run as a script with :data:`CHILD_FLAG` and one JSON argument naming
     the pair; it calls :func:`run_one` and writes the :class:`RunResult` to a file the parent
@@ -729,6 +767,8 @@ class ChildRuns:
     #: four local-LPG week pairs started together finished after 156, 304, 462 and 593 s, while the
     #: same pairs take about 20 s with a warm cache (job 118081280128). The last of four children waits
     #: for four LPG years, about 620 s; 900 s covers that with 45 % to spare for a slower runner.
+    #: With the pylpg service it is also how long a run waits for the service
+    #: (:func:`shorter_wait_for_the_lpg_service`), so the child is never killed while it still waits.
     LPG_YEAR_ALLOWANCE_IN_SECONDS = 900.0
 
     #: Whether a timed-out child is killed together with every process it started (POSIX), or alone
@@ -768,9 +808,11 @@ class ChildRuns:
         its window from it. A pair that covers less than a full year and runs a local LPG household
         (:meth:`SetupConfig.runs_local_lpg_household`) therefore needs time on a cache miss that its
         recorded wall time does not contain, and gets :data:`LPG_YEAR_ALLOWANCE_IN_SECONDS`. A
-        full-year pair gets nothing: its recorded time already contains the LPG year. A pair without
-        a local LPG household gets nothing either. Example: ``household_gas_building_sizer`` gets
-        900 s for its week and nothing for its full year; ``basic_household`` gets nothing.
+        full-year pair gets nothing: its recorded time already contains the LPG year. It gets the
+        allowance when the pylpg service computes the household, because the time in the service's queue is in
+        no recorded time. A pair without a computed household gets nothing either. Example:
+        ``household_gas_building_sizer`` gets 900 s for its week and, computed locally, nothing for its full
+        year; ``basic_household`` gets nothing.
 
         Args:
             setup: The pair's setup.
@@ -780,7 +822,8 @@ class ChildRuns:
         Returns:
             :data:`LPG_YEAR_ALLOWANCE_IN_SECONDS` or 0.
         """
-        if HorizonVocabulary.FACTORY_HORIZONS.get(parameter_set.factory) == "year":
+        asks_the_service = parameter_set.lpg_source == LpgSourceKind.PYLPG_SERVICE.name
+        if HorizonVocabulary.FACTORY_HORIZONS.get(parameter_set.factory) == "year" and not asks_the_service:
             return 0.0
         return cls.LPG_YEAR_ALLOWANCE_IN_SECONDS if setup.runs_local_lpg_household(repo_root) else 0.0
 
@@ -875,7 +918,7 @@ class ChildRuns:
             return result
         if returncode is None:
             allowance = (
-                f", plus {lpg_year_allowance_in_seconds:g} s for computing its household's full "
+                f", plus {lpg_year_allowance_in_seconds:g} s for getting its household's full "
                 "LoadProfileGenerator year"
                 if lpg_year_allowance_in_seconds
                 else ""
@@ -937,6 +980,9 @@ class ChildRuns:
                     f"{result.setup_id} / {result.parameter_set_id} ({result.duration_s} s)",
                     flush=True,
                 )
+                if result.error is not None:
+                    # Now, not only in the report at the end, which a job cancelled at its own limit never writes.
+                    print(f"      {result.error.strip().splitlines()[-1]}", flush=True)
         return [result for result in results if result is not None]
 
     @classmethod
@@ -987,7 +1033,7 @@ def environment_metadata(config_path: Path) -> dict[str, str]:
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "config_sha256": config_hash(config_path),
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "generated_at": datetime.datetime.now(datetime.UTC).isoformat(),
     }
 
 

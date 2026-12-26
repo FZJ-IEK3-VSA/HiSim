@@ -6,37 +6,15 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.component import ComponentInput, OpexCostDataClass
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    SizingLaw,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.config.channels import (
-    DispatchRule,
-    DynamicConnectionChannel,
-    PortTypeCompatibility,
-    ResolvedDynamicConnection,
-)
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-    DynamicComponentConnection,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim import component as cp, loadtypes as lt
+from hisim.component import ComponentInput
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -45,9 +23,8 @@ class FuelMeterConfig(ConfigBase):
     """Fuel Meter Config.
 
     Holds the component identity, the fuel this meter measures (oil, pellets, wood chips or
-    district heat) and the two constants its legacy OPEX report turns kilowatt hours back into
-    litres and kilograms with. The named default is :meth:`preset_standard`, and it leaves all
-    three ``AUTO``: a meter accounts what the generator beside it burns, so the carrier and the
+    district heat) and the heating value and density of that fuel. The named default is
+    :meth:`preset_standard`, and it leaves all three ``AUTO``: a meter accounts what the generator beside it burns, so the carrier and the
     two constants are copied off that generator's configuration rather than stated a second
     time. A system whose generator states none of them pins them instead.
     """
@@ -73,12 +50,8 @@ class FuelMeterConfig(ConfigBase):
     #: The fuel this meter measures. Sizable: left ``AUTO`` it is copied from the generator by
     #: :data:`CARRIER_LAW`.
     fuel_loadtype: Sizable[lt.LoadTypes] = sized_field(rule=CARRIER_LAW, value_type=lt.LoadTypes)
-    #: Lower heating value used by this component's *own* legacy OPEX report (`get_cost_opex`),
-    #: which still converts kWh into liters and kilograms to price them against
-    #: `EmissionFactorsAndCostsForFuelsConfig`. It no longer plays any part in lifecycle-cost
-    #: pricing: since decision D26 the cost engine bills every carrier in kWh and converts the
-    #: EUR/l resp. EUR/t database quote itself, using the `PhysicsConfig` heating value as the
-    #: single source. Setting this field therefore changes the legacy OPEX numbers only.
+    #: Heating value of the fuel. No calculation reads it: the KPIs of the meter are in kWh, and the cost engine bills
+    #: every carrier in kWh and converts a quote in EUR/l or EUR/t itself, by the heating value of `PhysicsConfig`.
     #: Sizable and optional: left ``AUTO`` it is copied from the generator by
     #: :data:`HEATING_VALUE_LAW`, and ``None`` is a legitimate value -- district heat burns
     #: nothing -- which is why the declaration says ``optional=True``. A generator that
@@ -87,7 +60,7 @@ class FuelMeterConfig(ConfigBase):
     heating_value_of_fuel_in_kwh_per_liter: Sizable[Optional[float]] = sized_field(
         rule=HEATING_VALUE_LAW, optional=True
     )
-    #: Density of the fuel, used by the same legacy OPEX report. Sizable and optional for the
+    #: Density of the fuel; no calculation reads it either. Sizable and optional for the
     #: same two reasons as the heating value above.
     fuel_density_in_kg_per_m3: Sizable[Optional[float]] = sized_field(rule=DENSITY_LAW, optional=True)
 
@@ -169,7 +142,7 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> None:
         """Initialize the component."""
         if my_display_config is None:
-            my_display_config = DisplayConfig(display_in_webtool=True)
+            my_display_config = DisplayConfig()
         self.config: FuelMeterConfig = config
         self.name: str = self.config.component_id.name
         self.my_component_inputs: List[DynamicConnectionInput] = []
@@ -184,8 +157,8 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        #: The carrier this meter accounts and the two constants its legacy OPEX report turns
-        #: kilowatt hours back into litres and kilograms with, read off the configuration once.
+        #: The carrier this meter accounts and the heating value and density
+        #: of that fuel, read off the configuration once.
         #: All three are sizable, so a law may have filled them in; ``concrete`` is the read
         #: site's statement that they have been resolved by the time a component is built.
         self.fuel_loadtype: lt.LoadTypes = concrete(self.config.fuel_loadtype)
@@ -239,7 +212,7 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
 
         The channel this meter declares wildcards the load type, because it is a class-level
         declaration and a class cannot know which fuel the instance in a given household was
-        configured for. The instance does know: :meth:`get_cost_opex` prices and books emissions
+        configured for. The instance does know: the cost engine prices and books emissions
         for ``fuel_loadtype`` alone. Nothing between the two would notice a wood-chip feed
         arriving at a meter configured for oil — the numbers would be summed, priced as oil and
         reported without a word — so the mismatch is refused here, where the configured carrier
@@ -300,15 +273,12 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[DynamicComponentConnection]:
         """Get generic district heating default connections."""
 
-        from hisim.components.generic_district_heating import DistrictHeating  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        heat_source_class_name = DistrictHeating.get_classname()
+        heat_source_class_name = "DistrictHeating"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=DistrictHeating,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=DistrictHeating.ThermalOutputShEnergy,
+                source_component_field_name="ThermalOutputShEnergy",
                 source_load_type=lt.LoadTypes.HEATING,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[
@@ -319,9 +289,8 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=DistrictHeating,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=DistrictHeating.ThermalOutputDhwEnergy,
+                source_component_field_name="ThermalOutputDhwEnergy",
                 # DHW heat carries the WARM_WATER energy domain (LoadTypes rule 3),
                 # matching the DistrictHeating output declaration; the SH twin above
                 # correctly uses HEATING.
@@ -340,15 +309,12 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[DynamicComponentConnection]:
         """Get generic district boiler default connections."""
 
-        from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        heat_source_class_name = GenericBoiler.get_classname()
+        heat_source_class_name = "GenericBoiler"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=GenericBoiler,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandSh,
+                source_component_field_name="EnergyDemandSh",
                 # The boiler types its energy-demand outputs by fuel carrier (oil,
                 # pellets, wood chips, ...); the fuel meter accepts any of them.
                 source_load_type=lt.LoadTypes.ANY,
@@ -361,9 +327,8 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=GenericBoiler,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandDhw,
+                source_component_field_name="EnergyDemandDhw",
                 source_load_type=lt.LoadTypes.ANY,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[
@@ -442,139 +407,31 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX fuel costs and CO2 emissions for the simulation period.
-
-        Args:
-            all_outputs: List of all component outputs from the simulation.
-            postprocessing_results: DataFrame of time-series results for all outputs.
-
-        Returns:
-            An OpexCostDataClass with energy cost, CO2 footprint, and total
-            consumption for the configured fuel type.
-        """
-        total_heat_consumed_in_kwh: float
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.HeatConsumption and output.unit == lt.Units.WATT_HOUR:
-                    total_heat_consumed_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        if (
-            self.heating_value_of_fuel_in_kwh_per_liter is not None
-            and self.fuel_density_in_kg_per_m3 is not None
-        ):
-            fuel_consumption_in_liter = round(
-                total_heat_consumed_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
-            )
-            fuel_consumption_in_kg = round(fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
-
-        if self.fuel_loadtype == lt.LoadTypes.OIL:
-
-            co2_footprint_in_kg_per_l = emissions_and_cost_factors.oil_footprint_in_kg_per_l
-            fuel_cost_in_euro_per_l = emissions_and_cost_factors.oil_costs_in_euro_per_l
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_liter * fuel_cost_in_euro_per_l
-            co2_per_simulated_period_in_kg = fuel_consumption_in_liter * co2_footprint_in_kg_per_l
-
-        elif self.fuel_loadtype == lt.LoadTypes.PELLETS:
-
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.pellet_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_t = emissions_and_cost_factors.pellet_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_kg / 1000 * fuel_cost_in_euro_per_t
-
-        elif self.fuel_loadtype == lt.LoadTypes.WOOD_CHIPS:
-
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.wood_chip_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_t = emissions_and_cost_factors.wood_chip_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = fuel_consumption_in_kg / 1000 * fuel_cost_in_euro_per_t
-
-        elif self.fuel_loadtype == lt.LoadTypes.DISTRICTHEATING:
-            co2_footprint_in_kg_per_kwh = emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-            fuel_cost_in_euro_per_kwh = emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = total_heat_consumed_in_kwh * co2_footprint_in_kg_per_kwh
-            opex_cost_per_simulated_period_in_euro = total_heat_consumed_in_kwh * fuel_cost_in_euro_per_kwh
-        else:
-            raise ValueError(f"The loadtype {self.fuel_loadtype} is not implemented for the Fuel meter.")
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=round(opex_cost_per_simulated_period_in_euro, 2),
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=round(co2_per_simulated_period_in_kg, 2),
-            total_consumption_in_kwh=round(total_heat_consumed_in_kwh, 2),
-            loadtype=self.fuel_loadtype,
-            kpi_tag=KpiTagEnumClass.FUEL_METER,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[cp.ComponentOutput],
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
+        total_heat_consumed_in_kwh: Optional[float] = None
+        for index, output in enumerate(all_outputs):
+            if (
+                output.component_name == self.component_name
+                and output.field_name == self.HeatConsumption
+                and output.unit == lt.Units.WATT_HOUR
+            ):
+                total_heat_consumed_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                break
+        assert total_heat_consumed_in_kwh is not None
 
-        # Energy related KPIs
         energy_consumption = KpiEntry(
             name="Total energy consumption",
             unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
+            value=round(total_heat_consumed_in_kwh, 2),
+            tag=KpiTagEnumClass.FUEL_METER,
             description=self.component_name,
         )
-        list_of_kpi_entries.append(energy_consumption)
-
-        # Economic and environmental KPIs
-
-        opex = KpiEntry(
-            name="OPEX - Energy costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(
-        config: FuelMeterConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
+        return [energy_consumption]
 
 
 @dataclass

@@ -11,22 +11,22 @@ compatibility alias is left behind on purpose: ``hisim.component`` is the compon
 """
 
 from __future__ import annotations
-import os
+
 import dataclasses as dc
+import json
+import os
 import typing
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
-import json
+
 import pandas as pd
 
-from hisim import config as cfg
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import config as cfg, loadtypes as lt, log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
-from hisim.sim_repository import SimRepository
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 
 # Package
 
@@ -41,7 +41,7 @@ class ComponentConnection:
     source_instance_name: Optional[str] = None
 
 
-class ComponentOutput:  # noqa: too-few-public-methods
+class ComponentOutput:
     """Used in the component class for defining an output."""
 
     def __init__(
@@ -74,9 +74,8 @@ class ComponentOutput:  # noqa: too-few-public-methods
         The field name is held to the same identifier rule as the component name, and for the
         same reason: a declarative energy-system file addresses a producing port as the dotted
         half of ``from: <component>.<port>``, and that grammar accepts an identifier and nothing
-        else. Checking it here rather than in the recorder means a port nobody could reference
-        fails the moment the class declaring it is built, instead of years later when something
-        first tries to write that system down.
+        else. Checking it here means a port nobody could reference fails the moment the class declaring
+        it is built.
 
         An output that carries energy states its role and carrier in the component's energy
         balance with ``energy_port`` (:mod:`hisim.energy_port`); the balance check and the
@@ -124,6 +123,9 @@ class ComponentOutput:  # noqa: too-few-public-methods
         self.load_type: lt.LoadTypes = load_type
         self.unit: lt.Units = unit
         self.global_index: int = -1
+        #: Whether an input of the run reads this output; the wiring sets it before the first step. A component may skip
+        #: the calculation of an output nobody reads.
+        self.is_read: bool = False
         self.postprocessing_flag: Optional[List[Any]] = postprocessing_flag
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.
@@ -152,7 +154,7 @@ class ComponentOutput:  # noqa: too-few-public-methods
         return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
 
 
-class ComponentInput:  # noqa: too-few-public-methods
+class ComponentInput:
     """Used in the component class for defining an input."""
 
     def __init__(
@@ -484,8 +486,7 @@ class Component:
             my_config: The component's own configuration; it must be a
                 :class:`~hisim.config.ConfigBase` and must no longer carry any unresolved
                 ``AUTO`` field.
-            my_display_config: How this component is presented in postprocessing, the report
-                and the webtool.
+            my_display_config: The name under which the results show this component.
 
         Raises:
             ValueError: If ``name`` is not a usable identifier, if ``my_simulation_parameters``
@@ -507,7 +508,9 @@ class Component:
         self.my_simulation_parameters: SimulationParameters = my_simulation_parameters
         if my_simulation_parameters is None:
             raise ValueError("My Simulation parameters was None.")
-        self.simulation_repository: SimRepository
+        #: The calculation's prepared series, which the simulator hands over when it adds the component
+        #: (:meth:`set_prepared_series`); a component reads its own results there in ``i_prepare_simulation``.
+        self.prepared_series: PreparedSeriesStore
         self.default_connections: Dict[str, List[ComponentConnection]] = {}
         if isinstance(my_config, cfg.ConfigBase):
             # The central sizing check: a config that still
@@ -521,9 +524,7 @@ class Component:
                     f"The config of component '{my_config.component_id.key}' "
                     f"({type(my_config).__name__}) still requires sizing in "
                     f"{len(unresolved)} field(s):\n{cfg.describe_auto_fields(my_config)}\n"
-                    "Call .resolve(ctx) with a SizingContext or set the fields explicitly -- for an "
-                    "identity field, from its provider, e.g. "
-                    "config.weather_identity = my_weather_config.identity()."
+                    "Call .resolve(ctx) with a SizingContext or set the fields explicitly."
                 )
             # The runtime name and the structured identity are one string: the name prefixes
             # every output and result column, the identity's key is what a KPI source, an
@@ -593,11 +594,13 @@ class Component:
             "Simulation preparation is missing for " + self.component_name + " (" + self.get_full_classname() + ")"
         )
 
-    def set_sim_repo(self, simulation_repository: SimRepository) -> None:
-        """Sets the SimRepository."""
-        if simulation_repository is None:
-            raise ValueError("simulation repository was none")
-        self.simulation_repository = simulation_repository
+    def set_prepared_series(self, prepared_series: PreparedSeriesStore) -> None:
+        """Hands the component the calculation's prepared series, where it looks up its own results.
+
+        Args:
+            prepared_series: the store of the calculation the component runs in.
+        """
+        self.prepared_series = prepared_series
 
     def add_input(
         self,
@@ -819,7 +822,7 @@ class Component:
                 else:
                     with open(file_name, "a", encoding="utf-8") as file:
                         json.dump([dict_with_connection_information], file)
-            except (OSError, IOError) as e:
+            except OSError as e:
                 # Log warning instead of crashing
                 log.warning(
                     f"Failed to write component connections to {file_name}: {e}. "
@@ -836,7 +839,7 @@ class Component:
             src_field_name=src_field_name,
         )
 
-    # added variable input length and loop to be able to set default connections in one line in system_setups
+    # added variable input length and loop to be able to set default connections in one line in a Python setup
     def connect_only_predefined_connections(self, *source_components):
         """Wrapper for default connections and connect with connections list."""
         for source_component in source_components:
@@ -882,40 +885,10 @@ class Component:
         return self.outputs
 
     #: Set on a component that models no physical device -- a signal generator, a summation
-    #: node, a demonstration transformer. Such a component has nothing to buy, nothing to run
-    #: and no indicators of its own, so the three methods below answer for it instead of
-    #: refusing. Never set it on a component whose cost or KPI model has simply not been
-    #: written: the default is to refuse, so a real device that nobody has modelled stops the
-    #: run rather than being summed into the totals as zero and read as an answer.
-    #: That distinction is the whole point of the flag. The default below still raises, so a device
-    #: with real costs that nobody has modelled fails the run loudly instead of being summed into
-    #: the system total as zero, which would understate it silently and look like an answer.
+    #: node, a demonstration transformer. Such a component has no indicators of its own, so
+    #: :meth:`get_component_kpi_entries` returns an empty list instead of refusing. Never set it on
+    #: a component whose KPI model has simply not been written.
     MODELS_NO_DEVICE: ClassVar[bool] = False
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculates operational cost, operational co2 footprint and consumption in kWh (for Diesel in l) during simulation time frame.
-
-        Raises unless the component has declared :attr:`MODELS_NO_DEVICE`. Half the component
-        library does not implement this method, so enabling COMPUTE_OPEX used to be safe only for a
-        system built entirely from the half that does -- and the failure named the component without
-        saying whether its costs were nil or merely unwritten. A component that has none now says so
-        and returns zeros; everything else still stops the run, which is the right outcome for a
-        cost that exists and is missing.
-        """
-        if self.MODELS_NO_DEVICE:
-            return OpexCostDataClass.get_default_opex_cost_data_class()
-        raise NotImplementedError(f"{self.component_name} has no opex costs implemented.")
-
-    @staticmethod
-    def get_cost_capex(config: cfg.ConfigBase, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculates lifetime, total capital expenditure cost and total co2 footprint of production of device."""
-        raise NotImplementedError(f"{config.get_main_classname()} has no capex costs implemented.")
 
     def get_cost_facts(self) -> Optional[ComponentCostFacts]:
         """Return cost-relevant facts for the lifecycle cost engine, or None (roadmap/cost_spec.md §3.3).
@@ -926,8 +899,8 @@ class Component:
         "not part of the cost model": that is decided by `cost_relevance` alone, and a component
         returning None while declaring `PRICED` is a hard failure rather than a free device.
 
-        Called once per component after the simulation and before any legacy cost code runs, via
-        `hisim.economics.adapter.get_cost_facts` (which falls back to a compatibility table for
+        Called once per component after the simulation, via
+        `hisim.economics.adapter.extract_cost_facts` (which falls back to a compatibility table for
         components that have not adopted this hook); the returned facts become one priced subject
         of every perspective. An overriding component states what it *is* (asset class, size and unit,
         technical attributes) and at most a per-field override where it genuinely knows better
@@ -1050,40 +1023,6 @@ class Component:
         """
         return KpiSource.for_component(self.component_id, self.my_display_config)
 
-    def capital_cost_data(
-        self, simulation_parameters: Optional[SimulationParameters] = None
-    ) -> CapexCostDataClass:
-        """Return this component's capital cost, or zeros when it models no device.
-
-        Callers use this rather than :meth:`get_cost_capex` directly, because the flag that says a
-        component has no costs cannot be read from inside that method: it is a ``staticmethod`` that
-        receives only the configuration, and some thirty components override it as one. Changing
-        that signature to let the base class see the class attribute would mean touching every one
-        of those overrides for the sake of the handful that declare no costs, so the check lives
-        here, on the instance, where the flag is in scope.
-
-        Args:
-            simulation_parameters: the parameters to cost against; the component's own when omitted.
-
-        Returns:
-            CapexCostDataClass: the component's capital cost, or a zeroed instance.
-        """
-        if self.MODELS_NO_DEVICE:
-            return CapexCostDataClass.get_default_capex_cost_data_class()
-        return self.get_cost_capex(
-            config=self.config,
-            simulation_parameters=simulation_parameters or self.my_simulation_parameters,
-        )
-
-    def calc_maintenance_cost(self) -> float:
-        """Calc maintenance_cost per simulated period as share of capex of component."""
-
-        maintenance_cost_per_simulated_period_in_euro = (
-            self.capital_cost_data().maintenance_cost_per_simulated_period_in_euro
-        )
-
-        return maintenance_cost_per_simulated_period_in_euro
-
     def i_save_state(self) -> None:
         """Abstract. Gets called at the beginning of a timestep to save the state."""
         raise NotImplementedError()
@@ -1102,7 +1041,7 @@ class Component:
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Abstract. Gets called after the iterations are finished at each time step for potential debugging purposes."""
-        pass  # noqa
+        pass
 
 
 class StatelessComponent(Component):
@@ -1283,64 +1222,6 @@ class ComponentKinds:
         if problem is not None:
             raise ComponentKindNotDeclaredError(problem)
         return next(base for base in component_class.__mro__ if base in cls.BASES)
-
-
-@dataclass
-class OpexCostDataClass:
-    """Return element of type OpexCostDataClass in function get_cost_opex from Component."""
-
-    opex_energy_cost_in_euro: float
-    opex_maintenance_cost_in_euro: float
-    co2_footprint_in_kg: float
-    total_consumption_in_kwh: float
-    loadtype: lt.LoadTypes
-    consumption_for_space_heating_in_kwh: float = 0.0
-    consumption_for_domestic_hot_water_in_kwh: float = 0.0
-    kpi_tag: Optional[KpiTagEnumClass] = None
-
-    @classmethod
-    def get_default_opex_cost_data_class(cls) -> OpexCostDataClass:
-        """Return the Default for all Components without Opex Costs."""
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            consumption_for_space_heating_in_kwh=0,
-            consumption_for_domestic_hot_water_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=None,
-        )
-
-
-@dataclass
-class CapexCostDataClass:
-    """Return element of type CapexCostDataClass in function get_capex_cost from Component."""
-
-    capex_investment_cost_in_euro: float
-    device_co2_footprint_in_kg: float
-    lifetime_in_years: float
-    capex_investment_cost_for_simulated_period_in_euro: float
-    device_co2_footprint_for_simulated_period_in_kg: float
-    maintenance_costs_in_euro_per_year: float = 0.0
-    maintenance_cost_per_simulated_period_in_euro: float = 0.0
-    subsidy_as_percentage_of_investment_costs: float = 0.0
-    kpi_tag: Optional[KpiTagEnumClass] = None
-
-    @classmethod
-    def get_default_capex_cost_data_class(cls) -> CapexCostDataClass:
-        """Return the Default for all Components without Capex Costs."""
-        return CapexCostDataClass(
-            capex_investment_cost_in_euro=0,
-            device_co2_footprint_in_kg=0,
-            lifetime_in_years=1,
-            capex_investment_cost_for_simulated_period_in_euro=0,
-            device_co2_footprint_for_simulated_period_in_kg=0,
-            maintenance_costs_in_euro_per_year=0,
-            maintenance_cost_per_simulated_period_in_euro=0,
-            subsidy_as_percentage_of_investment_costs=0,
-            kpi_tag=None,
-        )
 
 
 @dataclass

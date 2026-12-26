@@ -13,8 +13,7 @@ from typing import Dict, List, Set
 
 import pytest
 
-from hisim import component as cp
-from hisim import log
+from hisim import component as cp, log
 from hisim.caching import CacheSettings
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.building import Building
@@ -65,7 +64,7 @@ def run_building(wire_internal_heat_gains: bool, recorded_warnings: List[str]) -
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+    OneDaySnapshot.hand_over_the_synthetic_day(building)
     input_vectors = {
         channel_name: vector
         for channel_name, vector in OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME).items()

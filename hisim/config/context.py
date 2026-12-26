@@ -15,14 +15,12 @@ body — the building physics is what turns a ``BuildingConfig`` into sizing fac
 the building package necessarily imports ``ConfigBase`` from this package, so a
 module-level import here would close the cycle.
 
-A fact whose *type* comes from outside the package — ``heat_distribution_system_type``
-from ``hisim.components``, ``energy_carrier`` and ``generator_design_supply_class`` from
-``hisim.loadtypes`` — is annotated as a string and its type imported under
+A fact whose *type* comes from outside the package — ``heat_distribution_system_type``,
+``energy_carrier``, ``generator_design_supply_class`` and ``technical_room_location``
+from ``hisim.loadtypes`` — is annotated as a string and its type imported under
 ``TYPE_CHECKING`` only. Nothing is imported at runtime, so the layering rule holds
 exactly as it does for a purely numeric fact, while type checkers and readers still see
-what the fact is. ``hisim.loadtypes`` is no
-exception to the rule: it sits above this package and is treated like any other module
-of the rest of HiSim.
+what the fact is.
 """
 
 from __future__ import annotations
@@ -40,9 +38,7 @@ FactValue = Optional[Union[float, Tuple[float, ...]]]
 
 if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.heating_curve import HeatDistributionSystemType
-    from hisim.loadtypes import DesignSupplyClass, InstallationLocation, LoadTypes
-    from hisim.sim_repository import SimRepository
+    from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 
 @dataclass(frozen=True)
@@ -113,13 +109,6 @@ class SizingContext:
     heating_value_of_fuel_in_kwh_per_liter: Optional[float] = None
     fuel_density_in_kg_per_m3: Optional[float] = None
 
-    # Identity facts. A component whose cached result depends on another component (PV on the
-    # weather, the car on the occupancy) declares that component's identity as a sized field; the
-    # other component contributes it here. The cache key hashes the whole config, so it then
-    # includes which upstream the result was computed with. See ``roadmap/pylpg_flakiness.md`` F7.
-    weather_identity: Optional[str] = None
-    occupancy_identity: Optional[str] = None
-
     #: The calendar year the run simulates, which a contribution that sums a time-series profile reads. No component
     #: provides it: the sizing step of an energy-system run seeds it from the run's simulation parameters, and a Python
     #: setup passes ``SizingContext(simulation_year=my_simulation_parameters.year)``. Sizing without a run (``hisim
@@ -178,9 +167,7 @@ class SizingContext:
         Returns:
             A context with the building-derived facts filled in.
         """
-        from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
-            BuildingModelParameters,
-        )
+        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
         information = BuildingModelParameters(config=building_config)
         return cls(
@@ -192,20 +179,20 @@ class SizingContext:
 
 @dataclass(frozen=True)
 class ContributionContext(SizingContext):
-    """What a contribution computes from: the facts it reads, and the store of the run it sizes, if any.
+    """What a contribution computes from: the facts it reads, and the prepared series of the calculation it sizes, if any.
 
     The engine hands every contribution (``FactContribution.compute``) this view rather than a bare
-    :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the repository is not a fact,
-    so no law reads it and no ``sizing_sources`` line names it. It is the run's ``SimRepository``, which the run
-    creates before its sizing and later hands to the simulator, so a contribution that loads something costly can
-    leave it there for the component that loads the same thing in the run. Example: the occupancy's yearly
-    electricity loads the household's minute profile and stores it, and the run's occupancy takes it from there
-    instead of parsing its files again. Sizing without a run, and a Python setup that seeds no repository, give
-    ``None``, and a contribution then only computes.
+    :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the prepared series are not a
+    fact, so no law reads them and no ``sizing_sources`` line names them. They are the calculation's
+    ``hisim.preparation.store.PreparedSeriesStore``, which the preparation phase filled before the sizing, and a
+    contribution reads only its own configuration's results there, the kinds its ``FactContribution.prepared`` names.
+    Example: the occupancy's yearly electricity sums its prepared
+    household results. Sizing without a run gives ``None``.
     """
 
-    #: The run's repository, or ``None`` when no run is being sized.
-    simulation_repository: Optional["SimRepository"] = None
+    #: The calculation's ``PreparedSeriesStore``, or ``None`` when no run is being sized. Typed ``Any`` because the
+    #: configuration layer imports nothing of the preparation package, which builds on it.
+    prepared_series: Optional[Any] = None
 
 
 class Size:
@@ -250,6 +237,4 @@ class Size:
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(
         "heating_value_of_fuel_in_kwh_per_liter")
     FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm("fuel_density_in_kg_per_m3")
-    WEATHER_IDENTITY: ClassVar[_FactTerm] = _FactTerm("weather_identity")
-    OCCUPANCY_IDENTITY: ClassVar[_FactTerm] = _FactTerm("occupancy_identity")
     SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm("simulation_year")

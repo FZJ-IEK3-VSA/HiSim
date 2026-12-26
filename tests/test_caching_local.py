@@ -16,12 +16,11 @@ any missing metadata -- deletes the entry rather than serving it.
 
 import pathlib
 import threading
-from typing import Any, Callable, ClassVar, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, List, Optional
 
 import pytest
 
-from hisim import utils
-from hisim.caching import CacheEntryMetadata, atomic_cache_write
+from hisim.caching import CacheClient, CacheEntry, CacheEntryMetadata, atomic_cache_write
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -86,7 +85,7 @@ class CacheRaceHarness:
         while True:
             already_finished = self.writers_finished.is_set()
             try:
-                with open(self.target_path, "r", encoding="utf-8") as handle:
+                with open(self.target_path, encoding="utf-8") as handle:
                     self.observed_contents.append(handle.read())
             except FileNotFoundError:
                 # An absent entry is a legitimate observation: the reader simply missed the cache.
@@ -117,7 +116,7 @@ def test_writing_a_cache_entry_directly_exposes_a_partial_file(tmp_path: pathlib
     This is the control arm. Writing straight to the final cache path -- what all six cache writers
     (``weather/weather.py``, ``building/building.py``, ``generic_pv_system/pv_system.py``,
     ``solar_thermal_system.py``,
-    ``generic_car.py`` and the UTSP connector) used to do -- lets a concurrent reader open the entry
+    ``generic_car.py`` and the LoadProfileGenerator connector) used to do -- lets a concurrent reader open the entry
     while it is still being written and come away with a truncated prefix of it. In HiSim that prefix
     is a weather year cut in half, which either fails to parse or, worse, parses cleanly and silently
     shortens the simulation.
@@ -180,13 +179,13 @@ def test_atomic_cache_write_leaves_no_debris_when_the_write_fails(tmp_path: path
 
 
 class CacheKeyFixture:
-    """A minimal configuration plus the simulation parameters a cache key is built from.
+    """A key material plus the simulation parameters a cache lookup is made with.
 
-    ``get_cache_file`` needs something with ``to_json`` and a ``SimulationParameters``; building a
-    real component configuration would drag half the component layer into a test about file naming.
     Keeping the pair in one object lets each test derive the entry path, write an entry, tamper with
     its metadata and look it up again without repeating six lines of setup.
     """
+
+    KEY_MATERIAL: ClassVar[str] = '{"name": "metadata-demo"}'
 
     def __init__(self, cache_directory: pathlib.Path) -> None:
         """Points the simulation parameters at a scratch cache directory.
@@ -197,29 +196,13 @@ class CacheKeyFixture:
         self.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
         self.simulation_parameters.cache_dir_path = str(cache_directory)
 
-    class Configuration:
-        """Stands in for a component configuration; only ``to_json`` matters to the key."""
-
-        @staticmethod
-        def to_json() -> str:
-            """Returns the configuration JSON that the cache key is built from.
-
-            Returns:
-                str: a fixed JSON document, so the key is stable across the test's two lookups.
-            """
-            return '{"name": "metadata-demo"}'
-
-    def lookup(self) -> Tuple[bool, str]:
-        """Asks ``get_cache_file`` whether this key has an entry, and where it would live.
+    def lookup(self) -> CacheEntry:
+        """Asks the client whether this key has an entry, and where it would live.
 
         Returns:
-            Tuple[bool, str]: the advisory ``exists`` flag and the absolute entry path.
+            CacheEntry: the entry with its advisory ``exists`` flag and absolute path.
         """
-        return utils.get_cache_file(
-            component_key="MetadataDemo",
-            parameter_class=self.Configuration(),
-            my_simulation_parameters=self.simulation_parameters,
-        )
+        return CacheClient.from_environment().lookup_across("MetadataDemo", self.KEY_MATERIAL, self.simulation_parameters.cache_locations())
 
     def write_entry(self, contents: str, effective_cache_key_string: Optional[str] = None) -> str:
         """Writes an entry for this key, optionally lying about the inputs that produced it.
@@ -232,11 +215,10 @@ class CacheKeyFixture:
         Returns:
             str: the path the entry was written to.
         """
-        _, cache_filepath = self.lookup()
-        honest = utils.build_cache_key_string(self.Configuration(), self.simulation_parameters)
-        with atomic_cache_write(cache_filepath, effective_cache_key_string or honest) as temporary_path:
+        entry = self.lookup()
+        with atomic_cache_write(entry.path, effective_cache_key_string or self.KEY_MATERIAL) as temporary_path:
             pathlib.Path(temporary_path).write_text(contents, encoding="utf-8")
-        return cache_filepath
+        return entry.path
 
 
 @pytest.mark.base
@@ -249,10 +231,10 @@ def test_a_written_entry_is_found_again_with_its_metadata(tmp_path: pathlib.Path
     fixture = CacheKeyFixture(tmp_path)
     cache_filepath = fixture.write_entry("the profile\n")
 
-    exists, found_path = fixture.lookup()
+    entry = fixture.lookup()
 
-    assert exists is True
-    assert found_path == cache_filepath
+    assert entry.exists is True
+    assert entry.path == cache_filepath
     metadata_path = pathlib.Path(CacheEntryMetadata.metadata_filepath(cache_filepath))
     assert metadata_path.is_file()
     assert CacheEntryMetadata.hash_of(metadata_path.read_text(encoding="utf-8")) in cache_filepath
@@ -271,9 +253,9 @@ def test_an_entry_without_metadata_is_discarded_and_recomputed(tmp_path: pathlib
     cache_filepath = fixture.write_entry("the profile\n")
     pathlib.Path(CacheEntryMetadata.metadata_filepath(cache_filepath)).unlink()
 
-    exists, _ = fixture.lookup()
+    entry = fixture.lookup()
 
-    assert exists is False
+    assert entry.exists is False
     assert not pathlib.Path(cache_filepath).exists()
 
 
@@ -292,9 +274,9 @@ def test_an_entry_whose_metadata_disagrees_with_its_name_is_discarded(tmp_path: 
         "a different household's profile\n", effective_cache_key_string='{"name": "something-else"}'
     )
 
-    exists, _ = fixture.lookup()
+    entry = fixture.lookup()
 
-    assert exists is False
+    assert entry.exists is False
     assert not pathlib.Path(cache_filepath).exists()
     assert not pathlib.Path(CacheEntryMetadata.metadata_filepath(cache_filepath)).exists()
 
@@ -303,17 +285,16 @@ def test_an_entry_whose_metadata_disagrees_with_its_name_is_discarded(tmp_path: 
 def test_the_metadata_lands_before_the_data(tmp_path: pathlib.Path) -> None:
     """The data file is the last thing to appear, so no observer can see an unvalidatable entry.
 
-    ``get_cache_file`` decides an entry exists by looking at the data file. If the data landed first,
+    A lookup decides an entry exists by looking at the data file. If the data landed first,
     a crash or a concurrent reader in the gap would find an entry with no metadata -- which the rules
     above then delete, throwing away a perfectly good computation. The reverse order can only leave
     an orphan metadata file, which nothing looks at.
     """
     fixture = CacheKeyFixture(tmp_path)
-    _, cache_filepath = fixture.lookup()
+    cache_filepath = fixture.lookup().path
     metadata_filepath = CacheEntryMetadata.metadata_filepath(cache_filepath)
-    honest = utils.build_cache_key_string(fixture.Configuration(), fixture.simulation_parameters)
 
-    with atomic_cache_write(cache_filepath, honest) as temporary_path:
+    with atomic_cache_write(cache_filepath, fixture.KEY_MATERIAL) as temporary_path:
         pathlib.Path(temporary_path).write_text("the profile\n", encoding="utf-8")
         assert not pathlib.Path(cache_filepath).exists()
         assert not pathlib.Path(metadata_filepath).exists()

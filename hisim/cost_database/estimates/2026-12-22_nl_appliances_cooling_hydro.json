@@ -1,0 +1,845 @@
+{
+  "batch": "2026-12-22_nl_appliances_cooling_hydro",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: the Netherlands, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for the Netherlands, and two values for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/nl-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/nl-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/nl/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/nl/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory. Run one call at a time. It also converts `.xlsx` spreadsheets, one row per line. Look at what was saved: an error or consent page is not a read page.\n2. **Official Dutch sources first**: CBS, RVO, Milieu Centraal, Belastingdienst, Rijksoverheid, ACM, PBL, TNO, CO2emissiefactoren.nl. Then other Dutch pages, then Belgian or German ones, then others.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own. One page may serve many items. If you found fewer, say so in the reasoning and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, moving a price of an earlier year to 2026 with a published CBS price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nPart 1 is to be **looked up**: estimate a value there only if no page states it or its parts. Parts 2 to 4 are **estimated** from the best evidence, unless a cost study publishes the item.\n\nIf an official source gives a price of an earlier year, use it with the CBS index rather than replacing it by a sales page.\n\n## The RVO cost figures come first in parts 2 and 3\n\nThe Dutch enterprise agency RVO publishes investment costs of energy measures in existing dwellings (kostenkentallen), as a report and, for dwellings at the price level of June 2026, as a spreadsheet: <https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>. The platform is <https://kostenkentallen.rvo.nl>. Read how the figures are defined before you use them.\n\nUse them like this, so that both estimators do the same arithmetic:\n\n- Look for the item there first. If one or more of its measures are this item, the price is `derived` from them; other pages only check it.\n- Take a single-family house (`egw`), a single dwelling (`enk`) and the middle size (`mid`), and the total building cost including the surcharges, not the direct cost.\n- `best_estimate`: the measure closest to the item, or the mean of several that fit equally well. The band comes from the cheapest and the dearest variant that is still this item, over sizes and materials, widened if other pages show that households pay clearly less or more.\n- The figures are without VAT. Add it by the VAT rule below; the spreadsheet states labour and material separately.\n- If the measure contains less or more than the item (for example no removal, or a second device), correct it and say how.\n- Name the measure's code in the reasoning.\n\nIf the item is not there, use the other sources.\n\n## Numbers and bands\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and providers (cheap and expensive cases), not how unsure you are. For a published single number, all three are equal. For an estimated factor or rate, the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate, as a fraction |\n| `vat_reduced_rate` | reduced VAT rate that applies to some work on dwellings, as a fraction, and to which work it applies in 2026 |\n| `vat_solar_panels` | VAT rate on solar panels for a dwelling, as a fraction |\n| `energy_tax_electricity_in_euro_per_kwh` | energy tax on electricity in 2026, first band, state with or without VAT |\n| `energy_tax_gas_in_euro_per_m3` | energy tax on natural gas in 2026, first band, state with or without VAT |\n| `energy_tax_credit_in_euro_per_year` | the yearly energy tax credit per connection in 2026, state with or without VAT |\n| `gas_gross_calorific_value_in_kwh_per_m3` | gross calorific value of Dutch household gas |\n| `net_metering_end_year` | first year without net metering of solar electricity |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n| `euro_per_pound` | exchange rate, with its date; only if a price in pounds is used, else null |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff, about 2,500 to 3,500 kWh a year | generation for the Dutch grid, without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | payment for solar electricity fed into the grid, after net metering has ended | 0 by definition |\n| `NATURAL_GAS` | natural gas, per kWh of gross calorific value, about 1,000 m3 a year | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (huisbrandolie) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `PELLETS` | wood pellets in bags or blown in, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district heating network, small user, per kWh of heat | average of the Dutch networks, per kWh of heat delivered: emissions at the heat sources, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen for heating a house, per kWh of gross calorific value, if it were sold today | 0 at the point of use by definition |\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, including VAT and energy tax, without fixed amounts. Any carbon price that ETS2 will add later is not in it. For fuels sold by litre, m3 or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh, net of any fee the supplier charges per kWh fed in.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts, supply and network and meter rent together, including VAT. **Do not deduct the energy tax credit**; it is looked up separately in 1a.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh, with the scope of the table. If the official list has several scopes, take the one the table names and mention the others.\n- `tax_and_levy_share`: the part of the working price that is VAT, energy tax and other levies, as a fraction of the working price.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (PBL Klimaat- en Energieverkenning, CPB, European Commission).\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts and what official projections and the price-stability rules say.\n\n## Parts 2 to 4: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy** (such as ISDE), in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**: RVO's middle single-family house: 125 m2 floor area on two storeys and an attic, a ground floor of 55 m2, cavity walls, 91 m2 of external wall without openings, a pitched roof of 75 m2, 10 windows with 22 m2 in all, 2 outside doors, 3 wet rooms, 10 radiators, a crawl space, a gas boiler, a design heat load of 10 kW. **For heat generators, one kW is one kW of this design heat load**: divide the whole job by 10 kW, even if the device on sale is larger.\n\n## Part 2: 66 items for the Netherlands, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above |\n| `service_life_in_years` | a | years until the part is typically renewed. For an assessment: the years its result stays valid |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price; see the rule |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | the VAT contained, as a fraction of the price without VAT; see the rule |\n\n**Rule for maintenance.** It is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance.\n- It is **exactly 0** for a service that leaves no part behind (`HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`) and for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece (`WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `RADIATOR_REFLECTOR_PANELS`).\n- For **every other item** it is a band whose `best_estimate` is above 0, because the part moves, carries electricity or water, or stands in the weather.\n\n**Method for embodied CO2** (production of the installed materials, life-cycle stages A1 to A3):\n- List the materials with their weights, multiply by published factors, and name the factor source. Use a manufacturer's declaration (EPD, or TM65 for the A1 to A3 lines only) where one exists.\n- Count everything the job installs: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- It is exactly 0 for a service that leaves no part behind.\n\n**Rule for VAT.** Look up which rate applies to material and which to labour for this kind of work on a dwelling older than two years. If both rates apply, give the effective rate: the VAT contained in your typical price divided by that price without VAT, and state the labour share you used.\n\n### Heat generators, unit: kW\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor and indoor unit, connected to the existing heating system; no storage, no new radiators\n2. `GAS_HEATER`: a condensing gas boiler (HR-ketel) with flue and thermostat connection\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed\n6. `DISTRICT_HEATING`: the heat exchanger set (afleverset) and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels or an electric boiler\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as far as it is sold or announced\n\n### Solar, battery and storage, unit: kW of peak power, kWh, litre or m2, named at the item\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting and connection\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with inverter or connection to an existing one\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a hot-water store of 500 litres for heating and hot water together\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 500 litres in the heating circuit\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: a hot-water cylinder of 250 litres with a heat exchanger\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump and control; without the store\n\n### Heat distribution, meters and control, unit: m2 of floor area, or one unit, named at the item\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating in all rooms, laid into or onto the existing floors, with manifold; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: radiators in all rooms with valves and pipes, replacing the old ones\n17. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter\n18. `GAS_METER`: unit **one**: what the household pays once when the network operator changes its gas meter at its request; not a private sub-meter\n19. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price\n\n### Building envelope, unit: m2 of the element\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or crawl space\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n29. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n30. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n31. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n\n### Whole-house ventilation, unit: one system for the reference house\n\n32. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n33. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n34. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n35. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n36. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n\n### Assessments, a report each, unit: one job\n\n37. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n38. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n39. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n40. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n41. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n42. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n\n### Facade finishes, unit: m2 of external wall\n\n43. `FACADE_RENDER`: renewing the render: remove or repair the old one, new render, painted where needed; no insulation\n44. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or plastic boards on battens; no insulation\n45. `FACADE_FACING_MASONRY`: renewing the face of a brick wall: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n46. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n\n### Roof coverings, unit: m2 of roof covering\n\n47. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n48. `ROOF_COVERING_CLAY_TILES`: clay tiles\n49. `ROOF_COVERING_SLATE`: natural slate\n50. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n51. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n52. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n\n### Window shading, unit: m2 of window, all 10 windows in one job\n\n53. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall\n54. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box\n55. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall\n56. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n57. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n58. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n\n### Heating controls, appliances and charger, unit: one job, set or unit for the reference house\n\n59. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n60. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n61. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n62. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n63. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house with cable, protection and any extra group in the consumer unit; never the car\n\n### Cooling and small hydro power, unit: kW, of rated cooling capacity or of electrical power\n\n64. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, 3.5 kW of cooling\n65. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, 5 kW of cooling\n66. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n## Part 3: 55 envelope prices for the Netherlands\n\nOne field, `price_in_euro_per_m2`: EUR per m2 of insulated surface, or of window or door, as defined above, including the lining, membrane or protective layer the measure needs to be finished. Assume the thickness usual in a Dutch retrofit (the level the ISDE subsidy asks for) and **state it in the reasoning**. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed; m2 of window | high-efficiency double glazing (HR++) |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## Part 4: two items for Ireland\n\nThe same five fields and rules as part 2, but for a private household in **Ireland**, with Irish prices, Irish VAT and Irish pages first (SEAI, Revenue):\n\n- `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; unit **m2 of floor area of the house**\n- `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; unit **m2 of insulated strip**\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {\"...\": \"...\"}}, \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the effective rate contained and why\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"ireland\": {\"AIR_SEALING\": {\"...\": \"as in items\"}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/nl/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 1900.0,
+        "best_estimate": 3150.0,
+        "max": 5300.0
+      },
+      "sources_read": [
+        "src_web_consumentenbond_wasmachine_goedkope_wasmachine",
+        "src_web_coolblue_vaatwassers"
+      ],
+      "reasoning": "The Consumentenbond gives a new washing machine 800 EUR on average, 300 to over 2,500. Coolblue's fridge-freezers run from about 350 to 1,330, about 760 in the middle; a dishwasher shown costs 929, simpler ones about 650. A heat-pump dryer about 800, own figure. Delivery and connection about 90.",
+      "second_estimate": {
+        "value": {
+          "min": 2000,
+          "best_estimate": 3300,
+          "max": 6500
+        },
+        "sources_read": [
+          "src_web_consumentenbond_wasmachine_goedkope_wasmachine",
+          "src_web_consumentenbond_vaatwasser_goedkope_vaatwasser",
+          "src_web_consumentenbond_wasdroger_goedkope_wasdroger"
+        ],
+        "reasoning": "Consumentenbond: washing machine about 800 on average, dishwasher 650 free-standing or 850 built in, heat-pump dryers from below 600 to 2,000. An efficient fridge-freezer is taken as 850 (no page found), dryer 750, washing machine 850, dishwasher 720; delivery, connection and taking back the old ones 130.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.004,
+        "best_estimate": 0.012,
+        "max": 0.03
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. One repair in four appliances' lives.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.013,
+          "max": 0.03
+        },
+        "sources_read": [],
+        "reasoning": "Repairs: about 45 EUR a year for the four together.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 9.0,
+        "best_estimate": 12.0,
+        "max": 16.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a life for exactly this item. Commonly 10 to 15 years.",
+      "second_estimate": {
+        "value": {
+          "min": 10,
+          "best_estimate": 13,
+          "max": 16
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: 10 years for cheap and 15 for dearer appliances.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 650.0,
+        "best_estimate": 950.0,
+        "max": 1400.0
+      },
+      "sources_read": [
+        "src_web_europa_uploads_consumer_bop_appliances_pdf",
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "The EU's basket study lists a washing machine of 67 kg, a refrigerator of 70 kg and a dishwasher of about 45 kg; a dryer about 50. 230 kg of steel, plastics, copper, concrete and electronics with assembly at about 4. Factors: Ökobaudat 2024 and Defra 2025 values as listed by GreenCalculus. ",
+      "second_estimate": {
+        "value": {
+          "min": 617,
+          "best_estimate": 823,
+          "max": 1152
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 65 kg fridges x 4.36, 165 kg appliances x 3.27 = 823 kg. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WHITE_APPLIANCES@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 430.0,
+        "best_estimate": 670.0,
+        "max": 930.0
+      },
+      "sources_read": [
+        "src_web_werkspot_air_conditioning_prijzen_kosten_split_airco",
+        "src_web_homedeal_airco_airco_kosten"
+      ],
+      "reasoning": "RVO's rows for single-split units are empty. Werkspot gives a single split 1,600 to 3,200 EUR installed, Homedeal 1,600 to 3,250; 2,350 over 3.5 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 457,
+          "best_estimate": 717,
+          "max": 914
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_homedeal_airco_split_airco_prijzen",
+          "src_web_werkspot_air_conditioning_prijzen_kosten_split_airco"
+        ],
+        "reasoning": "RVO figures are total building cost for a single dwelling of middle size, June 2026, without VAT. WB273 (single split 3.5 kW, one indoor unit) 1,705.56 direct; RVO prints no surcharge for this measure, so its usual 21.6% is added: x 1.216 x 1.21 = 2,509 / 3.5 kW. Homedeal: 1,600 to 2,600; Werkspot 1,600 to 3,200.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.02,
+        "best_estimate": 0.045,
+        "max": 0.07
+      },
+      "sources_read": [
+        "src_web_werkspot_air_conditioning_prijzen_kosten_split_airco"
+      ],
+      "reasoning": "Werkspot: 80 to 150 EUR a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.03,
+          "best_estimate": 0.045,
+          "max": 0.065
+        },
+        "sources_read": [
+          "src_web_werkspot_air_conditioning_prijzen_kosten_split_airco"
+        ],
+        "reasoning": "Werkspot: 80 to 150 EUR a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 10.0,
+        "best_estimate": 14.0,
+        "max": 19.0
+      },
+      "sources_read": [
+        "src_web_cloudinary_deueykgii_image_upload_v1732711361_lcc_nota_hypot"
+      ],
+      "reasoning": "EN 15459 gives cooling machines 15 years, air-air heat pumps 10.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 15,
+          "max": 18
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "ZLM: fixed air conditioning 15 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 60.0,
+        "best_estimate": 95.0,
+        "max": 150.0
+      },
+      "sources_read": [
+        "src_web_europa_uploads_consumer_bop_appliances_pdf",
+        "src_web_cibsejournal_p_19735"
+      ],
+      "reasoning": "CIBSE's study finds on average 9 kg CO2e per kg of heating product over the whole life (A1-A4, B3, C2-C4), range 3 to 21; for A1 to A3 alone about 4 to 6 is taken. The EU's basket study gives a 3.5 kW unit 49 kg; with pipes, bracket and cable 57 kg at 5.8.",
+      "second_estimate": {
+        "value": {
+          "min": 53.5,
+          "best_estimate": 71.4,
+          "max": 107
+        },
+        "sources_read": [
+          "src_web_mitsubishielectric_pdf_download_full_5461",
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 6 kg mixed metal x 3.47, 3 kg rigid plastics, PU/PIR foam x 3.35, unit of 43 kg at 5.1 kg per kg (as a heat pump, TM65 A1 to A3) 219 = 250 kg, divided by 3.5. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.AIR_CONDITIONER_SPLIT@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 280.0,
+        "best_estimate": 560.0,
+        "max": 1050.0
+      },
+      "sources_read": [
+        "src_web_slimster_ventilatie_wtw_met_koeling_bevochtiger",
+        "src_web_homeguide_costs_swamp_cooler_installation_cost"
+      ],
+      "reasoning": "Hardly sold for Dutch homes. Slimster gives adding a cooler to a ventilation system 1,200 to 2,300 EUR, for less than 5 kW. An American guide gives fixed units 1,200 to 3,600 dollars installed. A European maker's unit with water, drain, power and an air duct about 2,800 EUR over 5 kW. Weak base.",
+      "second_estimate": {
+        "value": {
+          "min": 350,
+          "best_estimate": 700,
+          "max": 1500
+        },
+        "sources_read": [
+          "src_web_homewyse_services_cost_to_install_evaporative_cooling_html",
+          "src_web_homeadvisor_cost_heating_and_cooling_install_a_swamp_cooler",
+          "src_web_bancaditalia_compiti_operazioni_cambi_cambio_cambi_rif_20261"
+        ],
+        "reasoning": "Hardly sold to Dutch households; no European price found. US guides: Homewyse 1,696 to 3,063 USD and HomeAdvisor 1,544 to 3,759 USD for an installed unit, on average 2,543; at 1.07 USD per EUR about 2,400 EUR before tax. With 21% VAT, water connection, roof or wall opening and a small market 3,500 EUR for 5 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.015,
+        "best_estimate": 0.04,
+        "max": 0.08
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a rate. Pads, cleaning against germs, winter drain, about 110 EUR a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.02,
+          "best_estimate": 0.04,
+          "max": 0.07
+        },
+        "sources_read": [],
+        "reasoning": "New pads, descaling and winter shut-down: about 140 EUR a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 9.0,
+        "best_estimate": 14.0,
+        "max": 20.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a life for exactly this item. Pads, pump and lime.",
+      "second_estimate": {
+        "value": {
+          "min": 10,
+          "best_estimate": 15,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_zlm_bestanden_afschrijvingslijst_woonhuis_pdf"
+        ],
+        "reasoning": "No page read states it; pads are changed often, the unit lasts about 15 years like air conditioning (ZLM 15).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 28.0,
+        "best_estimate": 50.0,
+        "max": 85.0
+      },
+      "sources_read": [
+        "src_web_cibsejournal_p_19735"
+      ],
+      "reasoning": "CIBSE's study finds on average 9 kg CO2e per kg of heating product over the whole life (A1-A4, B3, C2-C4), range 3 to 21; for A1 to A3 alone about 4 to 6 is taken. 60 kg of sheet, plastic, fan and pump with a short duct at 4.2.",
+      "second_estimate": {
+        "value": {
+          "min": 26.1,
+          "best_estimate": 47.4,
+          "max": 80.7
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 60 kg appliances x 3.27, 12 kg steel products x 2.86, 2 kg rigid plastics, PU/PIR foam x 3.35 = 237 kg, divided by 5. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.EVAPORATIVE_COOLER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 4000.0,
+        "best_estimate": 6700.0,
+        "max": 12000.0
+      },
+      "sources_read": [
+        "src_web_usave_energy_home_hydropower",
+        "src_web_ukpower_domestic_hydro_electricity",
+        "src_web_pbl_downloads_pbl_2020_conceptadvies_sde_plus_plus_2021_ener",
+        "src_web_bancaditalia_compiti_operazioni_cambi_cambio_cambi_rif_20261"
+      ],
+      "reasoning": "No Dutch price at this size. Two British guides give about 25,000 pounds for 5 kW; at 0.83648 pounds per euro 29,900 EUR. British low-head plants cost about 4,000 pounds per kW; PBL uses 6,000 EUR per kW for plants of 1 MW with little fall. Little fall means large parts in the Netherlands, and permits; VAT at 21 % instead of a reduced British rate.",
+      "second_estimate": {
+        "value": {
+          "min": 4500,
+          "best_estimate": 8500,
+          "max": 17000
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2020_conceptadvies_sde_plus_plus_2021_ener",
+          "src_web_renewableenergyhub_main_hydroelectricity_information_is_hydr",
+          "src_web_bancaditalia_compiti_operazioni_cambi_cambio_cambi_rif_20261"
+        ],
+        "reasoning": "PBL (2020) reckons with 6,000 to 8,000 EUR/kW without VAT for Dutch low-head hydro power, far larger than 5 kW. A UK guide: at least 25,000 GBP for 5 kW, i.e. 5,977 EUR/kW at 1.1955 EUR per GBP. Dutch heads are low, permits of the water board, fish protection and civil works weigh heavily on so small a plant: 8,500 with VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.03,
+        "max": 0.055
+      },
+      "sources_read": [
+        "src_web_pbl_downloads_pbl_2020_conceptadvies_sde_plus_plus_2021_ener"
+      ],
+      "reasoning": "A British guide counts another 1,000 pounds a year, 4 %; PBL 125 EUR per kW, 2 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.008,
+          "best_estimate": 0.015,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2020_conceptadvies_sde_plus_plus_2021_ener"
+        ],
+        "reasoning": "PBL: 100 to 125 EUR per kW a year on 6,000 to 8,000 EUR/kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 22.0,
+        "best_estimate": 35.0,
+        "max": 50.0
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no opened page states a life for exactly this item. Civil parts 50 years and more, turbine and electronics 15 to 30.",
+      "second_estimate": {
+        "value": {
+          "min": 20,
+          "best_estimate": 30,
+          "max": 45
+        },
+        "sources_read": [],
+        "reasoning": "No page read states it for this size; civil works last longer, turbine and electronics 20 to 25 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 400.0,
+        "best_estimate": 850.0,
+        "max": 1900.0
+      },
+      "sources_read": [
+        "src_web_greencalculus_factors_construction_material_embodied_carbon"
+      ],
+      "reasoning": "Per kW about 80 kg of steel, 60 kg of pipe, 1.5 t of concrete at 0.1 and electronics. Factors: Ökobaudat 2024 and Defra 2025 values as listed by GreenCalculus. ",
+      "second_estimate": {
+        "value": {
+          "min": 212,
+          "best_estimate": 424,
+          "max": 933
+        },
+        "sources_read": [
+          "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor"
+        ],
+        "reasoning": "Materials: 230 kg steel products x 2.86, 250 kg polyethylene x 3.09, 4000 kg concrete, mortar, screed x 0.119, 20 kg small electrical parts x 5.65, 30 kg rigid plastics, PU/PIR foam x 3.35 = 2.12e+03 kg, divided by 5. Factors in kg CO2e/kg: UK government conversion factors 2026, primary material to the point of sale. Weights are my estimates of a typical job. The band covers light and heavy versions.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SMALL_HYDRO_TURBINE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_jongbloed_fiscaaljuristen_databank_omzetbelasting_btw_werkza"
+      ],
+      "reasoning": "21 %: this work is not on the list of works in dwellings with the reduced rate, which covers insulating, painting, plastering and wallpapering.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst"
+        ],
+        "reasoning": "21% on material and labour: this work is not insulation, painting or plastering, so the reduced rate does not apply.",
+        "agrees": true
+      }
+    }
+  ]
+}

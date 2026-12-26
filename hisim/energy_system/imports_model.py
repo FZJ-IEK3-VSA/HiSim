@@ -1,6 +1,6 @@
 """The parts of the energy-system format that assemblies add: imports, ports, verbs and placeholders.
 
-Schema version 4 of the format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
+The format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
 **assemblies** — fragments of an energy system in files of their own — under a new top-level key,
 ``imports``, and gives every top-level component entry a ``ports`` block (what a site component
 needs from an import, §3) and the three binding verbs ``bind:``, ``optional-bind:`` and ``none:``
@@ -17,9 +17,9 @@ frozen, so an expanded file can never be mutated behind the back of the record t
 from __future__ import annotations
 
 import enum
-from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ParameterReference:
@@ -358,6 +358,48 @@ class Port(BaseModel):
         return (self.output or ".").split(".", 1)[1]
 
 
+class InstallationYearBounds:
+    """The plausible calendar years an import or instance ``installation_year`` may name.
+
+    A typo guard matching the bounds of ``plan_start_year`` and the simulation's weather year: it catches
+    a non-positive year, a two-digit or truncated year and a year with a digit too many, without refusing
+    plausible historical or planned dates. For example, 1950 and 2026 are accepted; 0, 199 and 2101 are
+    refused.
+    """
+
+    #: The earliest calendar year an installation year may name.
+    MINIMUM: ClassVar[int] = 1900
+
+    #: The latest calendar year an installation year may name.
+    MAXIMUM: ClassVar[int] = 2100
+
+
+def _refuse_reserved_parameters(parameters: Mapping[str, Any], reserved_keys: Tuple[str, ...]) -> Mapping[str, Any]:
+    """Refuses a parameter named after a reserved field, which would otherwise collapse on serialization."""
+    reserved = [key for key in reserved_keys if key in parameters]
+    if reserved:
+        named = ", ".join(repr(key) for key in reserved)
+        raise ValueError(
+            f"the reserved field{'s' if len(reserved) != 1 else ''} {named} cannot also be a parameter; "
+            "state it beside the parameters."
+        )
+    return parameters
+
+
+def _plausible_installation_year(year: Any) -> Optional[int]:
+    """Returns a whole calendar year inside :class:`InstallationYearBounds`, or ``None`` when unstated."""
+    if year is None:
+        return None
+    if isinstance(year, bool) or not isinstance(year, int):
+        raise ValueError(f"an installation_year must be a whole year as an integer, got {year!r}.")
+    if not InstallationYearBounds.MINIMUM <= year <= InstallationYearBounds.MAXIMUM:
+        raise ValueError(
+            f"the installation_year {year} lies outside "
+            f"{InstallationYearBounds.MINIMUM}..{InstallationYearBounds.MAXIMUM}."
+        )
+    return year
+
+
 class InstanceEntry(BaseModel):
     """One named instance of an import: its parameter values and the reserved fields (D18, D22).
 
@@ -368,10 +410,25 @@ class InstanceEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    #: The keys reserved beside the parameters of an instance, which no parameter may be named.
+    RESERVED_KEYS: ClassVar[Tuple[str, ...]] = ("installation_year", "quote")
+
     name: str
     parameters: Mapping[str, Any] = Field(default_factory=dict)
     installation_year: Optional[int] = None
     quote: Optional[Mapping[str, Any]] = None
+
+    @field_validator("parameters")
+    @classmethod
+    def _parameters_exclude_reserved_keys(cls, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Refuses a parameter named after a reserved field, keeping the two reserved years unambiguous."""
+        return _refuse_reserved_parameters(parameters, cls.RESERVED_KEYS)
+
+    @field_validator("installation_year", mode="before")
+    @classmethod
+    def _installation_year_is_plausible(cls, year: Any) -> Optional[int]:
+        """Refuses an installation year outside the plausible calendar-year bounds."""
+        return _plausible_installation_year(year)
 
     def to_document(self) -> Dict[str, Any]:
         """The instance as the file writes it."""
@@ -393,7 +450,8 @@ class ImportEntry(BaseModel):
         instances: The named instances, or ``None`` for an import of one.
         verbs: The binding verbs written on the import.
         observes: The selection replacing the default of its assembly's observer port (§4.1).
-        installation_year: The reserved economics field of D18, recorded, never read here.
+        installation_year: The reserved economics field of D18, passed by the expansion to a member whose config
+            declares it, and required to be a plausible calendar year.
         quote: The reserved economics field of D22, recorded, never read here.
         order: The flat evaluation order of the import's members, one block (D26 revised, §2.3).
     """
@@ -415,7 +473,7 @@ class ImportEntry(BaseModel):
     )
 
     #: The keys reserved beside the parameters of an instance, which no parameter may be named.
-    RESERVED_KEYS: ClassVar[Tuple[str, ...]] = ("installation_year", "quote")
+    RESERVED_KEYS: ClassVar[Tuple[str, ...]] = InstanceEntry.RESERVED_KEYS
 
     name: str
     assembly: str
@@ -426,6 +484,43 @@ class ImportEntry(BaseModel):
     installation_year: Optional[int] = None
     quote: Optional[Mapping[str, Any]] = None
     order: Optional[int] = None
+
+    @field_validator("parameters")
+    @classmethod
+    def _parameters_exclude_reserved_keys(cls, parameters: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Refuses a parameter named after a reserved field, which otherwise collides at serialization."""
+        return _refuse_reserved_parameters(parameters, cls.RESERVED_KEYS)
+
+    @field_validator("installation_year", mode="before")
+    @classmethod
+    def _installation_year_is_plausible(cls, year: Any) -> Optional[int]:
+        """Refuses an installation year outside the plausible calendar-year bounds."""
+        return _plausible_installation_year(year)
+
+    @model_validator(mode="after")
+    def _instances_stand_alone(self) -> "ImportEntry":
+        """Refuses instances beside import-level fields and an explicitly empty instances mapping."""
+        if self.instances is None:
+            return self
+        if not self.instances:
+            raise ValueError(
+                f"the import '{self.name}' has an empty instances mapping; state at least one instance, "
+                "or write its parameters directly."
+            )
+        beside: List[str] = []
+        if self.parameters:
+            beside.append("parameters")
+        if self.installation_year is not None:
+            beside.append("installation_year")
+        if self.quote is not None:
+            beside.append("quote")
+        if beside:
+            named = ", ".join(repr(field) for field in beside)
+            raise ValueError(
+                f"the import '{self.name}' has instances and the import-level field"
+                f"{'s' if len(beside) != 1 else ''} {named}; each instance states its own."
+            )
+        return self
 
     def to_document(self) -> Dict[str, Any]:
         """The import as the file writes it, in canonical key order."""

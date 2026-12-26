@@ -19,15 +19,7 @@ from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tupl
 import hisim.setup_rules
 from hisim import log
 from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.rule import (
-    Fault,
-    RuleStage,
-    RuleSubject,
-    SetupRule,
-    SetupRuleViolation,
-    Skip,
-    UndeclaredSetupKindError,
-)
+from hisim.setup_rules.rule import Fault, RuleStage, RuleSubject, SetupRule, SetupRuleViolation, Skip, UndeclaredSetupKindError
 
 #: A rule class of any subject; the registry holds the rules of every subject together.
 RuleClass = Type[SetupRule]
@@ -73,8 +65,9 @@ class StageFindings:
 class SetupRuleRegistry:
     """Every setup rule of one calculation, in code order, and the one place that runs them.
 
-    A hook builds the registry with :meth:`collect` and calls :meth:`run` once for its stage. A test or a tool may
-    build one from chosen rule classes instead; the same checks apply.
+    A hook builds the registry with :meth:`collect` and calls :meth:`run` on its subject; a calculation calls it
+    from several hooks and, for the ``BUILD`` stage, on several subjects. A test or a tool may build one from chosen
+    rule classes instead; the same checks apply.
     """
 
     def __init__(self, rules: Sequence[RuleClass]) -> None:
@@ -304,9 +297,11 @@ class SetupRuleRegistry:
     def run(self, stage: RuleStage, subject: RuleSubject, kind: Optional[SetupKind]) -> StageFindings:
         """Run the rules of a stage on a subject: log the faults of the rules that only log, and refuse the enforced ones.
 
-        This is the one call each hook makes: the loader with the loaded document, the declarative build with the
-        built document, the simulator before the first step with the built system, and the post-processing first
-        thing with the run's results.
+        Each hook calls this on its subject: the loader and the declarative build on the loaded document
+        (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
+        declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
+        on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
+        first step; and the post-processing on the run's results (``RunResults``).
 
         Args:
             stage: The stage to run.

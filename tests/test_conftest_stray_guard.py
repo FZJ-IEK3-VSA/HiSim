@@ -169,15 +169,15 @@ _SELFTEST_MODULES = {
     ),
     "test_result_dir.py": (
         "from pathlib import Path\n\nimport pytest\n\n"
-        "from hisim.result_path_provider import ResultPathProviderSingleton\n\n"
+        "from hisim.result_path_provider import ResultPathProvider\n\n"
         "pytestmark = pytest.mark.base\n\n"
         "def test_writes_into_result_dir():\n"
         "    results = Path(__file__).resolve().parent.parent / 'selftest_results'\n"
-        "    ResultPathProviderSingleton().base_path = results\n"
+        "    ResultPathProvider.current().base_path = results\n"
         "    results.mkdir()\n"
         "    (results / 'output.csv').write_text('x')\n\n"
         "def test_after_the_provider_moved_on():\n"
-        "    ResultPathProviderSingleton().base_path = None\n"
+        "    ResultPathProvider.current().base_path = None\n"
     ),
 }
 
@@ -187,14 +187,16 @@ def test_guard_fails_the_dirty_module_only(tmp_path: Path) -> None:
     """The real guard, run on a throwaway repository: the dirty module fails by name, the others pass.
 
     The conftest is copied into a fresh git repository under ``tmp_path`` (its ``REPO_ROOT`` follows
-    ``__file__``), so the stray file never touches this checkout; ``tests/ci_split.py`` and
-    ``tests/job_markers.py``, which the conftest imports from ``tests``, are copied beside it.
+    ``__file__``), so the stray file never touches this checkout; ``tests/ci_split.py``,
+    ``tests/job_markers.py`` and ``tests/lpg_session.py``, which the conftest imports from ``tests``, are copied
+    beside it.
     """
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     shutil.copy(REPO_ROOT / "tests" / "conftest.py", repo / "tests" / "conftest.py")
     shutil.copy(REPO_ROOT / "tests" / "ci_split.py", repo / "tests" / "ci_split.py")
     shutil.copy(REPO_ROOT / "tests" / "job_markers.py", repo / "tests" / "job_markers.py")
+    shutil.copy(REPO_ROOT / "tests" / "lpg_session.py", repo / "tests" / "lpg_session.py")
     (repo / "tests" / "__init__.py").write_text("")
     (repo / "pytest.ini").write_text("[pytest]\ntestpaths = tests\nmarkers =\n    base: the selftest's job marker\n")
     for name, source in _SELFTEST_MODULES.items():

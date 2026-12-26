@@ -6,11 +6,14 @@ and constructor names are declarations on the matching configuration classes, th
 ``config`` block are that class's fields and the keys of a ``sizing_sources`` block are facts
 the class's laws actually read. All of that is decidable, but only once the classes are in
 memory — which is why it lives in its own module and its own lifecycle stage, after the
-document has been read, its groups expanded and its structure checked.
+document has been read, its imports and groups expanded and its ``LOAD`` rules run.
 
-This is the first stage that imports component modules, and it is deliberately the only one
-besides the stage that builds configurations. Everything before it works on the document
-alone, so an editor plug-in, a schema exporter or a batch-authoring tool can check a file
+On a schema-3 file this stage introduces component imports, and it is deliberately
+the only one besides the stage that builds configurations. Expanding the imports of a schema-4
+file can import component classes earlier, in the assembly rules and the assembly expansion
+(``assemblies.py``, ``addresses.py``, ``binding.py``), to resolve a member's configuration, facts
+and ports. Reading a file, loading it as read and expanding a schema-3 file work on the document
+alone, so an editor plug-in, a schema exporter or a batch-authoring tool can check such a file
 without pulling in HiSim's component tree, and a file may be verified for shape before the
 classes it names have even been written. The split also makes the current state of the
 conversion legible: while a class still lacks presets and laws, a perfectly well-formed file
@@ -33,21 +36,13 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import typing
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.component import Component
 from hisim.config.introspection import describe_config
 from hisim.config.presets import constructors_of, presets_of
-from hisim.energy_system.bindings import (
-    BindingFailure,
-    ClassBinding,
-    ClassBindings,
-)
-from hisim.energy_system.errors import (
-    CatalogueRefusal,
-    EnergySystemBindingError,
-    EnergySystemErrorId,
-)
+from hisim.energy_system.bindings import BindingFailure, ClassBinding, ClassBindings
+from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
@@ -67,6 +62,15 @@ class ClassBinder:
     (:mod:`hisim.setup_rules.bindings`) refuse it with every other fault of the file. A preset or a
     constructor the class does not declare is left unresolved, for the same rules to name.
     """
+
+    #: Class paths that older files state and that were renamed since, each with what to write instead. Such a path is
+    #: refused like any other that does not exist (``EF-10``), with this text as the remedy.
+    RENAMED_CLASSES: ClassVar[Mapping[str, str]] = {
+        "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector": (
+            "Write 'class: hisim.components.lpg_household.LpgHousehold', and 'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry "
+            "says USE_LOCAL_LPG."
+        ),
+    }
 
     def __init__(self, model: EnergySystemFile) -> None:
         """Prepares the binder for one file.
@@ -180,8 +184,9 @@ class ClassBinder:
 
         Returns:
             The imported class, or the refusal ``EF-10`` if the path has no module part, if the
-            module cannot be imported, if the module has no such attribute, or if the attribute is
-            not a :class:`~hisim.component.Component` subclass.
+            class was renamed (:attr:`RENAMED_CLASSES`), if the module cannot be imported, if the
+            module has no such attribute, or if the attribute is not a
+            :class:`~hisim.component.Component` subclass.
         """
         if "." not in class_path:
             return CatalogueRefusal(
@@ -189,6 +194,13 @@ class ClassBinder:
                 f"{location}.class",
                 f"'{class_path}' is not a dotted path; a class is named "
                 "'<module>.<ClassName>'.",
+            )
+        if class_path in cls.RENAMED_CLASSES:
+            return CatalogueRefusal(
+                EnergySystemErrorId.CLASS_NOT_IMPORTABLE,
+                f"{location}.class",
+                f"'{class_path}' of '{name}' was renamed.",
+                remedy=cls.RENAMED_CLASSES[class_path],
             )
         module_path, class_name = class_path.rsplit(".", 1)
         try:
@@ -290,7 +302,7 @@ class ClassBinder:
 def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, source_map: Optional[SourceMap] = None) -> ClassBindings:
     """Checks an energy-system file against the component classes it names.
 
-    The class-bound half of validation and the fourth stage of the lifecycle: it imports every
+    The class-binding stage of the lifecycle: it imports every
     entry's component class, finds the configuration class that component takes, and runs the
     binding rules of the setup rules (:mod:`hisim.setup_rules.bindings`) on the result, which
     verify that the preset, the named constructor and its arguments, the ``config`` keys and the

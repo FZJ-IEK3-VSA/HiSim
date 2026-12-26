@@ -38,7 +38,9 @@ The pieces:
   target or a floor (``lowering_ratio``: the distribution circuit's floor, or the cooling target of a heat pump that
   cools the buffer). Both solve the same line: the share run times the change needed over the change measured. Each
   lands in one pass once the store's other circuits' actual ratios stand; the circuit ends of one store read each
-  other's actual ratios of the pass before and settle together within a few passes.
+  other's actual ratios of the pass before and settle together within a few passes. A controller that knows what its
+  store would do without the device and how far a watt moves it computes the signal-step itself, without a measured run,
+  and splits it with ``signal_and_ratio``, as the air conditioner's controller does.
 * :class:`StartOfStepPartLoadControl` is the part of an L1 controller that reads a start-of-step store's end
   temperature, its end temperature without the device's circuit and the actual ratio the device reports, applies one
   of those rules and publishes the requested ratio (and, for a generator, the target).
@@ -568,7 +570,26 @@ class StartOfStepPartLoadRule:
             - end_temperature_without_circuit_in_celsius
         )
         # the end temperature is linear in the signal-step, as it is in the lowering rule's ratio
-        landing_signal_step = signal_step * needed_in_kelvin / rise_in_kelvin
+        return cls.signal_and_ratio(landing_signal_step=signal_step * needed_in_kelvin / rise_in_kelvin, minimal_signal=minimal_signal)
+
+    @staticmethod
+    def signal_and_ratio(*, landing_signal_step: float, minimal_signal: float) -> Tuple[float, float]:
+        """Return the control signal and the part-load ratio by which a modulating device runs a signal-step.
+
+        A signal-step is the device's mean power over the step divided by its maximal power. At or above its minimal
+        signal the device runs the whole step at that signal; below it, it runs at the minimal signal for a part of the
+        step. Whether the device raises or lowers its store makes no difference. For example, with a minimal signal of
+        0.4 a signal-step of 0.7 is the signal 0.7 for the whole step, and one of 0.1 is the signal 0.4 for a quarter of
+        it.
+
+        Args:
+            landing_signal_step: The signal-step that ends the store where the controller wants it, at least 0. Above 1,
+                more than the device can do, it runs the whole step at full power.
+            minimal_signal: The device's minimal power over its maximal power, above 0 and at most 1.
+
+        Returns:
+            The control signal and the requested ratio, each from 0 to 1.
+        """
         if landing_signal_step >= minimal_signal:
             return min(1.0, landing_signal_step), 1.0
         return minimal_signal, landing_signal_step / minimal_signal

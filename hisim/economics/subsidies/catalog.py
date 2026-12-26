@@ -12,32 +12,18 @@ import json
 import math
 import os
 from dataclasses import dataclass, field
-from typing import (
-    Any,
-    Callable,
-    ClassVar,
-    Dict,
-    Iterable,
-    List,
-    Optional,
-    Set,
-    Tuple,
-)
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Optional, Set, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
 from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import (
-    ParameterOrigin,
-    ParameterProvenance,
-    ProvenanceLedger,
-    ResolvedSource,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.loadtypes import ComponentType, Units
-
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.subsidies.context import SubsidyContextFields, SubsidyDataError
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
 
 
 @dataclass(frozen=True)
@@ -114,7 +100,7 @@ def _is_asset_class_field(fieldname: str) -> bool:
     ``package.installed_asset_classes``, ...), so a new field following the convention is checked without being listed.
     """
     last = fieldname.rsplit(".", 1)[-1]
-    return last.endswith("asset_class") or last.endswith("asset_classes")
+    return last.endswith(("asset_class", "asset_classes"))
 
 
 def _check_asset_class_values(value: Any, fieldname: str, scheme_id: str) -> None:
@@ -650,7 +636,7 @@ class BenefitTypes:
     it to check a scheme built in Python.
     """
 
-    BY_KIND: Dict[BenefitKind, type] = {
+    BY_KIND: ClassVar[Dict[BenefitKind, type]] = {
         BenefitKind.SHARE_OF_ELIGIBLE_COST: ShareBenefit,
         BenefitKind.BONUS_SHARE: ShareBenefit,
         BenefitKind.LUMP_SUM: LumpSumBenefit,
@@ -766,7 +752,7 @@ class SubsidyScheme:
     country: str
     region: Optional[str]  # NUTS code; None = nationwide, matches any applicant region
     valid_from: str  # ISO date; only the year is used for the validity test
-    valid_to: Optional[str]  # ISO date, None = open-ended
+    valid_to: Optional[str]  # ISO date, None = open-ended; in the year of the catalogue's snapshot the day counts too
     legal_basis: str  # mandatory: the directive/statute this encodes
     url: str  # mandatory: where that text can be read
     asset_classes: List[ComponentType]
@@ -784,6 +770,15 @@ class SubsidyScheme:
     #: the schema; every renderer reads :attr:`label`, which falls back to the id, and `validate`
     #: warns about a scheme that ships without one.
     display_name: Optional[str] = None
+    #: The name without amount and draft marking, for the label of an input, whose value, `evidence_class` and `author`
+    #: stand beside it. Example: "SEAI heat pump system grant, house". None where the display name is short enough.
+    short_name: Optional[str] = None
+    #: The evidence statement of a catalog-loaded scheme (class, author, band basis, sources), which its ledger
+    #: records carry; None for a scheme defined in Python.
+    evidence: Optional[EvidenceStatement] = None
+    #: Whether everything one stage buys of the scheme's asset class shares one amount by size: the Irish solar grant is
+    #: for the dwelling, so two arrays of 2 kW get what one of 4 kW gets.
+    aggregate_over_subjects_in_stage: bool = False
 
     @property
     def label(self) -> str:
@@ -793,6 +788,11 @@ class SubsidyScheme:
         catalog for.
         """
         return self.display_name or self.id
+
+    @property
+    def short_label(self) -> str:
+        """Return the name an input of the scheme is labelled with: the short name, or :attr:`label` when the catalog states none."""
+        return self.short_name or self.label
 
     def __post_init__(self) -> None:
         """Check that `benefit_kind` matches the typed payload class."""
@@ -904,9 +904,10 @@ class SubsidyCatalog:
         """Load and validate `<base_path>/<COUNTRY>.json` plus `questions_<COUNTRY>.json`.
 
         Everything statically checkable is checked here, so a malformed programme is a load error naming the scheme:
-        ``legal_basis``, ``url``, ``benefit`` and ``source_ids`` are mandatory, the benefit payload is parsed,
-        condition field names are checked against the context vocabulary, and cited source ids are resolved
-        against ``sources.json``. The question file is optional here; its completeness is a data-file check.
+        ``legal_basis``, ``url``, ``benefit`` and ``source_ids`` are mandatory, every scheme states its evidence class
+        and author (`sources.RowEvidence`), the benefit payload is parsed, condition field names are checked against
+        the context vocabulary, and cited source ids are resolved against ``sources.json``. The question file is
+        optional here; its completeness is a data-file check.
 
         Args:
             country: ISO country code selecting both file names.
@@ -918,6 +919,7 @@ class SubsidyCatalog:
         Raises:
             SubsidyDataError: If no catalog file exists for the country, or a scheme violates the schema (missing
                 mandatory field, unknown benefit kind or asset class, unparsable condition, no source ids).
+            CostDataError: If a scheme's evidence statement is missing or invalid, or cites an unknown source.
         """
         base = base_path or SubsidyCatalog.DEFAULT_PATH
         catalog_path = os.path.join(base, f"{country}.json")
@@ -945,8 +947,9 @@ class SubsidyCatalog:
                     f"Scheme {scheme_id}: source_ids are mandatory for catalog schemes — an "
                     "unsourced scheme is not admissible (§3.10, W2.4)."
                 )
+            evidence = RowEvidence.from_row(item, f"scheme {scheme_id}")
             if registry is not None:
-                for entry in registry.resolve(source_ids, f"scheme {scheme_id}"):
+                for entry in registry.resolve_evidence(evidence, f"scheme {scheme_id}"):
                     resolved_sources[entry.source_id] = entry
             schemes.append(
                 SubsidyScheme(
@@ -979,6 +982,9 @@ class SubsidyCatalog:
                     payout_kind=PayoutKind(item.get("payout", {}).get("kind", "UPFRONT_GRANT")),
                     source_ids=source_ids,
                     display_name=item.get("display_name") or None,
+                    short_name=item.get("short_name") or None,
+                    evidence=evidence.statement,
+                    aggregate_over_subjects_in_stage=bool(item.get("aggregate_over_subjects_in_stage", False)),
                 )
             )
         questions = {}
@@ -1162,43 +1168,79 @@ class SubsidyCatalog:
     def source_resolver(self) -> Dict[str, ResolvedSource]:
         """Return the catalog's registry entries in the report representation.
 
-        The result object merges them with the cost database's registry (the id spaces are disjoint), so a subsidy flow
-        explained through the provenance ledger resolves to a citation. Read by the report's "sources used" table and
-        the ``explain`` CLI.
+        An evaluation resolves the ledger's source ids against these entries and the cost database's together
+        (`SourceRegistry.resolve_together`), so a subsidy flow explained through the provenance ledger resolves to a
+        citation.
         """
         return {source_id: entry.to_resolved() for source_id, entry in self.sources.items()}
 
     def provenance_for_scheme(
-        self, scheme: SubsidyScheme, ledger: ProvenanceLedger, value: Any
+        self, scheme: SubsidyScheme, ledger: ProvenanceLedger, value: Any, benefit_key: Optional[str] = None, unit: Optional[str] = None
     ) -> int:
-        """Record the provenance-ledger entry backing one award of `scheme` and return its id.
+        """Record the provenance-ledger entry backing one award of `scheme`, or one value of its benefit, and return its id.
 
-        A catalog-loaded scheme cites the registry ids resolved at load time, with its `legal_basis` and `url` in
-        `detail`, so `explain` reaches the legal text. A scheme defined in Python is recorded as
-        :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`.
+        A catalog-loaded scheme cites the registry ids resolved at load time and its evidence class and author, with
+        its `legal_basis` and `url` in `detail`, so `explain` reaches the legal text. A scheme defined in Python, which
+        states no evidence, is recorded as :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`. With `benefit_key` the record
+        is one value the scheme's `benefit` states, e.g. ``subsidy.DE_KFW_358_LOAN_2024.benefit.interest_rate`` = 0.02
+        (1/a), the rate a soft loan is computed with; it carries the scheme's statement, which covers the whole row.
+
+        Args:
+            scheme: The scheme.
+            ledger: The evaluation's ledger.
+            value: The award's amount in euro, or its payout kind; with `benefit_key`, the benefit's value.
+            benefit_key: The key under the scheme's `benefit` the value is read from, or None for the award itself.
+            unit: The unit of a numeric value, e.g. "1/a" for a loan's rate or "EUR" for an award's amount; None for
+                a categorical one such as a payout kind.
+
+        Returns:
+            The record's ledger id.
         """
+        parameter = f"subsidy.{scheme.id}" if benefit_key is None else f"subsidy.{scheme.id}.benefit.{benefit_key}"
         detail = f"{scheme.legal_basis} <{scheme.url}>"
-        if scheme.source_ids:
+        resolved_unit = (
+            unit
+            if unit is not None or benefit_key is not None
+            else ("EUR" if isinstance(value, (UncertainValue, float, int)) and not isinstance(value, bool) else None)
+        )
+        if scheme.evidence is not None:
             return ledger.record(
                 ParameterProvenance(
-                    parameter=f"subsidy.{scheme.id}",
+                    parameter=parameter,
                     value=value,
                     origin=ParameterOrigin.DATABASE_ENTRY,
                     data_file=f"subsidy_catalog/{self.country}.json#{scheme.id}",
-                    source_ids=scheme.source_ids,
+                    source_ids=scheme.evidence.source_ids,
                     detail=detail,
+                    unit=resolved_unit,
+                    evidence_class=scheme.evidence.evidence_class,
+                    author=scheme.evidence.authorship.author,
+                    checked=scheme.evidence.authorship.checked,
+                    band_basis=scheme.evidence.band_basis,
+                    derivation=scheme.evidence.derivation,
                 )
             )
         return ledger.record(
             ParameterProvenance(
-                parameter=f"subsidy.{scheme.id}",
+                parameter=parameter,
                 value=value,
                 origin=ParameterOrigin.IN_MEMORY_DEFINITION,
                 data_file=None,
                 source_ids=(),
                 detail=detail,
+                unit=resolved_unit,
             )
         )
+
+    def _had_ended_by_the_snapshot(self, scheme: SubsidyScheme, year: int) -> bool:
+        """Return whether a scheme had ended before the day the catalogue was taken, for a plan of that same year.
+
+        Example: a scheme valid to 2026-12-18 in a catalogue of 2026-12-22 is closed for a plan of 2026. In a catalogue
+        of 2026-12-01 it was open. ISO dates compare in time order.
+        """
+        if scheme.valid_to is None or self.snapshot_date is None:
+            return False
+        return self.snapshot_date.startswith(f"{year}-") and scheme.valid_to < self.snapshot_date
 
     def candidate_schemes(
         self, asset_class: ComponentType, measure_kind: str, region: Optional[str], year: int
@@ -1209,7 +1251,8 @@ class SubsidyCatalog:
         handful of schemes. A scheme with no region is nationwide; a regional scheme matches only its region, and an
         applicant who stated no region is offered regional schemes too (conditions may still reject them). Validity
         compares the years of the ISO dates with the price basis year, the economic "today", not the weather year of
-        the simulation.
+        the simulation. In the year of the catalogue's snapshot a scheme that had ended by that day is not offered either:
+        the Dutch budget of 2026 was spent on 18 December, so a plan priced in 2026 gets the amounts of the next round.
 
         Args:
             asset_class: The measure's asset class.
@@ -1228,7 +1271,7 @@ class SubsidyCatalog:
                 continue
             valid_from_year = int(scheme.valid_from[:4])
             valid_to_year = int(scheme.valid_to[:4]) if scheme.valid_to else 9999
-            if not valid_from_year <= year <= valid_to_year:
+            if not valid_from_year <= year <= valid_to_year or self._had_ended_by_the_snapshot(scheme, year):
                 continue
             result.append(scheme)
         return result

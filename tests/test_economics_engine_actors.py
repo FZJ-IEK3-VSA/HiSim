@@ -11,24 +11,14 @@ evaluation core is in `test_economics_engine.py`; views and financing are in
 from typing import Optional
 
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.timeline import (
-    Actor,
-    CategoryRules,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-)
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -103,7 +93,7 @@ def zero_rate_parameters(horizon: int = 10) -> EconomicParameters:
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
         co2_price_scenario="none",
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         feed_in_escalation_rate=0.0,
         country="DE",
         price_basis_year=2024,
@@ -318,11 +308,7 @@ class TestHeatingModernizationLevy:
         not. The basis here is 20,000 / 40,000 / 60,000, so §559's 8 % gives 1,600 / 3,200 / 4,800
         EUR/a against a 3,600 EUR/a ceiling — below it, below it, above it.
         """
-        from hisim.economics.actors import (
-            DE2024Ruleset,
-            LevyBindingMechanism,
-            ModernizationLevySubjectBasis,
-        )
+        from hisim.economics.actors import DE2024Ruleset, LevyBindingMechanism, ModernizationLevySubjectBasis
 
         ruleset = DE2024Ruleset.load()
         banded = ModernizationLevySubjectBasis(
@@ -335,11 +321,12 @@ class TestHeatingModernizationLevy:
         outcome = ruleset.compute_modernization_levy(self._context([banded]))
         verdicts = outcome.binding_mechanism_by_slot
         assert set(verdicts) == {Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH}
-        assert LevyBindingMechanism.RATE_BELOW_CAP in verdicts[Slot.LOW]
-        assert verdicts[Slot.LOW].startswith("8%")
-        assert LevyBindingMechanism.RATE_BELOW_CAP in verdicts[Slot.BEST_ESTIMATE]
-        assert verdicts[Slot.HIGH].startswith(LevyBindingMechanism.GENERAL_CAP)
-        assert "3.00 EUR/m2*mo" in verdicts[Slot.HIGH]
+        assert verdicts.low is not None and verdicts.best_estimate is not None and verdicts.high is not None
+        assert LevyBindingMechanism.RATE_BELOW_CAP in verdicts.low
+        assert verdicts.low.startswith("8%")
+        assert LevyBindingMechanism.RATE_BELOW_CAP in verdicts.best_estimate
+        assert verdicts.high.startswith(LevyBindingMechanism.GENERAL_CAP)
+        assert "3.00 EUR/m2*mo" in verdicts.high
         # The cheap world is uncapped, so its levy is exactly the percentage of its own basis.
         assert outcome.total_in_euro.minimum == pytest.approx(1600.0)
         assert outcome.total_in_euro.maximum == pytest.approx(3600.0)
@@ -354,7 +341,8 @@ class TestHeatingModernizationLevy:
         outcome = ruleset.compute_modernization_levy(
             self._context([self._measure("HEAT_PUMP", 40000.0)])
         )
-        verdict = outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
+        verdict = outcome.binding_mechanism_by_slot.best_estimate
+        assert verdict is not None
         assert LevyBindingMechanism.names_a_cap(verdict)
         assert verdict == f"{LevyBindingMechanism.HEATING_CAP} 0.50 EUR/m2*mo"
 
@@ -383,7 +371,7 @@ class TestHeatingModernizationLevy:
         )
         assert outcome.heating_levy_in_euro.best_estimate == pytest.approx(600.0)
         assert outcome.general_levy_in_euro.best_estimate == pytest.approx(2400.0)
-        assert outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE] == (
+        assert outcome.binding_mechanism_by_slot.best_estimate == (
             f"{LevyBindingMechanism.HEATING_CAP} 0.50 EUR/m2*mo"
         )
 
@@ -406,7 +394,7 @@ class TestHeatingModernizationLevy:
             )
         )
         assert outcome.total_in_euro.best_estimate == pytest.approx(3600.0)
-        assert outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE] == (
+        assert outcome.binding_mechanism_by_slot.best_estimate == (
             f"{LevyBindingMechanism.HEATING_CAP} 0.50 EUR/m2*mo"
             f"{LevyBindingMechanism.BOTH_CAPS_JOINER}"
             f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo"
@@ -420,7 +408,7 @@ class TestHeatingModernizationLevy:
         outcome = ruleset.compute_modernization_levy(
             self._context([self._measure("WALL_INSULATION", 50000.0)])
         )
-        assert outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE] == (
+        assert outcome.binding_mechanism_by_slot.best_estimate == (
             f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo"
         )
 
@@ -432,7 +420,8 @@ class TestHeatingModernizationLevy:
         outcome = ruleset.compute_modernization_levy(
             self._context([self._measure("WALL_INSULATION", 20000.0)])
         )
-        verdict = outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
+        verdict = outcome.binding_mechanism_by_slot.best_estimate
+        assert verdict is not None
         assert not LevyBindingMechanism.names_a_cap(verdict)
         assert verdict == f"8% {LevyBindingMechanism.RATE_BELOW_CAP}"
 
@@ -457,7 +446,7 @@ class TestHeatingModernizationLevy:
             self._context([self._measure("HEAT_PUMP", 40000.0)])
         )
         assert outcome.heating_levy_in_euro.best_estimate == pytest.approx(3600.0)
-        assert outcome.binding_mechanism_by_slot[Slot.BEST_ESTIMATE] == (
+        assert outcome.binding_mechanism_by_slot.best_estimate == (
             f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo"
         )
 
@@ -468,7 +457,7 @@ class TestHeatingModernizationLevy:
         ruleset = DE2024Ruleset.load()
         context = self._context([self._measure("HEAT_PUMP", 40000.0)], living_area=None)
         outcome = ruleset.compute_modernization_levy(context)
-        assert outcome.binding_mechanism_by_slot == {}
+        assert outcome.binding_mechanism_by_slot.to_stored(omit_none=True) == {}
         assert outcome.cap_in_euro_per_m2_per_month is None
 
     def test_pure_heating_package_is_capped_at_fifty_cents_per_m2_and_month(self):

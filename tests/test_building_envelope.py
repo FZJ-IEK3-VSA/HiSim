@@ -1,6 +1,6 @@
-"""The absorbed solar radiation and the sky term of the envelope compute the numbers of the opaque-solar spec, section 6.
+"""The absorbed solar radiation and the sky term of the envelope compute the numbers worked by hand.
 
-Every expected value is worked by hand from ISO 13790 Eq. 44, 46 and 47 with the defaults of D2 (α 0.6, R_se
+The values come from ISO 13790 Eq. 44, 46 and 47 with the default values (α 0.6, R_se
 0.04 m²K/W, h_r 4.5 W/(m²K), Δθ_er 11 K): a wall of 10 m² with U = 1 W/(m²K) collects 0.24 m², so 120 W under
 500 W/m², and has Φ_r = 19.8 W, of which it loses F_r · Φ_r to the sky.
 """
@@ -20,10 +20,10 @@ from hisim.components.building.envelope import (
     solar_collecting_area_in_m2,
 )
 
-#: The defaults of D2.
+#: The default values of the four parameters.
 DEFAULTS = EnvelopeRadiationParameters()
 
-#: The wall of section 6: 10 m², U = 1 W/(m²K), vertical facing south, unshaded, no absorptance of its own.
+#: The example wall: 10 m², U = 1 W/(m²K), vertical facing south, unshaded, no absorptance of its own.
 WALL = SkyFacingSurfaceDescription(
     area_in_m2=10.0,
     u_value_in_watt_per_m2_per_kelvin=1.0,
@@ -48,8 +48,8 @@ def _window(area_in_m2: float, tilt_angle_in_degrees: float, azimuth_angle_in_de
 
 
 @pytest.mark.base
-def test_the_defaults_are_those_of_d2() -> None:
-    """Fails if a default differs from ISO 13790 and ISO 6946 as D2 states them."""
+def test_the_defaults_are_those_of_the_standards() -> None:
+    """Fails if a default differs from ISO 13790 and ISO 6946."""
     assert DEFAULTS == EnvelopeRadiationParameters(
         opaque_solar_absorptance=0.6,
         sky_temperature_difference_in_kelvin=11.0,
@@ -80,7 +80,7 @@ def test_a_parameter_outside_its_range_is_refused(field_name: str, value: Any, e
 
 @pytest.mark.base
 def test_zero_switches_both_terms_off() -> None:
-    """Fails if α = 0 leaves an absorbed share or Δθ_er = 0 a sky loss (the switch-off of section 4.6)."""
+    """Fails if α = 0 leaves an absorbed share or Δθ_er = 0 a sky loss."""
     switched_off = EnvelopeRadiationParameters(opaque_solar_absorptance=0.0, sky_temperature_difference_in_kelvin=0.0)
     assert solar_collecting_area_in_m2(WALL, switched_off) == 0.0
     assert sky_radiation_loss_in_watt(10.0, 1.0, 90.0, switched_off) == 0.0
@@ -89,14 +89,14 @@ def test_zero_switches_both_terms_off() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(("tilt", "expected"), [(0.0, 1.0), (90.0, 0.5), (45.0, (1.0 + math.sqrt(0.5)) / 2.0)])
 def test_the_sky_view_factor_is_one_horizontal_and_a_half_vertical(tilt: float, expected: float) -> None:
-    """Fails if F_r is not 1 for a horizontal plane, 0.5 for a vertical one and 0.854 at 45° (D2, D5)."""
+    """Fails if F_r is not 1 for a horizontal plane, 0.5 for a vertical one and 0.854 at 45°."""
     assert sky_view_factor(tilt) == pytest.approx(expected, abs=1e-15)
     assert round(sky_view_factor(45.0), 3) == 0.854
 
 
 @pytest.mark.base
 def test_a_wall_collects_with_the_building_absorptance() -> None:
-    """Fails if the wall of section 6 does not collect 0.24 m², 120 W under 500 W/m² (Eq. 46)."""
+    """Fails if the example wall does not collect 0.24 m², 120 W under 500 W/m² (Eq. 46)."""
     collecting_area = solar_collecting_area_in_m2(WALL, DEFAULTS)
     assert collecting_area == pytest.approx(0.24)
     assert WALL.external_shading_reduction_factor * collecting_area * 500.0 == pytest.approx(120.0)
@@ -104,7 +104,7 @@ def test_a_wall_collects_with_the_building_absorptance() -> None:
 
 @pytest.mark.base
 def test_a_surface_keeps_its_own_absorptance_beside_the_building_one() -> None:
-    """Fails if a surface stating 0.9 takes the building's 0.6, or one stating none does not take a configured 0.3 (D13)."""
+    """Fails if a surface stating 0.9 takes the building's 0.6, or one stating none does not take a configured 0.3."""
     own = dataclasses.replace(WALL, solar_absorptance=0.9)
     assert solar_collecting_area_in_m2(own, DEFAULTS) * 500.0 == pytest.approx(180.0)
     assert solar_collecting_area_in_m2(WALL, EnvelopeRadiationParameters(opaque_solar_absorptance=0.3)) * 500.0 == pytest.approx(60.0)
@@ -113,7 +113,7 @@ def test_a_surface_keeps_its_own_absorptance_beside_the_building_one() -> None:
 
 @pytest.mark.base
 def test_a_configured_surface_resistance_moves_both_terms() -> None:
-    """Fails if R_se = 0.05 m²K/W does not give the wall 150 W absorbed and Φ_r = 24.75 W (D2, its amendment)."""
+    """Fails if R_se = 0.05 m²K/W does not give the wall 150 W absorbed and Φ_r = 24.75 W."""
     parameters = EnvelopeRadiationParameters(external_surface_resistance_in_m2_kelvin_per_watt=0.05)
     assert solar_collecting_area_in_m2(WALL, parameters) * 500.0 == pytest.approx(150.0)
     assert sky_radiation_loss_in_watt(10.0, 1.0, 0.0, parameters) == pytest.approx(24.75)
@@ -122,13 +122,13 @@ def test_a_configured_surface_resistance_moves_both_terms() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(("tilt", "expected"), [(90.0, 9.9), (0.0, 19.8), (45.0, 19.8 * (1.0 + math.sqrt(0.5)) / 2.0)])
 def test_a_wall_loses_its_share_of_phi_r_to_the_sky(tilt: float, expected: float) -> None:
-    """Fails if the wall of section 6 does not lose 9.9 W vertical, 19.8 W horizontal and 16.9 W at 45°."""
+    """Fails if the example wall does not lose 9.9 W vertical, 19.8 W horizontal and 16.9 W at 45°."""
     assert sky_radiation_loss_in_watt(10.0, 1.0, tilt, DEFAULTS) == pytest.approx(expected)
 
 
 @pytest.mark.base
 def test_a_configured_radiative_coefficient_moves_the_sky_term() -> None:
-    """Fails if h_r = 4.0 W/(m²K) beside the default R_se does not give the wall Φ_r = 17.6 W (D2)."""
+    """Fails if h_r = 4.0 W/(m²K) beside the default R_se does not give the wall Φ_r = 17.6 W."""
     parameters = EnvelopeRadiationParameters(external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin=4.0)
     assert sky_radiation_loss_in_watt(10.0, 1.0, 0.0, parameters) == pytest.approx(17.6)
 
@@ -139,7 +139,7 @@ def test_the_building_sums_its_surfaces_windows_and_door() -> None:
 
     Wall: 9.9 W. A flat roof of 20 m² with U 0.5: 0.04 · 0.5 · 20 · 49.5 = 19.8 W. Two solar windows with the window
     element's U 1.3, 5 m² vertical and 1 m² horizontal: 0.5 · 12.87 + 2.574 = 9.009 W; the window element's own area
-    of 8 m² does not count (D6). Door of 2 m² with U 1.8, vertical: 0.5 · 7.128 = 3.564 W.
+    of 8 m² does not count. Door of 2 m² with U 1.8, vertical: 0.5 · 7.128 = 3.564 W.
     """
     flat_roof = SkyFacingSurfaceDescription(
         area_in_m2=20.0,

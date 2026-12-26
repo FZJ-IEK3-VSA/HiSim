@@ -5,11 +5,11 @@ constructor which outputs they take. ``observes: declared`` is HiSim's ``connect
 those declarations over the components present, and a selector filters it; the selection runs in the
 wiring planner, on the constructed observer. These tests build each system on the real library —
 ``pv/array``, ``storage/battery``, ``control/ems_self_consumption``, ``supply/electricity_grid`` and the
-heat-pump composed file — and check the feeds item by item against the twin's ``metered_directly``
-shape, the class's own weights (a second battery follows the first), every refusal by its code, the
+heat-pump composed file — and check the feeds item by item against the ``metered_directly``
+shape, the house without battery and energy manager, the class's own weights (a second battery follows the first), every refusal by its code, the
 derived port names, and one day of the heat-pump house whose record re-runs without selecting
-anything. The twin's other shape, ``ems_with_battery``, is every composed file's, which the twin gates
-compare feed by feed (``test_twin_gates.py``). A refusal the real classes cannot show — a weight
+anything. The other shape, ``ems_with_battery``, is every composed file's, which the gates of the composed files
+run (``test_twin_gates.py``). A refusal the real classes cannot show — a weight
 derived into another type's base weight, which needs two heaters of one type beside a heater of
 another — runs on mock site entries.
 """
@@ -27,18 +27,18 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.cli import main
 from hisim.cli_exit import ExitCodes
-from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.config.names import NameSyntax
 from hisim.dynamic_component import DynamicComponentConnection
 from hisim.energy_system.assemblies.selection import Observer, SelectionPlan
-from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, rename_reference
+from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, metered_directly_shape, rename_reference
 from hisim.energy_system.channels import FeedRequest
-from hisim.energy_system.errors import EnergySystemError, EnergySystemRecordError
+from hisim.energy_system.errors import EnergySystemError, EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.imports_model import Selection
+from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import AggregatorFeed, DispatchSpec, EnergySystemFile
 from hisim.setup_rules.rule import SetupRuleViolation
 from tests.assemblies.helpers import Mocks, Real, build_text, expand_text, imports, site
@@ -50,13 +50,20 @@ MEASURED = FeedRequest.MONITORED_ONLY_WEIGHT
 class HeatPumpHouse:
     """The heat-pump composed file and the variants of it these tests build, as text.
 
-    Example: ``HeatPumpHouse.without_energy_manager()`` is the composed file of the twin's
-    ``metered_directly`` option: the file's header says how, dropping ``control``, ``battery`` and the
-    ``optional-bind:`` lines naming ``control``.
+    Example: ``HeatPumpHouse.without_energy_manager()`` is the house whose meter reads every
+    device itself: the file without ``control``, ``battery`` and the ``optional-bind:`` lines naming ``control``.
     """
 
-    #: The twin's grouped file, whose option ``metered_directly`` writes the meter's feeds by hand.
-    GROUPED: ClassVar[Path] = Real.ENERGY_SYSTEMS / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+    #: The meter's expected direct feeds when the heat-pump house drops its energy manager and battery.
+    METERED_DIRECTLY_FEEDS: ClassVar[List[Tuple[Any, ...]]] = [
+        ("Household.ElectricalPowerConsumption", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH", None, ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",), 999),
+        ("PVSystem.ElectricityOutput", "PV", ("ELECTRICITY_PRODUCTION",), 999),
+    ]
 
     @classmethod
     def document(cls) -> Dict[str, Any]:
@@ -71,26 +78,8 @@ class HeatPumpHouse:
 
     @classmethod
     def without_energy_manager(cls) -> str:
-        """The composed file without its energy manager and battery: the twin's ``metered_directly``.
-
-        Every ``optional-bind`` item that names a removed import goes with it, whatever the port, and an
-        ``optional-bind`` left empty goes too: the room thermostat's ``temperature_modifier`` bound to ``control`` and
-        the building's ``battery_heat`` bound to ``battery`` alike.
-        """
-        document = cls.document()
-        removed = ("control", "battery")
-        for key in removed:
-            del document["imports"][key]
-        for entry in list(document["components"].values()) + list(document["imports"].values()):
-            bindings = entry.get("optional-bind")
-            if bindings is None:
-                continue
-            kept = {port: import_name for port, import_name in bindings.items() if import_name not in removed}
-            if kept:
-                entry["optional-bind"] = kept
-            else:
-                del entry["optional-bind"]
-        return cls.text(document)
+        """The composed file without its energy manager and battery: the shape ``metered_directly``."""
+        return dump_energy_system(metered_directly_shape(load_energy_system(Real.HEATPUMP_HOUSE)))
 
     @classmethod
     def space_heating_only(cls) -> str:
@@ -100,10 +89,6 @@ class HeatPumpHouse:
         heating["assembly"] = "heating/air_source_heat_pump_space_heating_only"
         heating["optional-bind"] = {"ems_modifier": "control"}
         del document["imports"]["dhw"]
-        # without the cylinder the building has no cylinder's heat to read
-        building = document["components"]["Building"]
-        building["inputs"] = [item for item in building["inputs"] if item != {"$port": "cylinder_heat"}]
-        del building["ports"]["cylinder_heat"]
         return cls.text(document)
 
     @classmethod
@@ -115,13 +100,8 @@ class HeatPumpHouse:
 
     @classmethod
     def metered_directly_feeds(cls) -> List[Tuple[Any, ...]]:
-        """The meter's feeds the twin's ``metered_directly`` option writes by hand, sorted."""
-        grouped = yaml.safe_load(cls.GROUPED.read_text(encoding="utf-8"))
-        option = grouped["variants"]["electricity_management"]["options"]["metered_directly"]
-        return sorted(
-            (item["from"], item.get("component_type"), tuple(item["tags"]), item["weight"])
-            for item in option["components"]["ElectricityMeter"]["inputs"]
-        )
+        """The meter's feeds in the ``metered_directly`` shape, sorted."""
+        return list(cls.METERED_DIRECTLY_FEEDS)
 
 
 def light_house(*lines: str) -> str:
@@ -129,18 +109,17 @@ def light_house(*lines: str) -> str:
     return site(Real.WEATHER, Real.OCCUPANCY) + imports(*lines)
 
 
-def battery_house(*lines: str, batteries: Tuple[str, ...] = ("battery",)) -> str:
-    """A house of the real weather station, residents and a building reading the given batteries, with the imports.
+def battery_house(*lines: str) -> str:
+    """A house of the real weather station, residents and a building reading the batteries by its heat selector.
 
-    A battery stands where the building's technical room is, so a built battery needs a building beside it
-    (:meth:`Real.building_beside_batteries`).
+    A battery stands where the building's technical room is, so a built battery needs a building beside it.
     """
     return site(
         Real.WEATHER,
         Real.OCCUPANCY,
         Real.ROOM_THERMOSTAT,
         Real.HEATING_CURVE_BESIDE_BUILDING,
-        Real.building_beside_batteries(*batteries),
+        Real.BUILDING,
     ) + imports(*lines)
 
 
@@ -163,12 +142,12 @@ def feeds(model: EnergySystemFile, component: str) -> List[AggregatorFeed]:
     return [item for item in model.components[component].inputs if isinstance(item, AggregatorFeed)]
 
 
-# ---------------------------------------------------------------------------------- the twin shapes
+# ---------------------------------------------------------------------------------- the shapes of the house
 
 
 @pytest.mark.assemblies
-def test_the_metered_directly_shape_writes_exactly_the_twins_feeds(tmp_path: Path) -> None:
-    """No manager: the meter's default selection is, item by item, the twin's hand-written feeds (§4.2 gate)."""
+def test_the_metered_directly_shape_writes_exactly_the_stated_feeds(tmp_path: Path) -> None:
+    """No manager: the meter's default selection is, item by item, the list of feeds stated above."""
     built = build_text(HeatPumpHouse.without_energy_manager(), tmp_path)
     rename = COMPOSED_TWINS["household_heatpump_building_sizer"].rename
     selected = sorted(
@@ -185,13 +164,11 @@ def test_the_metered_directly_shape_writes_exactly_the_twins_feeds(tmp_path: Pat
 def test_one_device_each_gives_the_class_defaults_and_a_second_battery_follows_the_first(tmp_path: Path) -> None:
     """The weights are the controller class's own (DEFAULT_WEIGHTS); the k-th further battery gets default + k."""
     batteries = "battery: {assembly: storage/battery, instances: {garage: {}, cellar: {}}}"
-    model = build(
-        battery_house(Real.PV, batteries, Real.CONTROL, Real.GRID, batteries=("battery.garage", "battery.cellar")), tmp_path
-    )
+    model = build(battery_house(Real.PV, batteries, Real.CONTROL, Real.GRID), tmp_path)
     ranked = [(feed.source, feed.weight) for feed in feeds(model, "control-EMS") if feed.weight != MEASURED]
     defaults = L2GenericEnergyManagementSystem.DEFAULT_WEIGHTS
     assert ranked == [
-        ("UTSPConnector", defaults[lt.ComponentType.RESIDENTS]),
+        ("Household", defaults[lt.ComponentType.RESIDENTS]),
         ("battery-garage-Battery", defaults[lt.ComponentType.BATTERY]),
         ("battery-cellar-Battery", defaults[lt.ComponentType.BATTERY] + 1),
     ]
@@ -229,7 +206,6 @@ class FakeComponent:
 def declared_feed(source_class: str, output: str, tags: List[Any], weight: int) -> DynamicComponentConnection:
     """One dynamic default connection of an observer from a source class's output."""
     return DynamicComponentConnection(
-        source_component_class=Battery,
         source_class_name=source_class,
         source_component_field_name=output,
         source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -284,6 +260,101 @@ def test_participants_without_a_component_type_each_rank_at_the_declared_weight(
 
 
 @pytest.mark.assemblies
+def test_an_observer_reporting_no_declarations_still_selects_its_dynamic_feeds() -> None:
+    """A class that reads feeds by port selects them even when it reports no static default connections.
+
+    Catches ``_select`` refusing an observer whose ``declares_default_connections`` is false before reading the
+    candidates ``default_connections_for`` yields, or accepting it with no feeds when both are empty.
+    """
+    class DynamicOnlyObserver(FakeComponent):
+        """An observer whose declarations come from its hook only, not from a class registry."""
+
+        def __init__(self, declarations: List[DynamicComponentConnection]) -> None:
+            super().__init__("DynamicOnlyObserver")
+            self.declarations = declarations
+
+        def declares_default_connections(self) -> bool:
+            """Reports no static declarations, as a port-reading class does."""
+            return False
+
+        def default_connections_for(self, source: FakeComponent) -> List[DynamicComponentConnection]:
+            """Returns its hook's declarations for the fake device."""
+            return list(self.declarations) if source.get_classname() == "Device" else []
+
+    source = FakeComponent("Device", outputs=("HeatToHeatedZoneInWatt",))
+    declaration = declared_feed(
+        "Device", "HeatToHeatedZoneInWatt", [lt.InandOutputType.HEAT_TO_BUILDING], MEASURED
+    )
+    selected, refusals = SelectionPlan(observers=[Observer("Observer", Selection(), "Observer")])(
+        {"Device": source, "Observer": DynamicOnlyObserver([declaration])}
+    )
+    assert not refusals
+    assert [(feed.source, feed.output, feed.tags, feed.weight) for feed in selected["Observer"]] == [
+        ("Device", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), MEASURED)
+    ]
+    empty, refused = SelectionPlan(observers=[Observer("Observer", Selection(), "Observer")])(
+        {"Device": source, "Observer": DynamicOnlyObserver([])}
+    )
+    assert empty["Observer"] == []
+    assert [item.error_id for item in refused] == [EnergySystemErrorId.OBSERVER_SELECTION]
+    assert "declares no dynamic default connections" in refused[0].message
+
+
+@pytest.mark.assemblies
+def test_a_ranked_hook_only_observer_still_refuses_a_derived_weight_that_ties() -> None:
+    """EF-7V (D27) also holds when the controller declares its feeds only through its hook.
+
+    Catches ``_rank`` building its base-weight table solely from the static registry, which is empty for a
+    hook-only observer, so a second space heater at 2 + 1 = 3 would tie with the hot-water heater's base 3.
+    """
+    class HookOnlyController(FakeComponent):
+        """A controller whose ranked declarations come only from its hook."""
+
+        def __init__(self, declarations: Dict[str, List[DynamicComponentConnection]]) -> None:
+            super().__init__("HookOnlyController")
+            self.declarations = declarations
+
+        def declares_default_connections(self) -> bool:
+            """Reports no static declarations, as a port-reading class does."""
+            return False
+
+        def default_connections_for(self, source: FakeComponent) -> List[DynamicComponentConnection]:
+            """Returns its hook's declarations for the source's class."""
+            return list(self.declarations.get(source.get_classname(), ()))
+
+    declarations = {
+        "SpaceHeater": [
+            declared_feed(
+                "SpaceHeater",
+                "ElectricityInput",
+                [lt.ComponentType.ELECTRIC_HEATING_SH, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
+                2,
+            )
+        ],
+        "WaterHeater": [
+            declared_feed(
+                "WaterHeater",
+                "ElectricityInput",
+                [lt.ComponentType.ELECTRIC_HEATING_DHW, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
+                3,
+            )
+        ],
+    }
+    components: Dict[str, FakeComponent] = {
+        "Floor": FakeComponent("SpaceHeater", outputs=("ElectricityInput",)),
+        "Attic": FakeComponent("SpaceHeater", outputs=("ElectricityInput",)),
+        "Water": FakeComponent("WaterHeater", outputs=("ElectricityInput",)),
+        "Controller": HookOnlyController(declarations),
+    }
+    _selected, refusals = SelectionPlan(observers=[Observer("Controller", Selection(), "Controller")])(components)
+    assert [item.error_id for item in refusals] == [EnergySystemErrorId.WEIGHT_COLLISION]
+    message = refusals[0].message
+    assert "participant 2 of ELECTRIC_HEATING_SH" in message
+    assert "2 + 1 = 3" in message
+    assert "the base weight of ELECTRIC_HEATING_DHW (Water)" in message
+
+
+@pytest.mark.assemblies
 def test_a_derived_weight_reaching_another_types_base_weight_is_refused(tmp_path: Path) -> None:
     """EF-7V (D27): a second space heater at 2 + 1 = 3 would tie with the hot-water heater's base weight 3.
 
@@ -320,7 +391,7 @@ def test_a_selection_is_the_union_of_its_selectors_matches_in_candidate_order(tm
         "{component_type: PV}]}"
     )
     model = build(light_house(Real.PV, grid), tmp_path)
-    assert [feed.source for feed in feeds(model, "grid-ElectricityMeter")] == ["UTSPConnector", "pv-PVSystem"]
+    assert [feed.source for feed in feeds(model, "grid-ElectricityMeter")] == ["Household", "pv-PVSystem"]
 
 
 @pytest.mark.assemblies
@@ -332,7 +403,7 @@ def test_a_declared_output_the_built_source_does_not_have_is_no_candidate(tmp_pa
     """
     model = build(HeatPumpHouse.space_heating_only(), tmp_path)
     assert [(feed.source, feed.output) for feed in feeds(model, "control-EMS")] == [
-        ("UTSPConnector", "ElectricalPowerConsumption"),
+        ("Household", "ElectricalPowerConsumption"),
         ("pv-pv_system-PVSystem", "ElectricityOutput"),
         # the PV mode's signals (#1237): the space-heating controller's own need, the heat pump's full and minimum load
         ("heating-ControllerSH", "OwnNeedElectricalPowerInWatt"),
@@ -351,6 +422,24 @@ def test_a_site_entry_observes_with_its_own_selection(tmp_path: Path) -> None:
     meter = f"Meter: {{class: {Real.METER_CLASS}, preset: standard, observes: [{{component_type: PV}}]}}"
     model = build(site(Real.WEATHER, Real.OCCUPANCY, meter) + imports(Real.PV), tmp_path)
     assert [feed.source for feed in feeds(model, "Meter")] == ["pv-PVSystem"]
+
+
+@pytest.mark.assemblies
+def test_a_site_building_observes_declared_matches_the_heat_tag_selector(tmp_path: Path) -> None:
+    """A site Building's ``declared`` selection is its ``default_connections_for``, the same feeds as the tag selector."""
+    document = HeatPumpHouse.document()
+    tagged = build(HeatPumpHouse.text(document), tmp_path / "tagged")
+    document["components"]["Building"]["observes"] = "declared"
+    declared = build(HeatPumpHouse.text(document), tmp_path / "declared")
+    assert [(feed.source, feed.output, feed.tags, feed.weight) for feed in feeds(declared, "Building")] == [
+        (feed.source, feed.output, feed.tags, feed.weight) for feed in feeds(tagged, "Building")
+    ]
+    assert [feed.source for feed in feeds(declared, "Building")] == [
+        "pv-pv_system-PVSystem",
+        "heating-Buffer",
+        "dhw-DHWStorage",
+        "battery-battery-Battery",
+    ]
 
 
 @pytest.mark.assemblies
@@ -384,7 +473,7 @@ def test_an_observer_whose_class_declares_no_feeds_and_an_import_without_an_obse
     """Catches an ``observes:`` that nothing can honour."""
     residents = Real.OCCUPANCY[:-1] + ", observes: declared}"
     message = refusal(site(Real.WEATHER, residents), tmp_path / "a")
-    assert message.startswith("EF-7S at components.UTSPConnector")
+    assert message.startswith("EF-7S at components.Household")
     assert "declares no dynamic default connections" in message
     array = "pv: {assembly: pv/array, parameters: {power_in_watt: 5000}, observes: declared}"
     message = refusal(light_house(array), tmp_path / "b")
@@ -395,11 +484,11 @@ def test_an_observer_whose_class_declares_no_feeds_and_an_import_without_an_obse
 def test_an_output_selected_and_fed_explicitly_is_refused_as_a_duplicate_feed(tmp_path: Path) -> None:
     """Coexistence (§4.2): written feeds stay legal, the same output selected again is EF-25."""
     written = (
-        "{from: UTSPConnector.ElectricalPowerConsumption, tags: [ELECTRICITY_CONSUMPTION_UNCONTROLLED], weight: 999}"
+        "{from: Household.ElectricalPowerConsumption, tags: [ELECTRICITY_CONSUMPTION_UNCONTROLLED], weight: 999}"
     )
     meter = f"Meter: {{class: {Real.METER_CLASS}, preset: standard, inputs: [{written}], observes: declared}}"
     message = refusal(site(Real.WEATHER, Real.OCCUPANCY, meter), tmp_path)
-    assert message.startswith("EF-25") and "UTSPConnector" in message
+    assert message.startswith("EF-25") and "Household" in message
 
 
 # ---------------------------------------------------------------------------------- the double count
@@ -414,14 +503,14 @@ def test_the_grid_at_its_default_beside_a_controller_reads_the_devices_not_the_b
     """
     model = build(light_house(Real.PV, Real.CONTROL, Real.GRID), tmp_path)
     assert [(feed.source, feed.output, feed.tags) for feed in feeds(model, "grid-ElectricityMeter")] == [
-        ("UTSPConnector", "ElectricalPowerConsumption", ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",)),
+        ("Household", "ElectricalPowerConsumption", ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",)),
         ("pv-PVSystem", "ElectricityOutput", ("ELECTRICITY_PRODUCTION",)),
     ]
 
 
 @pytest.mark.assemblies
 @pytest.mark.parametrize(
-    "residents", ["UTSPConnector.ElectricalPowerConsumption", "UTSPConnector"], ids=["output", "no output"]
+    "residents", ["Household.ElectricalPowerConsumption", "Household"], ids=["output", "no output"]
 )
 def test_the_double_count_check_covers_hand_written_files(tmp_path: Path, residents: str) -> None:
     """A flat file whose meter reads the manager's balance and a flow the manager reads: EF-7T.
@@ -429,7 +518,7 @@ def test_the_double_count_check_covers_hand_written_files(tmp_path: Path, reside
     Catches a written feed that leaves its output to the meter's declaration passing as another flow.
     """
     text = f"""\
-schema_version: 3
+schema_version: 6
 name: written
 setup_kind: demo
 components:
@@ -439,7 +528,7 @@ components:
     class: {Real.ENERGY_MANAGER_CLASS}
     preset: optimize_own_consumption
     inputs:
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         component_type: RESIDENTS
         tags: [ELECTRICITY_CONSUMPTION_EMS_CONTROLLED]
         weight: 1
@@ -453,7 +542,7 @@ components:
 """
     message = refusal(text, tmp_path)
     assert message.startswith("EF-7T at components.Meter.inputs")
-    assert "'Meter' reads an output of 'Ems' and both observe UTSPConnector.ElectricalPowerConsumption" in message
+    assert "'Meter' reads an output of 'Ems' and both observe Household.ElectricalPowerConsumption" in message
 
 
 # --------------------------------------------------------------------------------------- actuation
@@ -530,7 +619,7 @@ def test_an_import_record_written_before_the_wiring_selected_its_observers_feeds
     with pytest.raises(EnergySystemRecordError, match="EF-60") as raised:
         record.to_document()
     message = str(raised.value)
-    for name in ("control-EMS", "before the wiring selected its feeds"):
+    for name in ("Building", "before the wiring selected its feeds"):
         assert name in message, f"{name!r} is not in: {message}"
 
 
@@ -548,7 +637,7 @@ def test_the_heat_pump_house_runs_a_day_with_the_balance_closed_and_its_record_r
     written = record["components"]["control-EMS"]["inputs"]
     weights = L2GenericEnergyManagementSystem.DEFAULT_WEIGHTS
     assert [(item["from"], item["weight"]) for item in written] == [
-        ("UTSPConnector.ElectricalPowerConsumption", weights[lt.ComponentType.RESIDENTS]),
+        ("Household.ElectricalPowerConsumption", weights[lt.ComponentType.RESIDENTS]),
         ("pv-pv_system-PVSystem.ElectricityOutput", MEASURED),
         # the PV mode's signals (#1237), measured only: the controllers' own need and charge, the heat pump's range
         ("heating-ControllerSH.OwnNeedElectricalPowerInWatt", MEASURED),
@@ -575,6 +664,8 @@ def test_the_heat_pump_house_runs_a_day_with_the_balance_closed_and_its_record_r
     )
     observers = record["metadata"]["imports"]["observers"]
     assert [(item["observer"], item["selection"], len(item["feeds"])) for item in observers] == [
+        # the inverter's, the buffer's, the cylinder's and the battery's heat released into the heated zone
+        ("Building", "[{flow: HEAT_TO_BUILDING}]", 4),
         ("control-EMS", "declared", len(written)),
         # residents, PV, the heat pump's five electricity ports (its backup heating rod's among them) and the
         # battery's two

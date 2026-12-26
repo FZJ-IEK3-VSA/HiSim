@@ -13,27 +13,7 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics import views
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, price_basis
-from hisim.economics.presentation_style import (
-    ChromeColors,
-    PresentationStyle,
-    SequentialRamp,
-    group_of,
-)
-from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-
-
-from hisim.economics.reporting.summary import (
-    _award_amount_str,
-    _award_arithmetic_str,
-    _band_str,
-    _decisions_by_content,
-    _fmt,
-    _perspectives_note,
-    _reference_result,
-    _value_by_kind,
-)
+from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SequentialRamp, group_of
 from hisim.economics.reporting.charts import (
     _annual_flow_svg,
     _Bar,
@@ -50,12 +30,20 @@ from hisim.economics.reporting.charts import (
     _waterfall_svg,
     _whisker_svg,
 )
-from hisim.economics.reporting.scaffold import (
-    ReportSections,
-    _ChapterContext,
-    _explanation_html,
-    _section_open,
+from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, _explanation_html, _section_open
+from hisim.economics.reporting.summary import (
+    _award_amount_str,
+    _award_arithmetic_str,
+    _band_str,
+    _decisions_by_content,
+    _fmt,
+    _perspectives_note,
+    _reference_result,
+    _value_by_kind,
 )
+from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
 
 # ---------------------------------------------------------------------------- HTML report
 
@@ -397,21 +385,24 @@ def _investment_section_html(result: LifecycleCostResult, context: _ChapterConte
     blocks = []
     build_ups = views.year_zero_build_up(result)
     net_of_subsidies = views.investment_net_of_subsidies(result)
+    year_zero_labels: Mapping[CostCategory, str] = {
+        CostCategory.INVESTMENT: "Device + installation",
+        CostCategory.PLANNING: "Planning",
+        CostCategory.REMOVAL: "Removal of old device",
+        CostCategory.SUBSIDY: "Subsidies",
+        CostCategory.LOAN_DISBURSEMENT: "Loan disbursement",
+    }
     for subject in result.component_breakdowns:
         build_up = build_ups.get(subject)
         if build_up is None:
             continue
         steps: List[Tuple[str, float, str]] = []
-        for category, label in (
-            (CostCategory.INVESTMENT, "Device + installation"),
-            (CostCategory.PLANNING, "Planning"),
-            (CostCategory.REMOVAL, "Removal of old device"),
-            (CostCategory.SUBSIDY, "Subsidies"),
-            (CostCategory.LOAN_DISBURSEMENT, "Loan disbursement"),
-        ):
+        for category in views.ViewCategories.YEAR_ZERO_CATEGORIES:
             value = build_up.by_category_in_euro.get(category)
             if value:
-                steps.append((label, value, f"var(--g{group_of(category)})"))
+                steps.append(
+                    (year_zero_labels[category], value, f"var(--g{group_of(category)})")
+                )
         if steps:
             blocks.append(f"<h3 style='font-size:13px;margin:14px 0 2px'>{_esc(subject)}</h3>")
             blocks.append(_waterfall_svg(steps, "Net year-0 outflow", build_up.net_outflow_in_euro))
@@ -465,16 +456,16 @@ def _timeline_detail_table(result: LifecycleCostResult) -> str:
     category cell.
     """
     rows: List[List[str]] = []
-    shares = result.anyway_share_by_subject
-    bases = result.anyway_basis_by_subject
+    credit_by_subject = result.anyway_credits
     for detail_year in views.timeline_detail_rows(result):
         for row in detail_year.rows:
             # An anyway credit is `share x basis`, so the category cell of that row carries the
             # share and the basis, and the row multiplies out to the amount beside it.
             category = row.category.value
-            if row.category == CostCategory.ANYWAY_COST_CREDIT and row.subject in shares:
+            if row.category == CostCategory.ANYWAY_COST_CREDIT and row.subject in credit_by_subject:
                 # No product: the amount is in this row's own Nominal cell, two columns right.
-                factor = anyway_credit_text(shares[row.subject], bases.get(row.subject))
+                credit = credit_by_subject[row.subject]
+                factor = anyway_credit_text(credit.share, credit.basis_in_euro)
                 category = f"{category} (anyway {factor})"
             rows.append(
                 [

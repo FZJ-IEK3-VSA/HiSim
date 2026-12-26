@@ -16,21 +16,19 @@ date of none of its rows and reads the first as 1 January 00:00.
 """
 
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, List, Optional
-from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+
 import numpy as np
 import pandas as pd
+from dataclasses_json import dataclass_json
 
-
-from hisim import loadtypes as lt
-from hisim import utils
-from hisim import component as cp
+from hisim import component as cp, loadtypes as lt, utils
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
+from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -92,7 +90,9 @@ class CSVLoaderConfig(ConfigBase):
     sep: str = ","
     #: Decimal separator the file uses.
     decimal: str = "."
-    #: Factor applied to every loaded value before it reaches the output.
+    #: Factor applied to every loaded value before it reaches the output. The default 1.0 is an
+    #: estimate: it is the multiplicative identity, resting on the column already being recorded in
+    #: the unit named by :attr:`unit`, so no rescaling applies unless the caller states one.
     multiplier: float = 1.0
     #: Description text of the output channel.
     output_description: str = "Values from CSV"
@@ -139,7 +139,8 @@ class CSVLoaderConfig(ConfigBase):
             column_name: Human-readable name of the column, shown on the output channel.
             sep: Column separator the file uses; a comma by default.
             decimal: Decimal separator the file uses; a full stop by default.
-            multiplier: Factor applied to every value; 1.0 leaves the profile as written.
+            multiplier: Factor applied to every value; the default 1.0 is an estimate (the
+                multiplicative identity) that leaves the profile as written in :attr:`unit`.
             output_description: Description of the output channel.
             time_column: Zero-based index of the column holding each row's time label, or
                 ``None`` for a file without one; see the class docstring for the label format.
@@ -203,43 +204,40 @@ class CSVLoader(cp.DataSourceComponent):
         Multiplication factor, in case an amplification of
         the data is required
 
-    Attributes
-    ----------
-    column_values_in_loaded_unit: np.ndarray
-        The loaded profile values as a float array, indexed by the
-        simulation timestep. The values carry the physical unit
-        declared in :attr:`CSVLoaderConfig.unit`
-        (``self.csvconfig.unit``); the ``_in_loaded_unit`` suffix
-        signals that a unit applies even though it is not statically
-        determinable from the attribute name. Read in
-        :meth:`i_simulate` as
-        ``self.column_values_in_loaded_unit[timestep] * self.multiplier``.
-    column_name: str
-        Name of the column the profile was read from (mirrors
-        ``CSVLoaderConfig.column_name``).
-    multiplier: float
-        Multiplication factor applied to every value in
-        :attr:`column_values_in_loaded_unit` when producing the output (mirrors
-        ``CSVLoaderConfig.multiplier``).
+    Attributes:
+        column_values_in_loaded_unit: np.ndarray
+            The loaded profile values as a float array, indexed by the
+            simulation timestep. The values carry the physical unit
+            declared in :attr:`CSVLoaderConfig.unit`
+            (``self.csvconfig.unit``); the ``_in_loaded_unit`` suffix
+            signals that a unit applies even though it is not statically
+            determinable from the attribute name. Read in
+            :meth:`i_simulate` as
+            ``self.column_values_in_loaded_unit[timestep] * self.multiplier``.
+        column_name: str
+            Name of the column the profile was read from (mirrors
+            ``CSVLoaderConfig.column_name``).
+        multiplier: float
+            Multiplication factor applied to every value in
+            :attr:`column_values_in_loaded_unit` when producing the output (mirrors
+            ``CSVLoaderConfig.multiplier``).
 
-    Notes
-    -----
-    ``column_values_in_loaded_unit`` was previously named
-    ``self.column`` (issue #758) and then ``self.column_values``. The
-    bare ``column`` name was misleading because it collided with
-    ``self.csvconfig.column`` (an ``int`` column index), and
-    ``column_values`` carried no unit suffix despite holding physical
-    quantities (issue #1924). Because the unit is runtime-determined
-    via :attr:`CSVLoaderConfig.unit`, the suffix ``_in_loaded_unit``
-    is used instead of a fixed ``_in_<unit>`` suffix. A repo-wide
-    audit (``grep -rn "\.column\b" --include="*.py"`` excluding
-    ``csvconfig.column``, ``.columns``, and ``column_values``) found
-    no remaining reads of ``.column`` on :class:`CSVLoader``
-    instances, so the rename is safe in-tree. Deprecated ``column``
-    and ``column_values`` properties are kept as backward-compatible
-    aliases for any downstream code that may still introspect
-    component state.
-
+    Notes:
+        ``column_values_in_loaded_unit`` was previously named
+        ``self.column`` (issue #758) and then ``self.column_values``. The
+        bare ``column`` name was misleading because it collided with
+        ``self.csvconfig.column`` (an ``int`` column index), and
+        ``column_values`` carried no unit suffix despite holding physical
+        quantities (issue #1924). Because the unit is runtime-determined
+        via :attr:`CSVLoaderConfig.unit`, the suffix ``_in_loaded_unit``
+        is used instead of a fixed ``_in_<unit>`` suffix. A repo-wide
+        audit (``grep -rn "\.column\b" --include="*.py"`` excluding
+        ``csvconfig.column``, ``.columns``, and ``column_values``) found
+        no remaining reads of ``.column`` on :class:`CSVLoader``
+        instances, so the rename is safe in-tree. Deprecated ``column``
+        and ``column_values`` properties are kept as backward-compatible
+        aliases for any downstream code that may still introspect
+        component state.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -510,16 +508,12 @@ class CSVLoader(cp.DataSourceComponent):
         but this alias is kept as a backward-compatible shim for any
         downstream code that may still introspect component state.
 
-        Returns
-        -------
-        np.ndarray
+        Returns:
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
-        Warns
-        -----
-        DeprecationWarning
-            Always, on every access. Use :attr:`column_values_in_loaded_unit` instead.
+        Warns:
+            DeprecationWarning: Always, on every access. Use :attr:`column_values_in_loaded_unit` instead.
         """
         warnings.warn(
             "CSVLoader.column is deprecated; use CSVLoader.column_values_in_loaded_unit "
@@ -543,16 +537,12 @@ class CSVLoader(cp.DataSourceComponent):
         This alias is kept as a backward-compatible shim for any
         downstream code that may still reference ``column_values``.
 
-        Returns
-        -------
-        np.ndarray
+        Returns:
             The loaded profile values (same object as
             :attr:`column_values_in_loaded_unit`).
 
-        Warns
-        -----
-        DeprecationWarning
-            Always, on every access. Use
+        Warns:
+            DeprecationWarning: Always, on every access. Use
             :attr:`column_values_in_loaded_unit` instead.
         """
         warnings.warn(

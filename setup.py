@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 
 """The setup script."""
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 with open("README.md", encoding="utf-8") as readme_file:
     readme = readme_file.read()
@@ -21,14 +21,13 @@ test_requirements = [
 setup(
     author="Noah Pflugradt",
     author_email="n.pflugradt@fz-juelich.de",
-    python_requires=">=3.11",
+    python_requires=">=3.12",
     classifiers=[
         "Development Status :: 2 - Pre-Alpha",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: MIT License",
         "Natural Language :: English",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
     ],
     description="ETHOS.HiSim is a house infrastructure simulator",
@@ -38,23 +37,19 @@ setup(
         ],
     },
     install_requires=requirements,
-    extras_require={
-        # Kept for backward compatibility ('pip install -e .[hpc]'); the REST HPC
-        # harness dependencies now ship in requirements.txt / install_requires.
-        "hpc": [],
-    },
     license="MIT license",
     long_description=readme,
     long_description_content_type="text/markdown",
     package_data={
         "hisim": [
             "inputs/*",
-            # The commit the image was built from, baked in by the Dockerfile (todo H6) so a
+            # The commit the image was built from, written by the image's build, so a
             # container that is not a git checkout can still say which code produced a result.
             "COMMIT",
             # Data files of the lifecycle cost engine (roadmap/cost_spec.md §3.5, §5.2):
             "cost_database/*.json",
             "cost_database/tariffs/*.json",
+            "cost_database/estimates/*.json",
             "cost_database/spot_series/*.csv",
             "subsidy_catalog/*.json",
             # JSON Schema of the energy-system file format, which editors bind to:
@@ -64,6 +59,10 @@ setup(
             # JSON Schema of economics_result.json, which the staged evaluator validates every
             # document it writes against and which the frontend binds to:
             "economics/economics_result.schema.json",
+            # and the English name tables every input listed in that document and in result.json is labelled from:
+            "economics/input_names.json",
+            # The colours and layout of the energy balance's Sankey diagram:
+            "postprocessing/energy_balance/figure/sankey_style.yaml",
             # Vendored RenoVisor API contract, the one list of what the translator accepts
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",
@@ -72,11 +71,17 @@ setup(
             "renovisor/contract/*.vendored",
             "renovisor/not_implemented_yet.yaml",
             "renovisor/how_to_use.md",
+            # HiSim's envelope prices for measures neither the request nor the materials team prices:
+            "renovisor/envelope_cost_overlay.yaml",
+            # and how those prices, and the request's, grow with the thickness of the layer:
+            "renovisor/insulation_price_growth.yaml",
             # The TABULA-code -> measure mapping the refurbishment-variants document is built from,
             # and the interface bundle: the specs and schemas of the interfaces HiSim owns.
             "renovisor/tabula_measures.yaml",
             "renovisor/interface/*.md",
             "renovisor/interface/*.json",
+            # The site templates a renovated house is put together from:
+            "renovisor/sites/*.yaml",
         ]
     },
     include_package_data=True,

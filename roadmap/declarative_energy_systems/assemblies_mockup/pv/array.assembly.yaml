@@ -9,8 +9,8 @@
 # request's size_in_percent by 100, as hisim/renovisor/translate.py:2036-2037 does today.
 #
 # † Shading losses (request leaf) return as a parameter when PVSystemConfig has a field for them; PVSystem has no
-# shading today. The array's location is the site's (its Weather, through the `weather` need and the weather_identity
-# fact); PVSystemConfig.location is documentation only (pv_system.py:85) and stays at the preset's value.
+# shading today. The array's location is the site's (its Weather, through the `weather` need);
+# PVSystemConfig.location is documentation only (pv_system.py:85) and stays at the preset's value.
 
 schema_version: 4
 kind: assembly
@@ -62,7 +62,6 @@ interface:
     facade_area:  {fact: facade_area_in_m2, into: [PVSystem], active_when: {mounted_on: [facade]}}
                   # † facade_area_in_m2 is not a sizing contribution of the Building yet, and the power law reads
                   #   roof_area_in_m2 only; the fact a mounted_on value reads is a port per surface (no $switch, D26)
-    weather_id:   {fact: weather_identity, into: [PVSystem]}
   provides:
     production:   {output: PVSystem.ElectricityOutput}
                   # observed by its tags, never linked (spec §4.3): each observer's feed is ELECTRICITY_PRODUCTION at 999

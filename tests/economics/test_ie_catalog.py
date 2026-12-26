@@ -17,6 +17,7 @@ the file that ships.
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset
 from hisim.economics.subsidies import (
     ApplicantProfile,
@@ -52,6 +53,9 @@ class IrishCatalogueCase:
 
     #: What every scheme's `legal_basis` has to start with (step 11 §1.2).
     LEGAL_BASIS_PREFIX = "AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED — "
+
+    #: The attribute SEAI's highest U-values are checked against.
+    U_VALUE = "achieved_u_value_in_watt_per_m2_per_kelvin"
 
     #: The economic "today" scheme validity is tested against; every IE scheme is valid in it.
     YEAR = 2026
@@ -187,6 +191,21 @@ class TestTheCatalogueSaysItIsADraft:
             assert scheme.display_name is not None, scheme.id
             assert scheme.display_name.endswith(IrishCatalogueCase.MARKER), scheme.id
 
+    def test_every_short_name_is_unique_and_leaves_the_marker_to_the_evidence_fields(self) -> None:
+        """An input's label shows the short name; `evidence_class` and `author` beside it say it is an unexamined AI draft."""
+        schemes = IrishCatalogueCase.catalog().schemes
+        for scheme in schemes:
+            assert scheme.short_name is not None and scheme.display_name is not None, scheme.id
+            assert scheme.display_name.startswith(scheme.short_name) and "AI draft" not in scheme.short_name, scheme.id
+            assert scheme.evidence is not None, scheme.id
+            assert (scheme.evidence.evidence_class, scheme.evidence.authorship.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.AI), scheme.id
+        assert len({scheme.short_label for scheme in schemes}) == len(schemes)
+
+    def test_a_scheme_without_a_short_name_is_labelled_with_its_display_name(self) -> None:
+        """The German and Austrian display names are short enough and state no second name."""
+        for scheme in SubsidyCatalog.load("DE").schemes:
+            assert scheme.short_name is None and scheme.short_label == scheme.display_name, scheme.id
+
     def test_every_legal_basis_starts_with_the_marker(self) -> None:
         """The legal basis is what a reviewer checking the scheme against the law reads first."""
         for scheme in IrishCatalogueCase.catalog().schemes:
@@ -198,7 +217,7 @@ class TestTheCatalogueSaysItIsADraft:
         seai_sources = [entry for entry in catalog.sources.values() if entry.source_id.startswith("src_seai_")]
         assert seai_sources, "the Irish schemes cite no SEAI source at all"
         for entry in seai_sources:
-            assert entry.retrieved == "2026-09-19", entry.source_id
+            assert entry.retrieved in ("2026-09-19", "2026-12-22"), entry.source_id
             assert entry.notes is not None and entry.notes.startswith(
                 "AI-generated transcription of the page text, not legally verified; "
                 "needs to be examined."
@@ -253,7 +272,7 @@ class TestTheAmountsThePagesState:
     def test_the_detached_attic_grant_is_two_thousand_euro(self) -> None:
         """The attic page's first line of its grant table, end to end through the solver."""
         awards = IrishCatalogueCase.awards(
-            IrishCatalogueCase.measure(ComponentType.TOP_CEILING_UPPER_INSULATION, 6000.0),
+            IrishCatalogueCase.measure(ComponentType.TOP_CEILING_UPPER_INSULATION, 6000.0, attributes={IrishCatalogueCase.U_VALUE: 0.16}),
             IrishCatalogueCase.context(construction_year=1990, dwelling_type=DwellingType.DETACHED),
         )
         assert awards == {"IE_SEAI_ATTIC_DETACHED": 2000.0}
@@ -380,7 +399,7 @@ class TestTheTwoWallGrantsThatShareAnAssetClass:
             IrishCatalogueCase.measure(
                 ComponentType.WALL_INTERNAL_INSULATION,
                 8000.0,
-                attributes={"placement": "external_wall_cavity"},
+                attributes={"placement": "external_wall_cavity", IrishCatalogueCase.U_VALUE: 0.35},
             ),
             IrishCatalogueCase.context(construction_year=1990, dwelling_type=DwellingType.DETACHED),
         )
@@ -393,7 +412,7 @@ class TestTheTwoWallGrantsThatShareAnAssetClass:
             IrishCatalogueCase.measure(
                 ComponentType.WALL_INTERNAL_INSULATION,
                 8000.0,
-                attributes={"placement": "external_wall_internal"},
+                attributes={"placement": "external_wall_internal", IrishCatalogueCase.U_VALUE: 0.27},
             ),
             IrishCatalogueCase.context(construction_year=1990, dwelling_type=DwellingType.DETACHED),
         )
@@ -425,7 +444,7 @@ class TestTheEnhancedAtticGrant:
         next test is the one that says what happens when it does not.
         """
         awards = IrishCatalogueCase.awards(
-            IrishCatalogueCase.measure(ComponentType.TOP_CEILING_UPPER_INSULATION, 6000.0),
+            IrishCatalogueCase.measure(ComponentType.TOP_CEILING_UPPER_INSULATION, 6000.0, attributes={IrishCatalogueCase.U_VALUE: 0.16}),
             IrishCatalogueCase.context(
                 construction_year=2008, dwelling_type=DwellingType.DETACHED, **answer
             ),

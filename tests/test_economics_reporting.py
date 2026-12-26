@@ -7,21 +7,21 @@ component stacks, tenant view). The input audit, the cross-perspective subsidy c
 PNG/CLI outputs are in `test_economics_reporting_outputs.py`.
 """
 
+import dataclasses
+from typing import Dict, Tuple
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
-from hisim.economics.plausibility import PlausibilityConfig, run_plausibility_checks
-from hisim.economics.reporting import (
-    all_bands_degenerate,
-    build_cost_summary_markdown,
-    build_lifecycle_report_html,
-    render_plausibility_findings,
-)
-from hisim.economics.results import EvaluationMatrix, compare
+from hisim.economics.plausibility import PlausibilityConfig, PlausibilityReport, _band_width_findings, _gross_costs_npv, run_plausibility_checks
+from hisim.economics.reporting import all_bands_degenerate, build_cost_summary_markdown, build_lifecycle_report_html, render_plausibility_findings
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
+from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -111,14 +111,14 @@ PANEL_BEFORE_W42 = [
     # No "subsidies <= eligible basis" row: the fixture is priced without a subsidy catalog, which
     # books no support since the §10.1 flat shim was retired, and the check only runs on support.
     # It is pinned on a catalog-priced run by tests/goldens/cost_summary.md.
-    ("effective ELECTRICITY price (year 1)", "PASS", "0.352 EUR/kWh", "0.1 - 0.6 EUR/kWh",
-     "1,760 EUR for 5,000 kWh — catches unit mix-ups"),
-    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "24.032 EUR/m2a", "5 - 80 EUR/m2a", ""),
-    ("system cost per unit of heat", "PASS", "0.240 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
-    ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.145 ", "0.02 - 0.8 ",
+    ("effective ELECTRICITY price (year 1)", "PASS", "0.362 EUR/kWh", "0.1 - 0.6 EUR/kWh",
+     "1,810 EUR for 5,000 kWh — catches unit mix-ups"),
+    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "23.692 EUR/m2a", "5 - 80 EUR/m2a", ""),
+    ("system cost per unit of heat", "PASS", "0.237 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
+    ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.089 ", "0.02 - 0.8 ",
      "a huge ratio usually means an absolute fee stored as a rate (issues #1)"),
-    ("uncertainty band width max/min (greenfield_gross)", "PASS", "1.994 x", "1 - 3.5 x",
-     "over 20 years; very wide bands usually mean a band typo in the data"),
+    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.624 x", "0 - 1.1 x",
+     "over 20 years, against 64,118 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
 ]
 
 
@@ -154,13 +154,11 @@ class TestPlausibilityChecks:
         assert rendered == PANEL_BEFORE_W42
 
     def test_without_a_catalog_no_perspective_books_support(self, matrix):
-        """What removed the eligible-basis row: the retired §10.1 shim no longer grants anything.
+        """What removed the eligible-basis row: the retired §10.1 shim and its field are gone.
 
-        The DE heat-pump entry still carries a legacy flat share and ``greenfield_net`` still admits
-        every scheme, but with no catalog there is no scheme, so no SUBSIDY entry is booked.
+        ``greenfield_net`` still admits every scheme, but with no catalog there is no scheme, so
+        no SUBSIDY entry is booked.
         """
-        from hisim.economics.timeline import CostCategory
-
         assert "greenfield_net" in matrix.results
         for result in matrix.results.values():
             assert not [entry for entry in result.timeline.entries if entry.category == CostCategory.SUBSIDY]
@@ -175,6 +173,89 @@ class TestPlausibilityChecks:
         # The bill and the quantity behind the price are data too, not text in a detail string.
         assert price.context["quantity"] == pytest.approx(5000.0)
         assert price.value == pytest.approx(price.context["year1_cost"] / price.context["quantity"])
+
+
+class TestBandWidthCheck:
+    """The band-width check judges every total by its width over the costs before credits."""
+
+    @staticmethod
+    def _result(
+        matrix: EvaluationMatrix, total: Tuple[float, float, float], costs: Dict[CostCategory, float]
+    ) -> LifecycleCostResult:
+        """The fixture's reference result with the given total (best, min, max) and best-estimate NPV per category."""
+        reference = next(iter(matrix.results.values()))
+        return dataclasses.replace(
+            reference,
+            total_npv_in_euro=UncertainValue(*total),
+            npv_by_category={category: UncertainValue.exact(value) for category, value in costs.items()},
+        )
+
+    def test_gross_costs_are_the_costs_before_credits_and_without_loan_principal(self, matrix):
+        """A residual value does not lower them, and a loan does not count its purchase twice."""
+        result = self._result(
+            matrix,
+            (62_000.0, 0.0, 90_000.0),
+            {
+                CostCategory.INVESTMENT: 40_000.0,
+                CostCategory.ENERGY_WORKING: 30_000.0,
+                CostCategory.RESIDUAL_VALUE: -10_000.0,
+                CostCategory.LOAN_DISBURSEMENT: -40_000.0,
+                CostCategory.LOAN_PRINCIPAL: 38_000.0,
+                CostCategory.LOAN_INTEREST: 4_000.0,
+            },
+        )
+        assert _gross_costs_npv(result) == pytest.approx(74_000.0)
+        assert _gross_costs_npv(self._result(matrix, (0.0, 0.0, 0.0), {})) == 0.0
+
+    def test_a_credit_does_not_widen_the_band(self, matrix):
+        """The same costs with a sure credit of 70,000 EUR: max/min would go from 1.5 to 5, the measure stays."""
+        costs = {CostCategory.INVESTMENT: 100_000.0}
+        (without,) = _band_width_findings(self._result(matrix, (100_000.0, 80_000.0, 120_000.0), costs), PlausibilityConfig.load())
+        with_credit = {**costs, CostCategory.RESIDUAL_VALUE: -70_000.0}
+        (credited,) = _band_width_findings(self._result(matrix, (30_000.0, 10_000.0, 50_000.0), with_credit), PlausibilityConfig.load())
+        assert without.value == credited.value == pytest.approx(0.4)
+        assert without.status == credited.status == "PASS"
+
+    @pytest.mark.parametrize(
+        "total, expected_value, expected_status",
+        [
+            ((38_000.0, -11_000.0, 99_000.0), 1.375, "WARN"),
+            ((38_000.0, 0.0, 99_000.0), 1.2375, "WARN"),
+            ((10_000.0, -5_000.0, 30_000.0), 0.4375, "PASS"),
+            ((0.0, -60_000.0, 60_000.0), 1.5, "WARN"),
+            ((-50_000.0, -70_000.0, -30_000.0), 0.5, "PASS"),
+            ((40_000.0, 20_000.0, 60_000.0), 0.5, "PASS"),
+            ((60_000.0, 10_000.0, 110_000.0), 1.25, "WARN"),
+        ],
+        ids=["across zero", "low end zero", "narrow across zero", "best estimate zero", "all below zero", "narrow above zero", "wide above zero"],
+    )
+    def test_the_band_is_judged_against_the_gross_costs(
+        self, matrix, total, expected_value, expected_status
+    ):
+        """Width over 80,000 EUR of costs; the credits that pull the total down do not enter the measure."""
+        costs = {CostCategory.INVESTMENT: 80_000.0, CostCategory.RESIDUAL_VALUE: total[0] - 80_000.0}
+        (finding,) = _band_width_findings(self._result(matrix, total, costs), PlausibilityConfig.load())
+        assert finding.value == pytest.approx(expected_value)
+        assert finding.status == expected_status
+        assert finding.context["gross_costs"] == pytest.approx(80_000.0)
+
+    def test_a_perspective_that_pays_nothing_has_no_width_to_judge(self, matrix):
+        """Nothing is divided by zero."""
+        assert not _band_width_findings(self._result(matrix, (0.0, 0.0, 0.0), {}), PlausibilityConfig.load())
+
+    def test_the_shipped_limit_is_the_default_and_the_width_of_a_band_with_the_factor_3_5(self):
+        """The limit stays the one the factor stood for."""
+        limit = PlausibilityConfig.load().band_width_over_gross_costs_warn
+        assert limit == PlausibilityConfig().band_width_over_gross_costs_warn == pytest.approx(2 * (3.5 - 1) / (3.5 + 1), abs=0.05)
+
+    def test_the_panel_states_the_measure_and_the_gross_costs(self, matrix):
+        """The row names what the width was compared with."""
+        result = self._result(matrix, (38_000.0, -11_000.0, 99_000.0), {CostCategory.INVESTMENT: 80_000.0})
+        (row,) = render_plausibility_findings(PlausibilityReport(_band_width_findings(result, PlausibilityConfig.load())))
+        assert (row.name, row.status, row.value, row.expected) == (
+            "uncertainty band width (max-min)/gross costs (greenfield_gross)", "WARN", "1.375 x", "0 - 1.1 x",
+        )
+        assert "80,000 EUR of costs before credits" in row.detail
 
 
 class TestCostSummaryMarkdown:
@@ -404,11 +485,12 @@ class TestEconomicContextAndNewSections:
         from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
         from hisim.economics.reporting import _timeline_detail_table
 
+        windows_life = database.get_device_entry(ComponentType.WINDOWS_TRIPLE_GLAZED, 2026, "DE").service_life_in_years
         old_windows = ExistingAsset(
             asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED,
             size=25.0,
             size_unit=Units.SQUARE_METER,
-            installation_year=2026 - 33,  # 2 a of 35 remaining -> credit at year 2
+            installation_year=2026 - int(windows_life) + 2,  # 2 a of the service life remaining -> credit at year 2
             replaced_by_asset_classes=[ComponentType.WINDOWS_TRIPLE_GLAZED],
         )
         inputs = EvaluationInputs(
@@ -474,8 +556,6 @@ class TestEconomicContextAndNewSections:
         """Actor-scoped perspectives plot the scoped timeline: no investment in the tenant view."""
         from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
         from hisim.economics.reporting import _annual_flow_svg
-        from hisim.economics.timeline import CostCategory
-
         inputs = make_inputs()
         evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
         tenant = evaluator.evaluate(

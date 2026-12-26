@@ -10,13 +10,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -29,9 +30,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -45,12 +52,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -64,11 +73,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -82,10 +94,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.289 EUR/l (published as 128.9 ct/l) and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -99,12 +115,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 247 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -118,10 +136,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -134,11 +156,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -152,9 +177,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -167,13 +197,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -186,9 +217,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -202,12 +239,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -221,11 +260,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -239,10 +281,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.267 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -256,12 +302,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 251 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -275,10 +323,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -291,11 +343,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -309,9 +364,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -324,13 +384,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -343,9 +404,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -359,12 +426,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -378,11 +447,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -396,10 +468,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.124 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -413,12 +489,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 237 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -432,10 +510,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -448,11 +530,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -466,9 +551,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -481,13 +571,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -500,9 +591,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -516,12 +613,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -535,11 +634,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -553,10 +655,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.399 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -570,12 +676,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 241 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -589,10 +697,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -605,11 +717,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -623,9 +738,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -638,13 +758,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -657,9 +778,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -673,12 +800,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -692,11 +821,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -710,10 +842,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.96 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -727,12 +863,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 519 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -746,10 +884,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -762,11 +904,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -780,9 +925,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -795,13 +945,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -814,9 +965,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -830,12 +987,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2227 kg CO2-eq per kWh of GCV: the legacy table states 0.247 kg CO2-eq per kWh without a source; taken per kWh of NCV like the table's other gas factors (GEG Anlage 9, 240 g per kWh of NCV), so 0.247 / 1.1093 = 0.2227, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -849,11 +1008,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -867,10 +1029,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.73 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -884,12 +1050,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 390 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -903,10 +1071,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -919,11 +1091,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -937,9 +1112,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -952,13 +1132,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -971,9 +1152,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -987,12 +1174,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1006,11 +1195,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.13 EUR/l and 3.14 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1024,10 +1216,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.6649 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1041,12 +1237,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 278.55 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1060,10 +1258,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1076,11 +1278,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1094,9 +1299,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1109,13 +1319,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_1",
-        "src_opex_6",
-        "src_opex_22",
-        "src_opex_5",
-        "src_opex_9"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_1", "src_opex_6", "src_opex_22", "src_opex_5", "src_opex_9"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1128,9 +1339,15 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_2"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]},
+        "feed_in_kind": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_2"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1144,12 +1361,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_4",
-        "src_opex_6",
-        "src_opex_22",
-        "src_de_geg_anlage9_2024"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_4", "src_opex_6", "src_opex_22", "src_de_geg_anlage9_2024"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1163,11 +1382,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_12",
-        "src_opex_22",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_12", "src_opex_22", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.34 EUR/l and 3.14 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1181,10 +1403,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_3",
-        "src_expert_migration"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.3298 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1198,12 +1424,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_13",
-        "src_opex_22",
-        "src_opex_8",
-        "src_opex_11"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_13", "src_opex_22", "src_opex_8", "src_opex_11"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 366.3 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0 is 0 in any unit; the legacy dict's 2050 zero-emission assumption is carried as-is. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1217,10 +1445,14 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_opex_15",
-        "src_opex_14"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_15", "src_opex_14"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0 is 0 in any unit; the legacy dict's 2050 zero-emission assumption is carried as-is. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1233,11 +1465,14 @@
       "co2_price_exposure": 0.0,
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_opex_16",
-        "src_opex_22",
-        "src_opex_8"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_16", "src_opex_22", "src_opex_8"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1251,398 +1486,616 @@
       "tax_and_levy_share": 0.0,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_opex_17"
-      ],
+      "provenance": {
+        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]},
+        "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_17"]}
+      },
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "ELECTRICITY",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.28,
-        "best_estimate": 0.32,
-        "max": 0.38
+        "min": 0.26,
+        "best_estimate": 0.328,
+        "max": 0.4
       },
       "standing_charge_in_euro_per_year": {
-        "min": 120,
-        "best_estimate": 160,
-        "max": 220
+        "min": 110,
+        "best_estimate": 170,
+        "max": 230
       },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.3,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.35,
+      "grid_exit_fee_in_euro": {
+        "min": 350,
+        "best_estimate": 2000,
+        "max": 4200
+      },
+      "emission_factor_in_kg_per_kwh": 0.344,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.364,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. One tariff all day. The price of power contains the power stations' carbon cost, so no CO2 price is added."
     },
     {
       "carrier": "ELECTRICITY_FEED_IN",
       "year": 2026,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.06,
-        "best_estimate": 0.075,
-        "max": 0.085
-      },
+      "working_price_in_euro_per_kwh": 0.077,
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.0,
+      "emission_factor_in_kg_per_kwh": 0,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
+      "feed_in_kind": "FIXED_TARIFF",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "feed_in_kind": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bundesnetzagentur_899804",
+            "src_web_gesetze_im_internet_eeg_2014_25_html",
+            "src_web_pwc_de_auf_ein_watt_article_258507_neues_zum_eeg_teil_12_bun"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. The rate of the renewables act (EEG) for surplus power of a roof system up to 10 kW that starts between August and December 2026, fixed for 20 years. The amended act of 2027 sets other rates."
     },
     {
       "carrier": "NATURAL_GAS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.08,
-        "best_estimate": 0.1,
-        "max": 0.13
+        "min": 0.0832,
+        "best_estimate": 0.10301,
+        "max": 0.1232
       },
       "standing_charge_in_euro_per_year": {
-        "min": 140,
-        "best_estimate": 180,
+        "min": 100,
+        "best_estimate": 150,
         "max": 240
       },
-      "grid_exit_fee_in_euro": 250,
-      "emission_factor_in_kg_per_kwh": 0.1803,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.25,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.1833,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.238,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_ai_estimates",
-        "src_ipcc_2006_stationary_combustion"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. The working price leaves out the CO2 price of the national scheme, 65 EUR per tonne, which the engine adds from the CO2 price path; the VAT on it stays in. Ending the connection costs nothing: the law passed on 10 December 2026, which the Bundesrat let pass on 18 December (printed paper 729/26, section 18 EnWG), forbids operators of gas networks to charge a low-pressure customer for shutting down the connection. It applies from the day after its publication; until then operators charged 0 to 6,545 EUR, 455 in the median. Digging out the pipe at the owner's wish is not covered. Stated per kWh of gross calorific value. Decided by the project owner, without a check of the sources: the fee for ending the connection, the emission factor; the batch file holds both estimates. The emission factor is the environment agency's own figure per kWh of GCV (hisim-gas-emission-factor-basis-3c9e)."
     },
     {
       "carrier": "HEATING_OIL",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.0865433565246903,
-        "best_estimate": 0.10690649923638215,
-        "max": 0.13236042762599695
+        "min": 0.09818,
+        "best_estimate": 0.12148,
+        "max": 0.14688
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.29526556931953163,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.25,
+      "emission_factor_in_kg_per_kwh": 0.267,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.235,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.85/1.05/1.3 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. For 3,000 litres, average of a year with crisis prices. The working price leaves out the CO2 price of the national scheme, which the engine adds from the CO2 price path; the VAT on it stays in. Stated per kWh of net calorific value. Decided by the project owner, without a check of the sources: the emission factor; the batch file holds both estimates. Converted to kWh basis: 1.3945 EUR per litre (TECSON, 3,000 litres) over 10.046 kWh of NCV."
     },
     {
       "carrier": "DIESEL",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.15816326530612243,
-        "best_estimate": 0.17857142857142855,
-        "max": 0.2040816326530612
+        "min": 0.175,
+        "best_estimate": 0.215,
+        "max": 0.245
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.2704081632653061,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.5,
+      "emission_factor_in_kg_per_kwh": 0.249,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.38,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.55/1.75/2 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. At the pump, average of a year with crisis prices. The CO2 price of the national scheme stays in it, 0.016 to 0.017 EUR per kWh, so the exposure is 0. Stated per kWh of net calorific value. Converted to kWh basis: 2.145 EUR per litre at the pump over 9.98 kWh of NCV."
     },
     {
       "carrier": "PELLETS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.05,
-        "best_estimate": 0.06,
-        "max": 0.076
+        "min": 0.0754,
+        "best_estimate": 0.0839,
+        "max": 0.1048
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.035,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.07,
+      "emission_factor_in_kg_per_kwh": 0.0102,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.0654,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 250/300/380 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. For 6 tonnes of ENplus A1, average of January to November. Stated per kWh of net calorific value. Decided by the project owner, without a check of the sources: the emission factor; the batch file holds both estimates. Converted to kWh basis: 419.43 EUR per tonne (376.77 to 523.80; DEPI) over 5,000 kWh of NCV."
     },
     {
       "carrier": "WOOD_CHIPS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.02076923076923077,
-        "best_estimate": 0.027692307692307693,
-        "max": 0.036923076923076927
+        "min": 0.032,
+        "best_estimate": 0.044,
+        "max": 0.058
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.018461538461538463,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.07,
+      "emission_factor_in_kg_per_kwh": 0.0157,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.0654,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 90/120/160 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. Delivered to a small user. Stated per kWh of net calorific value. Decided by the project owner, without a check of the sources: the emission factor; the batch file holds both estimates. Converted to kWh basis by the sources: C.A.R.M.E.N. quotes 153.95 to 176.80 EUR per tonne and gives about 40 EUR per MWh, DEPI 4.76 ct per kWh without VAT."
     },
     {
       "carrier": "DISTRICT_HEATING",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
         "min": 0.1,
-        "best_estimate": 0.13,
+        "best_estimate": 0.135,
         "max": 0.17
       },
       "standing_charge_in_euro_per_year": {
-        "min": 200,
-        "best_estimate": 300,
-        "max": 420
+        "min": 250,
+        "best_estimate": 650,
+        "max": 1750
       },
-      "grid_exit_fee_in_euro": 500,
-      "emission_factor_in_kg_per_kwh": 0.14,
-      "co2_price_exposure": 0.3,
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 300,
+        "max": 1500
+      },
+      "emission_factor_in_kg_per_kwh": 0.22,
+      "co2_price_exposure": 0.15,
       "tax_and_levy_share": 0.16,
       "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. The spread between networks is wide. Decided by the project owner, without a check of the sources: the tax share; the batch file holds both estimates."
     },
     {
       "carrier": "HYDROGEN",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.18,
-        "best_estimate": 0.24,
-        "max": 0.32
+        "min": 0.3,
+        "best_estimate": 0.42,
+        "max": 0.55
       },
       "standing_charge_in_euro_per_year": {
-        "min": 140,
-        "best_estimate": 180,
+        "min": 100,
+        "best_estimate": 150,
         "max": 240
       },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.19,
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 450,
+        "max": 2500
+      },
+      "emission_factor_in_kg_per_kwh": 0,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.164,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "ELECTRICITY",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.26,
-        "best_estimate": 0.31,
-        "max": 0.4
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_de_energy_prices"
+          ]
+        }
       },
-      "standing_charge_in_euro_per_year": {
-        "min": 140,
-        "best_estimate": 190,
-        "max": 260
-      },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.09,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.3,
-      "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
-    },
-    {
-      "carrier": "ELECTRICITY_FEED_IN",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.03,
-        "best_estimate": 0.05,
-        "max": 0.07
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.0,
-      "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
-    },
-    {
-      "carrier": "NATURAL_GAS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.09,
-        "best_estimate": 0.115,
-        "max": 0.15
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 160,
-        "best_estimate": 210,
-        "max": 280
-      },
-      "grid_exit_fee_in_euro": 300,
-      "emission_factor_in_kg_per_kwh": 0.1803,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.25,
-      "quantity_unit": "kWh",
-      "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_ai_estimates",
-        "src_ipcc_2006_stationary_combustion"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
-    },
-    {
-      "carrier": "HEATING_OIL",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.09163414220261326,
-        "best_estimate": 0.11708807059222805,
-        "max": 0.15272357033768877
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.29526556931953163,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.25,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.9/1.15/1.5 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "DIESEL",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.173469387755102,
-        "best_estimate": 0.2040816326530612,
-        "max": 0.24489795918367344
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.2704081632653061,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.5,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.7/2/2.4 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "PELLETS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.056,
-        "best_estimate": 0.068,
-        "max": 0.086
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.035,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.07,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 280/340/430 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "WOOD_CHIPS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.023076923076923078,
-        "best_estimate": 0.03230769230769231,
-        "max": 0.04384615384615385
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.018461538461538463,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.07,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 100/140/190 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "DISTRICT_HEATING",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.11,
-        "best_estimate": 0.145,
-        "max": 0.19
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 230,
-        "best_estimate": 340,
-        "max": 480
-      },
-      "grid_exit_fee_in_euro": 500,
-      "emission_factor_in_kg_per_kwh": 0.08,
-      "co2_price_exposure": 0.3,
-      "tax_and_levy_share": 0.16,
-      "quantity_unit": "kWh",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
-    },
-    {
-      "carrier": "HYDROGEN",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.12,
-        "best_estimate": 0.16,
-        "max": 0.22
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 160,
-        "best_estimate": 210,
-        "max": 280
-      },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.19,
-      "quantity_unit": "kWh",
-      "calorific_basis": "GROSS",
-      "source_ids": [
-        "src_ai_estimates"
-      ],
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_de_energy_prices (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_de_energy_prices.json), average of 2026 with VAT and taxes, before time-limited credits. Not on sale to households: a study's price for hydrogen from a pipe. Stated per kWh of gross calorific value."
     }
   ]
 }

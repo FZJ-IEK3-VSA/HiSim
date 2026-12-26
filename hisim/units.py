@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from abc import ABCMeta
 import dataclasses
-from typing import Any, ClassVar, TypeVar, overload, Generic
+from abc import ABCMeta
+from typing import Any, ClassVar, Generic, TypeVar, overload
 
 T = TypeVar("T", bound=type)
 
@@ -64,7 +64,7 @@ U = TypeVar("U", bound=AbstractUnit)
 
 
 @dataclasses.dataclass
-class Quantity(Generic[V, U]):
+class Quantity(Generic[V, U]):  # noqa: PLW1641  # mutable dataclass with custom __eq__ is intentionally unhashable
     """Generic container for values and `UnitType` instances."""
 
     value: V

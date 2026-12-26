@@ -130,7 +130,7 @@ class SankeyBuild:
             index[diagram.component] = number
         drawn = sankey.finish()
         result: Dict[str, DrawnDiagram] = {}
-        for diagram, library in zip(parameters.diagrams, drawn):
+        for diagram, library in zip(parameters.diagrams, drawn, strict=True):
             result[diagram.component] = DrawnDiagram(
                 diagram.component,
                 library.patch,
@@ -175,7 +175,7 @@ class SankeyBuild:
         depth = (width / 2) * pitch
         path = patch.get_path()
         vertices = path.vertices.copy()
-        hits = set(int(k) for k in np.where(np.hypot(*(vertices - dip).T) < 1e-6)[0])
+        hits = {int(k) for k in np.where(np.hypot(*(vertices - dip).T) < 1e-6)[0]}
         if not hits:
             return dip
         for k, vertex in enumerate(vertices):

@@ -8,7 +8,7 @@ agents alike, and reviews check it. Code style, including the docstrings of test
 
 Before a change counts as done, on the files it touches:
 
-1. **The checks of `system_docs/coding_style.md` §8**: flake8, pylint with `pylintrc-critical-only`, the three
+1. **The checks of `system_docs/coding_style.md` §8**: ruff, prospector, pylint with `pylintrc-critical-only`, the three
    mypy runs and `semgrep --config .semgrep/ --error hisim/`.
 2. **The targeted tests**: the test files of the changed modules, plus every test file that imports them
    (`grep -rl <module> tests/`), with `pytest <files> -n 8 -q`. Once before pushing, the `base` set:
@@ -27,29 +27,42 @@ touches.
 ## 2. Markers: which one a test carries
 
 Every marker is declared in `pytest.ini`, and `--strict-markers` refuses an undeclared one. Each job of
-`.github/workflows/tests.yml`, the CI of every pull request, runs one job marker, except the catch-all
-`pytest (others)`, which runs every test that carries none of the other jobs' markers. So the marker decides where
-and how often a test runs. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
+`.github/workflows/tests.yml`, the pull-request test CI selected by `scripts/ci_changes.py`, runs one job marker,
+except the catch-all `pytest (others)`, which runs every test that carries none of the other jobs' markers. So the
+marker decides where and how often a test runs. Metadata-only pull requests (for example root or roadmap Markdown, `.github` Markdown, or beads) run only
+the ~10 always-on path-gate and summary jobs and zero simulation, test, or linter jobs, so the
+branch-protection checks still report success. `tests (pants)` runs in full on them too: nearly all of its results
+come from the cache, and some tests check exactly these texts. `docs/**` still starts the Sphinx build, and `system_docs/**`
+still starts the pytest matrix because tests read those documents. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
 split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 
 | Marker | What belongs there | CI job |
 |---|---|---|
 | `base` | Unit-scale tests: a pure function, a component stepped by hand, a config check, a file format. No full simulation of a system setup; a few seconds at most (§3). | `pytest (base)`, 4 workers |
 | `extendedbase`, `extendedbase2` | Tests that run a full simulation: a setup, an energy-system file, a twin. `extendedbase` runs two processes per job, each under 8 GB; `extendedbase2` holds the tests of which one needs most of a 16 GB runner, and runs them serially. | `pytest (extendedbase-1)` to `-3`, `pytest (extendedbase2-1)` and `-2` |
-| `system_setups` | Tests that run one of the Python setup files under `system_setups/` end to end. Nothing else. | `pytest (system-setups)` |
+| `system_setups` | Tests that run one of the demonstration houses of `energy_systems/` end to end (`tests/test_system_setups_*.py`). Nothing else. | `pytest (system-setups)` |
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
-| `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs the local LoadProfileGenerator. | `pytest (assemblies)` |
-| `nightly` | The Latin hypercube tier of the assembly test contracts. | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
-| `renovisor_probes` | The RenoVisor tests that read the capability document or the translation map rendered from it (the session fixtures of `tests/renovisor/conftest.py`, which build the whole probe set). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
+| `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs a household of the LoadProfileGenerator (below). | `pytest (assemblies)` |
+| `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
+| `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `utsp` | Tests that need the LPG/UTSP connector. Networked, needs credentials. | `pytest (utsp)` |
+| `local_lpg` | The one test that computes a household with the local LoadProfileGenerator, `tests/test_lpg_local_smoke.py`; about two minutes and 5 GB of disk. The session refuses a second test with this marker. | `pytest (local-lpg)`, `repository tests` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
-| `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
+| `golden_year` | One full-year golden KPI regression check per file under `tests/golden_year/` (60 s and 900 s, `python` and `composed` modes), matching the matrix of `golden-year.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_year/test_golden_year_coverage.py`) carries `base` instead. | `golden-year.yml` / `tests (pants)` |
+| `golden_week` | One weekly golden KPI regression check per file under `tests/golden_week/` (January, July, and October weeks at 60 s and 900 s), matching the matrix of `golden-check.yml` so Pants can parallelize, dependency-track, and cache each run individually. The coverage guard (`tests/golden_week/test_golden_week_coverage.py`) carries `base` instead. | `golden-check.yml` / `golden-week-in-pants.yml` |
 
-Two markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
-module's hand-computed examples, inside `base`) and `xdist_group` (pytest-xdist's grouping).
+Three markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
+module's hand-computed examples, inside `base`), `xdist_group` (pytest-xdist's grouping) and `criterion`.
+
+The `criterion` marker ties a test to an acceptance criterion of a component record
+(`roadmap/templates/component_record_template.md`): `@pytest.mark.criterion("<key>/<two-to-four-words>")` on
+a test or class, or in a module's `pytestmark`, where the slug is the record's component key and two to four
+lowercase hyphenated words. A test may carry several criteria. `python scripts/check_criteria.py` runs in CI and
+as a `base` test and checks both directions: every slug on a test is in a record, and every `covered` criterion
+has a test, while a `missing` or `disputed` criterion has none; `--list <key>` prints a record's criteria with
+the tests carrying each slug. The test's name and docstring still state the rule in words.
 
 Rules:
 
@@ -58,7 +71,7 @@ Rules:
   `tests/job_markers.py`, registered by `tests/conftest.py`, fails the collection of every run, `-m base`
   included, naming each test that carries none or more than one, after `tests/assemblies/conftest.py` has added
   its marker. Its list `JobMarkers.NAMES` is this table; `tests/test_job_markers.py` keeps the two equal, keeps
-  every marker of `pytest.ini` a job marker or one of the two group markers (`JobMarkers.GROUP_NAMES`), and keeps
+  every marker of `pytest.ini` a job marker or one of the group markers (`JobMarkers.GROUP_NAMES`), and keeps
   the `marker:` of each `tests.yml` job, and the markers `pytest (others)` excludes, in step with the table's CI
   job column. So a new job marker goes into the table, `pytest.ini`, that list and `tests.yml` together.
   Under pytest-xdist (`-n`, which most `tests.yml` jobs use) a collection guard's refusal loses its message: the
@@ -66,7 +79,19 @@ Rules:
   available` (exit 3) without naming a test. This holds for this hook and for the assemblies and probe guards
   (`AssemblyTier`, `ProbeTier`). That error during collection means a guard refused; run the same selection
   without `-n` to see which tests and why (owner decision 2026-10-16, hisim-x7dq).
-- **`system_setups` is only for the Python setup files.** A test that runs an energy-system file, a twin or a rig
+- **A test that reads the repository itself carries the tag `repo_lint` in its BUILD file.** Pants runs a test in a
+  sandbox with its declared files only, without `.git` and without linters, so a test that scans all files, asks git or
+  runs mypy cannot run there. The job `repository tests` of `tests (pants)` runs these files with plain pytest;
+  `scripts/ci_repository_tests.py` reads from the BUILD files which ones they are.
+  Without the tag, a test that lists a folder stays green in Pants and checks only the files it happens to get there.
+  Two tests of the LoadProfileGenerator carry the tag too (`tests/test_lpg_local_smoke.py`,
+  `tests/test_lpg_households_of_the_service.py`): one needs the program of the job's image, the other asks the real
+  service, and a result from Pants' cache would prove nothing about either.
+- **Every run of `tests (pants)` proves that all tests ran.** Its closing job `all tests ran`
+  (`scripts/ci_all_tests_ran.py`) compares pytest's list of all tests with the reports of the jobs, which Pants writes
+  for cached results too. It fails for a test that is in no report, and for one that skipped itself unless the script
+  names the file and the reason. Not in the list are the tests marked `nightly`, `verification`, `golden_year` and `golden_week`.
+- **`system_setups` is only for the demonstration houses.** Any other test that runs an energy-system file or a rig
   of a few components is `extendedbase` or `extendedbase2`. Some older modules carry `system_setups` for other
   runs (for example `tests/test_water_storage_temperature_check.py`, which runs an energy-system file, and
   `tests/test_example_component.py`, which steps one component by hand); they move when next touched.
@@ -75,6 +100,37 @@ Rules:
   of the matrix in `tests.yml` give each job's peak). CI splits each marker over its jobs by the committed weights
   of `tests/ci_durations.json` (`tests/ci_split.py`, `--ci-group`), so a new test needs no balancing by hand: a
   module the weights do not name yet gets their default until they are refreshed from the jobs' uploads.
+
+### LoadProfileGenerator households
+
+A test that needs a computed household gets it from the inputs cache, or, when it is not there, from the backend's
+pylpg service. `tests/lpg_session.py` sets this for the whole session
+(`roadmap/preparation_phase_spec.md` §4.7):
+
+- **No test names the source.** A test that names `LOCAL_PYLPG` and reaches the real generator fails with
+  `LocalComputationRefusedError`. Tests that replace the generator by a stand-in do name it.
+- **One test computes a household locally**, the one marked `local_lpg`. Its series have a pinned hash
+  (`tests/lpg/real_households.py`). `tests/test_lpg_households_of_the_service.py` downloads two households from the
+  service into an empty cache, compares them with each other and the first with the same hash, so a difference between
+  the two generators shows in CI.
+- **Without a key** in `RENOVISOR_LPG_KEY`, a test whose household is not cached is skipped, and the reason says so.
+  To run it, set the key, or compute the household once on your machine, which puts it into `.hisim-cache`:
+  `hisim energy-system run <energy-system file> <simulation parameters>`. A cached household is used whoever
+  computed it.
+- **In CI** the key is a repository secret, and `--lpg-key-required` turns the skip into a failure. GitHub gives no
+  secrets to a pull request from a fork or from Dependabot. There a warning says so, such tests are skipped, and a
+  golden job whose household is not cached fails and names the missing key.
+- **When the service cannot be reached**, a test whose household is not cached fails after the client's repeats. It is
+  neither skipped nor computed locally.
+- **A workflow run fails when more than 5 households were computed anew for it**, 10 in the nightly ones. The job
+  `lpg-profile-cap` adds up what the jobs report and names each household, the jobs and, where it ran in one, the test.
+  The limit is a one-time alarm and prevents no computation: if a change is meant to alter more, run the workflow again.
+  The service keeps what it computed, so the next run has nothing new and is green.
+
+- **Pants** follows the same rules. It keeps a test's environment beside the cached result, so the key lies readable in the
+  shared Pants cache; that is accepted, because the key only allows asking for household profiles.
+
+How the workflows do this is in `.github/actions/lpg-households/action.yml`.
 
 ## 3. The runtime budget of `base`
 
@@ -85,7 +141,8 @@ runs many times a day.
   simulation, is `extendedbase` or `extendedbase2`.
 - **Expensive setup is built once.** A fixture that builds something costly -- a translated energy system, a
   capability document, a simulated week -- has `scope="module"` or `scope="session"` and is not rebuilt per test.
-  Bead hisim-ci-speed-60sv.1 found the RenoVisor capability document built six times per `base` run, about 100 s each.
+  The RenoVisor capability document, translation map and path-verification report now come from one
+  session-scoped probe pass (about 250 s measured), not a build per module.
 - **Measure before adding.** `pytest <file> --durations=10` shows the slowest tests of a module; CI prints the
   slowest of every job, 20 by default and 40 in `pytest (postprocessingoptions)` (`durations` in `tests.yml`). A
   new test that shows up there is moved or made faster in the same pull request.
@@ -131,13 +188,12 @@ runs many times a day.
   instead of patching the time range. A test that must set an environment variable uses `monkeypatch.setenv`,
   which pytest undoes after the test.
 - **Shared helpers live in `tests/`**: `tests/functions_for_testing.py` (configs, sizing contexts),
-  `tests/_helpers.py` (the system-setup smoke contract), the rigs `tests/part_load_rigs.py` and
-  `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
+  the rigs `tests/part_load_rigs.py` and `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by
   `_isolate_cache_environment`; a test that needs one sets it itself.
-- **A stale input cache fakes failures.** `hisim/inputs/cache` may hold entries written by another branch. When a
+- **A stale cache fakes failures.** Tests use the checkout's `.hisim-cache`, which may hold entries written by another branch. When a
   test fails for a reason the change does not explain, rerun it in a clean worktree before calling the failure
   pre-existing.
 
@@ -146,6 +202,7 @@ runs many times a day.
 - **In a fix loop, run the targeted test files**, not the full suite and not `base` after every edit. The `base`
   set runs once before pushing (§1).
 - **The full suite, the slow markers and whole simulations are not run "to be safe".** They take long and need
-  much memory; CI runs them for every pull request against `main`.
+  much memory; CI runs them for every code pull request against `main`, while metadata-only pull requests skip
+  them through `scripts/ci_changes.py`.
 - **A pull request's Result section lists the tests that ran** (`coding_style.md` §10), so a reviewer knows what
   did not run.

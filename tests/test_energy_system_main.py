@@ -1,10 +1,6 @@
-"""Tests for HiSim's third execution mode and for the files this repository ships to run in it.
+"""Tests for the command line that runs an energy-system file, and for the files this repository ships to run with it.
 
-``hisim_main.py`` grew a third mode: hand it a ``*.energy_system.yaml`` and it runs the declarative
-executor instead of a Python setup or a v1 scenario. The mode is selected by the first argument's
-suffix and by nothing else, which makes two things worth pinning: that an energy-system file
-reaches the new path, and that the two older paths still claim exactly what they claimed before —
-a dispatch rule is the one kind of change that can break a mode without anybody touching it.
+``hisim_main.py`` takes a ``*.energy_system.yaml`` and a simulation-parameters file and refuses everything else.
 
 The second half of the module is about the shipped directory. ``energy_systems/`` holds the first
 runnable pair, and its energy-system file is the canonically written twin of the format's normative
@@ -74,8 +70,8 @@ def test_an_energy_system_file_selects_the_new_mode() -> None:
 
 @pytest.mark.base
 def test_the_new_mode_accepts_both_simulation_parameter_spellings() -> None:
-    """Catches the JSON parameter files the existing setups ship being locked out of the new mode."""
-    json_parameters = Path(__file__).resolve().parents[1] / "system_setups" / "2021_minutely_plots.simulation.json"
+    """Catches the JSON parameter files the repository ships being locked out of the declarative mode."""
+    json_parameters = Shipped.DIRECTORY / "parameters" / "2021_minutely_plots.simulation.json"
 
     config = validate_args(parsed(str(Shipped.HOUSEHOLD), str(json_parameters)))
 
@@ -84,17 +80,13 @@ def test_the_new_mode_accepts_both_simulation_parameter_spellings() -> None:
 
 
 @pytest.mark.base
-def test_the_python_mode_still_claims_what_it_claimed() -> None:
-    """Catches the energy-system dispatch stealing an argument from the Python mode.
+def test_a_python_first_argument_belongs_to_no_mode(tmp_path: Path) -> None:
+    """Catches a ``.py`` first argument being accepted: a Python setup is not run any more."""
+    setup = tmp_path / "synthetic_setup.py"
+    setup.write_text("", encoding="utf-8")
 
-    A ``.py`` first argument is still a Python setup, whatever the second argument happens to be.
-    """
-    root = Path(__file__).resolve().parents[1]
-    setup = root / "system_setups" / "basic_household.py"
-
-    python_mode = validate_args(parsed(str(setup)))
-
-    assert python_mode["mode"] == "python" and python_mode["module_file"] == str(setup)
+    with pytest.raises(ValueError, match="First argument must be"):
+        validate_args(parsed(str(setup)))
 
 
 @pytest.mark.base
@@ -104,8 +96,7 @@ def test_a_json_first_argument_belongs_to_no_mode() -> None:
     The v1 ``*.scenario.json`` path is gone, so a parameters file handed over as the *first*
     argument — the mistake the old mode made plausible — has to be reported rather than parsed.
     """
-    root = Path(__file__).resolve().parents[1]
-    parameters = root / "system_setups" / "2021_minutely_plots.simulation.json"
+    parameters = Shipped.DIRECTORY / "parameters" / "2021_minutely_plots.simulation.json"
 
     with pytest.raises(ValueError, match="First argument must be"):
         validate_args(parsed(str(parameters), str(Shipped.HOUSEHOLD)))
@@ -175,4 +166,4 @@ def test_the_directory_explains_itself() -> None:
     readme = (Shipped.DIRECTORY / "README.md").read_text(encoding="utf-8")
 
     assert "hisim energy-system run" in readme
-    assert "system_setups/" in readme
+    assert "simulation_parameters/" in readme

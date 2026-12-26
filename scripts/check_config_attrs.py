@@ -24,7 +24,7 @@ of all its ancestors). Any attribute access on a value known to be of that type 
 checked against that set. A value is known to be a config when it is:
 
   * a function/method parameter annotated with a config class
-    (e.g. ``def get_cost_capex(config: HeatPumpHplibConfig, ...)``);
+    (e.g. ``def rated_power(config: HeatPumpHplibConfig, ...)``);
   * a local annotated or assigned from such a parameter;
   * ``self.<name>``, where ``__init__`` assigned a config-annotated parameter to it
     (the ``self.config = config`` / ``self.evconfig = config`` pattern).
@@ -35,9 +35,8 @@ resolve in the source tree, and it allows the serialisation API that the
 
 Gate: BLOCKING in CI (see ``.github/workflows/quality.yml``).
 
-Examples
---------
-    python scripts/check_config_attrs.py                    # hisim, system_setups, tests
+Examples:
+    python scripts/check_config_attrs.py                    # hisim, examples, tests
     python scripts/check_config_attrs.py --root . hisim
 """
 from __future__ import annotations
@@ -74,7 +73,7 @@ TYPING_WRAPPERS = {"Optional", "List", "Sequence", "Iterable", "Union"}
 
 SKIP_DIRS = {".git", ".mypy_cache", "__pycache__", "build", "dist", "node_modules", ".venv", ".claude"}
 
-DEFAULT_PATHS = ("hisim", "system_setups", "tests")
+DEFAULT_PATHS = ("hisim", "examples", "tests")
 
 
 @dataclass
@@ -178,9 +177,11 @@ def parse_tree(path: Path) -> Optional[ast.Module]:
 
 
 def build_registry(trees: Dict[Path, ast.Module]) -> Dict[str, List[ClassInfo]]:
-    """Index every class in the tree by name. Names can collide across modules, so a name
-    maps to a list and lookups take the union of all definitions -- conservative, i.e. it
-    can only suppress findings, never invent them."""
+    """Index every class in the tree by name.
+
+    Names can collide across modules, so a name maps to a list and lookups take the union
+    of all definitions -- conservative, i.e. it can only suppress findings, never invent them.
+    """
     registry: Dict[str, List[ClassInfo]] = {}
     for tree in trees.values():
         for node in ast.walk(tree):

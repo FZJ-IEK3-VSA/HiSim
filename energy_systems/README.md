@@ -10,11 +10,11 @@ preset pins and every value the system computes for itself, follows from those d
 
 | File | What it is |
 |---|---|
-| `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, and the only hand-written one. |
-| `<setup>.energy_system.yaml` | The recorded twin of `system_setups/<setup>.py`, one per setup. Generated; see "Recording a Python setup" below. |
-| `<setup>.probes.yaml` | The module configurations `<setup>` is recorded under — the *probe list*. Authored; the first entry is always the class defaults. See "Groups and variants" below. |
-| `<setup>.grouping.yaml` | What a person decided each difference between those configurations means. Authored through a workbook and committed in this form. |
-| `<setup>.grouped.energy_system.yaml` | The twin again, with the differences that are structure expressed as groups and variants. Generated from the two files above. |
+| `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, written by hand. |
+| `two_electric_cars.energy_system.yaml` | A household with two electric cars, each with its `CarDriving`, battery and charger, written by hand. Shows how a car names its driving: the occupancy's entry, the household's position in it and the car's name. |
+| `basic_household.energy_system.yaml` and the other flat files | Demonstrations and test houses that name every component themselves; see "What a flat house file states" below. |
+| `<house>.composed.energy_system.yaml` | A household composed of the tested assemblies in `energy_systems/assemblies/`; see "Assemblies" below. |
+| `parameters/*.simulation.json` | Simulation-parameter files in JSON, read like the YAML files of `simulation_parameters/`. |
 
 Two kinds of file live side by side and are never mixed:
 
@@ -24,8 +24,11 @@ Two kinds of file live side by side and are never mixed:
 - `*.simulation.yaml` says what to **do** with it: the period, the time-step length, the logging
   level and which post-processing to run. Those live one directory up, in `simulation_parameters/`,
   because a parameter set belongs to no particular household — see the README there. A
-  `*.simulation.json` of the same shape is read as well, which is what the Python setups in
-  `system_setups/` already ship.
+  `*.simulation.json` of the same shape is read as well (see `energy_systems/parameters/`).
+
+Every energy-system file and every assembly file states the format it is written in, `schema_version: 6`.
+An older number is refused: fields and component names were renamed or deleted since, so the file has to
+be made again from its input, or rewritten with the present names.
 
 Every energy-system file states what it is in its top-level key `setup_kind`, written after
 `name`: `demo` (a demonstration or a test rig), `residential` (a building people live in),
@@ -121,51 +124,67 @@ directory binds to with its first line. The schema is generated from the same de
 `describe` reads — regenerate it with `hisim energy-system schema` whenever a component gains a
 preset, a constructor or a field.
 
+A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
+the shortest path whose package `__init__` exports the class, so reorganising the folder's submodules
+does not change the files. The reader also accepts the defining-module spelling
+`hisim.components.<folder>.<module>.<Class>` that older files may carry, resolving it to the same class.
+The record of a run keeps the spelling of the file it ran.
+
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
 pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
-photovoltaic peak power. To build a device of a size you already know, add the number to the
-entry's `config:` block, beside the fields the file already records there; the field's law is then
+household's yearly electricity consumption and the photovoltaic peak power: its capacity is
+`max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
+0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
+500 W per kWh. To build a device of a size you already know, add the number to the
+entry's `config:` block, beside the fields the file already states there; the field's law is then
 not evaluated and the number reaches the component unchanged. In
-`household_heatpump_building_sizer.energy_system.yaml` that reads:
+`household_gas_solar_thermal.energy_system.yaml` a boiler of a known size reads:
 
 ```yaml
-  MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
-    preset: air_water
+  CondensingGasBoiler:
+    class: hisim.components.generic_boiler.GenericBoiler
+    preset: condensing_gas
     config:
-      with_domestic_hot_water_preparation: true  # recorded
-      set_thermal_output_power_in_watt: 8000  # added: 8 kW, written in watt as the name says
-  Battery:
-    class: hisim.components.advanced_battery_bslib.Battery
-    preset: sized_to_pv
-    config:  # added, with both lines
-      custom_battery_capacity_generic_in_kilowatt_hour: 10
-      custom_pv_inverter_power_generic_in_watt: 5000
+      maximal_thermal_power_in_watt: 12000  # added: 12 kW, written in watt as the name says
 ```
 
-An entry keeps its place in the file: in the grouped twin
-`household_heatpump_building_sizer.grouped.energy_system.yaml` the battery is not a top-level
-component but sits in the `ems_with_battery` option of the `electricity_management` variant
-(`variants: electricity_management: options: ems_with_battery: components: Battery:`), and the
-lines go on that entry. Write the sizes into your own copy of a file: the recorded twins in this
-directory are regenerated from their Python setups (see below), which size both devices
-automatically, so a line added to a twin here is lost at the next recording.
+In a composed file the device stands in an assembly, and the import states the size through the
+assembly's parameters. In `household_heatpump_building_sizer.composed.energy_system.yaml`:
+
+```yaml
+imports:
+  heating:
+    assembly: heating/air_source_heat_pump
+    parameters: {thermal_power_in_watt: 8000}  # added: 8 kW
+  battery:
+    assembly: storage/battery
+    instances:
+      battery: {capacity_in_kwh: 10, power_in_watt: 5000}  # added, both numbers
+```
+
+Write the sizes into your own copy of a file: the golden references hold the files of this directory
+to devices the system sizes.
 
 Components sized *from* the device follow the stated number: the heating-water buffer beside the
 heat pump reads the heat pump's power, whether computed or written. The battery's two fields are
-stated together or not at all: each has its own law from the photovoltaic power, so a capacity
-alone would be built with the power the array gives, a C-rate nobody chose. A battery that states
-one of them and leaves the other `AUTO` is refused at sizing, `EF-4J`, naming both fields and the
-value stated: "state both or neither". The class declares the pair in `BatteryConfig.SIZED_TOGETHER`,
-and the sizing kernel refuses it for a file and for a Python setup that sizes through it
-(`config.resolve`, `resolve_all`) alike. An import of the `storage/battery` assembly stating only
-one of `capacity_in_kwh` and `power_in_watt` is refused before sizing, by its `all_or_none_of`
-(`EF-77`, see the assemblies section below). Leaving both lines out keeps the automatic sizing. `tests/test_energy_system_explicit_sizes.py` checks all of
-this on the recorded grouped heat-pump twin. The RenoVisor translator always writes both battery
-fields: a request that states only the capacity gets a power of 500 W per kWh, a C-rate of 0.5, the
-rule the measure catalogue states for an unset power.
+stated together or not at all: the inverter power follows the resolved capacity, so a capacity
+alone would be built with a power derived from a capacity the pin replaced, a C-rate nobody chose.
+A battery that states one of them and leaves the other `AUTO` is refused at sizing, `EF-4J`,
+naming both fields and the value stated: "state both or neither". The class declares the pair in
+`BatteryConfig.SIZED_TOGETHER`, and the sizing kernel refuses it for a file and for a Python setup
+that sizes through it (`config.resolve`, `resolve_all`) alike. An import of the `storage/battery`
+assembly stating only one of `capacity_in_kwh` and `power_in_watt` is refused before sizing, by its
+`all_or_none_of` (`EF-77`, see the assemblies section below). Leaving both lines out keeps the
+automatic sizing. The battery assembly carries a scalar fact port for the household's yearly
+electricity (`{fact: household_electricity_consumption_in_kwh_per_year, into: [Battery]}`), so a
+site with one occupancy provider binds it by default and one with two names its choice with
+`bind: {household_electricity: ...}`.
+`tests/test_energy_system_explicit_sizes.py` checks all of this on the composed heat-pump house.
+The RenoVisor translator's pinned or days-based battery sizing is
+unchanged: it always writes both battery fields, so a request that states only the capacity gets a
+power of 500 W per kWh, a C-rate of 0.5, the rule the measure catalogue states for an unset power.
 
 ### Several PV arrays
 
@@ -176,7 +195,8 @@ A house with more than one array — an east and a west roof, or a garage beside
 - the energy manager takes one production input per array and works on their sum, and so does the
   electricity meter of a household without a manager (in the worked example the meter reads the
   manager's grid balance instead);
-- the battery's `sized_to_pv` laws sum the peak power of every array (`Sum(Many(...))`); a
+- the battery's capacity law caps the household's consumption term at 1.5 kWh per kWp of every
+  array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
 - each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
@@ -191,32 +211,10 @@ west: {...}}`). `tests/energy_systems/two_pv_arrays.energy_system.yaml` (south 4
 and its composed twin are the worked example, and `tests/test_multiple_pv_arrays.py` checks that
 each array generates exactly what it generates alone and that everything downstream sees the sum.
 
-## Recording a Python setup
+## What a flat house file states and what it leaves out
 
-Every `<setup>.energy_system.yaml` here is generated. It was produced by running the Python setup
-and writing down what it built — one setup at a time:
-
-```bash
-hisim energy-system record system_setups/basic_household.py \
-    simulation_parameters/one_day_15min_export.simulation.yaml
-```
-
-or the whole fleet at once, which is what regenerates this directory:
-
-```bash
-python scripts/record_all_setups.py
-```
-
-The recorder observes the prepared, connected system the setup built — it never parses the setup's
-source and never runs the timesteps — so a twin states what the setup actually constructed rather
-than what its code appears to say. A class that carries a preset is written as that preset plus
-whatever the setup changed, and the file names no sizing sources, no groups and no variants: those
-are judgements about intent, and one run cannot be asked about intent.
-
-A twin is an **authored** energy-system file, not a transcript of one run. Where a sizing law
-computed a value and the recorded system itself contains a component that contributes the facts
-that law reads, the twin **writes no line for that field at all** — the preset's own `AUTO` already
-answers it:
+A flat file such as `automatic_default_connections.energy_system.yaml` names every component of the house itself. It is
+edited by hand. It leaves out what a preset already says:
 
 ```yaml
   PVSystem:
@@ -224,150 +222,43 @@ answers it:
     preset: rooftop
 ```
 
-`preset: rooftop` is what says the array is sized from the roof, so a `power_in_watt:` line
-restating that default in order to annotate it would add nothing a loader or a reader needs. The
-entry re-sizes: point the same file at a different building and the array follows it. The preset
-also names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of
-1.1, so no `inverter_name:` line appears; the yield per kWp is the same for every array size. A run
-logs the inverter's AC rating. A database row named under `config:` instead is a microinverter, one per module (for example the
-Sandia setup of `air_conditioned_house.energy_system.yaml`, which explicitly pins `HEATED_ZONE`); a
-row rated at more than twice one module's peak power is refused, because a string inverter is the
-generic one. For roof-mounted microinverters pin `installation_location: OUTDOORS`, or their loss is
-booked in the technical room. That is what makes a recorded sizer usable as somebody else's base file rather
-than as one archetype's frozen numbers.
+`preset: rooftop` sizes the array from the roof, so there is no line for `power_in_watt`. Point the same file at another
+building and the array follows it. A field with a sizing rule needs a line in two cases only: the house shall have another
+value than the rule gives, or no component of the file provides what the rule reads. The second case carries a comment
+such as `# pinned: no provider of <fact> in this system yet`.
 
-The number that run produced is not lost, it just lives where it belongs: in the **realized
-record** every run writes beside its results (`realized.energy_system.yaml`), which states every
-field concretely with the law that computed it and the component that answered each fact in the
-margin. `hisim energy-system facts <file>` prints the same thing for a file without running it.
+The same preset names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of 1.1; the
+yield per kWp is the same for every array size, and a run logs the inverter's AC rating. A database row named under
+`config:` instead is a microinverter, one per module (for example the Sandia setup of
+`air_conditioned_house.energy_system.yaml`, which pins `HEATED_ZONE`). A row rated at more than twice one module's peak
+power is refused, because a string inverter is the generic one. For microinverters on the roof set
+`installation_location: OUTDOORS`, or their loss is booked in the technical room.
 
-A line that *does* state a number states it for one of two reasons, and says which. Either the
-setup assigned the value itself, in which case it is an override like any other and carries no
-comment; or a law computed it from a fact that nothing in this system provides yet — the class that
-would contribute it has not been converted — and the line reads
-`# pinned: no provider of <fact> in this system yet`. Those lines disappear by themselves on the
-re-record that follows that class's conversion, so the twins get shorter as the conversion
-proceeds. One rarer pin names its own reason: a fact several components in the system declare, so
-the file would be ambiguous and a twin writes no `sizing_sources`. A law that sums its fact over
-every provider, the battery's `Sum(Many(Size.PV_PEAK_POWER_IN_WATT))`, is not ambiguous beside
-several arrays — the file sums all of them — so it is left to its preset when the setup summed every
-array, and pinned with `# pinned: pv_peak_power_in_watt: the law summed 1 value(s), 2 components
-declare it (…)` when the setup sized the battery to some of them only.
+A preset may have a rule of its own. The minimal power of the pellet boiler is a twelfth of its maximum, while the class
+rule is a fifth. Leave the line out to keep the preset's rule; a line `AUTO` would put the class rule in its place.
 
-A field whose *preset* pinned a law of its own — the pellet boiler's minimal power, a twelfth of
-its maximum instead of the class default of zero — needs no pin. Leaving the line out is exactly
-what keeps that law: the preset builds the field holding its own rule and the resolver evaluates
-it, whereas a written-out `AUTO` would replace it with the class rule.
+Every run writes the numbers it used beside its results, in `realized.energy_system.yaml`: every field with its value, the
+rule that computed it and the component that provided each fact. `hisim energy-system facts <file>` prints
+without a run which component provides each fact and which ones read it, but no field values and no rules.
 
-Before the command returns, the file it wrote is loaded back through the executor, built and
-prepared, so a twin that does not work is reported as a failed recording rather than left behind.
-The same step checks every field the twin left to a preset: the resolved value is compared with the
-value the Python run produced, and a difference **fails the recording**, naming the setup, the
-component, the field, both numbers and the law. A mismatch means the laws and the declared
-contributions do not reproduce the context the setup built by hand, which is a finding about the
-setup or the component — the recorder never pins the number to make it go away.
+## Groups and variants
 
-Recording is deterministic: the same setup and the same parameters produce the same bytes on any
-machine. A twin is therefore regenerated rather than edited — change the setup, re-record, and read
-the diff. `python scripts/record_all_setups.py --check` re-records every setup into a throwaway
-directory and fails on any difference, which is what the `energy-system-freshness` workflow runs on
-every pull request, so a setup cannot change without its twin. A setup with a committed
-`<setup>.grouping.yaml` has its grouped twin re-recorded and compared the same way, through
-`hisim energy-system record --grouping` (see "Groups and variants" below), so a change that moves a
-grouped twin, or that the grouping pass can no longer reproduce, fails the same job.
-
-There is no skip list. A setup that cannot be recorded is a defect in the setup or a gap in the
-format, and the driver names every one it could not record and exits non-zero. Every setup in the
-repository records today, and the rule has already done its work twice rather than never:
-`household_gas_solar_thermal` could not be recorded until its doubled meter feed — wired to the
-occupancy once explicitly and once through the meter's own declared default — was fixed in the
-setup, and `household_heatpump_car_building_sizer` could not be recorded until the `Car`
-occupancy-data spelling the declarative path can supply existed. Both were repaired rather than
-skipped, which is the point of having no list.
-
-## Groups and variants: probe, decide, apply
-
-A recording observes one run, so it can only describe the branch that ran. The twelve
-building-sizer setups driven by a `ModularHouseholdConfig` have branches — a battery that is there
-or is not, a rooftop share somebody picks — and which of those differences is *structure* is a
-judgement no diff can make. So
-there is a second pass with a person in the middle of it, and three files per setup.
-
-```bash
-# 1. record the setup under every configuration of its probe list and prefill the workbook
-hisim energy-system grouping probe system_setups/household_heatpump_building_sizer.py \
-    energy_systems/household_heatpump_building_sizer.probes.yaml
-
-# 2. a person fills in the two right-hand columns of the workbook, then:
-hisim energy-system grouping import energy_systems/household_heatpump_building_sizer.grouping.xlsx
-
-# 3. build the grouped file and prove it against every probe
-hisim energy-system record system_setups/household_heatpump_building_sizer.py \
-    simulation_parameters/one_day_15min_export.simulation.yaml \
-    --grouping energy_systems/household_heatpump_building_sizer.grouping.yaml
-
-# 4. re-render the page that says what all of this came to
-hisim energy-system grouping overview
-```
-
-The workbook has two sheets. `components` has one row per component in the union of the probe runs
-and one cell per probe holding `—` (not there), `=` (there, says the same) or `≠` (there, says
-something else). The third state is the point: an electricity meter is present in every
-configuration and *wired* differently in one of them, which a presence matrix cannot see and which
-is exactly what a group cannot express and a variant can. `configurations` has one row per probe,
-the module-configuration fields that produced it, and the switch positions that column stands for.
-
-A row that is `=` everywhere needs nothing and stays empty. Every other row must carry one of
-three answers: `group:<name>`, `variant:<name>` or `variant:<name>/<option>`, or `override` — the
-difference is a value a consumer sets rather than a question of membership. The tool never decides
-a row's meaning itself — it only writes down what it observed and carries a previously committed
-decision forward — and a `≠` row left empty is refused by name, twice: once by the importer
-against the cells, and once by the second pass against the recordings.
-
-Every probe column is then an assertion the second pass checks: put the grouped file's switches
-where that column stands, resolve it, and the result equals that column's flat recording byte for
-byte. The baseline column is what makes the grouped file provably the committed twin with structure
-added. `override` differences are not in the file at all — the file states the baseline's value and
-the pass lists each of them as a *consumer knob*, so a column's verdict says exactly how much the
-file itself determined.
-
-Two limits are printed rather than implied. The knob list is what the file does not decide. And a
-grouped file's guarantees reach exactly as far as its probe list: a list that toggles each fork on
-its own has tested no two of them together, so the report names every combination nobody exercised.
-
-The workbook is a scratch artefact and is git-ignored; the probe list and the grouping decision are
-committed and reviewed. Re-probing a setup carries the committed decision back into the workbook, so
-a setup that grew a component is asked about that row and no other.
-
-The fourth step answers the question the four files per setup do not: which setups have structure
-yet, what that structure is, and why each difference was called what it was called. `hisim
-energy-system grouping overview` sweeps every committed `*.grouping.yaml`, reads the grouped files
-they produced and the recorded twin of every setup, and writes
-[`roadmap/declarative_energy_systems/grouping_overview.md`](../roadmap/declarative_energy_systems/grouping_overview.md).
-It covers the whole recorded fleet rather than the grouped part of it: a fleet table with one row
-per setup, linking to that setup's own section, then a section per setup — for a grouped one a
-diagram of where the grouped file puts each component, every judgement note in full and what each
-probe column stands for; for a setup that has only a twin, its inventory and the plain statement
-that this is all the page can say about it yet. The page is generated and committed, like the twins
-themselves: a test re-renders it and compares it byte for byte, so it is re-run whenever a decision,
-a grouped file or a twin changes rather than edited by hand.
+A hand-written file may state optional structure itself: `groups:` holds components that are there or not
+together, and `variants:` holds options of which one is selected, for example a house with an energy manager
+and a battery or with neither. No file here uses them; a household with a choice of devices is composed of
+assemblies, where leaving out an import or naming another assembly makes the difference.
 
 ## Simulation-parameters files are shared, never duplicated
 
-A recording does not write a parameters file of its own. It compares the parameters the setup
-ended up with against every `*.simulation.yaml` here, references the one that says the same thing,
-and only writes a new file when nothing matches — including nothing written earlier in the same
-run, so two setups needing identical parameters share one file. The comparison is semantic: the
-period, the resolution, the post-processing options as a set, the logging level, the country and
-the year. Machine-specific fields take no part in it and are never written, `cache_dir_path` and
-`cache_directories` above all, which a caller may point at directories of its own machine. A run
-resolves its cache directories from `cache_directories`, else `HISIM_CACHE_DIRECTORIES`, else
-`cache_dir_path` (`SimulationParameters.cache_locations()`).
+A house may use any file of `simulation_parameters/`. Two files that mean the same are refused by
+`tests/test_simulation_parameters_library.py`: the same period, resolution, set of post-processing options, logging level,
+country and year. A file is named for its content, as in `one_week_minutely_kpis.simulation.yaml`, and never for the
+house that first needed it.
 
-A file written this way is named for its content — the horizon, the resolution and what its option
-set is for, as in `one_week_minutely_kpis.simulation.yaml` — and never for the setup that first
-needed it, because it is shared from the moment a second setup matches it. The freshness job also
-asserts that no two files here describe the same run, so a duplicate cannot be added by hand.
+Settings of a machine do not belong into such a file, above all `cache_dir_path` and `cache_directories`. A run
+resolves its cache directories from `cache_directories`, else `HISIM_CACHE_DIRECTORIES`, else
+`cache_dir_path` (`SimulationParameters.cache_locations()`). The default is
+`.hisim-cache` at the root of the checkout; an installed HiSim has none.
 
 ## Assemblies: importing tested fragments (v1)
 
@@ -380,7 +271,7 @@ unstatement; one stating two is refused, `EF-77`), `all_or_none_of` constraints 
 or none, as the battery's `capacity_in_kwh` and `power_in_watt`; an import stating some members and
 leaving others at `AUTO` or `none` is refused, `EF-77`, and nothing is filled in for it),
 internal variants a parameter selects (`selected_by`, `when:`), an interface of ports, and its test contract (`tests:` with `bounds`, `monotone` and `expect` at the
-defaults). A file of `schema_version: 4` imports assemblies under `imports:`, once or as named
+defaults). A file imports assemblies under `imports:`, once or as named
 instances:
 
 ```yaml
@@ -390,10 +281,21 @@ imports:
 ```
 
 Before anything else sees the file, the expansion of imports turns every import into ordinary
-components of one flat version-3 file: the members are named by their structured address,
-`pv-east-PVSystem` (`ComponentID.path`). It writes only overrides, as the recorder does for a twin: a
+components of one flat file without imports: the members are named by their structured address,
+`pv-east-PVSystem` (`ComponentID.path`). It writes only overrides: a
 parameter substituted into a config field writes no line when it equals the value the member's preset
-gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The sequence in which the simulator adds them is set by an
+gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The
+reserved `installation_year` on an import or instance is recorded for the economics and, under the same G9
+rule, written as a config override to every member whose configuration class declares an
+`installation_year` field (such as `GenericBoilerConfig.installation_year`, which selects the efficiency
+row). It is authoritative over an `installation_year` the member's own config or constructor states, and
+for a preset or default member no line is written when it already resolves to that year; a parameter
+named `installation_year` stays refused, so one device never carries two years (D18). The reserved year
+must be a plausible calendar year from 1900 to 2100, a typo guard shared with `plan_start_year` and the
+simulation's weather year; the schema states the same bounds.
+An import with `instances` carries neither import-level parameters nor the reserved fields; each instance
+states its own `installation_year` and `quote`, and states at least one instance.
+The sequence in which the simulator adds them is set by an
 optional flat integer `order:` on a site entry or an import, and nowhere else: the entries carrying
 one come first, ascending (a number used twice is refused, `EF-7P`), then the others in file order,
 site entries before imports; an import is one block, its instances in written order and its members
@@ -445,7 +347,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   carrier in), and each consuming output's energy
   port must carry the carrier (`EF-7M`). Electricity has no link and no meter on the provision: the need only requires the one grid
   connection. Two providers of one carrier, a need without one and a fuel provider nobody consumes from
-  are refused;
+  are refused. In a file with several burners the expansion also writes into each fuel meter's `sizing_sources`
+  which of them it reads its fuel, heating value and density from, for example `GasBoiler` for the gas meter
+  beside an oil boiler; consumers of one meter that burn different fuels are refused (`EF-7L`);
 - a **fact need**, `{fact: pv_peak_power_in_watt, into: [Battery]}`, is written only where the author
   must choose among providers or sum them (`many`); a scalar read with one provider in the file
   crosses the boundary by the engine's bare-fact rule and needs no port, as in the twins (D29). It
@@ -455,9 +359,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   first, then the imports and instances as written. A law sums such a list with
   `Sum(Many(Size.PV_PEAK_POWER_IN_WATT))`; a many read without a line sums every provider in the
   file, a list into a one-provider law or one provider into a sum is refused (`EF-4E`), and an empty
-  or repeating list is `EF-4G`. The battery's class laws are sums and its preset `sized_to_pv` leaves
-  both fields `AUTO`, so a battery is sized to every array; over one array the sum is that array's
-  value, so every twin's numbers are unchanged;
+  or repeating list is `EF-4G`. The battery's capacity law caps the consumption term at the sum
+  over every array's peak power and its preset `sized_to_pv` leaves both fields `AUTO`, so a
+  battery sees every array; the inverter follows the resolved capacity;
 - an **observer port**, `observes: {reading: {into: [Meter], default: declared}}`, and `observes:` on
   a site entry or an import (replacing its assembly's default): `declared` is every output the
   observer's class declares a dynamic default connection from among the components present —
@@ -485,7 +389,7 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
 | `EF-76`, `EF-77` | an import's parameter, a violated `exactly_one_of` or `all_or_none_of` |
 | `EF-7A` … `EF-7F` | no partner, several and no verb, `none:` on a required port, an absent `bind:` partner, an undecided optional port, a verb on an inactive port |
 | `EF-7G`, `EF-7H`, `EF-7J` | a verb on a port no verb binds, a bound output not read, a port that does not fit its members |
-| `EF-7K`, `EF-7L` | a circuit end of another circuit; a carrier without exactly one provider, or an idle fuel provider |
+| `EF-7K`, `EF-7L` | a circuit end of another circuit; a carrier without exactly one provider, an idle fuel provider, or one meter for different fuels |
 | `EF-7M`, `EF-7N` | (wiring) a consuming output of another carrier; a named consuming output its meter declares no feed or more than one feed for |
 | `EF-7S`, `EF-7T`, `EF-7U`, `EF-7V` | (wiring) an observer that cannot select or a selector matching nothing; a flow counted twice; a controllable output not actuated by exactly its one controller; a derived weight reaching another kind's base weight |
 | `EF-4E`, `EF-4G` | (sizing) a sources line of the wrong cardinality; an empty or repeating many list, one fact read once and many-fold |
@@ -566,38 +470,48 @@ real one cannot show (§9.3).
 
 **The real library** (§13 steps 4 and 5) is `energy_systems/assemblies/`: `heating/air_source_heat_pump`,
 `heating/air_source_heat_pump_space_heating_only` (no DHW: a second assembly, D29),
-`heating/gas_condensing_boiler`, `heating/oil_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
-`heating/hydrogen_boiler` (one assembly per fuel), `heating/district_heating`, `heating/electric_resistive`,
-`heating/solar_thermal` (the collectors and their pump controller, charging a cylinder's solar coil),
+`heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`, `heating/oil_boiler` (conventional),
+`heating/oil_condensing_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
+`heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
+`heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
+cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
-`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
-`supply/district_heating_connection`. `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
-the heat-pump twin plus six of them (the heat pump with DHW, the cylinder, the array, the battery, the energy manager
-and the grid); the composed files of the gas, oil, pellets, wood-chips and hydrogen-boiler twins
-(`household_<fuel>_building_sizer.composed.energy_system.yaml`) are the same site plus seven (the fuel's boiler and its
-supply in place of the heat pump). `household_district_heating_building_sizer.composed.energy_system.yaml` is the same
-site plus seven (the connection feeding the heat distribution directly, without a buffer, and its heat meter; the
-distribution's `NO_STORAGE_MASS_FLOW_FIX` position is a site line), and
-`household_electric_heating_building_sizer.composed.energy_system.yaml` a site without heat distribution plus six (the
-direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). The two
-solar thermal twins have no composed file yet. Since 2026-10-21 (owner decision on hisim-dhw-tank-one-return-7kq2)
-their cylinder takes the generator on its primary coil and the collector on its secondary, solar coil, both through
-the cylinder's default connections, which removes the explicit wires a circuit end could not lower to; the composed
-files, their gates and the reorder of the heat-pump solar setup are still to be built (§13 step 5). The table
-`hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
-twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
-expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the
-battery's one-element `sizing_sources` list) and, where the generator has a buffer, one neutral swap of the
-sequence. It then runs both for one day: every result column and KPI equal. The golden gate's `composed` mode runs each
-composed file for the week and the full year and compares its KPIs, renamed through the same table, with the Python
-setup's goldens (`golden_references/README.md`).
+`supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
+`supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
+wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
+**The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
+`household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
+water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
+hydrogen houses (`household_<fuel>_building_sizer.composed.energy_system.yaml`) have the fuel's boiler and its supply in
+place of the heat pump. The district-heating house feeds the heat distribution directly, without a buffer, so its site
+states the distribution's position `NO_STORAGE_MASS_FLOW_FIX`. The electric-heating house has no heat distribution: its
+`Building` reads the direct electric heater through a need of its own. The two solar houses
+(`household_gas_solar_thermal_building_sizer` and `household_heatpump_solar_thermal_building_sizer`) import
+`heating/solar_thermal` beside the boiler or the heat pump and bind the cylinder's optional `solar_dhw` end: the
+generator charges the cylinder's primary coil, the collector its solar coil.
+`household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
+site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
+home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
+battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
+feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
+`air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
+plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
+heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
+the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house
+that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 
-## Relation to `system_setups/`
+The golden references of these houses keep plain component names such as `MoreAdvancedHeatPumpHPLib`, and the
+table `hisim/energy_system/assemblies/twins.py` names the member behind each. `tests/assemblies/test_twin_gates.py` runs
+every composed house for one day and asserts that its balance closes and that every KPI has a name in the table;
+`tests/assemblies/test_metered_directly_gates.py` builds each house without battery and energy manager and asserts that
+the meter counts every device itself. Such a house is a copy of the composed file without the imports `battery` and
+`control` and without the `optional-bind:` lines that name `control`.
+`household_heatpump_without_energy_manager.composed.energy_system.yaml` is that copy of the heat-pump house, wired as
+RenoVisor builds a house without a battery. The golden check runs it for the January week, and the other houses for their
+weeks and the full year (`golden_references/README.md`).
 
-`system_setups/` is untouched and still holds HiSim's Python setups and their JSON twins; those
-keep working exactly as before and are not going anywhere yet. This directory is where new,
-declarative systems are written, and where the recorded twins of the old ones land.
 
 `gas_boiler_household.energy_system.yaml` has a second life as a design document:
 `roadmap/declarative_energy_systems/energy_system_mockup_minimal.yaml` is the normative mockup of

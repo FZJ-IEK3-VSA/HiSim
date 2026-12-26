@@ -564,7 +564,7 @@ class TestEnergyBalanceFlows:
             "ElectricityMeter": {"GRID_IMPORT": 3000.0, "GRID_EXPORT": 5000.0},
             "Battery": {"BATTERY_CHARGE": 1000.0, "BATTERY_DISCHARGE": 900.0},
             "HeatPump": {"HEAT_PUMP_ELECTRICITY": 3500.0},
-            "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3400.0},
+            "Household": {"HOUSEHOLD_ELECTRICITY": 3400.0},
         }
         return make_result(
             entries,
@@ -655,7 +655,7 @@ class TestEnergyBalanceFlows:
                    subject_kind=SubjectKind.CARRIER)],
             attribution={
                 "HeatPump": {"HEAT_PUMP_ELECTRICITY": 4000.0},
-                "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3000.0},
+                "Household": {"HOUSEHOLD_ELECTRICITY": 3000.0},
             },
         )
         assert not views.has_energy_balance(result)
@@ -962,7 +962,7 @@ class TestAssetDebtSeries:
         series = views.asset_debt_series(self.make_financed_asset())
         for book, debt, equity in zip(
             series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
-        ):
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_replacement_steps_the_book_value_back_up(self):
@@ -1027,7 +1027,7 @@ class TestAssetDebtSeries:
         assert series.debt_in_euro[2] == 0.0
         for book, debt, equity in zip(
             series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
-        ):
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_a_replacement_earlier_than_the_derived_life_still_lands_on_the_residual(self):

@@ -161,6 +161,7 @@ class TestFactories:
             SimulationParameters.three_months_with_plots_only,
             SimulationParameters.one_week_only,
             SimulationParameters.one_week_july,
+            SimulationParameters.one_week_october,
             SimulationParameters.one_week_with_only_plots,
             SimulationParameters.one_day_only,
             SimulationParameters.one_day_only_with_all_options,

@@ -25,10 +25,10 @@ from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing import system_chart
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.system_chart import SystemChart
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import FigureFormat
 from hisim.write_guard import GuardMode
 
@@ -559,16 +559,15 @@ def test_the_chart_is_rendered_into_the_result_directory_without_a_stray_write(t
     to its final path itself.
     """
     run = tmp_path / "run"
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     try:
         with CalculationScope.open("chart", run_directory=run, mode=GuardMode.ENFORCE) as guard:
-            entry = _chart_writing_into(run).make_graphviz_chart(
-                with_labels=True, with_class_names=True, filename="chart.png", caption="chart", with_results=False
+            _chart_writing_into(run).make_graphviz_chart(
+                with_labels=True, with_class_names=True, filename="chart.png", with_results=False
             )
             assert not guard.stray_writes
     finally:
-        ResultPathProviderSingleton.reset()
-    assert entry is not None
+        ResultPathProvider.reset_ambient()
     assert (run / "chart.png").read_bytes().startswith(b"\x89PNG")
     assert sorted(path.name for path in run.iterdir()) == ["chart.png"]
 
@@ -579,10 +578,9 @@ def test_a_missing_graphviz_leaves_the_chart_out(tmp_path: Path, monkeypatch: py
     errors: list[str] = []
     monkeypatch.setattr(system_chart.shutil, "which", lambda _name: None)
     monkeypatch.setattr(system_chart.log, "error", errors.append)
-    entry = _chart_writing_into(tmp_path).make_graphviz_chart(
-        with_labels=False, with_class_names=False, filename="chart.png", caption="chart"
+    _chart_writing_into(tmp_path).make_graphviz_chart(
+        with_labels=False, with_class_names=False, filename="chart.png"
     )
-    assert entry is None
     assert not (tmp_path / "chart.png").exists()
     assert len(errors) == 1
     assert "chart.png" in errors[0] and "Graphviz is not installed" in errors[0]
@@ -599,10 +597,10 @@ def test_a_failing_dot_leaves_the_chart_out(tmp_path: Path, monkeypatch: pytest.
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stderr=b"syntax error in line 3"),
     )
     monkeypatch.setattr(system_chart.log, "error", errors.append)
-    entry = _chart_writing_into(tmp_path).make_graphviz_chart(
-        with_labels=False, with_class_names=False, filename="chart.png", caption="chart"
+    _chart_writing_into(tmp_path).make_graphviz_chart(
+        with_labels=False, with_class_names=False, filename="chart.png"
     )
-    assert entry is None
+    assert not (tmp_path / "chart.png").exists()
     assert len(errors) == 1
     assert "chart.png" in errors[0] and "syntax error in line 3" in errors[0]
 
@@ -626,7 +624,7 @@ def test_an_error_in_the_chart_code_reaches_the_caller(
     chart = _chart_writing_into(tmp_path)
     monkeypatch.setattr(chart, failing_method, raise_type_error)
     with pytest.raises(TypeError, match="a bug in the chart code"):
-        chart.make_graphviz_chart(with_labels=False, with_class_names=False, filename="chart.png", caption="chart")
+        chart.make_graphviz_chart(with_labels=False, with_class_names=False, filename="chart.png")
     assert not errors
 
 

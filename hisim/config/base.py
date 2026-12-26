@@ -30,8 +30,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, TypeVar
 
-from dataclasses_json import config as dataclasses_json_config
-from dataclasses_json import dataclass_json
+from dataclasses_json import config as dataclasses_json_config, dataclass_json
 
 # Imported from the submodules rather than through the package, so that this module
 # stays importable while ``hisim/config/__init__.py`` is still executing its own first
@@ -40,12 +39,7 @@ from dataclasses_json import dataclass_json
 from hisim.config.context import SizingContext
 from hisim.config.names import NameSyntax
 from hisim.config.presets import check_builder_declarations
-from hisim.config.sizing import (
-    SizedFieldMetadata,
-    _sizable_decoder,
-    auto_fields as sizing_auto_fields,
-    resolve_config as sizing_resolve_config,
-)
+from hisim.config.sizing import SizedFieldMetadata, _sizable_decoder, auto_fields as sizing_auto_fields, resolve_config as sizing_resolve_config
 
 
 def _field_names_under_construction(config_class: type) -> List[str]:
@@ -284,7 +278,7 @@ class ComponentID:
 
     #: Building label used for grouping when a component carries no explicit building.
     #: Historically every configuration defaulted to the decorative string ``"BUI1"``, and
-    #: postprocessing (KPI collection, OPEX/CAPEX tables, the webtool result JSON) keys its
+    #: postprocessing (KPI collection, result JSON exports) keys its
     #: per-building groups by that string. Keeping the same label for building-less
     #: components means the grouping output of a single-building simulation is byte-for-byte
     #: what it was before ``ComponentID`` existed.
@@ -357,8 +351,8 @@ class ComponentID:
     def building_label(self) -> str:
         """Returns the building this component is grouped under in postprocessing.
 
-        Postprocessing aggregates results per building object (KPI collections, OPEX and
-        CAPEX tables, the building-sizer and webtool JSON exports), and those groups need a
+        Postprocessing aggregates results per building object (KPI collections, the
+        result JSON exports), and those groups need a
         string key even for components that carry no building of their own. This property
         returns :py:attr:`building` when it is set and :py:attr:`DEFAULT_BUILDING_LABEL`
         otherwise, which reproduces the historical behaviour where every configuration
@@ -457,14 +451,15 @@ class ConfigBase:
     #: (resolved engine-side before components are constructed). Empty for the vast majority of
     #: config classes; a class that *is* a fact source — the building, a boiler whose
     #: controller sizes from its power band — overrides it with a tuple of
-    #: :class:`~hisim.config.engine.FactContribution` declarations, usually assigned
+    #: :class:`~hisim.config.contributions.FactContribution` declarations, usually assigned
     #: right below the class so the compute functions can be written as plain module
     #: functions. Declared here so that every config class has the attribute and the
     #: engine's contract is visible from the base class; the engine reads it by name via
-    #: ``FactContribution.CLASS_ATTRIBUTE``. The element type stays ``Any`` deliberately: naming
-    #: ``FactContribution`` here would either invert the package layering (the base
-    #: classes importing the engine) or leave an unresolvable forward reference in an
-    #: annotation that ``dataclasses_json`` evaluates from every subclass's module.
+    #: ``FactContribution.CLASS_ATTRIBUTE``. The element type stays ``Any`` deliberately:
+    #: :mod:`hisim.config.base` avoids importing ``FactContribution`` at runtime, and a
+    #: ``TYPE_CHECKING``-only forward reference on ``ConfigBase`` would fail ``NameError``
+    #: when ``dataclasses_json`` calls ``get_type_hints`` in :mod:`hisim.config.base`'s
+    #: globals for every subclass.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[Any, ...]] = ()
 
     if typing.TYPE_CHECKING:
@@ -522,8 +517,8 @@ class ConfigBase:
 
         Example: ``PVSystemConfig.MAIN_CLASS`` is ``"hisim.components.generic_pv_system.PVSystem"``
         and this returns that same string. ``BuildingConfig.MAIN_CLASS`` is
-        ``"hisim.components.building.building.Building"``, the defining module, so that it too
-        reads as what the method returns.
+        ``"hisim.components.building.Building"``, the package path the class is imported from,
+        while the returned path is the defining module ``hisim.components.building.building.Building``.
 
         Returns:
             str: ``<module of the component class>.<name of the component class>``.
@@ -584,11 +579,7 @@ class ConfigBase:
             # The identity is frozen, hence the replacement rather than an assignment.
             # The address and the display name are cleared with it: where a member sits in a
             # system decides as little about the series it computes as which house it sits in.
-            setattr(
-                view,
-                "component_id",
-                dc.replace(component_id, building=None, path=(), assembly=None, display_name=None),
-            )
+            view.component_id = dc.replace(component_id, building=None, path=(), assembly=None, display_name=None)
         self._clear_non_key_fields(view)
         return view
 
@@ -670,9 +661,3 @@ class DisplayConfig:
     """Configure how to display this component in postprocessing."""
 
     pretty_name: str | None = None
-    display_in_webtool: bool = False
-
-    @classmethod
-    def show(cls, pretty_name):
-        """Shortcut for showing in webtool with a specified name."""
-        return DisplayConfig(pretty_name, display_in_webtool=True)

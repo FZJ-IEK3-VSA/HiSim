@@ -8,7 +8,7 @@
 # "More than 1500 passes in time step 3496".
 #   hisim energy-system run tests/renovisor/issue126_rob_s00821/reproducer/hot_water_cycle.energy_system.yaml \
 #       tests/renovisor/issue126_rob_s00821/reproducer/to_feb8.simulation.yaml
-schema_version: 3
+schema_version: 6
 name: B_old
 setup_kind: residential
 description: RenoVisor translator 4.0.0 from base household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml
@@ -29,7 +29,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -42,8 +42,8 @@ components:
       set_heating_temperature_in_celsius: 18.9
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household:
@@ -59,12 +59,10 @@ components:
         heating_reference_temperature_in_celsius: -3.0
     config:
       heating_reference_temperature_in_celsius: -7.0
-      predictive_control: false
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
     config:
-      location: IE
       azimuth: 180.0
       tilt: 30.0
       power_in_watt: 81657.0
@@ -96,10 +94,16 @@ components:
       - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
       - input: TemperatureAmbient
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
       - input: TemperatureInputPrimary
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
+      - input: TemperatureOutsideInCelsius
+        from: Weather.TemperatureOutside
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
     preset: buffer
@@ -140,7 +144,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
       - SolarThermalSystem
   MoreAdvancedHeatPumpHPLibControllerSH:
@@ -205,7 +209,7 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
@@ -282,7 +286,7 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 4
                 dispatch: {}
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 component_type: RESIDENTS
                 tags:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
@@ -323,7 +327,7 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

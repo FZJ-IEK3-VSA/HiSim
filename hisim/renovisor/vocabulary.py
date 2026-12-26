@@ -27,7 +27,7 @@ from enum import Enum
 from typing import Optional, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.heating_curve import HeatDistributionSystemType
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class HeatGenerator(str, Enum):
@@ -314,8 +314,8 @@ class Country(str, Enum):
     """The country the dwelling stands in, as ``location.country`` names it.
 
     It selects the weather (``Weather.for_location``) and the TABULA country. ``ES`` is in the
-    request schema and has no ``.N.`` TABULA typology, so a Spanish request is refused with
-    ``location.country.unsupported`` until one is chosen -- a data gap, not a feature gap.
+    request schema and HiSim has houses, weather and most prices for it, but does not simulate
+    closed roller shutters in its summer yet, so a Spanish request is refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
     """
 
     IE = "IE"
@@ -336,6 +336,36 @@ class Provenance(str, Enum):
     SIMULATED = "SIMULATED"
     MOCKED = "MOCKED"
     PARTIAL = "PARTIAL"
+
+
+class PartialReason(str, Enum):
+    """Why a value of ``result.json`` is ``PARTIAL``.
+
+    ``SHORT_RUN`` -- the simulated period is shorter than a year and the figure was extrapolated to one.
+    ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database that nobody has
+    checked against its sources: an AI's estimate, or the owner's choice between two of them. ``ENERGY_EFFECT_NOT_SIMULATED`` -- the package carries out a measure that
+    changes energy use but has no physics in HiSim (:attr:`EnergyEffect.NOT_SIMULATED`), so the figure leaves out
+    its effect on energy use. A leaf lists its reasons in this order, and lists none unless it is
+    ``PARTIAL``.
+    """
+
+    SHORT_RUN = "short_run"
+    UNREVIEWED_INPUT = "unreviewed_input"
+    ENERGY_EFFECT_NOT_SIMULATED = "energy_effect_not_simulated"
+
+
+class EnergyEffect(str, Enum):
+    """Whether a measure priced in the lifecycle economics only changes energy use in reality.
+
+    ``NONE`` -- the measure changes no energy use, so pricing it without a simulation target is exact: a facade
+    render, a consumer unit, an assessment. ``NOT_SIMULATED`` -- it does change energy use, but HiSim has no physics
+    for it yet, so its cost is counted and its effect on energy use is left out: hydraulic balancing lowers the use,
+    a dehumidifier raises it. Every economics-only measure states one of the two; there is no default, because a
+    forgotten statement would hide the missing effect.
+    """
+
+    NONE = "none"
+    NOT_SIMULATED = "not_simulated"
 
 
 class ReportStatus(str, Enum):

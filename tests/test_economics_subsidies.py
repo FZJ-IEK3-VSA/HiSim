@@ -14,9 +14,10 @@ import dataclasses
 import json
 import os
 import shutil
-from typing import Any, Dict, Optional
+from typing import Any, ClassVar, Dict, Optional
 
 import pytest
+
 from hisim.economics import subsidies
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -334,7 +335,7 @@ class TestTypedBenefits:
 class TestTieredPerUnitBenefit:
     """hisim-economics-engine-cyc.3: an amount per unit that changes by band, capped (SEAI's solar PV grant)."""
 
-    SEAI_PV = {
+    SEAI_PV: ClassVar = {
         "kind": "TIERED_PER_UNIT",
         "tiers": [{"up_to": 2, "amount_per_unit": 700}, {"up_to": 4, "amount_per_unit": 200}],
         "size_unit": "kW",
@@ -523,7 +524,7 @@ class TestPerUnitSizeUnit:
     )
     def test_a_measure_sized_in_another_unit_is_refused_by_name(self, kind, benefit):
         """An amount per m² is never multiplied by a heat pump's kilowatts."""
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_M2_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         with pytest.raises(SubsidyDataError) as refusal:
@@ -533,7 +534,7 @@ class TestPerUnitSizeUnit:
 
     def test_validate_checks_the_unit_against_the_cost_database(self, tmp_path):
         """The shipped kW passes; an amount per m² on PV, which the database prices per kW, is an error."""
-        from hisim.economics.validation import validate_subsidy_catalog  # noqa: PLC0415 — one test needs it
+        from hisim.economics.validation import validate_subsidy_catalog  # one test needs it
 
         database = CostDatabase()
         assert validate_subsidy_catalog("IE", cost_database=database).errors == []
@@ -565,7 +566,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_the_amounts_are_the_benefits_own_and_clamped_to_the_basis(self, kind, benefit, expected):
         """10 kW: 150 x 10 = 1,500; 2 x 700 + 2 x 200 + 6 x 50 = 2,100. A 1,000 EUR measure caps both."""
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme("PER_KW_SCHEME", ALWAYS_ELIGIBLE, kind, benefit)
         award = _combination_awards([scheme], make_measure(cost=30000.0), full_context(), None)[0]
@@ -584,7 +585,7 @@ class TestOnePerUnitSolverPath:
     )
     def test_a_scheme_with_no_eligible_cost_categories_is_not_clamped(self, kind, benefit):
         """The lump sum's rule: no categories means the amount is unconditional, and no basis is stated."""
-        from hisim.economics.subsidies import _combination_awards  # noqa: PLC2701 — targeted unit test
+        from hisim.economics.subsidies import _combination_awards  # targeted unit test
 
         scheme = make_scheme(
             "UNCONDITIONAL", ALWAYS_ELIGIBLE, kind, benefit, eligible_cost=EligibleCostSpec(categories=[])
@@ -631,7 +632,7 @@ class TestConditionAstAndFieldVocabulary:
         parse_condition({"field": "measure.asset_class", "op": "in", "value": ["HeatPump", "OilHeater"]}, "T")
         parse_condition({"field": "building.existing_heating.asset_class", "op": "exists"}, "T")
 
-    @pytest.mark.parametrize("country", ["AT", "DE", "IE"])
+    @pytest.mark.parametrize("country", ["AT", "DE", "IE", "NL"])
     def test_every_shipped_catalog_names_only_real_asset_classes(self, country):
         """The refusal runs at load, so every shipped catalogue loading is the check."""
         assert SubsidyCatalog.load(country).schemes
@@ -785,7 +786,7 @@ class TestSubsidyProvenance:
 
         ledger = ProvenanceLedger()
         scheme = catalog.scheme_by_id("DE_BEG_EM_HP_BASE_2024")
-        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0)))
+        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0), unit="EUR"))
         assert record.origin == ParameterOrigin.DATABASE_ENTRY
         assert record.source_ids == ("src_beg_em_2023",)
         assert not any(source_id.startswith("inline:") for source_id in record.source_ids)
@@ -799,7 +800,7 @@ class TestSubsidyProvenance:
         catalog = make_catalog([make_scheme("TEST_IN_MEMORY", ALWAYS_ELIGIBLE)])
         scheme = catalog.scheme_by_id("TEST_IN_MEMORY")
         assert scheme is not None
-        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(5.0)))
+        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(5.0), unit="EUR"))
         assert record.origin == ParameterOrigin.IN_MEMORY_DEFINITION
         assert record.source_ids == ()
 
@@ -834,8 +835,8 @@ class TestSchemeDisplayNames:
     """
 
     def test_every_shipped_scheme_has_a_unique_display_name(self):
-        """The shipped DE, AT and IE catalogs are complete and unambiguous."""
-        for country in ("DE", "AT", "IE"):
+        """The shipped DE, AT, IE and NL catalogs are complete and unambiguous."""
+        for country in ("DE", "AT", "IE", "NL"):
             catalog = SubsidyCatalog.load(country)
             names = [scheme.display_name for scheme in catalog.schemes]
             assert all(names), f"{country}: a scheme ships without a display name"
@@ -877,7 +878,7 @@ class TestSchemeDisplayNames:
         """No warning about a missing name, no error about a duplicate, on what ships."""
         from hisim.economics.validation import validate_subsidy_catalog
 
-        for country in ("DE", "AT", "IE"):
+        for country in ("DE", "AT", "IE", "NL"):
             report = validate_subsidy_catalog(country)
             assert not [item for item in report.errors if "display_name" in item], report.errors
             assert not [item for item in report.warnings if "display_name" in item], report.warnings
@@ -1075,12 +1076,20 @@ class TestScenarioDataOverlays:
         assert base.interest_rate == EconomicParameters(price_basis_year=2024).interest_rate
         assert apply_parameter_overrides(base, {"interest_rate": 0.05}).interest_rate == 0.05
 
-    def test_legacy_flat_subsidy_share_is_not_overlayable(self):
-        """W2.6: the §10.1 shim is subsidy data and left the device overlay surface."""
+    def test_legacy_flat_subsidy_share_is_gone_from_the_device_schema_and_data(self):
+        """hisim-orsv: the retired §10.1 shim field left the device schema, files and overlay surface."""
+        from hisim.economics.catalog_entries import DeviceEntry
         from hisim.economics.database import CostDataError
 
+        assert all(field.name != "legacy_flat_subsidy_share" for field in dataclasses.fields(DeviceEntry))
         database = CostDatabase()
-        with pytest.raises(CostDataError, match="is not overlayable"):
+        for name in sorted(os.listdir(CostDatabase.DEFAULT_PATH)):
+            if not (name.startswith("devices_") and name.endswith(".json")):
+                continue
+            with open(os.path.join(CostDatabase.DEFAULT_PATH, name), encoding="utf-8") as file:
+                raw = json.load(file)
+            assert all("legacy_flat_subsidy_share" not in item for item in raw["entries"]), name
+        with pytest.raises(CostDataError, match="has no field"):
             database.with_overlays({"devices_DE.HEAT_PUMP.legacy_flat_subsidy_share": 0.0}, "no_subsidy")
 
 
@@ -1091,7 +1100,7 @@ class TestThePackageRoot:
     field the evaluator fills, addressed with the existing ``contains`` operator.
     """
 
-    LEAF = {"field": "package.installed_asset_classes", "op": "contains", "value": "HeatPump"}
+    LEAF: ClassVar = {"field": "package.installed_asset_classes", "op": "contains", "value": "HeatPump"}
 
     def test_the_field_is_part_of_the_vocabulary_and_computed(self):
         """The catalog loader accepts it and the questionnaire never asks it."""

@@ -1,10 +1,12 @@
 """Cost database: loads and validates the versioned cost data files.
 
 Reads ``devices_<COUNTRY>.json``, ``energy_prices_<COUNTRY>.json``, ``co2_price_paths.json``,
-``escalation_defaults_<COUNTRY>.json`` and ``sources.json`` from ``hisim/cost_database/``. Every entry must cite at
-least one source in ``sources.json``. A lookup for year Y returns the entry with the greatest `valid_from_year`
-(devices) or `year` (prices) not exceeding Y, so repricing means adding a row, never editing one. Bad data raises
-`CostDataError`. Tariffs and the subsidy catalog have their own modules.
+``escalation_defaults_<COUNTRY>.json`` and ``sources.json`` from ``hisim/cost_database/``. Every value of a device,
+price or escalation row states its evidence in its own provenance block (`sources.FieldEvidence`), a CO2 path once
+for the path (`sources.RowEvidence`); each cites at least one source in ``sources.json``. A lookup for
+year Y returns the entry with the greatest `valid_from_year` (devices) or `year` (prices) not exceeding Y, so
+repricing means adding a row, never editing one. Bad data raises `CostDataError`. Tariffs and the subsidy catalog
+have their own modules.
 """
 
 from __future__ import annotations
@@ -13,12 +15,13 @@ import copy
 import json
 import os
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import (
     Co2PricePath,
+    Co2PriceSegment,
     CostDataError,
     DeviceEntry,
     EnergyContent,
@@ -27,11 +30,11 @@ from hisim.economics.catalog_entries import (
     FeedInKind,
     ResolvedDeviceEntry,
     ResolvedPriceEntry,
-    _band,
-    _require_sources,
+    _uncertainty_band,
 )
+from hisim.economics.evidence_vocabulary import PriceScope
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.sources import SourceEntry, SourceRegistry
+from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
 
@@ -177,6 +180,11 @@ class CostDatabase:
     sweeps.
     """
 
+    #: Stem of the CO2 price path file, also the first element of a CO2 point's record.
+    CO2_FILE_STEM = "co2_price_paths"
+    #: Key of the EU-wide segments in the CO2 price path file.
+    CO2_SHARED_KEY = "eu_shared"
+
     #: Default on-disk location of the shipped cost database.
     DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database")
 
@@ -221,7 +229,7 @@ class CostDatabase:
             elif file_name.startswith("energy_prices_"):
                 country = file_name[len("energy_prices_"):-len(".json")]
                 self.energy_prices[country] = self._load_energy_prices(path, file_name)
-            elif file_name == "co2_price_paths.json":
+            elif file_name == f"{CostDatabase.CO2_FILE_STEM}.json":
                 self._load_co2_price_paths(path)
             elif file_name.startswith("escalation_defaults_"):
                 country = file_name[len("escalation_defaults_"):-len(".json")]
@@ -230,10 +238,13 @@ class CostDatabase:
     def _load_devices(self, path: str, file_name: str) -> List[DeviceEntry]:
         """Parse one ``devices_<COUNTRY>.json`` into validated `DeviceEntry` rows.
 
-        Each row must cite resolvable sources. Monetary fields may be a bare number (an exact band) or a band
-        (minimum, best estimate, maximum). Four constraints are enforced: service life must be positive, `per_unit`
-        must be a known unit, `energy_related_cost_share` must lie in [0, 1], and `maintenance_rate_per_year` must lie
-        in [0, 1]. Optional fields default to zero cost, share 1.0 and no override.
+        Each row must state a provenance block with resolvable sources for every field `DeviceEntry.provenance_keys`
+        names (`_read_field_evidence`) and its `price_scope`. Monetary
+        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Six constraints are
+        enforced: service life must be positive, `per_unit` must be a known unit, a stated `embodied_co2.per_unit` must
+        equal it, `energy_related_cost_share` must lie in [0, 1], `maintenance_rate_per_year` must lie in [0, 1], and
+        the price has to follow the size as `DeviceEntry.check_size_law` says.
+        Optional fields default to zero cost, share 1.0 and no override.
 
         Args:
             path: Absolute path of the file.
@@ -244,8 +255,9 @@ class CostDatabase:
                 `valid_from_year`.
 
         Raises:
-            CostDataError: On an unknown component type, a missing or unresolvable source, a malformed band, or a
-                violated constraint, including a maintenance rate above one.
+            CostDataError: On an unknown component type, a missing or unresolvable source, a missing or invalid
+                evidence statement or price scope, a malformed band, or a violated constraint, including a maintenance
+                rate above one.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -253,13 +265,9 @@ class CostDatabase:
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('component_type')}@{item.get('valid_from_year')}"
             component_type = _component_type_from_name(item["component_type"], context)
-            source_ids = _require_sources(item, context)
-            self.sources.resolve(source_ids, context)
-            field_sources = {
-                key: tuple(value) for key, value in (item.get("field_sources") or {}).items()
-            }
-            for ids in field_sources.values():
-                self.sources.resolve(ids, context)
+            evidence = self._read_field_evidence(item, DeviceEntry.provenance_keys(), context)
+            # Checked for every row; no calculation reads the scope, the ledger records it beside the price.
+            price_scope = PriceScope.from_field(item, "price_scope", context)
             specific_investment_raw = item["specific_investment"]
             entry = DeviceEntry(
                 component_type=component_type,
@@ -269,30 +277,31 @@ class CostDatabase:
                 ),
                 per_unit=specific_investment_raw.get("per_unit"),
                 scaling_exponent=item.get("scaling_exponent"),
-                fixed_installation_cost_in_euro=_band(item, "fixed_installation_cost_in_euro", context, default=0.0),
-                planning_cost_in_euro=_band(item, "planning_cost_in_euro", context, default=0.0),
-                removal_cost_in_euro=_band(item, "removal_cost_in_euro", context, default=0.0),
-                maintenance_rate_per_year=_band(item, "maintenance_rate_per_year", context, default=0.0),
-                fixed_operation_cost_in_euro_per_year=_band(
+                fixed_installation_cost_in_euro=_uncertainty_band(item, "fixed_installation_cost_in_euro", context, default=0.0),
+                planning_cost_in_euro=_uncertainty_band(item, "planning_cost_in_euro", context, default=0.0),
+                removal_cost_in_euro=_uncertainty_band(item, "removal_cost_in_euro", context, default=0.0),
+                maintenance_rate_per_year=_uncertainty_band(item, "maintenance_rate_per_year", context, default=0.0),
+                fixed_operation_cost_in_euro_per_year=_uncertainty_band(
                     item, "fixed_operation_cost_in_euro_per_year", context, default=0.0
                 ),
                 service_life_in_years=float(item["service_life_in_years"]),
                 embodied_co2_value=float((item.get("embodied_co2") or {}).get("value", 0.0)),
                 embodied_co2_per_unit=(item.get("embodied_co2") or {}).get("per_unit"),
                 vat_rate=float(item.get("vat_rate", 0.0)),
-                source_ids=source_ids,
-                field_sources=field_sources,
-                energy_related_cost_share=_band(item, "energy_related_cost_share", context, default=1.0),
+                provenance=evidence.fields,
+                energy_related_cost_share=_uncertainty_band(item, "energy_related_cost_share", context, default=1.0),
                 anyway_threshold_years_override=(
                     float(item["anyway_threshold_years_override"])
                     if item.get("anyway_threshold_years_override") is not None
                     else None
                 ),
-                legacy_flat_subsidy_share=float(item.get("legacy_flat_subsidy_share", 0.0)),
                 price_basis=item.get("price_basis", "NET"),
                 notes=item.get("notes"),
                 data_file=file_name,
+                price_scope=price_scope,
+                reference_size=DeviceEntry.reference_size_from(specific_investment_raw, context),
             )
+            entry.check_size_law(context)
             if entry.service_life_in_years <= 0:
                 raise CostDataError(f"{context}: service_life_in_years must be > 0.")
             DeviceEntry.check_maintenance_rate_per_year(
@@ -300,6 +309,8 @@ class CostDatabase:
             )
             if entry.per_unit not in DeviceEntry.PER_UNIT_TO_SIZE_UNIT:
                 raise CostDataError(f"{context}: unknown per_unit {entry.per_unit!r}.")
+            if "embodied_co2" in item:
+                DeviceEntry.check_embodied_co2_per_unit(entry.per_unit, entry.embodied_co2_per_unit, context)
             DeviceEntry.check_energy_related_cost_share(entry.energy_related_cost_share, context)
             entries.append(entry)
         return entries
@@ -320,33 +331,28 @@ class CostDatabase:
             The entries in file order; the `(carrier, year)` lookup selects between them.
 
         Raises:
-            CostDataError: On an unknown carrier, a missing or unresolvable source, a malformed band, or a
-                `feed_in_kind` a row cannot state.
+            CostDataError: On an unknown carrier, a missing or unresolvable source, a missing, unknown or invalid
+                provenance block, a malformed band, or a `feed_in_kind` a row cannot state.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         entries = []
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('carrier')}@{item.get('year')}"
-            source_ids = _require_sources(item, context)
-            self.sources.resolve(source_ids, context)
-            field_sources = {key: tuple(value) for key, value in (item.get("field_sources") or {}).items()}
-            for ids in field_sources.values():
-                self.sources.resolve(ids, context)
             carrier = _energy_carrier_from_name(item.get("carrier"), context)
+            evidence = self._read_field_evidence(item, EnergyPriceEntry.provenance_keys_for(carrier), context)
             entries.append(
                 EnergyPriceEntry(
                     carrier=carrier,
                     year=int(item["year"]),
-                    working_price_in_euro_per_kwh=_band(item, "working_price_in_euro_per_kwh", context),
-                    standing_charge_in_euro_per_year=_band(item, "standing_charge_in_euro_per_year", context, 0.0),
-                    grid_exit_fee_in_euro=_band(item, "grid_exit_fee_in_euro", context, 0.0),
+                    working_price_in_euro_per_kwh=_uncertainty_band(item, "working_price_in_euro_per_kwh", context),
+                    standing_charge_in_euro_per_year=_uncertainty_band(item, "standing_charge_in_euro_per_year", context, 0.0),
+                    grid_exit_fee_in_euro=_uncertainty_band(item, "grid_exit_fee_in_euro", context, 0.0),
                     emission_factor_in_kg_per_kwh=float(item.get("emission_factor_in_kg_per_kwh", 0.0)),
                     co2_price_exposure=float(item.get("co2_price_exposure", 0.0)),
                     tax_and_levy_share=float(item.get("tax_and_levy_share", 0.0)),
                     quantity_unit=item.get("quantity_unit", "kWh"),
-                    source_ids=source_ids,
-                    field_sources=field_sources,
+                    provenance=evidence.fields,
                     notes=item.get("notes"),
                     data_file=file_name,
                     feed_in_kind=_feed_in_kind_of_row(item, carrier, context),
@@ -360,39 +366,81 @@ class CostDatabase:
 
         A path is a list of (year, EUR/t) points per country and scenario name (`low`, `central`, `high`); downstream,
         the last point at or before a year applies. Segments shared by all EU states live once under `eu_shared` and
-        are pulled in by `include_eu_shared`. Points are sorted after merging.
+        are pulled in by `include_eu_shared`; each segment states its own sources and evidence, so a point keeps the
+        statement of the segment it comes from (`Co2PricePath.segment_by_year`). Points are sorted after merging.
 
         Raises:
-            CostDataError: On a missing or unresolvable source, or an `include_eu_shared` reference to an unknown
-                segment.
+            CostDataError: On a missing or unresolvable source, a missing or invalid evidence statement of a path or a
+                segment, an `include_eu_shared` reference to an unknown segment, or a year defined twice in one path.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
-        shared: Dict[str, List[Tuple[int, float]]] = {}
-        for name, segment_points in (raw.get("eu_shared") or {}).items():
-            shared[name] = sorted((int(year), float(price)) for year, price in segment_points.items())
+        shared: Dict[str, Tuple[List[Tuple[int, float]], Co2PriceSegment]] = {}
+        for name, segment_definition in (raw.get("eu_shared") or {}).items():
+            location = f"{self.CO2_SHARED_KEY}/{name}"
+            shared[name] = (self._co2_points(segment_definition), self._co2_segment(segment_definition, location))
         for country, paths in (raw.get("countries") or {}).items():
             for name, definition in paths.items():
-                context = f"co2_price_paths.json:{country}/{name}"
-                source_ids = _require_sources(definition, context)
-                self.sources.resolve(source_ids, context)
-                points: List[Tuple[int, float]] = []
-                for year, price in (definition.get("points") or {}).items():
-                    points.append((int(year), float(price)))
+                own = self._co2_segment(definition, f"{country}/{name}")
+                points = self._co2_points(definition)
+                segment_by_year = {year: own for year, _ in points}
                 for include in definition.get("include_eu_shared", []):
                     if include not in shared:
-                        raise CostDataError(f"{context}: unknown eu_shared segment {include!r}.")
-                    points.extend(shared[include])
+                        raise CostDataError(f"co2_price_paths.json:{own.location}: unknown eu_shared segment {include!r}.")
+                    shared_points, segment = shared[include]
+                    overlap = sorted(set(segment_by_year) & {year for year, _ in shared_points})
+                    if overlap:
+                        raise CostDataError(
+                            f"co2_price_paths.json:{own.location}: the years {overlap} are defined both by the path and by "
+                            f"eu_shared segment {include!r}; each year needs one point."
+                        )
+                    points.extend(shared_points)
+                    segment_by_year.update({year: segment for year, _ in shared_points})
                 self.co2_price_paths[(country, name)] = Co2PricePath(
-                    country=country, name=name, points=sorted(points), source_ids=source_ids
+                    country=country, name=name, points=sorted(points), source_ids=own.statement.source_ids, segment_by_year=segment_by_year
                 )
 
+    @staticmethod
+    def _co2_points(definition: Dict[str, Any]) -> List[Tuple[int, float]]:
+        """Return the points of a CO2 path or segment as sorted ``(year, EUR/t)`` pairs, e.g. ``[(2027, 85.0)]``."""
+        return sorted((int(year), float(price)) for year, price in (definition.get("points") or {}).items())
+
+    def _co2_segment(self, definition: Dict[str, Any], location: str) -> Co2PriceSegment:
+        """Read the evidence statement of a CO2 path or an `eu_shared` segment and resolve its sources.
+
+        Raises:
+            CostDataError: If the statement is missing or invalid or cites an unknown source.
+        """
+        context = f"co2_price_paths.json:{location}"
+        evidence = RowEvidence.from_row(definition, context)
+        self.sources.resolve_evidence(evidence, context)
+        return Co2PriceSegment(location=location, statement=evidence.statement)
+
+    def _read_field_evidence(self, item: Dict[str, Any], field_names: Sequence[str], context: str) -> FieldEvidence:
+        """Read a row's provenance blocks and resolve their sources against the registry.
+
+        Every device, price and escalation row goes through here, so a row without a block for one of `field_names`,
+        a block without `source_ids`, `evidence_class` or `author`, or a band without `band_basis` fails the load.
+
+        Raises:
+            CostDataError: If a block is missing, unknown or invalid, or cites an unknown source or one that cannot
+                back its class.
+        """
+        evidence = FieldEvidence.from_row(item, field_names, context)
+        self.sources.resolve_evidence(evidence, context)
+        return evidence
+
     def _load_escalation_defaults(self, path: str, country: str) -> EscalationDefaults:
+        """Parse one ``escalation_defaults_<COUNTRY>.json``: the carrier and asset-class rates and their two blocks.
+
+        Raises:
+            CostDataError: On a missing, unknown or invalid provenance block, an unresolvable source or an unknown
+                asset class.
+        """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         context = f"escalation_defaults_{country}.json"
-        source_ids = _require_sources(raw, context)
-        self.sources.resolve(source_ids, context)
+        evidence = self._read_field_evidence(raw, EscalationDefaults.provenance_keys(), context)
         carrier_rates = {
             EnergyCarrier(carrier): float(rate) for carrier, rate in (raw.get("carriers") or {}).items()
         }
@@ -404,7 +452,7 @@ class CostDatabase:
             country=country,
             carrier_rates=carrier_rates,
             asset_class_rates=asset_class_rates,
-            source_ids=source_ids,
+            provenance=evidence.fields,
         )
 
     # ------------------------------------------------------------------ lookups
@@ -466,6 +514,8 @@ class CostDatabase:
         {
             EnergyCarrier.NATURAL_GAS: LoadTypes.GAS,
             EnergyCarrier.HYDROGEN: LoadTypes.GREEN_HYDROGEN,
+            # LPG is burned by the simulated gas boiler and its row quotes kWh, on the gross calorific value as natural gas.
+            EnergyCarrier.LPG: LoadTypes.GAS,
             EnergyCarrier.HEATING_OIL: LoadTypes.OIL,
             EnergyCarrier.PELLETS: LoadTypes.PELLETS,
             EnergyCarrier.WOOD_CHIPS: LoadTypes.WOOD_CHIPS,
@@ -662,24 +712,56 @@ class CostDatabase:
     def provenance_for_device(self, entry: DeviceEntry, ledger: ProvenanceLedger, parameter_field: str) -> int:
         """Add a DATABASE_ENTRY provenance record for one field of a device entry and return its id.
 
-        Sourcing is per field: `field_sources` overrides the entry's `source_ids` for individual fields. Values that
-        are not a band, float or string are stringified so the ledger can be serialized.
+        The record carries the field's provenance block and unit (`database_record`). Values that are not a band,
+        float or string are stringified so the ledger can be serialized.
 
         Returns:
             The interned ledger id, stored on the cash-flow entries the field contributed to.
         """
-        source_ids = entry.field_sources.get(parameter_field, entry.source_ids)
         value: Any = getattr(entry, parameter_field, None)
         if not isinstance(value, (UncertainValue, float, str)):
             value = str(value)
-        return ledger.record(
-            ParameterProvenance(
-                parameter=f"{entry.entry_key}.{parameter_field}",
-                value=value,
-                origin=ParameterOrigin.DATABASE_ENTRY,
-                data_file=f"{entry.data_file}#{entry.entry_key}",
-                source_ids=source_ids,
-            )
+        return ledger.record(self.database_record(entry, parameter_field, value, entry.size_law_detail(parameter_field)))
+
+    @staticmethod
+    def database_record(
+        entry: Union[DeviceEntry, EnergyPriceEntry], parameter_field: str, value: Union[UncertainValue, float, str], detail: Optional[str]
+    ) -> ParameterProvenance:
+        """Return the DATABASE_ENTRY record of one field of a device or price entry, with its provenance block.
+
+        Example: the specific investment of `devices_DE.HEAT_PUMP@2024` becomes the record
+        ``devices_DE.HEAT_PUMP@2024.specific_investment`` = 1600 EUR/kW, citing that block's sources, class and author,
+        and the row's `price_scope`, which only a device's specific investment carries. A field the file stores under
+        another key is named by that key: `embodied_co2_value` is recorded as ``devices_DE.HEAT_PUMP@2024.embodied_co2``
+        in kg/kW, as the row names it.
+
+        Args:
+            entry: The entry the value was read from.
+            parameter_field: The dataclass field read, e.g. "service_life_in_years".
+            value: The value as the ledger stores it.
+            detail: The record's explanation, e.g. a unit conversion; None if there is none.
+
+        Returns:
+            The record, not yet interned.
+
+        Raises:
+            CostDataError: If the entry has no provenance block or no unit for the field.
+        """
+        statement: EvidenceStatement = entry.statement_for(parameter_field)
+        return ParameterProvenance(
+            parameter=f"{entry.entry_key}.{entry.FILE_KEY_OF_FIELD.get(parameter_field, parameter_field)}",
+            value=value,
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"{entry.data_file}#{entry.entry_key}",
+            source_ids=statement.source_ids,
+            detail=detail,
+            unit=entry.unit_of(parameter_field),
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            checked=statement.authorship.checked,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
+            price_scope=entry.price_scope if isinstance(entry, DeviceEntry) and parameter_field == "specific_investment" else None,
         )
 
     def conversion_detail(self, entry: EnergyPriceEntry, parameter_field: str) -> Optional[str]:
@@ -709,29 +791,62 @@ class CostDatabase:
             f"{converted_value:.6g} {numerator_unit}/kWh (LHV: {content.source_label})"
         )
 
+    @staticmethod
+    def co2_price_record(path: Co2PricePath, year: int) -> ParameterProvenance:
+        """Return the DATABASE_ENTRY record of the CO2 path point that prices a calendar year.
+
+        The point is the path's last point at or before the year (`Co2PricePath.point_at`); the record carries the
+        statement of the segment the point comes from. Example: the German central path prices 2030 at the 2030
+        point of the shared EU segment, recorded as ``co2_price_paths.eu_shared.ets2_central@2030`` = 120 EUR/t with
+        that segment's sources.
+
+        Args:
+            path: The CO2 price path the evaluation prices carbon with.
+            year: The calendar year of the emission.
+
+        Returns:
+            The record, not yet interned.
+
+        Raises:
+            CostDataError: If the year lies before the path's first point (its price of 0 rests on no point), or the
+                path does not say which segment the point comes from.
+        """
+        point = path.point_at(year)
+        if point is None or point[0] not in path.segment_by_year:
+            raise CostDataError(f"CO2 price path {path.country}/{path.name} has no recorded point at or before {year}.")
+        segment = path.segment_by_year[point[0]]
+        statement = segment.statement
+        return ParameterProvenance(
+            parameter=f"{CostDatabase.CO2_FILE_STEM}.{segment.location.replace('/', '.')}@{point[0]}",
+            value=point[1],
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"{CostDatabase.CO2_FILE_STEM}.json#{segment.location}",
+            source_ids=statement.source_ids,
+            unit=Co2PricePath.UNIT,
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            checked=statement.authorship.checked,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
+        )
+
+    def provenance_for_co2_price(self, path: Co2PricePath, year: int, ledger: ProvenanceLedger) -> int:
+        """Record the CO2 path point that prices a calendar year (`co2_price_record`) and return its ledger id."""
+        return ledger.record(self.co2_price_record(path, year))
+
     def provenance_for_price(self, entry: EnergyPriceEntry, ledger: ProvenanceLedger, parameter_field: str) -> int:
         """Add a DATABASE_ENTRY provenance record for one field of an energy price entry and return its id.
 
-        Same `field_sources` rule and return value as :meth:`provenance_for_device`. The record's `detail` describes
-        the unit conversion of a row quoted per ton or per liter (:meth:`conversion_detail`). The feed-in kind is
-        recorded as its plain string, e.g. "MARKET_LINKED".
+        Same provenance block, unit and return value as :meth:`provenance_for_device`. The record's `detail`
+        describes the unit conversion of a row quoted per ton or per liter (:meth:`conversion_detail`). The feed-in
+        kind is recorded as its plain string, e.g. "MARKET_LINKED".
         """
-        source_ids = entry.field_sources.get(parameter_field, entry.source_ids)
         value: Any = getattr(entry, parameter_field, None)
         if isinstance(value, FeedInKind):
             value = value.value
         if not isinstance(value, (UncertainValue, float, str)):
             value = str(value)
-        return ledger.record(
-            ParameterProvenance(
-                parameter=f"{entry.entry_key}.{parameter_field}",
-                value=value,
-                origin=ParameterOrigin.DATABASE_ENTRY,
-                data_file=f"{entry.data_file}#{entry.entry_key}",
-                source_ids=source_ids,
-                detail=self.conversion_detail(entry, parameter_field),
-            )
-        )
+        return ledger.record(self.database_record(entry, parameter_field, value, self.conversion_detail(entry, parameter_field)))
 
     # ------------------------------------------------------------------ scenario overlays (§4.6)
 
@@ -882,7 +997,8 @@ class CostDatabase:
                 if not isinstance(value, str)
                 else value,
                 origin=ParameterOrigin.SCENARIO_OVERLAY,
-                source_ids=(f"inline:scenario overlay {scenario_id}",),
                 detail=scenario_id,
+                unit=entries[0].unit_of(field_name) if not isinstance(value, str) else None,
+                source_text=f"scenario overlay {scenario_id}",
             )
         )

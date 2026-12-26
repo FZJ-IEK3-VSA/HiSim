@@ -29,9 +29,12 @@ placeholder, so an absent field is absent and says why.
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Mapping, Optional, Union
+from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from hisim.renovisor.vocabulary import Provenance
+from hisim.economics.estimate_rulings import OwnerDecision
+from hisim.economics.evidence_vocabulary import EvidenceAuthor
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.renovisor.vocabulary import PartialReason, Provenance
 
 
 @dataclass(frozen=True)
@@ -90,8 +93,9 @@ class Period:
     def is_full_year(self, tolerance: float = 0.01) -> bool:
         """Return whether the period covers a year, within *tolerance*.
 
-        A value measured over a full year needs no extrapolation and is therefore ``SIMULATED``
-        rather than ``PARTIAL``; a shorter one is scaled and says so.
+        A value measured over a full year needs no extrapolation. One from a shorter period is
+        scaled to a year and is ``PARTIAL`` for ``short_run``. A full-year value can still be
+        ``PARTIAL`` for another reason of :class:`~hisim.renovisor.vocabulary.PartialReason`.
 
         Args:
             tolerance: How far from 1.0 the fraction may be and still count as a year. The
@@ -156,8 +160,8 @@ class Range:
         """Return the range spanning *low* to *high* with the midpoint as the best estimate.
 
         The material database gives a minimum and a maximum price per cubic metre and no third
-        number, so the midpoint is the only best estimate available; decision Q8/Q9 leaves the
-        real figure to the materials team's total-cost column.
+        number, so the midpoint is the only best estimate available until the
+        materials team states one.
 
         Args:
             low: The lower bound.
@@ -254,12 +258,74 @@ class ProvenancedValue:
         period: The simulated period behind the value, for figures that are period-bound; ``None``
             for a rate, a constant or an investment, none of which a period would say anything
             about.
+        partial_reasons: Why the value is ``PARTIAL``, in the order of :class:`PartialReason`; empty exactly when it
+            is not.
     """
 
     value: Union[float, int, str, None, Range, Dict[str, Any]]
     provenance: Provenance
     source: str
     period: Optional[Period] = None
+    partial_reasons: Tuple[PartialReason, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse reasons beside another provenance, a ``PARTIAL`` value without one, and reasons out of order.
+
+        Raises:
+            ValueError: If the reasons and the provenance disagree, or the reasons repeat or are out of order.
+        """
+        if (self.provenance is Provenance.PARTIAL) != bool(self.partial_reasons):
+            raise ValueError(f"A {self.provenance.value} value states the partial reasons {list(self.partial_reasons)}; exactly a PARTIAL one states any.")
+        if list(self.partial_reasons) != [reason for reason in PartialReason if reason in self.partial_reasons]:
+            raise ValueError(f"The partial reasons {list(self.partial_reasons)} repeat or are not in the order of PartialReason.")
+
+    @classmethod
+    def computed(
+        cls,
+        value: Any,
+        source: str,
+        period: Optional[Period] = None,
+        short_run: bool = False,
+        inputs: Sequence[ParameterProvenance] = (),
+        energy_effect_not_simulated: bool = False,
+    ) -> "ProvenancedValue":
+        """Return a value HiSim computed: ``SIMULATED``, or ``PARTIAL`` with its reasons.
+
+        Example: an annual figure of a one-day run is ``PARTIAL`` for ``short_run``; the operational CO2 of a full year
+        whose emission factor is an AI estimate is ``PARTIAL`` for ``unreviewed_input``; the energy demand of a package
+        with hydraulic balancing, which HiSim does not simulate, is ``PARTIAL`` for ``energy_effect_not_simulated``.
+
+        Args:
+            value: The figure.
+            source: Where it came from.
+            period: The simulated period behind it, or ``None``.
+            short_run: Whether the figure was extrapolated from a period shorter than a year.
+            inputs: The records of the figure's inputs, for the unreviewed-input rule (:meth:`is_unreviewed`).
+            energy_effect_not_simulated: Whether a measure the package carries out would change the figure and HiSim does
+                not simulate its effect on energy use.
+
+        Returns:
+            The value with its provenance and reasons.
+        """
+        applies = {
+            PartialReason.SHORT_RUN: short_run,
+            PartialReason.UNREVIEWED_INPUT: any(cls.is_unreviewed(record) for record in inputs),
+            PartialReason.ENERGY_EFFECT_NOT_SIMULATED: energy_effect_not_simulated,
+        }
+        reasons = tuple(reason for reason in PartialReason if applies[reason])
+        return cls(value=value, provenance=Provenance.PARTIAL if reasons else Provenance.SIMULATED, source=source, period=period, partial_reasons=reasons)
+
+    @staticmethod
+    def is_unreviewed(record: ParameterProvenance) -> bool:
+        """Return whether an input is unreviewed: a value of HiSim's cost database nobody checked against its sources.
+
+        That is a value of author ``ai``, and one the project owner chose between two AI estimates: its author is
+        ``human``, but choosing is no check. Any other input of author ``human``, and one of author
+        ``ai_checked_by_human``, counts as reviewed. A value the request, the simulation or the translator states is no
+        cost database value, so it is never unreviewed here.
+        """
+        nobody_checked = record.author is EvidenceAuthor.AI or OwnerDecision.is_cited_by(record.source_ids)
+        return record.origin is ParameterOrigin.DATABASE_ENTRY and nobody_checked
 
     def to_json(self) -> Dict[str, Any]:
         """Return the value as the JSON object ``result.json`` carries.
@@ -269,14 +335,15 @@ class ProvenancedValue:
         three sibling fields.
 
         Returns:
-            ``{"value": …, "provenance": …, "source": …}``, with ``"period"`` added when this
-            value carries one.
+            ``{"value": …, "provenance": …, "source": …, "partial_reasons": [...]}``, with ``"period"`` added when
+            this value carries one.
         """
         value = self.value.to_json() if isinstance(self.value, Range) else self.value
         document: Dict[str, Any] = {
             "value": value,
             "provenance": self.provenance.value,
             "source": self.source,
+            "partial_reasons": [reason.value for reason in self.partial_reasons],
         }
         if self.period is not None:
             document["period"] = self.period.to_json()

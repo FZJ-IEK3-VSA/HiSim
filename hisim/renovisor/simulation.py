@@ -7,22 +7,13 @@ the request.
 
 Two of the choices are worth their own sentence.
 
-**The year is 2019**, because the NSRDB 15-minute weather files HiSim ships for Dublin, Malaga
-and Amsterdam are 2019 files. Simulating a 2021 house against 2019 weather would be a silent
+**The year is 2019**, because the weather files HiSim ships for Dublin and Amsterdam are 2019
+files (Open-Meteo). Simulating a 2021 house against 2019 weather would be a silent
 mismatch between the period a result names and the weather it was computed with.
 
-**``country`` is the dwelling's**, and the legacy tables know it. ``SimulationParameters.country``
-selects the *legacy* fuel prices, emission factors and device costs of
-``hisim/components/configuration.py``, whose reviewed rows are Germany's and Austria's. Ireland
-is registered there as a **placeholder** by ``PlaceholderCountryFactors``: every number is the
-sentinel ``-1e9``, so a run completes and every legacy cost or CO2 KPI of an Irish run reads as
-visible nonsense instead of as a German number nobody noticed. The payload never publishes one
-of those leaves -- the operational CO2 comes from the lifecycle cost engine, which has its own
-Irish data files -- and the mapping report says ``legacy_factors: placeholder`` so that a reader
-of ``all_kpis.json`` knows why the cost and CO2 entries there are ``-1e9``-scaled.
-
-The lifecycle engine is reached separately, by attaching an ``EconomicParameters`` for the same
-country, which is what :class:`EconomicSetup` does.
+**``country`` is the dwelling's**. The lifecycle engine receives an ``EconomicParameters`` for the
+same country, which is what :class:`EconomicSetup` attaches; operational CO2 and all cost figures
+come exclusively from ``hisim.economics``.
 """
 
 import datetime
@@ -67,7 +58,7 @@ class SimulationSetup:
     read from the request but the output directory the caller chose.
     """
 
-    #: The weather year the shipped NSRDB 15-minute files cover.
+    #: The weather year the shipped Open-Meteo files cover.
     YEAR: ClassVar[int] = 2019
 
     #: The resolution every RenoVisor calculation runs at.
@@ -79,9 +70,7 @@ class SimulationSetup:
     #: The post-processing options the result payload cannot be assembled without.
     #: ``COMPUTE_KPIS`` produces the KPI collection, ``WRITE_KPIS_TO_JSON`` writes it as
     #: ``all_kpis.json``, and ``COMPUTE_LIFECYCLE_COSTS`` produces the cost engine's exports
-    #: (decision D-F). The legacy ``COMPUTE_OPEX``/``COMPUTE_CAPEX`` pair is deliberately not
-    #: here: it is the old cost stack, and the figures the payload publishes come from the
-    #: lifecycle engine.
+    #: (decision D-F).
     POST_PROCESSING: ClassVar[Tuple[PostProcessingOptions, ...]] = (
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
@@ -112,9 +101,7 @@ class SimulationSetup:
                 ``SimulationParameters.cache_locations()`` reads the variable as for every run, which a
                 container sets to its ordered directory list (hisim-renovisor-translator-epc.22).
                 Either way every cache directory has to be absolute.
-            country: The dwelling's country, which selects the legacy fuel-price and emission
-                tables. For a country registered as a placeholder the numbers in them are the
-                sentinel; see the module docstring.
+            country: The dwelling's country code.
 
         Returns:
             The parameters, with the result directory created, the post-processing options set
@@ -202,11 +189,7 @@ class EconomicSetup:
     The engine prices a run against ``<country>`` data files -- ``devices_IE.json``,
     ``energy_prices_IE.json``, ``escalation_defaults_IE.json`` -- and picks the country either
     from an ``EconomicParameters`` the setup attached or, failing that, from
-    ``SimulationParameters.country``. Both are set to the same country, and they reach two
-    different stacks: the engine's own Irish data files here, and the legacy per-year tables of
-    ``hisim/components/configuration.py`` there. The second holds sentinel placeholders for
-    Ireland (``PlaceholderCountryFactors``), which is why the payload reads its operational CO2
-    from this engine and never from the legacy KPI.
+    ``SimulationParameters.country``.
     """
 
     @classmethod

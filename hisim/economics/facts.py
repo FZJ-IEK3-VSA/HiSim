@@ -13,10 +13,12 @@ import enum
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
@@ -125,7 +127,10 @@ class ComponentCostFacts:
     `purchase_cost_override_in_euro` prices only the year-0 purchase as a whole (e.g. a reader's quote covering device,
     installation, planning and removal); later purchases are priced from the database. `override_source` is required
     when any override is set (strict mode) and is recorded in the provenance ledger. `technical_attributes` holds
-    values subsidy conditions read, such as an SCOP or a U-value, and must be JSON-serializable.
+    values subsidy conditions read, such as an SCOP or a U-value, and must be JSON-serializable. `stated_provenance`
+    says, per field, where the builder of the facts took a value from (`provenance.StatedProvenance`): the bridge
+    states the size of a simulated component as a simulation output, the RenoVisor translator an area or a price band
+    of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
     `evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
@@ -167,22 +172,43 @@ class ComponentCostFacts:
     # because nobody stated a price (e.g. an envelope measure without a cost block). The engine books it at
     # zero, but a fixed-amount grant capped at the eligible cost cannot be valued against it (`is_unpriced`).
     price_is_unknown: bool = False
+    # True for an old part of the house whose renewal may be priced like the part a plan replaces it with, when nobody
+    # states a price for the renewal: windows, a roof covering. False for the insulation of a facade, a roof or a floor,
+    # since a plan that adds it does not renew an old one. Only the staged evaluation knows both parts (`staged_renewal_prices.RenewalPrices`).
+    renewal_priced_by_successor: bool = False
     # The asset class whose service life this subject is renewed on, when it is part of another subject's
     # system rather than a device with a life of its own: the battery's energy-management controller is renewed
     # with the battery. The engine reads that class's `service_life_in_years`; `lifetime_override_in_years` wins.
     lifetime_of_asset_class: Optional[ComponentType] = None
     # True for a subject matched only against the register entry bound to its own name (`ExistingAsset.subject`)
-    # and bought new when no entry is bound to it, whatever else the register holds of its class. Only the
-    # staged evaluator sets it, for the increment a later stage adds to a kept subject: a same-class lookup would
-    # find the enlarged asset and call the increment kept. Every other subject ignores bound entries.
+    # and bought new when no entry is bound to it, whatever else the register holds of its class. The staged
+    # evaluator sets it for the increment a later stage adds to a kept subject: it is part of the unit it enlarges,
+    # so it neither replaces another part nor takes an inventory entry. The RenoVisor translator sets it for a part
+    # whose class other parts of the house share: a planned energy management system is bought although the battery's
+    # controller has that class. Every other subject without an entry of its own is answered by asset class from the
+    # entries bound to nobody.
     own_register_entry: bool = False
     # The share of the house's sold energy that per-kWh (OPERATIONAL) subsidies of this subject are paid on, in
     # (0, 1]. 1.0 for every subject except the pieces of one a staged plan split: the unit a later stage enlarges
     # and each increment are paid on their size share of the energy the enlarged installation sells, so the same
     # kWh is never paid twice.
     share_of_energy_sold: float = 1.0
+    # The share of its year-0 purchase (device, installation and planning) the subject costs because the rest of the work
+    # is in the price of another subject bought in the same year, in [0, 1]. Example: outer insulation is priced with new
+    # render and the scaffold, so cladding of 150 EUR/m2 beside it costs 40, a share of 0.27. Everything after that
+    # purchase, renewals included, is priced whole. `share_is_beside_subject` names the other subject; a staged plan that
+    # buys the two in different years sets the share back to 1.0 (`StagedEvaluator`). A stated purchase price wins.
+    purchase_share: float = 1.0
+    share_is_beside_subject: Optional[str] = None
+    # True for a purchase made once and never renewed, such as an assessment or the removal of a chimney: the engine
+    # books its year-0 investment and nothing after it, no replacement and no residual value at the horizon, whatever
+    # service life its row states. False for every subject that wears out and is bought again.
+    one_off: bool = False
     # Technical attributes consumed by subsidy eligibility conditions (§5.4).
     technical_attributes: Dict[str, Any] = field(default_factory=dict)
+    # Where the builder of the facts took a value from, by field (`STATABLE_FIELDS`); the statement of `size` covers
+    # `count` too. A field without one is recorded as the setup's statement (CONFIG_OVERRIDE).
+    stated_provenance: Dict[str, StatedProvenance] = field(default_factory=dict)
 
     #: The per-field overrides, in declaration order: the authoritative list `has_overrides` reads.
     OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = (
@@ -194,6 +220,24 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg",
         "purchase_cost_override_in_euro",
     )
+    #: The unit of each override as the subject is priced with it, which its ledger record states.
+    OVERRIDE_UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({
+        "investment_cost_override_in_euro": "EUR",
+        "installation_cost_override_in_euro": "EUR",
+        "lifetime_override_in_years": "a",
+        "maintenance_rate_override": "1/a",
+        "fixed_operation_cost_override_in_euro_per_year": "EUR/a",
+        "embodied_co2_override_in_kg": "kg",
+        "purchase_cost_override_in_euro": "EUR",
+    })
+    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, the
+    #: purchase share, which needs one below 1, and the technical attributes, which subsidy conditions read. One technical
+    #: attribute may also be stated on its own, as `attribute_field` names it.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "purchase_share", "technical_attributes")
+    #: The prefix of the key one technical attribute's statement is stored under, e.g. "technical_attributes.placement".
+    ATTRIBUTE_FIELD_PREFIX: ClassVar[str] = "technical_attributes."
+    #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
+    SIZE_STATED_IN_FACTS: ClassVar[str] = "stated in the subject's cost facts"
 
     def __post_init__(self) -> None:
         """Validate the facts locally and turn plain-number overrides into exact bands.
@@ -206,7 +250,10 @@ class ComponentCostFacts:
             ValueError: If the asset class is not a `ComponentType`, the size is negative or not finite, the size unit
                 is not priceable, `count` is below 1, the maintenance-rate override leaves [0, 1] in any slot, a
                 purchase-cost override is negative in any slot, a lifetime override is not positive, the share of
-                energy sold is outside (0, 1], or the technical attributes are not JSON-serializable.
+                energy sold is outside (0, 1], the purchase share is outside [0, 1] or lies below 1 without its subject
+                and origin, the technical attributes are not JSON-serializable, or
+                `stated_provenance` names a field outside `STATABLE_FIELDS` or holds something else than a
+                `StatedProvenance`.
         """
         self.investment_cost_override_in_euro = _coerce_uncertain(self.investment_cost_override_in_euro)
         self.installation_cost_override_in_euro = _coerce_uncertain(self.installation_cost_override_in_euro)
@@ -241,12 +288,101 @@ class ComponentCostFacts:
             raise ValueError(f"lifetime_of_asset_class must be a ComponentType, got {self.lifetime_of_asset_class!r}.")
         if not 0.0 < self.share_of_energy_sold <= 1.0:
             raise ValueError(f"share_of_energy_sold must lie in (0, 1], got {self.share_of_energy_sold!r}.")
+        if not 0.0 <= self.purchase_share <= 1.0:
+            raise ValueError(f"purchase_share must lie in [0, 1], got {self.purchase_share!r}.")
+        if self.purchase_share < 1.0 and (self.share_is_beside_subject is None or "purchase_share" not in self.stated_provenance):
+            raise ValueError("a purchase_share below 1 needs share_is_beside_subject and a stated origin of the share.")
         if self.lifetime_is_engine_fallback and self.lifetime_override_in_years is None:
             raise ValueError("lifetime_is_engine_fallback needs the fallback in lifetime_override_in_years.")
         try:
             json.dumps(self.technical_attributes)
         except (TypeError, ValueError) as err:
             raise ValueError("technical_attributes must be JSON-serializable.") from err
+        unknown = sorted(
+            name
+            for name in self.stated_provenance
+            if name not in self.STATABLE_FIELDS and not (name.startswith(self.ATTRIBUTE_FIELD_PREFIX) and name != self.ATTRIBUTE_FIELD_PREFIX)
+        )
+        if unknown:
+            raise ValueError(
+                f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)} "
+                f"or one technical attribute as {self.ATTRIBUTE_FIELD_PREFIX}<attribute>."
+            )
+        if not all(isinstance(statement, StatedProvenance) for statement in self.stated_provenance.values()):
+            raise ValueError("stated_provenance must map each field to a StatedProvenance.")
+
+    @classmethod
+    def attribute_field(cls, attribute: str) -> str:
+        """Return the `stated_provenance` key of one technical attribute, e.g. "technical_attributes.placement" for "placement".
+
+        A statement under this key covers that attribute alone and wins over the one under "technical_attributes",
+        which covers them all (`SubsidyInputRecords.fact_record`).
+        """
+        return f"{cls.ATTRIBUTE_FIELD_PREFIX}{attribute}"
+
+    def override_record(self, subject: str, field_name: str, value: Union[UncertainValue, float]) -> ParameterProvenance:
+        """Return the record of one override as the subject is priced with it, with the origin its builder states.
+
+        Example: an envelope measure whose facts state ``stated_provenance={"investment_cost_override_in_euro":
+        StatedProvenance(ParameterOrigin.REQUEST, source_text="materials team, IE 2025")}`` records its investment as a
+        REQUEST with that source text and its `override_source` as detail; without a statement the record is the
+        setup's CONFIG_OVERRIDE with `override_source` as its source text (`ParameterProvenance.of_override`).
+
+        Args:
+            subject: The cost subject the facts belong to.
+            field_name: One of `OVERRIDE_FIELDS`.
+            value: The value as the subject is priced with it.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance.of_override(
+            subject, field_name, value, self.override_source, self.OVERRIDE_UNITS[field_name], self.stated_provenance.get(field_name)
+        )
+
+    def purchase_share_record(self, subject: str) -> Optional[ParameterProvenance]:
+        """Return the record of `purchase_share`, with the origin its builder states, or None when the whole price is paid.
+
+        Example: cladding beside outer insulation is ``facade_surface.purchase_share`` = 0.27, with the comparison of the
+        two prices as its source text.
+        """
+        if self.purchase_share == 1.0:
+            return None
+        return self.stated_provenance["purchase_share"].record(f"{subject}.purchase_share", self.purchase_share, "1")
+
+    def count_says_something(self) -> bool:
+        """Return whether the number of units tells a reader more than the size does.
+
+        Example: 140 m2 of facade insulation priced per m2 are the whole purchase, and "1 unit" of it says nothing; three
+        balconies of 5 m2 each, two heat pumps of 9 kW each, or a thing priced per piece (`Units.ANY`), are not described
+        without their number.
+
+        Returns:
+            False for a single unit measured in another unit than pieces, such as m2, kW, kWh or litres.
+        """
+        return self.count != 1 or self.size_unit is Units.ANY
+
+    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ...]:
+        """Return the records of the subject's size and count, with the origin the builder of the facts states for the size.
+
+        Example: two heat pumps the bridge extracted at 9 kW are ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 2, both
+        SIMULATION_OUTPUT with the bridge's detail; a single one is its size alone (`count_says_something`). Facts a setup
+        writes with no statement are recorded as CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
+        states how large a subject is states how many there are, but not its request pointer, which names the field of
+        the size (`StatedProvenance.for_another_value`).
+
+        Args:
+            subject: The cost subject the facts belong to.
+
+        Returns:
+            The size record (unit: the size unit's value) and, where the count says something, the count record (unit
+                "1"), not yet interned.
+        """
+        statement = self.stated_provenance.get("size") or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=self.SIZE_STATED_IN_FACTS)
+        size = statement.record(f"{subject}.size", float(self.size), self.size_unit.value)
+        if not self.count_says_something():
+            return (size,)
+        return (size, statement.for_another_value().record(f"{subject}.count", float(self.count), "1"))
 
     def is_not_installed(self) -> bool:
         """Return True when the component is configured at zero size, i.e. declared but not built.
@@ -408,6 +544,10 @@ class ExistingAsset:
     `service_life - age`; a replaced one adds its removal cost, reports its written-off book value as sunk cost
     (decision-neutral), and may earn the anyway credit (the avoided cost of a replacement that was due anyway).
 
+    `replacement_cost_override_in_euro` and `removal_cost_in_euro` state the asset's like-for-like price and its
+    removal cost where the cost database has no row for its class (or where the register knows better); each wins
+    over the row and is recorded as the register's statement.
+
     `is_functional` and `energy_carrier` feed subsidy conditions such as BEG's bonus for replacing a working fossil
     heating system. `replaced_by_asset_classes` declares which measure replaces the asset; without it a same-class
     entry means "kept". `anyway_share` says how much of the new measure the counterfactual would really have bought.
@@ -418,6 +558,10 @@ class ExistingAsset:
     size_unit: Units
     installation_year: int  # -> age, remaining life, replacement schedule
     replacement_cost_override_in_euro: Optional[UncertainValue] = None  # scalar accepted = exact
+    #: What removing this asset costs when a measure replaces it, in euro, as the register states it; None reads
+    #: `removal_cost_in_euro` of the class's device row. A replaced asset whose class has no row must state it
+    #: (a stated 0 is a value), else the evaluation fails rather than book an invented 0.
+    removal_cost_in_euro: Optional[UncertainValue] = None  # scalar accepted = exact
     is_functional: bool = True  # feeds subsidy conditions (e.g. "functioning oil boiler")
     # Carrier the asset burns, for subsidy speed-bonus conditions ("existing fossil heating"):
     energy_carrier: Optional[EnergyCarrier] = None
@@ -434,27 +578,44 @@ class ExistingAsset:
     #: Where `installation_year` came from; published beside the year in the result document, never read by
     #: the arithmetic. None when the register's author did not say.
     installation_year_origin: Optional[InstallationYearOrigin] = None
+    #: The JSON Pointer of the calculation-request field `installation_year` was read from, e.g.
+    #: ``/home_inventory/already_performed_measures/heating_system/installation_year``; only beside the origin
+    #: REQUEST, and None for a register that does not come from a calculation request. The ledger records the year
+    #: with it (`ParameterProvenance.request_pointer`).
+    installation_year_request_pointer: Optional[str] = None
     #: The age the engine uses for this asset instead of measuring `installation_year` against year 0 of the
     #: timeline (`age_in_years`); not floored. None for every register of a house. Only the staged evaluator
     #: sets it, for a subject an earlier stage bought: if kept, its age at plan year 0 (negative for a stage
     #: starting later, so its first replacement falls one service life after purchase); if replaced, its age in
     #: the year the replacing stage starts, when it is written off and the anyway-cost test is taken.
     stated_age_in_years: Optional[int] = None
-    #: The cost subject this entry is bound to, or None for an entry any subject of its class matches (every
-    #: register of a house). Only the staged evaluator binds one: the increment a later stage bought for a kept
-    #: subject, matched by that increment's subject alone (`ComponentCostFacts.own_register_entry`), so it ages
-    #: beside the unit it enlarges.
+    #: The cost subject this entry is bound to, or None for an entry any subject of its class matches. The register of
+    #: a house binds an entry where several parts share one class: the old foundation insulation to the measure that
+    #: replaces it, so the basement's external insulation does not replace it too. The staged evaluator binds every entry
+    #: of a later stage (`staged_register.StagedRegister`) to the part that is this asset or replaces it, so a second
+    #: part of the class is bought.
     subject: Optional[str] = None
+    #: How many units of `size` the entry stands for, e.g. 2 for two home chargers of 11 kW; its like-for-like price from
+    #: the device row is that of one unit times this. 1 for every register of a house. Only the staged evaluator sets
+    #: it, to the count of the part an earlier stage bought.
+    count: int = 1
 
     def __post_init__(self) -> None:
-        """Normalize the replacement-cost override and reject impossible inputs.
+        """Normalize the stated replacement and removal costs to bands and reject impossible inputs.
 
         Raises:
             ValueError: If the size is not finite and positive, `anyway_share` is outside (0, 1] (a share of zero means
-                not declaring the asset as replaced), or `installation_year_origin` is neither None nor an
-                `InstallationYearOrigin`.
+                not declaring the asset as replaced), `installation_year_origin` is neither None nor an
+                `InstallationYearOrigin`, or `installation_year_request_pointer` is no JSON Pointer or stands beside
+                another origin than REQUEST.
         """
         self.replacement_cost_override_in_euro = _coerce_uncertain(self.replacement_cost_override_in_euro)
+        self.removal_cost_in_euro = _coerce_uncertain(self.removal_cost_in_euro)
+        if self.removal_cost_in_euro is not None and self.removal_cost_in_euro.minimum < 0:
+            raise ValueError(
+                f"ExistingAsset.removal_cost_in_euro must be >= 0, got {self.removal_cost_in_euro!r} for "
+                f"{self.asset_class.value}."
+            )
         if self.size <= 0 or not math.isfinite(self.size):
             raise ValueError("ExistingAsset.size must be finite and > 0.")
         if not math.isfinite(self.anyway_share) or not 0.0 < self.anyway_share <= 1.0:
@@ -470,6 +631,10 @@ class ExistingAsset:
                 f"ExistingAsset.installation_year_origin must be None or an InstallationYearOrigin, got "
                 f"{self.installation_year_origin!r} for {self.asset_class.value}."
             )
+        pointer_origin = ParameterOrigin.REQUEST if self.installation_year_origin is InstallationYearOrigin.REQUEST else ParameterOrigin.CONFIG_OVERRIDE
+        pointer_problem = ParameterProvenance.request_pointer_problem(self.installation_year_request_pointer, pointer_origin)
+        if pointer_problem is not None:
+            raise ValueError(f"ExistingAsset {self.asset_class.value}, installation year: {pointer_problem}.")
 
     def age_in_years(self, reference_year: int) -> int:
         """Return the age at the reference (simulation) year, floored at 0.

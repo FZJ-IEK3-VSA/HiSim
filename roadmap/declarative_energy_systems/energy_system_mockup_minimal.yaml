@@ -13,7 +13,7 @@
 #   - {input: X, from: source.Output}       = one explicit wire (R2.2)
 #   - {from: source, tags/weight/dispatch}  = a dynamic feed into an aggregator (R2.3)
 # ---------------------------------------------------------------------------
-schema_version: 3
+schema_version: 6
 name: Gas boiler household
 setup_kind: residential
 description: Single-family house with a condensing gas boiler, floor heating and grid electricity.
@@ -25,7 +25,7 @@ components:
     preset: aachen                          # lookup class: one preset (Aachen), else `constructor: {for_location: …}`
 
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work             # CHR01 couple both at work
 
   room_thermostat:

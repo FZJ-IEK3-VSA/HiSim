@@ -2,33 +2,33 @@
 
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
-import os
 import datetime
 import enum
 import math
+import os
+import time
 from dataclasses import dataclass
 from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
-import time
+
 import numpy as np
 import pandas as pd
 
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.component_wrapper import ComponentWrapper
-from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
-from hisim import sim_repository
 import hisim.component as cp
 import hisim.dynamic_component as dcp
-from hisim import log
-from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-from hisim import postprocessingoptions
+from hisim import log, postprocessingoptions, utils
+from hisim.component_wrapper import ComponentWrapper
+from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
-from hisim.result_path_provider import ResultPathProviderSingleton
-from hisim.write_guard import CalculationDirectories
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.store import PreparedSeriesStore
+from hisim.result_path_provider import ResultPathProvider
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
+from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import CalculationDirectories
 
 
 class ProgressEvent(enum.Enum):
@@ -131,9 +131,8 @@ class Simulator:
         module_filename: str,
         my_simulation_parameters: Optional[SimulationParameters],
         setup_function: str = "setup_function",
-        my_module_config: Optional[str] = None,
         force_log_connections: bool = False,
-        simulation_repository: Optional[sim_repository.SimRepository] = None,
+        prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -143,12 +142,10 @@ class Simulator:
             my_simulation_parameters: Simulation parameters controlling timesteps,
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
-            my_module_config: Optional module configuration identifier.
             force_log_connections: If True, forces logging of component connections.
-            simulation_repository: The run's repository, which every added component shares
-                (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
-                and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
-                what a Python setup needs, since its simulator exists before the setup sizes anything.
+            prepared_series: The calculation's prepared series, which every added component shares
+                (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
+                ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -165,7 +162,7 @@ class Simulator:
             if self._force_log_connections:
                 my_simulation_parameters.log_connections = True
             self._simulation_parameters = my_simulation_parameters
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -176,7 +173,6 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        self.my_module_config = my_module_config
         #: Name of the scenario this run represents, carried into post-processing as the
         #: pyam "scenario" column. A Python setup
         #: function sets it on the simulator it is handed (the building-sizer setups write
@@ -196,9 +192,7 @@ class Simulator:
         #: or a plant. ``None`` until the setup declares it, and a run that never declares it is refused before its
         #: first step: the kind selects the setup rules the system waives, and no default stands in for it.
         self.setup_kind: Optional[SetupKind] = None
-        self.simulation_repository: sim_repository.SimRepository = (
-            simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
-        )
+        self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
         self.config_dictionary: Dict[str, Any] = {}
@@ -274,7 +268,7 @@ class Simulator:
         if self._simulation_parameters is not None:
             if self._force_log_connections:
                 self._simulation_parameters.log_connections = True
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -348,8 +342,8 @@ class Simulator:
         # ensure result directory exists before any connect_input calls log to it
         if not self._simulation_parameters.result_directory:
             self.prepare_simulation_directory()
-        # set the repository
-        component.set_sim_repo(self.simulation_repository)
+        # hand over the calculation's prepared series
+        component.set_prepared_series(self.prepared_series)
 
         # set the wrapper
         wrap = ComponentWrapper(component, is_cachable, connect_automatically=connect_automatically)
@@ -370,11 +364,41 @@ class Simulator:
             wrapped_component.connect_inputs(self.all_outputs)
         self._evaluation_plan = None
 
+    def prepare_series(self, configurations: Sequence[Any]) -> None:
+        """Runs the preparation phase for the configurations given, filling the simulator's prepared series.
+
+        A Python setup that reads a prepared result before the run calls it before it sizes, as the setups that size a
+        battery from the household's yearly electricity do::
+
+            my_sim.prepare_series([my_occupancy_config])
+
+        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest. The
+        households the LoadProfileGenerator computes are seeded 1, 2, 3, ... over the whole calculation, so a setup with
+        several occupancies hands them over in one call, in the order it adds them. Prepared one by one, both would have
+        seed 1; :meth:`prepare_calculation` then refuses the second.
+
+        Args:
+            configurations: the configurations to prepare, in the order whose LPG households are numbered.
+
+        Raises:
+            ValueError: If simulation parameters are not initialized.
+            PreparationPlanError: If the steps cannot be planned.
+            PreparationError: If a producer failed, listing every failed request of its kind, or if a configuration
+                prepared earlier would now get other numbers.
+        """
+        # The attribute is only annotated until the parameters are set, so it is read with a default here.
+        simulation_parameters = getattr(self, "_simulation_parameters", None)
+        if simulation_parameters is None:
+            raise ValueError("Simulation Parameters were not initialized")
+        PreparationPhase.run(configurations, simulation_parameters, self.prepared_series)
+
     @utils.measure_execution_time
     def prepare_calculation(self) -> None:
         """Prepares all components for the simulation run.
 
-        For each wrapped component, if automatic connection is enabled, attempts to
+        First the preparation phase runs for every added component's configuration not yet prepared
+        (:meth:`prepare_series`), so each component finds its series in ``i_prepare_simulation``. For each wrapped
+        component, if automatic connection is enabled, attempts to
         connect it to matching source components via default connections. Then calls
         `prepare_calculation` on every wrapped component so they can initialise
         internal state before the timestep loop begins.
@@ -385,6 +409,7 @@ class Simulator:
         ports are registered here, while `run_all_timesteps` has still to size its values vector
         from the global output list.
         """
+        self.prepare_series([wrapped_component.my_component.config for wrapped_component in self.wrapped_components])
         for wrapped_component in self.wrapped_components:
             # check if component should be connected to default connections automatically
             if wrapped_component.connect_automatically is True:
@@ -598,16 +623,15 @@ class Simulator:
     def prepare_simulation_directory(self):
         """Prepares the simulation directory, creating it if necessary.
 
-        If no result directory is set, uses one from ResultPathProviderSingleton or
+        If no result directory is set, uses one from ResultPathProvider or
         builds a flat result path.
 
-        The path provider is a process-wide singleton, so a second simulation run in the same
-        process would otherwise find the *first* run's directory still configured there and adopt
-        it — silently overwriting the first run's artifacts, which is what happens when one script
-        runs a reference setup and then a variant. A configuration the provider marks as
-        simulator-derived therefore belongs to a previous ``Simulator`` and is dropped here, while
-        a directory a caller chose deliberately (a test, the HPC harness, RenoVisor) is still
-        honoured as it always was.
+        When several simulations run in one process outside a CalculationScope, a second run
+        would otherwise find the first run's simulator-derived directory still configured on the
+        ambient provider and adopt it — silently overwriting the first run's artifacts. A
+        configuration the provider marks as simulator-derived therefore belongs to a previous
+        ``Simulator`` and is dropped here, while a directory a caller chose deliberately (a test,
+        the HPC harness, RenoVisor) is still honoured as it always was.
 
         Raises:
             ValueError: If the result path provider does not return a directory.
@@ -618,18 +642,18 @@ class Simulator:
             or len(self._simulation_parameters.result_directory) == 0
             or self._simulation_parameters.result_directory == ""
         ):
-
-            if ResultPathProviderSingleton().configured_by_simulator:
+            provider = ResultPathProvider.current()
+            if provider.configured_by_simulator:
                 # Left over from an earlier in-process run: it names that run's setup module and
                 # carries that run's timestamp. Dropping the instance also refreshes the timestamp.
                 log.information(
                     "Discarding the result path of a previous in-process simulation run "
-                    f"({ResultPathProviderSingleton().get_result_directory_name()}); this run "
+                    f"({provider.get_result_directory_name()}); this run "
                     "derives its own."
                 )
-                ResultPathProviderSingleton.reset()
+                provider = ResultPathProvider.reset_current()
             # check if result path is already set somewhere manually
-            result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+            result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
             if result_directory is not None:
                 self._simulation_parameters.result_directory = result_directory
                 log.information(
@@ -638,10 +662,10 @@ class Simulator:
             else:
                 # if not, build a flat result path itself; claiming it makes it unique even for two
                 # runs of the same module started within the same second
-                ResultPathProviderSingleton().configure_for_simulator_run(
+                provider.configure_for_simulator_run(
                     module_directory=self.module_directory, model_name=self.module_filename
                 )
-                result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+                result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
                 if result_directory is None:
                     raise ValueError("Result path provider did not return a result directory.")
                 self._simulation_parameters.result_directory = result_directory
@@ -742,7 +766,7 @@ class Simulator:
 
         # prepare logging and simulation directory
         self.prepare_simulation_directory()
-        log.logger.setup(self._simulation_parameters.result_directory)
+        log.current_logger().setup(self._simulation_parameters.result_directory)
 
         flagfile = os.path.join(self._simulation_parameters.result_directory, "finished.flag")
         if self._simulation_parameters.skip_finished_results and os.path.exists(flagfile):
@@ -800,7 +824,6 @@ class Simulator:
         del all_result_lines
         del postprocessing_datatransfer
         del my_post_processor
-        self.simulation_repository.clear()
         log.information("Finished postprocessing")
         with open(flagfile, "a", encoding="utf-8") as filestream:
             filestream.write("finished")
@@ -959,7 +982,6 @@ class Simulator:
             mode=1,
             setup_function=self.setup_function,
             module_filename=self.module_filename,
-            module_config=self.my_module_config,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             description=self.description,
@@ -1171,7 +1193,9 @@ class Simulator:
 
         A target that declares no default connections, or none from any source of the run, is
         connected to nothing here; the setup rule ``CB-07`` (``hisim/setup_rules/components.py``)
-        refuses it before the first step.
+        refuses it before the first step. If more than one source of a class matches a static
+        default connection, applying them all would let the last source overwrite the earlier ones
+        on the same target inputs, so the ambiguity is refused rather than silently resolved.
 
         Args:
             source_component_list: Candidate source components to connect from, in the order of the run.
@@ -1179,12 +1203,32 @@ class Simulator:
 
         Raises:
             TypeError: If target_component is not a Component or DynamicComponent.
+            ValueError: If more than one source component matches one class-keyed default connection.
         """
         if not isinstance(target_component, cp.Component):
             raise TypeError(
                 f"Type {type(target_component)} of target_component should be Component or Dynamic Component."
             )
         target_default_connection_dict: Dict[str, List[cp.ComponentConnection]] = target_component.default_connections
+        matches_by_class: Dict[str, List[cp.Component]] = {}
+        for source_component in source_component_list:
+            source_classname = source_component.get_classname()
+            if source_classname in target_default_connection_dict:
+                matches_by_class.setdefault(source_classname, []).append(source_component)
+        for source_classname, matching_sources in matches_by_class.items():
+            if len(matching_sources) <= 1:
+                continue
+            source_names = ", ".join(sorted(source.component_name for source in matching_sources))
+            target_inputs = sorted(
+                {connection.target_input_name for connection in target_default_connection_dict[source_classname]}
+            )
+            raise ValueError(
+                f"Ambiguous automatic default connections for {target_component.component_name}: "
+                f"{len(matching_sources)} components of class '{source_classname}' ({source_names}) "
+                f"match its default connections to {target_inputs}. Connecting them all would let one "
+                "silently overwrite another. Wire the intended source explicitly and add the target "
+                "with connect_automatically=False."
+            )
         # go through all registered components; a source whose class the target names is connected
         for source_component in source_component_list:
             if source_component.get_classname() in target_default_connection_dict:

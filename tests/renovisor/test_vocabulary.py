@@ -7,19 +7,17 @@ inventory document ``homeinventory.resolved.yaml`` and compare them member for m
 value added tomorrow is a failing test today, which is what "invent none" means in practice.
 """
 
-from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
-from hisim.energy_system.loader import load_energy_system
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.composer import AssemblyComposer
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import SemanticChecks
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.vocabulary import (
     FrameMaterial,
     HeatDistributionType,
@@ -34,6 +32,7 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
+from hisim.simulationparameters import SimulationParameters
 
 
 def catalogue_values(measure_id: str, option_name: str) -> List[Any]:
@@ -102,7 +101,7 @@ class TestTheCatalogueIsTheVocabulary:
         """
         catalogue = catalogue_values("ventilation_system", "type_of_system")
         unstated = {"intermittent_extract_ventilation", "passive_stack_ventilation"}
-        assert set(member.value for member in VentilationType) == set(catalogue) - unstated | {"natural"}
+        assert {member.value for member in VentilationType} == set(catalogue) - unstated | {"natural"}
 
     def test_every_hot_water_type_with_a_supply_names_a_catalogue_value_and_a_supply(self) -> None:
         """The bridge from route E's hot-water types to the house block's supply names only real words."""
@@ -157,13 +156,11 @@ class TestTheDesignSupplyClassOfAGenerator:
     generator. Detect, not prevent: a generator whose twin publishes another class fails here.
     """
 
-    REPOSITORY = Path(__file__).resolve().parents[2]
-
     @pytest.mark.parametrize("generator", list(HeatGenerator), ids=lambda member: member.value)
     def test_it_is_the_class_the_twins_controller_resolves(self, generator: HeatGenerator) -> None:
-        """Realize the generator's recorded twin and read the class its heat-distribution controller sized."""
-        model = load_energy_system(self.REPOSITORY / BaseFiles.DIRECTORY / BaseFiles.select(generator, False))
-        configs = {name: config for name, _, config in RealizedTwin.of(model).components}
+        """Realize the generator's composed house and read the class its heat-distribution controller sized."""
+        model = AssemblyComposer.compose(generator, with_solar_thermal=False)
+        configs = {name: config for name, _, config in RealizedTwin.of(model, simulation_parameters=SimulationParameters.one_day_only(year=2021)).components}
         controller = configs.get("HeatDistributionController")
 
         if controller is None:

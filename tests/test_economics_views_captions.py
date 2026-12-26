@@ -37,15 +37,7 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.reporting.assembly import _one_assumption_text
-from hisim.economics.results import (
-    CashFlowTimeline,
-    EconomicAssumptions,
-    EvaluationMatrix,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    RateOrigin,
-    ResolvedRate,
-)
+from hisim.economics.results import CashFlowTimeline, EconomicAssumptions, EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult, RateOrigin, ResolvedRate
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 
@@ -384,9 +376,12 @@ class TestScenarioAssumptions:
         )
 
     def test_every_economic_parameter_declares_its_kind(self):
-        """A new parameter field is a failing test here, never a number printed without a unit."""
+        """A new parameter field is a failing test here, never a number printed without a unit.
+
+        The stated origins say where the other fields come from; they are no assumption a scenario row prints.
+        """
         declared = set(views.ScenarioValueKinds.BY_PARAMETER)
-        actual = {item.name for item in dataclasses.fields(EconomicParameters)}
+        actual = {item.name for item in dataclasses.fields(EconomicParameters)} - {EconomicParameters.STATED_ORIGINS_KEY}
         assert actual - declared == set(), "undeclared EconomicParameters fields"
         assert declared - actual == set(), "declared kinds for fields that no longer exist"
 

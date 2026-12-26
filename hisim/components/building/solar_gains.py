@@ -1,9 +1,8 @@
 """Produces the solar heat gain through the building's windows and opaque surfaces, timestep by timestep.
 
 What this module produces is one artifact: the series of solar heat gains entering the building
-through its windows and the series of solar radiation its opaque surfaces absorb and pass inside
-(ISO 13790 11.3, ``roadmap/opaque_solar_and_sky_radiation_spec.md``), one value each per simulated
-timestep, in watt. It is the third of the three
+through its windows and the series of solar radiation its walls and roof absorb and pass inside
+(ISO 13790 11.3), one value each per simulated timestep, in watt. It is the third of the three
 producers the survey of ``roadmap/cache_service_spec.md`` §12 lists -- the weather series, the PV
 series and these gains -- and, like them, a module of its own rather than a section of the
 component, so that its cache key can carry a fingerprint of exactly the code that computes it and
@@ -12,12 +11,12 @@ of nothing else.
 **The DTO contract.** :func:`produce_solar_gains` takes exactly one argument, the frozen
 :class:`SolarGainsInputs`, and is a pure function of it. The window geometry travels as plain
 numbers -- one :class:`WindowGeometry` record per window -- rather than as the ``BuildingConfig``
-it was derived from, so that two buildings whose TABULA rows differ in everything but their
-windows share one entry, and so that repricing a fuel or renaming a component cannot invalidate a
+it was derived from, so that two buildings that differ in everything but their windows, walls and
+roof share one entry, and so that repricing a fuel or renaming a component cannot invalidate a
 physics result. The opaque surfaces travel as their plane and their shaded collecting area
 F_sh · A_sol, one :class:`OpaqueSurfaceGeometry` each, which the building computes with
 ``envelope.py``: that module imports the building description and with it the building package,
-which the layering rule keeps out of this closure (owner, 2026-12-15).
+which the layering rule keeps out of this closure.
 
 **The weather as a reference, not as key material.** The gains depend on six weather series over
 the run's window. They enter the DTO as payload fields, excluded from the key by
@@ -30,7 +29,7 @@ calculation moves the weather's digest, and with it every gains entry computed f
 module knowing anything about how the series were made.
 
 **The layering rule.** This module may import pandas and the window model; it may not import the
-component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it and ``tests/test_building_solar_gains_producer.py`` asserts the closure as an exact set).
 ``hisim.components.building.window`` is in the closure on purpose: the window optics *are* the
 calculation, so an edit to them must move the key. It imports nothing further from HiSim.
@@ -43,6 +42,7 @@ a static producer fixes it as a side effect: compute, write, then simulate.
 """
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -62,12 +62,14 @@ __maintainer__ = "Noah Pflugradt"
 #: differently named buildings with the same windows under the same weather share one entry.
 ARTIFACT_KIND: str = "building_solar_gains"
 
-#: The column of the gains through the windows, in the produced frame and in the cached CSV. The name is
-#: the one the legacy cache used, because it is also the component's output name.
-SERIES_COLUMN: str = "solar_gain_through_windows"
 
-#: The column of the solar radiation the opaque surfaces absorb and pass inside, Φ_opaque of the spec.
-OPAQUE_SERIES_COLUMN: str = "solar_gain_through_opaque_elements"
+class SeriesColumn(str, Enum):
+    """The columns of the produced frame and of the cached CSV, each a series in W."""
+
+    #: The solar heat the windows let in.
+    THROUGH_WINDOWS = "solar_gain_through_windows"
+    #: The solar radiation the walls and the roof absorb and pass inside.
+    THROUGH_OPAQUE_ELEMENTS = "solar_gain_through_opaque_elements"
 
 
 @dataclass(frozen=True)
@@ -180,7 +182,7 @@ class SolarGainsInputs:
     #: The building's windows. Order matters only in that the gains are summed in it.
     windows: Tuple[WindowGeometry, ...]
 
-    #: The building's sky-facing opaque surfaces. Order matters only in that the gains are summed in it.
+    #: The building's walls and roof planes that face the sky. Order matters only in that the gains are summed in it.
     opaque_surfaces: Tuple[OpaqueSurfaceGeometry, ...]
 
     #: Sun azimuth in degrees, one value per timestep. Payload: identified by the artifact key.
@@ -237,7 +239,7 @@ class SolarGainsInputs:
                 past the end would otherwise fail deep inside the loop, with a message naming a
                 tuple rather than the weather.
         """
-        for name, series in zip(self.SERIES_NAMES, self.weather_series()):
+        for name, series in zip(self.SERIES_NAMES, self.weather_series(), strict=True):
             if len(series) < self.timesteps:
                 raise ValueError(
                     f"The weather series for the {name} has {len(series)} values, but the solar gains "
@@ -258,8 +260,7 @@ def produce_solar_gains(inputs: SolarGainsInputs) -> pd.DataFrame:
         inputs: the calculation's inputs.
 
     Returns:
-        pd.DataFrame: one row per timestep, with the columns :data:`SERIES_COLUMN` and
-        :data:`OPAQUE_SERIES_COLUMN`.
+        pd.DataFrame: one row per timestep, with the columns of :class:`SeriesColumn`.
     """
     inputs.check_series_cover_the_span()
     windows = [geometry.as_window() for geometry in inputs.windows]
@@ -285,7 +286,7 @@ def produce_solar_gains(inputs: SolarGainsInputs) -> pd.DataFrame:
         )
         for timestep in range(inputs.timesteps)
     ]
-    return pd.DataFrame(series, columns=[SERIES_COLUMN, OPAQUE_SERIES_COLUMN])
+    return pd.DataFrame(series, columns=[column.value for column in SeriesColumn])
 
 
 def solar_heat_gains(
@@ -328,8 +329,8 @@ def solar_heat_gains(
                     direct_normal_irradiance_extra=direct_normal_irradiance_extra,
                     apparent_zenith=apparent_zenith,
                 )
-        for window, plane in zip(windows, planes):
+        for window, plane in zip(windows, planes[: len(windows)], strict=True):
             solar_heat_gains_through_windows += irradiance_on_plane[plane] * window.reduction_factor_with_area
-        for surface, plane in zip(opaque_surfaces, planes[len(windows) :]):
+        for surface, plane in zip(opaque_surfaces, planes[len(windows) :], strict=True):
             solar_heat_gains_through_opaque_surfaces += irradiance_on_plane[plane] * surface.shaded_collecting_area_in_m2
     return solar_heat_gains_through_windows, solar_heat_gains_through_opaque_surfaces

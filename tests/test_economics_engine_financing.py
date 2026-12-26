@@ -11,27 +11,15 @@ validation, and maintenance/fixed-operation charging. The evaluation core is in
 from typing import Dict, Optional
 
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.financing import FinancingPlan, LoanType, loan_flows, loan_principal_in_euro
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    Accounting,
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.timeline import (
-    Actor,
-    CategoryRules,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    expected_sign,
-)
+from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory, expected_sign
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -106,7 +94,7 @@ def zero_rate_parameters(horizon: int = 10) -> EconomicParameters:
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
         co2_price_scenario="none",
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         feed_in_escalation_rate=0.0,
         country="DE",
         price_basis_year=2024,

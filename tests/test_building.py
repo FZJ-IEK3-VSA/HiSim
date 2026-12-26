@@ -2,18 +2,14 @@
 
 import datetime
 import time
+
 import pytest
 
-from hisim import component
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import building
-from hisim.config import SizingContext
+from hisim import component, log, utils
+from hisim.components import building, lpg_household, weather
+from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim import utils
-from hisim.config import ComponentID
 from tests import functions_for_testing as fft
 
 
@@ -25,7 +21,7 @@ def test_building() -> None:
     """Verify the building thermal model cools at a bounded rate without heating.
 
     Sets up a default German single-family-home `Building` wired to a `Weather`
-    instance (Aachen), a UTSP LPG occupancy connector, and a fake thermal
+    instance (Aachen), an LPG occupancy connector, and a fake thermal
     delivery output. Runs a single time step at t=0 for several resolutions
     (60 s, 15 min, 1 h) and asserts that the simulated thermal-mass
     temperature does not fall more than ~0.1 °C per minute below the
@@ -38,8 +34,6 @@ def test_building() -> None:
 
     seconds_per_timestep = 60
     my_simulation_parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=seconds_per_timestep)
-
-    repo = component.SimRepository()
 
     t_two = time.perf_counter()
     log.profile(f"T1: {t_two - t_one}")
@@ -67,15 +61,12 @@ def test_building() -> None:
     # Set Weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
     t_four = time.perf_counter()
     log.profile(f"T3: {t_four - t_three}")
 
     # Set Residence
     my_residence_config = building.BuildingConfig.preset_german_single_family_home("Building")
 
-    my_residence_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_residence_config = my_residence_config.resolve(
@@ -89,16 +80,14 @@ def test_building() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_residence.set_sim_repo(repo)
-    my_residence.i_prepare_simulation()
+    fft.prepare_together(my_weather, my_residence)
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_occupancy.set_sim_repo(repo)
-    my_occupancy.i_prepare_simulation()
+    fft.prepare_alone(my_occupancy)
     # Fake power delivered
     thermal_power_delivered_output = component.ComponentOutput(
         "FakeThermalDeliveryMachine",

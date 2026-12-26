@@ -1,17 +1,20 @@
 """ Defines the simulation parameters class. This defines how the simulation will proceed. """
 from __future__ import annotations
+
+import datetime
+import enum
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple
-import enum
-
-import datetime
+import urllib.parse
 from dataclasses import dataclass
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 
 from hisim import log
+from hisim.caching.checkout import CheckoutCache
 from hisim.caching.locations import CacheLocations
 from hisim.caching.settings import CacheSettings
+from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulation_day import SimulationDay
 
@@ -34,11 +37,19 @@ class WeatherYearError(ValueError):
 
 
 class CacheDirectoriesError(ValueError):
-    """A ``cache_directories`` entry that is not an absolute path.
+    """A ``cache_directories`` entry or a ``cache_dir_path`` that is not an absolute path.
 
     Raised by :class:`SimulationParameters` at construction. A relative cache directory would name a
     different directory for every working directory, so two workers sharing a cache would not agree
     on where it is.
+    """
+
+
+class LpgServiceSettingsError(ValueError):
+    """An ``lpg_source`` that is no source, or an ``lpg_service_address`` HiSim would not send a request to.
+
+    Raised by :class:`SimulationParameters` at construction, so a simulation-parameters file with such a value is
+    refused before anything runs.
     """
 
 
@@ -187,7 +198,7 @@ class SimulationParameters:
     result_directory: str
     skip_finished_results: bool
     surplus_control: bool
-    cache_dir_path: str
+    cache_dir_path: Optional[str]
     multiple_buildings: bool
     log_connections: bool
 
@@ -202,13 +213,15 @@ class SimulationParameters:
         logging_level: int = log.LogPrio.INFORMATION,
         skip_finished_results: bool = False,
         surplus_control: bool = True,
-        cache_dir_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputs", "cache"),
+        cache_dir_path: Optional[str] = None,
         multiple_buildings: bool = False,
         log_connections: bool = False,
         cache_directories: Optional[Sequence[str]] = None,
         weather_year: Optional[int] = None,
         part_load_above_seconds: Optional[float] = None,
         component_trace: Optional[ComponentTraceSettings] = None,
+        lpg_source: Optional[Union[LpgSourceKind, str]] = None,
+        lpg_service_address: Optional[str] = None,
     ):
         """Initialize the SimulationParameters.
 
@@ -242,8 +255,8 @@ class SimulationParameters:
             surplus_control: If True, enable surplus energy control logic for managing
                 excess generation (e.g., from PV systems). Defaults to True.
             cache_dir_path: Directory path for caching intermediate data (e.g., weather
-                data, processed inputs). Defaults to the 'inputs/cache' directory
-                within the hisim package. The default cache directory: ``HISIM_CACHE_DIRECTORIES``,
+                data, processed inputs). Defaults to ``.hisim-cache`` at the root of the checkout, and to
+                ``None`` for an installed HiSim, which has no checkout. ``HISIM_CACHE_DIRECTORIES``,
                 when set, replaces it (see :meth:`cache_locations`).
             multiple_buildings: If True, configure the simulation for multiple buildings.
                 Defaults to False (single building).
@@ -263,16 +276,19 @@ class SimulationParameters:
                 :class:`WeatherYearError`.
             part_load_above_seconds: The step length above which a device its controller has switched on runs
                 only the fraction of the step that brings its store to the controller's target (:mod:`hisim.part_load`).
-                At and below it every device runs whole steps, as before. Five circuit ends read it today: the
-                boiler's hot-water charge and its space-heating charge
+                At and below it every device runs whole steps, as before. Six circuit ends and the air conditioner's
+                controller read it today: the boiler's hot-water charge and its space-heating charge
                 (:class:`~hisim.components.generic_boiler.GenericBoilerController`), the heat pump's space-heating
-                charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
-                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`),
+                charge and its hot-water charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating` and
+                ``MoreAdvancedHeatPumpHPLibControllerDHW`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_dhw`),
                 the heat distribution system's circuit
-                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`) and the solar
-                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`);
-                every other device, the heat pump's hot-water charge, district heating and the electric heaters among
-                them, runs whole steps at any step length. The space-heating buffer chooses its model by the same
+                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`), the solar
+                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
+                conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
+                every other device, district heating and the electric heaters among them, runs whole steps at any step
+                length. The space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
                 fractions. It refuses a step above 600 s with a threshold at or above that step
                 (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).
@@ -282,12 +298,21 @@ class SimulationParameters:
             component_trace: The components the run records call by call (:class:`ComponentTraceSettings`,
                 :mod:`hisim.component_trace`). ``None`` (the default) records nothing, and the simulator does not
                 import the recorder. Recording changes no result.
+            lpg_source: Who computes the households the cache does not hold (:class:`~hisim.loadtypes.LpgSourceKind`):
+                the local LoadProfileGenerator or the backend's pylpg service, as a member or, from a parameters file, by its
+                name (``"PYLPG_SERVICE"``). ``None`` (the default) means
+                :attr:`DEFAULT_LPG_SOURCE`, the local one. The same household has the same profile from both, so the
+                choice is in no cache key. A shipped profile is read from its files whatever this says.
+            lpg_service_address: Where the pylpg service is: ``https://host/prefix``, whose key comes from the environment
+                variable ``RENOVISOR_LPG_KEY``, or ``unix:///path/of/the.sock`` without a key. ``None`` (the default)
+                means :attr:`DEFAULT_LPG_SERVICE_ADDRESS`. Read only with ``lpg_source`` ``PYLPG_SERVICE``.
 
         Raises:
             SimulationWindowError: If the window breaks the window contract.
             WeatherYearError: If ``weather_year`` is not a year in range.
             PartLoadThresholdError: If ``part_load_above_seconds`` is not a step length.
-            CacheDirectoriesError: If an entry of ``cache_directories`` is not an absolute path.
+            CacheDirectoriesError: If an entry of ``cache_directories`` or ``cache_dir_path`` is not an absolute path.
+            LpgServiceSettingsError: If ``lpg_source`` is no source or ``lpg_service_address`` no usable address.
         """
         self.start_date: datetime.datetime = start_date
         self.end_date: datetime.datetime = end_date
@@ -301,11 +326,11 @@ class SimulationParameters:
         if post_processing_options is None:
             post_processing_options = []
         self.post_processing_options: List[int] = list(post_processing_options)
-        self.logging_level: int = logging_level  # Info # noqa
+        self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
         self.surplus_control = surplus_control
-        self.cache_dir_path = cache_dir_path
+        self.cache_dir_path: Optional[str] = self.validated_cache_dir_path(cache_dir_path)
         self.cache_directories: List[str] = self.validated_cache_directories(cache_directories)
         self.multiple_buildings = multiple_buildings
         self.figure_format = FigureFormat.PNG
@@ -317,7 +342,7 @@ class SimulationParameters:
         self.economic_parameters: Optional[Any] = None
         # Optional hisim.economics.bridge.EconomicContext: existing assets, subsidy context,
         # envelope measures, tenancy data and scenario sets a system setup declares for the
-        # lifecycle cost engine (see system_setups/economic_example/).
+        # lifecycle cost engine (see examples/economics/).
         self.economic_context: Optional[Any] = None
         # Whether a failed lifecycle cost engine fails the run (see require_lifecycle_costs). A
         # plain attribute for the same round-trip reason as the two above.
@@ -335,6 +360,78 @@ class SimulationParameters:
         if component_trace is not None and not isinstance(component_trace, ComponentTraceSettings):
             raise ComponentTraceSettingsError(f"component_trace must be a ComponentTraceSettings or None, not {component_trace!r}.")
         self.component_trace: Optional[ComponentTraceSettings] = component_trace
+        # Where the LoadProfileGenerator's households are computed. Plain attributes for the same round-trip reason as
+        # the six above, and left out of the unique key and the written parameter files: they change no result.
+        self.lpg_source: LpgSourceKind = self.validated_lpg_source(lpg_source)
+        self.lpg_service_address: str = self.validated_lpg_service_address(lpg_service_address)
+
+    #: The source of a run that states none. A test session may set another.
+    DEFAULT_LPG_SOURCE: ClassVar[LpgSourceKind] = LpgSourceKind.LOCAL_PYLPG
+
+    #: The backend's pylpg service, the one server there is.
+    DEFAULT_LPG_SERVICE_ADDRESS: ClassVar[str] = "https://its11205.its.kfa-juelich.de/renoapi"
+
+    @classmethod
+    def validated_lpg_source(cls, lpg_source: Optional[Union[LpgSourceKind, str]]) -> LpgSourceKind:
+        """Return the source, from its name too and :attr:`DEFAULT_LPG_SOURCE` for ``None``, or refuse what is no source.
+
+        A parameters file, YAML or JSON, holds the name; code passes the member. Example: ``"PYLPG_SERVICE"`` and
+        ``LpgSourceKind.PYLPG_SERVICE`` both give the member.
+
+        Args:
+            lpg_source: the source, its name or ``None``.
+
+        Returns:
+            LpgSourceKind: the source.
+
+        Raises:
+            LpgServiceSettingsError: if it is neither a member of :class:`~hisim.loadtypes.LpgSourceKind` nor a member's
+                name; the message lists the names.
+        """
+        if lpg_source is None:
+            return cls.DEFAULT_LPG_SOURCE
+        if isinstance(lpg_source, str) and lpg_source in LpgSourceKind.__members__:
+            return LpgSourceKind[lpg_source]
+        if not isinstance(lpg_source, LpgSourceKind):
+            raise LpgServiceSettingsError(f"lpg_source must be one of {[kind.name for kind in LpgSourceKind]}, not {lpg_source!r}.")
+        return lpg_source
+
+    @classmethod
+    def validated_lpg_service_address(cls, address: Optional[str]) -> str:
+        """Return the service's address, :attr:`DEFAULT_LPG_SERVICE_ADDRESS` for ``None``, or refuse an unusable one.
+
+        Example: ``https://its11205.its.kfa-juelich.de/renoapi`` and ``unix:///run/renovisor/backend.sock`` pass;
+        ``http://...`` would send the key unencrypted, ``https://key@host`` would write one into the parameters, and
+        ``https://host:renoapi`` or an address with a blank would fail only when the first household is asked for.
+
+        Args:
+            address: the address, or ``None``.
+
+        Returns:
+            str: the address, unchanged.
+
+        Raises:
+            LpgServiceSettingsError: if it is neither ``https`` with a host nor ``unix`` with an absolute path, or holds a
+                user, a port that is no number, a query, a fragment, a blank or a character outside ASCII. The message does
+                not repeat the address, which may hold a secret.
+        """
+        if address is None:
+            return cls.DEFAULT_LPG_SERVICE_ADDRESS
+        is_usable = isinstance(address, str) and all("!" <= character <= "~" for character in address) and not set(address) & {"?", "#"}
+        if is_usable:
+            try:
+                parts = urllib.parse.urlsplit(address)
+                is_https = parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc and parts.port != 0
+            except ValueError:  # a port that is no number, or brackets that hold no IPv6 address
+                is_usable = False
+            else:
+                is_usable = is_https or (parts.scheme == "unix" and not parts.netloc and parts.path.startswith("/") and parts.path != "/")
+        if not is_usable:
+            raise LpgServiceSettingsError(
+                "lpg_service_address must be https://host/prefix or unix:///path/of/the.sock, without a user, a query, a "
+                "fragment or a blank. The service's key belongs in the environment variable RENOVISOR_LPG_KEY."
+            )
+        return address
 
     #: The length of the days a window is made of. A window is a whole number of these.
     SECONDS_PER_DAY: ClassVar[int] = SimulationDay.SECONDS_PER_DAY
@@ -516,6 +613,30 @@ class SimulationParameters:
         return weather_year
 
     @classmethod
+    def validated_cache_dir_path(cls, cache_dir_path: Optional[str]) -> Optional[str]:
+        """Return the default cache directory: the stated absolute path, or without one the checkout's ``.hisim-cache``.
+
+        A relative path is refused, because it would name another directory for every working directory.
+
+        Args:
+            cache_dir_path: The value handed to the constructor.
+
+        Returns:
+            The absolute path, or ``None`` when none is stated and HiSim runs from no checkout.
+
+        Raises:
+            CacheDirectoriesError: When an explicit path is empty or relative.
+        """
+        if cache_dir_path is None:
+            return CheckoutCache.directory()
+        if not cache_dir_path or not os.path.isabs(cache_dir_path):
+            raise CacheDirectoriesError(
+                f"cache_dir_path {cache_dir_path!r} has to be a non-empty absolute path; a relative or empty "
+                "path would depend on the working directory"
+            )
+        return cache_dir_path
+
+    @classmethod
     def validated_cache_directories(cls, cache_directories: Optional[Sequence[str]]) -> List[str]:
         """Returns the cache directories as a list, refusing an entry that is not an absolute path.
 
@@ -552,7 +673,7 @@ class SimulationParameters:
         """Makes a failure of the lifecycle cost engine fail the run instead of being logged.
 
         A plain HiSim simulation treats the cost engine as an addition: when it fails, the error
-        is logged and the legacy outputs are written as always. A caller whose answer *is* the
+        is logged and every other result is written. A caller whose answer *is* the
         money -- a RenoVisor calculation, whose frontend cannot show a result without it -- calls
         this before the run, and postprocessing then re-raises the engine's error as a
         `LifecycleCostEngineError` naming it (owner decision 2026-09-27, renovisorissues #66).
@@ -589,7 +710,7 @@ class SimulationParameters:
 
         Without a context the run still produces lifecycle costs, but only greenfield ones — every
         device charged as a new purchase into an empty building. See
-        `system_setups/economic_example/` for a fully worked attachment.
+        `examples/economics/` for a fully worked attachment.
 
         Args:
             economic_context: A `hisim.economics.bridge.EconomicContext` instance.
@@ -688,8 +809,8 @@ class SimulationParameters:
     def _first_week_of(cls, year: int, month: int, seconds_per_timestep: int) -> SimulationParameters:
         """Builds the parameter set of the first seven days of one month.
 
-        The one spelling of "a week starting on the first", shared by the January and the July
-        window so an off-by-one fixed in one cannot survive in the other.
+        The one spelling of "a week starting on the first", shared by the January, the July and
+        the October window so an off-by-one fixed in one cannot survive in the others.
 
         Args:
             year: Calendar year the week is taken from.
@@ -717,13 +838,12 @@ class SimulationParameters:
         Every other week- and day-sized parameter set of this class starts on the first of January,
         which measures a cooling device, a solar-thermal collector or an air conditioner at its annual
         minimum, and a component that does nothing for the whole run proves nothing about itself. This
-        week exercises the summer side; the golden gate's ``july_week`` pairs and the parity rig's July
-        window run it.
+        week exercises the summer side; the golden gate's ``july_week`` pairs run it.
 
         Every profile reads July (``roadmap/midyear_start_epic.md``): the weather looks the run's start
         up in its series (``hisim/window_offset.py``), and with it the PV system, the building's solar
         gains and the solar-thermal collector read July; the LoadProfileGenerator occupancy and its cars
-        read July from their profiles (``hisim/components/lpg_local_time.py``); the CHP controller's
+        read July from their profiles (``hisim/lpg/local_time.py``); the CHP controller's
         heating season counts the days of the year. The CSV loader reads July from a file with a time
         column and refuses a July run from a file without one (hisim-midyear-windows-9g2.14).
 
@@ -735,6 +855,23 @@ class SimulationParameters:
             Parameters covering the 1st to the 8th of July of that year.
         """
         return cls._first_week_of(year, 7, seconds_per_timestep)
+
+    @classmethod
+    def one_week_october(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:
+        """Generates a parameter set for the first week of October, when the heating season comes and goes.
+
+        In Aachen in 2021 the season is on for the first two days, off for two and on again for the rest, so the week
+        exercises the switch between heating and no heating and the devices at part load. Neither the January nor the
+        July week does. Every profile reads October, as :meth:`one_week_july` explains for July.
+
+        Args:
+            year: Calendar year the week is taken from.
+            seconds_per_timestep: Resolution of the simulation in seconds.
+
+        Returns:
+            Parameters covering the 1st to the 8th of October of that year.
+        """
+        return cls._first_week_of(year, 10, seconds_per_timestep)
 
     @classmethod
     def one_week_with_only_plots(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:
@@ -783,9 +920,8 @@ class SimulationParameters:
         """Gets a unique key from a simulation parameter class.
 
         A part-load threshold other than the default is part of the key, spelled with ``:g`` (``900`` for 900 and
-        900.0 alike). ``utils.get_cache_file`` appends this key to the key material of an entry; the occupancy's
-        cache of the LoadProfileGenerator's minute profile does not, because its entries serve every window,
-        timestep and threshold of a year.
+        900.0 alike). The occupancy's cache of the LoadProfileGenerator's minute profile does not append this
+        key, because its entries serve every window, timestep and threshold of a year.
         """
         return "###".join(
             str(value) for value in (
@@ -800,21 +936,6 @@ class SimulationParameters:
             "" if self.part_load_threshold_is_default() else f"###part_load_above={self.part_load_above_seconds:g}"
         )
 
-    def get_unique_key_as_list(self) -> List[str]:
-        """Gets unique key from a simulation parameter class as list."""
-        return [
-            f"Start date: {self.start_date}",
-            f"End date: {self.end_date}",
-            f"Simulation year: {self.year}",
-            f"Seconds per timestep: {self.seconds_per_timestep}",
-            f"Total number of timesteps: {self.timesteps}",
-            f"Country: {self.country}",
-        ] + ([] if self.weather_year is None else [f"Weather year: {self.weather_year}"]) + (
-            []
-            if self.part_load_threshold_is_default()
-            else [f"Part load above: {self.part_load_above_seconds:g} s per timestep"]
-        )
-
     def cache_locations(self) -> "CacheLocations":
         """Return the ordered cache directories this calculation reads, and of which it writes the first writable one.
 
@@ -822,7 +943,8 @@ class SimulationParameters:
         read-only seed directory and a writable one in (hisim-renovisor-translator-epc.22) redirects the whole cache
         at once. The directories are, in this order of precedence: ``cache_directories`` when the
         parameters were given any (in code or a simulation file), else the list in the environment variable
-        ``HISIM_CACHE_DIRECTORIES`` when it is set, else the single ``cache_dir_path``
+        ``HISIM_CACHE_DIRECTORIES`` when it is set, else the single ``cache_dir_path``. It is ``.hisim-cache`` at the
+        root of a checkout; an installed HiSim has no such default and refuses the run without a list
         (:meth:`hisim.caching.settings.CacheSettings.resolve_directories`). Reading the environment here
         also refuses the retired ``HISIM_CACHE_DIR`` and ``HISIM_CACHE_SHARED_DIR``.
 
@@ -831,7 +953,7 @@ class SimulationParameters:
 
         Raises:
             hisim.caching.settings.CacheSettingsError: When a retired variable is set, or a cache variable
-                holds a value that cannot be used.
+                holds a value that cannot be used, or nothing names a cache directory.
         """
         settings = CacheSettings.from_environment()
         return CacheLocations(settings.resolve_directories(self.cache_directories, self.cache_dir_path))

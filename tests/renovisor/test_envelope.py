@@ -8,7 +8,7 @@ has to carry that division so a reader can redo it.
 
 import pytest
 
-from hisim.renovisor.envelope import LayerNote, UValueComposer
+from hisim.renovisor.envelope import LayerAttributes, LayerNote, UValueComposer
 
 
 @pytest.mark.base
@@ -59,6 +59,20 @@ class TestTheComposer:
         """Lambda has to be positive and a thickness cannot be negative."""
         with pytest.raises(ValueError):
             UValueComposer.resistance(thickness, conductivity)
+
+
+@pytest.mark.base
+class TestTheLayerAttributes:
+    """What a grant's condition reads about a layer."""
+
+    @pytest.mark.parametrize(
+        "thickness_in_mm, conductivity, resistance", [(120, 0.0355, 3.380282), (122.5, 0.035, 3.5), (77, 0.022, 3.5)]
+    )
+    def test_the_resistance_is_the_thickness_over_the_conductivity(self, thickness_in_mm: float, conductivity: float, resistance: float) -> None:
+        """A layer that is exactly thick enough does not miss a limit by a rounding error."""
+        assert LayerAttributes.of("external_wall_external", thickness_in_mm, conductivity) == {
+            "placement": "external_wall_external", "layer_resistance_in_m2_kelvin_per_watt": resistance,
+        }
 
 
 @pytest.mark.base

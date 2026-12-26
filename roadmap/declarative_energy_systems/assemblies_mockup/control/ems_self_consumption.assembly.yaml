@@ -2,7 +2,7 @@
 # (spec §13.1) and read by the lean reader and library check.
 # The L2 controller (D11, D21). It observes electricity flows and actuates ONLY L1 set-point modifiers and the
 # battery's LoadingPowerInput (and an EV's L1 charge target). It ranks what its class ranks, at the class's own
-# weights and in the class's order (residents 1, space heating 2, hot water 3, solar thermal 4, battery 6; a second
+# weights and in the class's order (residents 1, space heating 2, hot water 3, solar thermal 4, electric car 5, battery 6; a second
 # instance of a kind follows the first); no device declares a weight, and v1 has no priority list (D26). A tariff
 # controller needing another order brings the list back.
 #

@@ -1,23 +1,23 @@
-"""The TABULA building derivation's sky-facing surfaces and the sky term on named rows (opaque-solar spec, section 6).
+"""The TABULA building derivation's sky-facing surfaces and the sky term on named rows.
 
-The walls of a row become four equal quarters per exposed sub-area (D3, D8), the roof its share of D12 in four quarters
-at 45° (TR) or one horizontal plane (FR) (D5), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor`` (D7); a
-configured area or U-value counts the whole element with b = 1. A roof that faces the sky without a known tilt or share
-is refused by name (D12). The surfaces are part of the description, from which the model parameters compute the sky
-term, adding the solar windows with their area per direction and the door (D4, D6), with the four radiation values of
-the configuration, each a default a stated value replaces (D2); R_se · U above 1 is refused (§4.6).
+The walls of a row become four equal quarters per exposed sub-area, the roof as far as it faces the sky four quarters at 45°
+(TR) or one horizontal plane (FR), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor``. A configured area keeps
+the row's share of exposed wall and roof; a configured U-value counts the whole element with b = 1, as the transmission
+does. A roof that faces the sky without a known tilt or share is refused by name. The surfaces are part of the description,
+from which the model parameters compute the sky term, adding the solar windows with their area per direction and the door,
+with the four radiation values of the configuration; an element whose R_se · U exceeds 1 is refused.
 """
 
 import dataclasses
 import math
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 import pytest
 
 from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
 from hisim.components.building.envelope import EnvelopeRadiationParameters
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
 from hisim.config import ComponentID
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof
@@ -31,12 +31,12 @@ MIXED_ROW = "DE.N.MFH.10.Gen.ReEx.001.001"
 TWO_EXPOSED_WALLS_ROW = "DE.N.SFH-TH.01-06.Gen.SyAv.051.051"
 #: An Irish apartment block with a flat roof: A_Roof_1 605 m² with U 0.16 and b 1, A_Roof_2 259 m² with b 0.
 IRISH_FLAT_ROOF_ROW = "IE.N.AB.10.Gen.ReEx.001.001"
-#: A French single-family house coded UC beside a roof estimate, one of the 21 rows D12 refuses.
+#: A French single-family house coded UC beside a roof estimate, one of the 21 refused rows.
 UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE = "FR.N.SFH.10.Gen.ReEx.001.001"
 
 #: F_r at 45°, (1 + cos 45°) / 2.
 SKY_VIEW_FACTOR_AT_45_DEGREES = (1.0 + math.sqrt(0.5)) / 2.0
-#: R_se · h_r · Δθ_er with the defaults of D2, in W per W/K.
+#: R_se · h_r · Δθ_er with the default values, in W per W/K.
 SKY_LOSS_PER_CONDUCTANCE = 0.04 * 4.5 * 11.0
 
 
@@ -85,7 +85,7 @@ def test_the_default_home_has_four_wall_and_four_roof_quarters() -> None:
 
 
 @pytest.mark.base
-def test_the_default_home_loses_the_sky_term_of_section_4_7() -> None:
+def test_the_default_home_loses_184_6_watt_to_the_sky() -> None:
     """Fails if Φ_sky of the default home is not 184.6 W: walls, roof at 45°, windows with 25.0 m² per direction, door."""
     expected = SKY_LOSS_PER_CONDUCTANCE * (
         0.5 * 141.2 * 0.234 + SKY_VIEW_FACTOR_AT_45_DEGREES * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3
@@ -96,7 +96,7 @@ def test_the_default_home_loses_the_sky_term_of_section_4_7() -> None:
 
 
 @pytest.mark.base
-def test_the_radiation_values_default_to_those_of_d2() -> None:
+def test_a_building_that_states_no_radiation_value_uses_the_defaults() -> None:
     """Fails if a building that states no radiation value computes with other values than α 0.6, 11 K, 0.04 and 4.5."""
     radiation = BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME).envelope_radiation_parameters()
     assert radiation == EnvelopeRadiationParameters(
@@ -138,16 +138,62 @@ def test_the_sky_term_follows_the_configured_values() -> None:
 
 
 @pytest.mark.base
-def test_an_inward_share_above_one_is_refused_by_name() -> None:
-    """Fails if R_se · U above 1 passes (wall 0.234 W/m2K at 5 m2K/W), or R_se · U up to 1 is refused (roof 0.41 at 2)."""
-    assert _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=2.0)
-    with pytest.raises(ValueError, match=rf"^R_se \* U = 1\.17\d* of a sky-facing surface .* exceeds 1.*building: TABULA {GERMAN_SINGLE_FAMILY_HOME}"):
-        _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=5.0)
+@pytest.mark.parametrize("value", [0, 1])
+def test_a_radiation_value_is_stored_as_a_float(value: int) -> None:
+    """Fails if an integer stays one: a record writes 1 and 1.0 differently, so a repeated run would not give the same record."""
+    config = BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME)
+    stored = dataclasses.replace(config, **{field_name: value for field_name in EnvelopeRadiationParameters.RANGES})
+    assert [type(getattr(stored, field_name)) for field_name in EnvelopeRadiationParameters.RANGES] == [float] * 4
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("changed_u_values", "resistance_in_m2_kelvin_per_watt", "named"),
+    [
+        ({}, 0.75, None),  # the windows and the door, U 1.3, pass on 97.5 %
+        ({}, 0.8, r"1\.04\d* of the windows"),
+        ({"door": 1.0, "window": 1.0}, 1.0, None),  # exactly the whole
+        ({"window": 0.5}, 0.8, r"1\.04\d* of the door"),
+        ({"door": 0.1, "window": 0.1}, 4.0, r"1\.64 of a wall or roof plane"),  # the roof, U 0.41
+    ],
+)
+def test_an_element_that_would_pass_on_more_than_it_receives_is_refused(
+    changed_u_values: dict, resistance_in_m2_kelvin_per_watt: float, named: Optional[str]
+) -> None:
+    """Fails if a wall, roof, window or door with R_se · U above 1 passes, or one with exactly 1 is refused.
+
+    Without the check of the windows, R_se = 2 m²K/W is accepted for this house although 260 % of the windows' heat to the
+    sky would then come from the inside.
+    """
+    description = _model_parameters(GERMAN_SINGLE_FAMILY_HOME).description
+    changed = {
+        name: dataclasses.replace(getattr(description, name), u_value_in_watt_per_m2_per_kelvin=u_value) for name, u_value in changed_u_values.items()
+    }
+    description = dataclasses.replace(description, **changed)
+    radiation = EnvelopeRadiationParameters(external_surface_resistance_in_m2_kelvin_per_watt=resistance_in_m2_kelvin_per_watt)
+    if named is None:
+        BuildingModelParameters.refuse_an_inward_share_above_one(description, radiation)
+        return
+    with pytest.raises(ValueError, match=rf"^R_se \* U = {named} .* exceeds 1.*building: TABULA {GERMAN_SINGLE_FAMILY_HOME}"):
+        BuildingModelParameters.refuse_an_inward_share_above_one(description, radiation)
+
+
+@pytest.mark.base
+def test_the_model_parameters_and_the_preparation_refuse_such_an_element() -> None:
+    """Fails if one of the two callers of the check forgets it: a run would compute a year of gains before it is refused."""
+    config = dataclasses.replace(
+        BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME),
+        heating_reference_temperature_in_celsius=-7.0,
+        external_surface_resistance_in_m2_kelvin_per_watt=2.0,
+    )
+    for refuses in (BuildingModelParameters, BuildingModelParameters.solar_geometries_of):
+        with pytest.raises(ValueError, match="of the windows .* exceeds 1"):
+            refuses(config)
 
 
 @pytest.mark.base
 def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
-    """Fails if the ceiling under an unheated attic faces the sky (share 0, D12)."""
+    """Fails if the ceiling under an unheated attic faces the sky (share 0)."""
     surfaces = _derivation(UPPER_CEILING_ROW).description.sky_facing_surfaces
     assert len(surfaces) == 4
     assert all(surface.tilt_angle_in_degrees == 90.0 for surface in surfaces)
@@ -155,7 +201,7 @@ def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
 
 @pytest.mark.base
 def test_a_mixed_row_faces_the_sky_with_its_share() -> None:
-    """Fails if the roof quarters of a row with both estimates do not add up to its area times its share (D12)."""
+    """Fails if the roof quarters of a row with both estimates do not add up to its area times its share."""
     derivation = _derivation(MIXED_ROW)
     roof = [surface for surface in derivation.description.sky_facing_surfaces if surface.tilt_angle_in_degrees == 45.0]
     assert len(roof) == 4
@@ -171,11 +217,39 @@ def test_the_wall_quarters_carry_every_exposed_sub_area() -> None:
 
 
 @pytest.mark.base
-def test_a_configured_facade_area_counts_the_whole_wall() -> None:
-    """Fails if a configured facade area does not count with b = 1 and the wall's U-value as the transmission uses it."""
-    derivation = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_area_in_m2=200.0)
-    walls = derivation.description.sky_facing_surfaces[:4]
-    assert walls == _quarters(200.0, derivation.facade_u_value_in_watt_per_m2_per_kelvin, 90.0, 0.6)
+def test_a_configured_facade_area_keeps_the_rows_split() -> None:
+    """Fails if a configured facade area does not have the row's share of outer wall, 141.2 of 149.9 m², and its U-value."""
+    row_area_in_m2 = _derivation(GERMAN_SINGLE_FAMILY_HOME).description.wall.area_in_m2
+    assert row_area_in_m2 == pytest.approx(149.9)
+    walls = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_area_in_m2=200.0).description.sky_facing_surfaces[:4]
+    assert walls == _quarters(141.2 * (200.0 / row_area_in_m2), 0.234, 90.0, 0.6)
+
+
+@pytest.mark.base
+def test_a_configured_facade_u_value_makes_the_whole_wall_an_outer_wall() -> None:
+    """Fails if the sky term and the transmission describe different walls: with a configured U-value both take all 149.9 m²."""
+    description = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_u_value_in_watt_per_m2_per_kelvin=0.2).description
+    assert description.wall.adjustment_factor == 1.0
+    assert description.sky_facing_surfaces[:4] == _quarters(description.wall.area_in_m2, 0.2, 90.0, 0.6)
+
+
+@pytest.mark.base
+def test_the_rows_own_areas_configured_again_change_nothing() -> None:
+    """Fails if a request that states the wall and roof area of a TABULA row gets other sky-facing surfaces than the row."""
+    different = []
+    compared = 0
+    for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique():
+        if not isinstance(code, str):
+            continue
+        try:
+            own = _derivation(code).description
+        except (ValueError, ZeroDivisionError):
+            continue
+        stated = _derivation(code, facade_area_in_m2=own.wall.area_in_m2, roof_area_in_m2=own.roof.area_in_m2).description
+        compared += 1
+        if stated.sky_facing_surfaces != own.sky_facing_surfaces:
+            different.append(code)
+    assert (compared, different) == (2832, [])
 
 
 @pytest.mark.base
@@ -194,7 +268,7 @@ def test_a_configured_roof_area_on_an_upper_ceiling_row_faces_no_sky() -> None:
 
 @pytest.mark.base
 def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> None:
-    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 counts (D5, D8)."""
+    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 counts."""
     roof = [surface for surface in _derivation(IRISH_FLAT_ROOF_ROW).description.sky_facing_surfaces if surface.tilt_angle_in_degrees != 90.0]
     assert roof == [
         SkyFacingSurfaceDescription(
@@ -212,22 +286,23 @@ def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> No
 def test_a_roof_facing_the_sky_without_a_known_tilt_is_refused_by_name() -> None:
     """Fails if an upper-ceiling row with a roof estimate passes, or its refusal does not name the code and the type."""
     with pytest.raises(
-        ValueError,
-        match=rf"^TABULA building {UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE}: the share 1\.0 of the roof faces the sky, but the row's "
-        r"Code_RoofType 'UC' is neither TR nor FR",
+        UnclearRoofError,
+        match=rf"^TABULA building {UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE}: the tilt of its roof is unknown\. The row says that 100 % of the "
+        r"roof faces the sky, but its Code_RoofType is 'UC', neither TR \(pitched\) nor FR \(flat\)$",
     ):
         _derivation(UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE)
 
 
 @pytest.mark.base
 def test_a_roof_without_either_estimate_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fails if a roof area whose row states neither estimate passes, instead of dividing 0 by 0 (D12)."""
+    """Fails if a roof area whose row states neither estimate passes, instead of dividing 0 by 0."""
     frame: pd.DataFrame = TabulaBuildingDerivation.read_housing_reference_dataframe().copy()
     row = frame["Code_BuildingVariant"] == GERMAN_SINGLE_FAMILY_HOME
     frame.loc[row, ["A_Estim_Roof", "A_Estim_UpperCeiling"]] = 0.0
     monkeypatch.setattr(TabulaBuildingDerivation, "_housing_reference_dataframe", frame)
     with pytest.raises(
-        ValueError, match=rf"^TABULA building {GERMAN_SINGLE_FAMILY_HOME}: the roof has an area, but the row states neither A_Estim_Roof"
+        UnclearRoofError,
+        match=rf"^TABULA building {GERMAN_SINGLE_FAMILY_HOME}: the share of its roof that faces the sky is unknown\. .* neither A_Estim_Roof nor",
     ):
         _derivation(GERMAN_SINGLE_FAMILY_HOME)
 
@@ -249,7 +324,7 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
 def test_the_producer_gets_each_surface_as_its_plane_and_shaded_collecting_area() -> None:
     """Fails if a surface reaches the solar-gains producer on another plane or without F_sh · α · R_se · U · A.
 
-    α and R_se reach the cache key through this area, the building's name does not (owner, 2026-12-15).
+    α and R_se reach the cache key through this area, the building's name does not.
     """
     model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
     geometries = model_parameters.opaque_surface_geometries()

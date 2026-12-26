@@ -29,13 +29,15 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult, VariantComparison
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, StagedEvaluator, StagedResult
+from hisim.economics.staged_energy_effect import MissingEnergyEffect
+from hisim.economics.staged_figures import CostGroups, UnpricedInvestment
+from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
-from hisim.economics.timeline import CashFlowEntry, CategoryRules, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, CostGroup
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-
 
 #: How an awarded amount is found on a timeline: ``(scheme id, subject, stage)``, where the stage
 #: is the one whose evaluation booked it and ``None`` on the reference.
@@ -84,91 +86,6 @@ class InvestmentTotalError(ValueError):
     """
 
 
-class CostGroup(str, enum.Enum):
-    """The eight cost groups every stacked chart draws, in drawing order.
-
-    The order is fixed and published under the document's `groups` key, so the baseline and the plan show the same
-    segments in the same sequence. The names are ids the frontend translates.
-    """
-
-    INVESTMENT_AND_FINANCING = "Investment & financing"
-    RESIDUAL_VALUE_AND_ANYWAY_CREDIT = "Residual value & anyway credit"
-    SUBSIDIES = "Subsidies"
-    REPLACEMENTS = "Replacements"
-    ENERGY = "Energy"
-    CO2 = "CO2"
-    MAINTENANCE_AND_OPERATION = "Maintenance & operation"
-    LEVY_AND_TRANSFERS = "Levy & transfers"
-
-
-class CostGroups:
-    """The table mapping every engine cost category onto one of the document's eight groups.
-
-    Each `CostCategory` appears exactly once, so the groups sum to the total by construction; `assert_total` fails at
-    import if a category is missing.
-
-    Example::
-
-        CostGroups.of(CostCategory.FEED_IN_REVENUE) is CostGroup.ENERGY
-    """
-
-    #: Category -> the group its money is shown under. Exhaustive over ``CostCategory``.
-    BY_CATEGORY: ClassVar[Dict[CostCategory, CostGroup]] = {
-        CostCategory.INVESTMENT: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.PLANNING: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.REMOVAL: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_INTEREST: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_PRINCIPAL: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_DISBURSEMENT: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.RESIDUAL_VALUE: CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
-        CostCategory.ANYWAY_COST_CREDIT: CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
-        CostCategory.SUBSIDY: CostGroup.SUBSIDIES,
-        CostCategory.REPLACEMENT: CostGroup.REPLACEMENTS,
-        CostCategory.REPLACEMENT_RESERVE: CostGroup.REPLACEMENTS,
-        CostCategory.ENERGY_WORKING: CostGroup.ENERGY,
-        CostCategory.ENERGY_STANDING: CostGroup.ENERGY,
-        CostCategory.ENERGY_CAPACITY_CHARGE: CostGroup.ENERGY,
-        CostCategory.FEED_IN_REVENUE: CostGroup.ENERGY,
-        CostCategory.ENERGY_CO2_PRICE: CostGroup.CO2,
-        CostCategory.CO2_DAMAGE: CostGroup.CO2,
-        CostCategory.MAINTENANCE: CostGroup.MAINTENANCE_AND_OPERATION,
-        CostCategory.FIXED_OPERATION: CostGroup.MAINTENANCE_AND_OPERATION,
-        CostCategory.MODERNIZATION_LEVY: CostGroup.LEVY_AND_TRANSFERS,
-    }
-
-    @classmethod
-    def of(cls, category: CostCategory) -> CostGroup:
-        """Return the group one cost category is shown under.
-
-        Args:
-            category: An engine cost category.
-
-        Returns:
-            Its group.
-
-        Raises:
-            KeyError: If the category is not in the table.
-        """
-        return cls.BY_CATEGORY[category]
-
-    @classmethod
-    def assert_total(cls) -> None:
-        """Raise unless every cost category has a group; called once at import.
-
-        Raises:
-            ValueError: Naming the categories with no group.
-        """
-        missing = sorted(category.value for category in CostCategory if category not in cls.BY_CATEGORY)
-        if missing:
-            raise ValueError(
-                f"cost categories {missing} have no document group; every category must be in "
-                "exactly one of the eight stacks or the groups no longer sum to the total."
-            )
-
-
-CostGroups.assert_total()
-
-
 class SubsidyStatus(str, enum.Enum):
     """What the document says about one subsidy scheme: `AWARDED`, `INELIGIBLE` or `UNDETERMINED`.
 
@@ -211,205 +128,6 @@ class SubjectKindNames:
         return str(getattr(subject_kind, "value", subject_kind)).lower()
 
 
-class UnpricedInvestment:
-    """The rule that withholds every figure containing the investment of a subject whose price is unknown.
-
-    An unpriced subject -- an envelope measure without a cost block, a measure HiSim holds no price for -- is booked at
-    a placeholder zero. A sum over it would state part of the investment as the whole, so by owner decision (2026-11-13
-    for the payback year, 2026-11-25 for every other figure; renovisorissues #87) an evaluation that buys such a
-    subject states `null` in every figure its investment enters: the headline totals but the written-off sunk cost, the
-    NPV's split by group, category and payer (but the energy and CO2 groups), the annual and cumulative series, the
-    loans, and every difference to the reference but the CO2 and year-1 energy-bill differences. There is no lower bound. The `by_subject`
-    rows, the year-1 energy bill, the CO2 masses and the subsidy rows stay: they do not depend on the unknown price. The
-    document's top-level `unpriced_investment` names the subjects, once for every figure withheld.
-
-    The subjects are read off an evaluation's `by_subject` rows, so the reason names exactly the rows that say
-    `unpriced: true`; a row a reader's quote priced is not one of them. Only subjects the evaluation buys count: rows
-    that carry a `measure_id`. A kept envelope element (`envelope_<element>`) is unpriced as well, but it belongs to the
-    house as it was and is renewed alike in the reference and in every stage that keeps it; it carries no measure and
-    withholds nothing. A document built without a measure map cannot tell the two apart, so there every unpriced row
-    withholds.
-
-    Example::
-
-        rows = [{"subject": "windows", "measure_id": "windows", "unpriced": True}]
-        UnpricedInvestment.subjects(rows, has_measure_map=True)  # ["windows"]
-    """
-
-    #: The `code` of the reason: the evaluation buys subjects whose price is unknown.
-    CODE: ClassVar[str] = "unpriced_subjects"
-
-    #: The sentence the reason carries.
-    NOTE: ClassVar[str] = (
-        "the plan buys {subjects}, whose price is unknown, not zero, so its investment is unknown: every figure the "
-        "investment enters (the totals, the NPV and its split, the annual and cumulative series, the loans, the "
-        "differences to the reference and the payback year) is null, with no lower bound"
-    )
-
-    #: The payback band of a plan that states none.
-    NO_PAYBACK_YEAR: ClassVar[Dict[str, None]] = {"min": None, "best": None, "max": None}
-
-    #: The cost groups no investment enters: the energy bill and the carbon price are priced from the simulated energy
-    #: and its carriers, whatever the equipment cost.
-    PRICE_FREE_GROUPS: ClassVar[FrozenSet[CostGroup]] = frozenset({CostGroup.ENERGY, CostGroup.CO2})
-
-    #: The `totals` an unknown investment leaves stated: the book value of the reference's equipment written off.
-    PRICE_FREE_TOTALS: ClassVar[FrozenSet[str]] = frozenset({"sunk_cost_written_off_in_euro"})
-
-    #: The `comparison` figures an unknown investment leaves stated: differences of quantities priced without it.
-    PRICE_FREE_DIFFERENCES: ClassVar[FrozenSet[str]] = frozenset(
-        {"lifecycle_co2_delta_in_kg", "energy_bill_year1_delta_in_euro"}
-    )
-
-    #: The `comparison` figure that is a series of difference rows, each withheld in its money.
-    CUMULATIVE_DIFFERENCE: ClassVar[str] = "cumulative_delta"
-
-    #: The `comparison` figure that is a year band, withheld as `NO_PAYBACK_YEAR`.
-    PAYBACK_YEAR: ClassVar[str] = "discounted_payback_year"
-
-    @staticmethod
-    def subjects(by_subject: Sequence[Mapping[str, Any]], has_measure_map: bool) -> List[str]:
-        """Return the unpriced subjects an evaluation buys, sorted, from its `by_subject` rows.
-
-        Args:
-            by_subject: The evaluation's `by_subject` rows, as the document writes them.
-            has_measure_map: Whether the document was built with the mapping report's measure map; without one every
-                unpriced row counts, because a measure's row cannot be told from a kept element's.
-
-        Returns:
-            The subjects of the rows with `unpriced: true` and a `measure_id` (any unpriced row without a measure map),
-                sorted and distinct; empty when the evaluation buys nothing unpriced.
-        """
-        return sorted(
-            {
-                str(row["subject"])
-                for row in by_subject
-                if row["unpriced"] and (row["measure_id"] is not None or not has_measure_map)
-            }
-        )
-
-    @classmethod
-    def reason(cls, by_subject: Sequence[Mapping[str, Any]], subjects: Sequence[str]) -> Optional[Dict[str, Any]]:
-        """Return the document's `unpriced_investment` for the given unpriced subjects, or None.
-
-        Args:
-            by_subject: The `by_subject` rows of the reference and the plan, for the measures of the subjects.
-            subjects: The unpriced subjects bought, from :meth:`subjects`.
-
-        Returns:
-            None when there are none; otherwise `{"code", "unpriced_subjects", "measure_ids", "note"}`, with the
-                subjects as given and the distinct measures of their rows, sorted.
-        """
-        if not subjects:
-            return None
-        wanted = set(subjects)
-        measure_ids = sorted(
-            {str(row["measure_id"]) for row in by_subject if row["subject"] in wanted and row["measure_id"] is not None}
-        )
-        return {
-            "code": cls.CODE,
-            "unpriced_subjects": list(subjects),
-            "measure_ids": measure_ids,
-            "note": cls.NOTE.format(subjects=", ".join(subjects)),
-        }
-
-    @classmethod
-    def withheld_groups(cls, by_group: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return a group stack with every group an investment enters set to None.
-
-        Example: `{"Energy": band, "Replacements": band}` becomes `{"Energy": band, "Replacements": None}`.
-
-        Args:
-            by_group: Group name -> band, as `by_group` and each `annual[].by_group` write it.
-
-        Returns:
-            The stack in the same key order, the `PRICE_FREE_GROUPS` kept.
-
-        Raises:
-            ValueError: If a key is not a `CostGroup` name.
-        """
-        return {
-            group: band if CostGroup(group) in cls.PRICE_FREE_GROUPS else None for group, band in by_group.items()
-        }
-
-    @classmethod
-    def withheld_evaluation(cls, evaluation: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return an evaluation block with every figure its investment enters set to None.
-
-        Withheld: the `totals` but `PRICE_FREE_TOTALS`; the `by_group` stack and each year's stack but
-        `PRICE_FREE_GROUPS`; the `by_category` entries of the other groups; every `by_payer` entry; each year's
-        `total_nominal_in_euro` and `total_discounted_in_euro`; every `cumulative` row's money; each loan's principal
-        and debt service. Kept: `by_subject`, `energy_year1`, `co2`, `subsidies`, the events and the years.
-
-        Args:
-            evaluation: The `reference` or `plan` block as `StagedDocument` builds it.
-
-        Returns:
-            A new block; the one given is not changed.
-        """
-        withheld = dict(evaluation)
-        withheld["totals"] = {
-            key: value if key in cls.PRICE_FREE_TOTALS else None for key, value in evaluation["totals"].items()
-        }
-        withheld["by_group"] = cls.withheld_groups(evaluation["by_group"])
-        withheld["by_category"] = {
-            category: band if CostGroups.of(CostCategory(category)) in cls.PRICE_FREE_GROUPS else None
-            for category, band in evaluation["by_category"].items()
-        }
-        withheld["by_payer"] = dict.fromkeys(evaluation["by_payer"])
-        withheld["annual"] = [
-            {
-                **row,
-                "total_nominal_in_euro": None,
-                "total_discounted_in_euro": None,
-                "by_group": cls.withheld_groups(row["by_group"]),
-            }
-            for row in evaluation["annual"]
-        ]
-        withheld["cumulative"] = [
-            {**row, "nominal_in_euro": None, "discounted_in_euro": None} for row in evaluation["cumulative"]
-        ]
-        financing = evaluation["financing"]
-        if financing is not None:
-            withheld["financing"] = {
-                "loans": [
-                    {
-                        **loan,
-                        "principal_in_euro": None,
-                        "debt_service_by_year_in_euro": [None] * len(loan["debt_service_by_year_in_euro"]),
-                    }
-                    for loan in financing["loans"]
-                ]
-            }
-        return withheld
-
-    @classmethod
-    def withheld_comparison(cls, comparison: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return a comparison block with every difference an investment enters set to None.
-
-        Kept: `PRICE_FREE_DIFFERENCES`. The payback year becomes `NO_PAYBACK_YEAR`, each `cumulative_delta` row keeps
-        its year and loses its money, and every other figure is None, so a difference added later is withheld unless it
-        is declared price-free.
-
-        Args:
-            comparison: The `comparison` block as `StagedDocument` builds it.
-
-        Returns:
-            A new block in the same key order; the one given is not changed.
-        """
-        withheld: Dict[str, Any] = {}
-        for key, value in comparison.items():
-            if key in cls.PRICE_FREE_DIFFERENCES:
-                withheld[key] = value
-            elif key == cls.PAYBACK_YEAR:
-                withheld[key] = dict(cls.NO_PAYBACK_YEAR)
-            elif key == cls.CUMULATIVE_DIFFERENCE:
-                withheld[key] = [{**row, "nominal_in_euro": None, "discounted_in_euro": None} for row in value]
-            else:
-                withheld[key] = None
-        return withheld
-
-
 class StagedDocument:
     """Builds and writes `economics_result.json` for one priced plan.
 
@@ -433,12 +151,16 @@ class StagedDocument:
             part of another whose facts were zeroed (the battery's energy-management controller); each gets a zero row
             of its own where it booked no flow.
         subject_notes: Subject -> the sentence its row's `note` carries (why it has no price, or costs nothing).
+        reference_notes: The same for the reference's rows, where they differ from the plan's: the house's old heat pump and
+            the new one can share a name. `None` gives both the same notes.
         replaces_subjects: Measure subject -> the reference subjects it replaces, from the mapping report; rows without
             a measure state an empty list.
+        energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating it, from
+            the stages' records; empty when no stage has one (:class:`MissingEnergyEffect`).
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
-    SCHEMA_VERSION: ClassVar[int] = 13
+    SCHEMA_VERSION: ClassVar[int] = 14
 
     #: The one currency the engine prices in.
     CURRENCY: ClassVar[str] = "EUR"
@@ -449,9 +171,10 @@ class StagedDocument:
     #: The JSON Schema this module validates every written document against.
     SCHEMA_FILE_NAME: ClassVar[str] = "economics_result.schema.json"
 
-    #: Categories whose year-0 entries make up the headline "what does it cost to build" figure.
+    #: Categories whose year-0 entries make up the headline "what does it cost to build" figure,
+    #: derived from `timeline.CategorySpecs.BY_CATEGORY`.
     INVESTMENT_TOTAL_CATEGORIES: ClassVar[FrozenSet[CostCategory]] = frozenset(
-        {CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL}
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.investment_gross
     )
 
     #: Which revision of the engine's cost rules produced the numbers, echoed into
@@ -509,6 +232,8 @@ class StagedDocument:
         costless_subjects: Iterable[str] = (),
         subject_notes: Optional[Mapping[str, str]] = None,
         replaces_subjects: Optional[Mapping[str, Sequence[str]]] = None,
+        energy_effect_not_simulated: Sequence[Iterable[str]] = (),
+        reference_notes: Optional[Mapping[str, str]] = None,
     ) -> None:
         """Store the plan and its context; nothing is built until `to_json`.
 
@@ -533,24 +258,26 @@ class StagedDocument:
         self._has_measure_map = measure_ids is not None
         self._unpriced: Set[str] = set(unpriced_subjects)
         self._costless: Set[str] = set(costless_subjects)
-        self._notes: Dict[str, str] = dict(subject_notes or {})
-        self._replaces: Dict[str, List[str]] = {
-            subject: sorted(names) for subject, names in (replaces_subjects or {}).items()
-        }
+        #: The notes of the plan's rows under True and of the reference's under False.
+        self._notes = {True: dict(subject_notes or {}), False: dict((subject_notes if reference_notes is None else reference_notes) or {})}
+        self._replaces: Dict[str, List[str]] = {subject: sorted(names) for subject, names in (replaces_subjects or {}).items()}
+        self._energy_effect = MissingEnergyEffect(result, energy_effect_not_simulated)
         self._catalog_id = subsidy_catalog_id
         self._cost_provenance = cost_provenance
         self._component_sources = self._sources_of_components(result)
 
     @staticmethod
-    def _sources_of_components(result: StagedResult) -> Dict[str, KpiSource]:
-        """Return subject -> KPI source of every component any stage simulated.
+    def _sources_of_components(result: StagedResult) -> Dict[bool, Dict[str, KpiSource]]:
+        """Return subject -> KPI source of every component, for the plan's rows under True and for the reference's under False.
 
         A KPI source is the stable address of a HiSim component (import path, instance, assembly member, name). The
-        first stage's `display_name` and `label` stand when a later stage renames them.
+        first stage's `display_name` and `label` stand when a later stage renames them. A stage may put a component of
+        another assembly at the same address: where the plan replaces a gas boiler by a heat pump, `heating-Buffer`
+        belongs to `heating/gas_condensing_boiler` in the reference and to `heating/air_source_heat_pump` in the plan.
 
         Raises:
             ValueError: If a stage's inputs carry no sources (written by an older version), or if two stages give one
-                subject sources that differ in an identity field (`KpiSource.IDENTITY_FIELDS`).
+                subject sources of two places (`KpiSource.place`).
         """
         sources: Dict[str, KpiSource] = {}
         for index, stage in enumerate(result.stages):
@@ -563,23 +290,23 @@ class StagedDocument:
                 )
             for subject, source in stage_sources.items():
                 known = sources.setdefault(subject, source)
-                if known.identity() != source.identity():
-                    raise ValueError(
-                        f"The subject '{subject}' is two components across the stages: {known} and {source}."
-                    )
-        return sources
+                if known.place() != source.place():
+                    raise ValueError(f"The subject '{subject}' is two components across the stages: {known} and {source}.")
+                if known.assembly != source.assembly:
+                    sources[subject] = source
+        return {True: sources, False: {**sources, **(result.stages[0].inputs.component_sources or {})}}
 
-    def _source_of(self, subject: str) -> Optional[Dict[str, Any]]:
-        """Return a row's `source`: the KPI source of the component its subject is, or None.
+    def _source_of(self, subject: str, staged: bool) -> Optional[Dict[str, Any]]:
+        """Return a row's `source`: the KPI source of the component its subject is, or None; `staged` for a row of the plan.
 
         A subject is a component when a stage simulated a component of that name; the increment a later stage bought
         for a kept component counts as that component. Envelope elements, measures, carriers and synthetic subjects
         such as financing have none.
         """
-        source = self._component_sources.get(subject)
+        source = self._component_sources[staged].get(subject)
         if source is None:
             base = IncrementSubjects.base_of(subject)
-            source = self._component_sources.get(base) if base is not None else None
+            source = self._component_sources[staged].get(base) if base is not None else None
         return None if source is None else source.to_dict()
 
     # ------------------------------------------------------------------ the document
@@ -589,12 +316,15 @@ class StagedDocument:
 
         An evaluation that buys a subject whose price is unknown states null in every figure its investment enters,
         and so does the comparison when either evaluation does; `unpriced_investment` names the subjects
-        (:class:`UnpricedInvestment`).
+        (:class:`UnpricedInvestment`). A plan that carries out a measure HiSim does not simulate keeps its figures, and
+        `energy_effect_not_simulated` names the measures and the figures that leave out their effect on energy use
+        (:class:`MissingEnergyEffect`).
 
         Returns:
             The document with `schema_version`, `engine`, `parameters`, `currency`, `groups`, `stages`,
-                `unpriced_investment`, `reference`, `plan`, `comparison` and `provenance`, in that order, so two runs of
-                one plan produce the same bytes.
+                `unpriced_investment`, `energy_effect_not_simulated`, `reference`, `plan`, `comparison`, `provenance`
+                and the inputs of every figure, `input_values`, `input_sources` and `value_inputs`
+                (:class:`StagedInputs`), in that order, so two runs of one plan produce the same bytes.
         """
         reference = self._evaluation(self._result.reference, staged=False)
         plan = self._evaluation(self._result.plan, staged=True)
@@ -608,7 +338,7 @@ class StagedDocument:
         unpriced = sorted(set(reference_unpriced) | set(plan_unpriced))
         if unpriced:
             comparison = UnpricedInvestment.withheld_comparison(comparison)
-        return {
+        document: Dict[str, Any] = {
             "schema_version": self.SCHEMA_VERSION,
             "engine": self._engine(),
             "parameters": self._parameters_block(),
@@ -616,6 +346,7 @@ class StagedDocument:
             "groups": [group.value for group in CostGroup],
             "stages": self._stages(),
             "unpriced_investment": UnpricedInvestment.reason([*plan["by_subject"], *reference["by_subject"]], unpriced),
+            MissingEnergyEffect.KEY: self._energy_effect.reason({"reference": reference, "plan": plan, "comparison": comparison}),
             "reference": reference,
             "plan": plan,
             "comparison": comparison,
@@ -627,6 +358,8 @@ class StagedDocument:
                 ),
             },
         }
+        document.update(StagedInputs(self._result, self._measure_ids).sections(document))
+        return document
 
     def write(self, path: Path) -> Dict[str, Any]:
         """Validate the document and write it, or write nothing.
@@ -647,6 +380,8 @@ class StagedDocument:
             BandOrderError: If a band is not `min <= best <= max`.
             SubsidyReconciliationError: If an evaluation books support its `subsidies[]` rows do not award.
             MeasureWithoutRowError: If a measure a stage carries out has no `by_subject` row.
+            InputListError: If a figure cannot list its inputs.
+            InputLabelError: If an input cannot be named.
         """
         document = self.to_json()
         self.validate(document)
@@ -967,15 +702,15 @@ class StagedDocument:
             "totals": self._totals(result),
             "by_group": self._by_group(result),
             "by_category": {
-                category.value: self._band(band) for category, band in sorted(
+                category.value: (band).per_slot().to_band() for category, band in sorted(
                     result.npv_by_category.items(), key=lambda item: item[0].value
                 )
             },
             "by_payer": {
-                payer.name: self._band(band)
+                payer.name: (band).per_slot().to_band()
                 for payer, band in sorted(result.npv_by_payer.items(), key=lambda item: item[0].name)
             },
-            "by_subject": self._by_subject(result, staged),
+            "by_subject": self._energy_effect.flagged(self._by_subject(result, staged), staged),
             "annual": self._annual(result, staged, horizon),
             "cumulative": self._cumulative(result, horizon),
             "energy_year1": self._energy_year1(result),
@@ -998,14 +733,14 @@ class StagedDocument:
         levelized = result.levelized_cost_of_heat_in_euro_per_kwh
         monthly = result.monthly_cost_year1_in_euro
         return {
-            "npv_in_euro": self._band(result.total_npv_in_euro),
-            "equivalent_annual_cost_in_euro": self._band(result.equivalent_annual_cost_in_euro),
-            "monthly_equivalent_cost_in_euro": self._band(result.monthly_equivalent_cost_in_euro),
-            "monthly_cost_year1_in_euro": self._band(monthly) if monthly is not None else None,
-            "investment_year0_in_euro": self._band(investment),
-            "sunk_cost_written_off_in_euro": self._band(result.sunk_cost_written_off_in_euro),
+            "npv_in_euro": (result.total_npv_in_euro).per_slot().to_band(),
+            "equivalent_annual_cost_in_euro": (result.equivalent_annual_cost_in_euro).per_slot().to_band(),
+            "monthly_equivalent_cost_in_euro": (result.monthly_equivalent_cost_in_euro).per_slot().to_band(),
+            "monthly_cost_year1_in_euro": (monthly).per_slot().to_band() if monthly is not None else None,
+            "investment_year0_in_euro": (investment).per_slot().to_band(),
+            "sunk_cost_written_off_in_euro": (result.sunk_cost_written_off_in_euro).per_slot().to_band(),
             "levelized_cost_of_heat_in_euro_per_kwh": (
-                self._band(levelized) if levelized is not None else None
+                (levelized).per_slot().to_band() if levelized is not None else None
             ),
         }
 
@@ -1018,7 +753,7 @@ class StagedDocument:
         for category, band in result.npv_by_category.items():
             group = CostGroups.of(category)
             totals[group] = totals[group] + band
-        return {group.value: self._band(totals[group]) for group in CostGroup}
+        return {group.value: (totals[group]).per_slot().to_band() for group in CostGroup}
 
     def _by_subject(self, result: LifecycleCostResult, staged: bool) -> List[Dict[str, Any]]:
         """Return one `by_subject` row per cost subject, with the measure and stage that produced it.
@@ -1077,9 +812,9 @@ class StagedDocument:
                     categories=categories,
                     life=self._life_fields(subject, staged),
                     replacement_years=replacements.get(subject, []),
-                    note=self._note(subject, quote),
+                    note=self._note(subject, quote, staged),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         rows.extend(self._measure_only_rows(result, staged))
@@ -1116,7 +851,7 @@ class StagedDocument:
         envelope element whose renewal falls after the horizon books nothing and has no pivot row. Its row here states
         its lifetime and installation year with `unpriced: true`. A costless subject with cost facts (the battery's
         energy-management controller) gets one the same way with `unpriced: false`. All bands are exact zeros, so no
-        sum changes. The subjects are those of `stages[0]` on the reference and of every active stage on the plan.
+        sum changes. The subjects are those of `stages[0]` on the reference and of every stage installed within the horizon on the plan.
 
         Args:
             result: The evaluation the rows go into.
@@ -1127,7 +862,7 @@ class StagedDocument:
             The rows, unsorted.
         """
         zero = UncertainValue.exact(0.0)
-        indices = sorted(set(self._result.active_stage_by_year)) if staged else [0]
+        indices = sorted(set(self._result.installed_stage_by_year)) if staged else [0]
         facts_by_subject: Dict[str, ComponentCostFacts] = {}
         for index in indices:
             if index < len(self._result.stages):
@@ -1158,14 +893,14 @@ class StagedDocument:
                     categories={},
                     life=self._life_fields(subject, staged),
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows
 
-    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]]) -> Optional[str]:
+    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]], staged: bool) -> Optional[str]:
         """Return one row's `note`: the mapping report's, or what a reader's quote made of the row.
 
         A quote replaces an "unpriced" note; a quoted measure with no asset class says it is bought once; a further
@@ -1176,11 +911,12 @@ class StagedDocument:
         Args:
             subject: The row's subject.
             quote: The quote that priced its purchase and whether this is the main subject, or None.
+            staged: Whether the row is the plan's.
 
         Returns:
             The note, or None.
         """
-        stated = self._notes.get(subject)
+        stated = self._notes[staged].get(subject)
         if quote is None:
             return stated
         override, main = quote
@@ -1267,9 +1003,9 @@ class StagedDocument:
                     categories={},
                     life=self.NO_LIFE,
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []),
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows
@@ -1316,7 +1052,7 @@ class StagedDocument:
             replaces_subjects: The reference subjects it replaces; empty when no measure created it.
 
         Returns:
-            The row, in the schema's key order.
+            The row, but for the flag `MissingEnergyEffect.flagged` adds to it.
         """
         zero = UncertainValue.exact(0.0)
         return {
@@ -1327,18 +1063,18 @@ class StagedDocument:
             "measure_id": measure_id,
             "stage": stage,
             "unpriced": unpriced,
-            "npv_in_euro": self._band(npv),
-            "investment_in_euro": self._band(investment),
+            "npv_in_euro": (npv).per_slot().to_band(),
+            "investment_in_euro": (investment).per_slot().to_band(),
             "investment_origin": investment_origin,
             "investment_source": investment_source,
             "investment_by_stage": [
-                {"stage": index, "investment_in_euro": self._band(amount)} for index, amount in investment_by_stage
+                {"stage": index, "investment_in_euro": (amount).per_slot().to_band()} for index, amount in investment_by_stage
             ],
-            "subsidy_in_euro": self._band(categories.get(CostCategory.SUBSIDY, zero)),
-            "replacements_in_euro": self._band(categories.get(CostCategory.REPLACEMENT, zero)),
-            "maintenance_in_euro": self._band(categories.get(CostCategory.MAINTENANCE, zero)),
-            "fixed_operation_in_euro": self._band(categories.get(CostCategory.FIXED_OPERATION, zero)),
-            "residual_value_in_euro": self._band(categories.get(CostCategory.RESIDUAL_VALUE, zero)),
+            "subsidy_in_euro": (categories.get(CostCategory.SUBSIDY, zero)).per_slot().to_band(),
+            "replacements_in_euro": (categories.get(CostCategory.REPLACEMENT, zero)).per_slot().to_band(),
+            "maintenance_in_euro": (categories.get(CostCategory.MAINTENANCE, zero)).per_slot().to_band(),
+            "fixed_operation_in_euro": (categories.get(CostCategory.FIXED_OPERATION, zero)).per_slot().to_band(),
+            "residual_value_in_euro": (categories.get(CostCategory.RESIDUAL_VALUE, zero)).per_slot().to_band(),
             **life,
             "replacement_years": replacement_years,
             "note": note,
@@ -1406,12 +1142,12 @@ class StagedDocument:
                     "year": year,
                     "calendar_year": (start + year) if start is not None else None,
                     "stage": self._result.stage_of_year(year) if staged else 0,
-                    "total_nominal_in_euro": self._band(nominal),
-                    "total_discounted_in_euro": self._band(
+                    "total_nominal_in_euro": (nominal).per_slot().to_band(),
+                    "total_discounted_in_euro": (
                         nominal.scale(self._parameters.discount_factor(year))
-                    ),
+                    ).per_slot().to_band(),
                     "by_group": {
-                        group.value: self._band(by_year_group[year][group]) for group in CostGroup
+                        group.value: (by_year_group[year][group]).per_slot().to_band() for group in CostGroup
                     },
                     "events": self._events(scoped.entries, year, staged),
                 }
@@ -1455,8 +1191,8 @@ class StagedDocument:
             rows.append(
                 {
                     "year": year,
-                    "nominal_in_euro": self._band(nominal),
-                    "discounted_in_euro": self._band(discounted),
+                    "nominal_in_euro": (nominal).per_slot().to_band(),
+                    "discounted_in_euro": (discounted).per_slot().to_band(),
                 }
             )
         return rows
@@ -1521,10 +1257,10 @@ class StagedDocument:
                     "carrier": carrier,
                     "bought_in_kwh": quantities.bought_in_kwh,
                     "sold_in_kwh": quantities.sold_in_kwh,
-                    "cost_in_euro": self._band(cost),
-                    "revenue_in_euro": self._band(revenue),
+                    "cost_in_euro": (cost).per_slot().to_band(),
+                    "revenue_in_euro": (revenue).per_slot().to_band(),
                     "effective_price_in_euro_per_kwh": (
-                        self._band(cost.scale(1.0 / quantities.bought_in_kwh))
+                        (cost.scale(1.0 / quantities.bought_in_kwh)).per_slot().to_band()
                         if quantities.bought_in_kwh > 0
                         else None
                     ),
@@ -1542,10 +1278,10 @@ class StagedDocument:
         by_year = list(masses.operational_co2_by_year_in_kg)
         operational_year1 = by_year[1] if len(by_year) > 1 else 0.0
         return {
-            "embodied_in_kg": self._scalar_band(masses.embodied_co2_in_kg),
-            "operational_year1_in_kg": self._scalar_band(operational_year1),
-            "lifecycle_in_kg": self._scalar_band(masses.total_co2_in_kg),
-            "by_year_in_kg": [self._scalar_band(mass) for mass in by_year],
+            "embodied_in_kg": UncertainValue.exact(masses.embodied_co2_in_kg).per_slot().to_band(),
+            "operational_year1_in_kg": UncertainValue.exact(operational_year1).per_slot().to_band(),
+            "lifecycle_in_kg": UncertainValue.exact(masses.total_co2_in_kg).per_slot().to_band(),
+            "by_year_in_kg": [UncertainValue.exact(mass).per_slot().to_band() for mass in by_year],
         }
 
     def _subsidies(self, result: LifecycleCostResult, staged: bool) -> List[Dict[str, Any]]:
@@ -1560,7 +1296,7 @@ class StagedDocument:
         rows: List[Dict[str, Any]] = []
         awarded = self._awarded_amounts(result, staged)
         claimed: Set[AwardKey] = set()
-        for stage, decision in self._decisions(result, staged):
+        for stage, decision in PlanAttribution.decisions(self._result, result, staged):
             measure_id = self._measure_ids.get(decision.measure_subject)
             rows.extend(
                 self._decision_rows(
@@ -1625,7 +1361,7 @@ class StagedDocument:
         if maximum.amount_in_euro is None:
             return None, maximum.note
         # `+ 0.0` turns the -0.0 a mirrored zero (a loan with no repayment grant) would carry into 0.0.
-        band = cls._band(maximum.amount_in_euro.scale(scale).as_revenue())
+        band = (maximum.amount_in_euro.scale(scale).as_revenue()).per_slot().to_band()
         return {key: value + 0.0 for key, value in band.items()}, None
 
     @staticmethod
@@ -1634,26 +1370,10 @@ class StagedDocument:
         present = [note for note in notes if note]
         return "; ".join(present) or None
 
-    def _decisions(
-        self, result: LifecycleCostResult, staged: bool
-    ) -> List[Tuple[Optional[int], SubsidyDecision]]:
-        """Return every subsidy decision of an evaluation, with the stage that made it.
-
-        The plan's decisions are its stages' decisions in stage order, so they are read stage by stage. The reference's
-        decisions carry no stage.
-        """
-        if not staged:
-            return [(None, decision) for decision in result.subsidy_decisions]
-        return [
-            (index, decision)
-            for index, stage_result in enumerate(self._result.per_stage)
-            for decision in stage_result.subsidy_decisions
-        ]
-
     def _no_catalogue_rows(self, staged: bool) -> List[Dict[str, Any]]:
         """The undetermined rows a plan priced without a catalogue publishes."""
         country = self._parameters.country
-        stages = range(1, len(self._result.stages)) if staged else range(0, 1)
+        stages = range(1, len(self._result.stages)) if staged else range(1)
         return [
             {
                 "scheme": None,
@@ -1739,7 +1459,11 @@ class StagedDocument:
                     notes.append(cls.REPAYMENT_GRANT_NOTE if grant else cls.NON_CASH_NOTES[award.payout_kind])
             elif award.payout_kind in cls.NON_CASH_NOTES and not by_year:
                 notes.append(cls.NON_CASH_NOTES[award.payout_kind])
-            binding = sorted(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+            binding = (
+                sorted(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
+                if award.caps_binding_per_slot is not None
+                else []
+            )
             maximum, maximum_note = cls._maximum(decision, award.scheme_id, scale)
             rows.append(
                 {
@@ -1747,9 +1471,9 @@ class StagedDocument:
                     "measure_id": measure_id,
                     "stage": stage,
                     "status": SubsidyStatus.AWARDED.value,
-                    "amount_in_euro": cls._band(UncertainValue.sum(by_year.values())),
+                    "amount_in_euro": (UncertainValue.sum(by_year.values())).per_slot().to_band(),
                     "amount_by_year_in_euro": [
-                        {"year": year, "amount_in_euro": cls._band(by_year[year])} for year in sorted(by_year)
+                        {"year": year, "amount_in_euro": (by_year[year]).per_slot().to_band()} for year in sorted(by_year)
                     ],
                     "max_amount_in_euro": maximum,
                     "binding_cap": ", ".join(binding) if binding else None,
@@ -1801,7 +1525,7 @@ class StagedDocument:
 
         Keyed by `(scheme id, subject, stage)`, since one scheme can fund two measures and one subject can be bought in
         one stage and enlarged in another. The stage is the one whose decision awarded the entry
-        (`StagedResult.stage_of_timeline_entry`), falling back to the stage active in the entry's year; None on the
+        (`StagedResult.stage_of_timeline_entry`), falling back to the last stage installed in the entry's year; None on the
         reference. A soft loan's repayment grant is keyed under `FinancingConstants.FINANCING_SUBJECT`. Amounts come
         from the scoped timeline; the full timeline is walked only because the stage map is indexed by it.
         """
@@ -1818,7 +1542,7 @@ class StagedDocument:
             if staged:
                 stage = self._result.stage_of_timeline_entry(position)
                 if stage is None:
-                    stage = self._result.stage_of_year(entry.year)
+                    stage = self._result.installed_stage_by_year[entry.year]
             by_year = amounts.setdefault((entry.subsidy_scheme_id, entry.subject, stage), {})
             by_year[entry.year] = by_year.get(entry.year, UncertainValue.exact(0.0)) + entry.amount_in_euro
         return amounts
@@ -1852,7 +1576,7 @@ class StagedDocument:
                 previous = disbursed.get(entry.year, UncertainValue.exact(0.0))
                 disbursed[entry.year] = previous + entry.amount_in_euro
             elif entry.category in (CostCategory.LOAN_INTEREST, CostCategory.LOAN_PRINCIPAL):
-                borrowed = self._borrowing_year(position, entry.year, disbursement_years, staged)
+                borrowed = PlanAttribution.borrowing_year(self._result, position, entry.year, disbursement_years, staged)
                 by_year = service.setdefault(borrowed, {})
                 previous = by_year.get(entry.year, UncertainValue.exact(0.0))
                 by_year[entry.year] = previous + entry.amount_in_euro
@@ -1863,42 +1587,17 @@ class StagedDocument:
             by_year = service.get(year, {})
             loans.append(
                 {
-                    "stage": self._result.stage_of_year(year) if staged else 0,
-                    "principal_in_euro": self._negated_band(disbursed[year]),
+                    "stage": self._result.installed_stage_by_year[year] if staged else 0,
+                    "principal_in_euro": (disbursed[year]).per_slot().negated().envelope().per_slot().to_band(),
                     "rate": plan.nominal_interest_rate,
                     "term_years": plan.term_in_years,
                     "debt_service_by_year_in_euro": [
-                        self._band(by_year.get(index, UncertainValue.exact(0.0)))
+                        (by_year.get(index, UncertainValue.exact(0.0))).per_slot().to_band()
                         for index in range(horizon + 1)
                     ],
                 }
             )
         return {"loans": loans}
-
-    def _borrowing_year(
-        self, position: int, year: int, disbursement_years: List[int], staged: bool
-    ) -> int:
-        """Return the disbursement year of the loan a debt-service entry belongs to.
-
-        On the plan the splice (the assembly of the plan's timeline from its stages' timelines) records each entry's
-        stage, and a stage's loan disburses in that stage's year, so the answer is exact. On the reference, or without
-        that record, it is the last disbursement at or before the payment year.
-
-        Args:
-            position: The entry's index in the timeline.
-            year: The payment year.
-            disbursement_years: The years a loan was disbursed in, ascending.
-            staged: Whether the timeline is the staged plan's.
-
-        Returns:
-            The year the repaid loan was disbursed in.
-        """
-        if staged:
-            stage_index = self._result.stage_of_timeline_entry(position)
-            if stage_index is not None:
-                return self._result.stages[stage_index].from_year
-        earlier = [candidate for candidate in disbursement_years if candidate <= year]
-        return earlier[-1] if earlier else 0
 
     # ------------------------------------------------------------------ comparison
 
@@ -1919,10 +1618,15 @@ class StagedDocument:
         plan = self._result.plan
         monthly_delta = None
         if plan.monthly_cost_year1_in_euro is not None and reference.monthly_cost_year1_in_euro is not None:
-            monthly_delta = self._band(
+            monthly_delta = (
                 plan.monthly_cost_year1_in_euro - reference.monthly_cost_year1_in_euro
-            )
+            ).per_slot().to_band()
         savings = comparison.cumulative_discounted_savings_in_euro
+        if savings is None or any(not curve for curve in savings.values()):
+            raise ValueError(
+                f"The comparison of perspective {comparison.perspective_id!r} carries no "
+                "complete cumulative savings curves to write."
+            )
         cumulative = []
         reference_series = reference.annual_cost_series_nominal_in_euro
         plan_series = plan.annual_cost_series_nominal_in_euro
@@ -1936,34 +1640,34 @@ class StagedDocument:
             cumulative.append(
                 {
                     "year": year,
-                    "nominal_in_euro": self._band(nominal),
+                    "nominal_in_euro": (nominal).per_slot().to_band(),
                     # `savings` is reference - plan; the document reports plan - reference.
-                    "discounted_in_euro": self._negated_slots(
-                        savings["low"][year], savings["best_estimate"][year], savings["high"][year]
-                    ),
+                    "discounted_in_euro": PerSlot(
+                        savings.low[year], savings.best_estimate[year], savings.high[year]
+                    ).negated().envelope().per_slot().to_band(),
                 }
             )
         return {
-            "npv_delta_in_euro": self._band(comparison.npv_delta_in_euro),
-            "equivalent_annual_cost_delta_in_euro": self._band(
+            "npv_delta_in_euro": (comparison.npv_delta_in_euro).per_slot().to_band(),
+            "equivalent_annual_cost_delta_in_euro": (
                 comparison.equivalent_annual_cost_delta_in_euro
-            ),
-            "monthly_equivalent_cost_delta_in_euro": self._band(
+            ).per_slot().to_band(),
+            "monthly_equivalent_cost_delta_in_euro": (
                 comparison.monthly_equivalent_cost_delta_in_euro
-            ),
+            ).per_slot().to_band(),
             "monthly_cost_year1_delta_in_euro": monthly_delta,
             # Slot by slot, then sorted (`UncertainValue.__sub__`): each end pairs the same price world of both.
-            "energy_bill_year1_delta_in_euro": self._band(
+            "energy_bill_year1_delta_in_euro": (
                 self.energy_bill_year1(plan) - self.energy_bill_year1(reference)
-            ),
+            ).per_slot().to_band(),
             # The range by value, not by slot: which world pays back first depends on which
             # uncertainty dominates the savings.
             "discounted_payback_year": comparison.discounted_payback_envelope.to_band(),
             "cumulative_delta": cumulative,
-            "lifecycle_co2_delta_in_kg": self._scalar_band(
+            "lifecycle_co2_delta_in_kg": UncertainValue.exact(
                 plan.lifecycle_co2_result.total_co2_in_kg
                 - reference.lifecycle_co2_result.total_co2_in_kg
-            ),
+            ).per_slot().to_band(),
             "warm_rent_change_in_euro_per_m2_month": self._warm_rent(comparison),
         }
 
@@ -1977,47 +1681,4 @@ class StagedDocument:
         area = self._result.plan.reference_areas.living_area_in_m2
         if change is None or not area:
             return None
-        return self._band(change.scale(1.0 / area))
-
-    # ------------------------------------------------------------------ bands
-
-    @staticmethod
-    def _band(value: UncertainValue) -> Dict[str, float]:
-        """Return one band as the document writes it: `{"min", "best", "max"}`.
-
-        Unlike `UncertainValue.to_json`, a degenerate band is not collapsed to a float, so every amount has the same
-        three keys.
-        """
-        return {"min": value.minimum, "best": value.best_estimate, "max": value.maximum}
-
-    @staticmethod
-    def _negated_band(value: UncertainValue) -> Dict[str, float]:
-        """Return a band with its sign flipped and its ends swapped, so it stays ordered.
-
-        Used for a loan principal: on the timeline a disbursement is negative (money arriving), while
-        `financing.loans[].principal_in_euro` states the amount borrowed as positive.
-        """
-        return {"min": -value.maximum, "best": -value.best_estimate, "max": -value.minimum}
-
-    @staticmethod
-    def _negated_slots(low: float, best: float, high: float) -> Dict[str, float]:
-        """Negate three per-slot values into one ordered band.
-
-        The cumulative difference is the negated cumulative savings, stored per slot and not an envelope: the low-world
-        saving can exceed the high-world one. The ends are therefore chosen by value, not by position.
-
-        Args:
-            low: The value in the LOW world.
-            best: The best estimate.
-            high: The value in the HIGH world.
-
-        Returns:
-            The negated band with `min <= best <= max`.
-        """
-        negated = (-low, -best, -high)
-        return {"min": min(negated), "best": -best, "max": max(negated)}
-
-    @staticmethod
-    def _scalar_band(value: float) -> Dict[str, float]:
-        """Return a quantity with no band of its own as three equal slots."""
-        return {"min": value, "best": value, "max": value}
+        return (change.scale(1.0 / area)).per_slot().to_band()

@@ -4,14 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import example_component
-from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import Simulator
 from hisim.config import AUTO, ComponentID, SizableFieldKind, describe_config
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
 
 
@@ -114,6 +112,21 @@ def test_display_config_isolation() -> None:
     assert (
         comp_a.my_display_config is not comp_b.my_display_config
     ), "my_display_config must not be shared across instances"
+
+
+@pytest.mark.base
+def test_example_component_has_no_unread_time_correction_factor() -> None:
+    """The example component carries no unread reciprocal-step attribute named as a correction.
+
+    ``build`` used to store ``1 / seconds_per_timestep`` as ``time_correction_factor``,
+    which nothing read and whose name hid both the reciprocal and its 1/s unit.
+    """
+    mysim: SimulationParameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    config = fft.sized_example_component_config()
+
+    component = example_component.ExampleComponent(my_simulation_parameters=mysim, config=config)
+
+    assert not hasattr(component, "time_correction_factor")
 
 
 @pytest.mark.base

@@ -24,14 +24,17 @@ from hisim.config import (
     ComponentID,
     ConfigBase,
     ConfigSizingError,
+    Min,
     NothingToSizeError,
     Sizable,
     Size,
     SizingContext,
+    SizingError,
     law,
     sized_field,
     sizing,
 )
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 @dataclass_json
@@ -65,7 +68,7 @@ class _StringSizedFixtureConfig(ConfigBase):
     """
 
     component_id: ComponentID
-    upstream_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
+    upstream_identity: Sizable[str] = sized_field(rule=Size.TECHNICAL_ROOM_LOCATION, value_type=str)
 
     @classmethod
     def get_main_classname(cls) -> str:
@@ -138,6 +141,23 @@ def test_a_suffix_brackets_the_product_it_is_appended_to():
     assert (Size.HEATING_LOAD_IN_WATT.rounded(2) * 1.1).describe() == (
         "1.1 * Size.HEATING_LOAD_IN_WATT.rounded(2)"
     )
+
+
+@pytest.mark.base
+def test_min_chooses_the_smaller_of_two_laws_and_rounds_to_a_step() -> None:
+    """Catches a binary Min that reads only one operand or a step rounding that changes only the decimals."""
+    ctx = SizingContext(heating_load_in_watt=10_000.0, pv_peak_power_in_watt=2_000.0)
+    rule = Min(0.6 * Size.HEATING_LOAD_IN_WATT, 1.5 * Size.PV_PEAK_POWER_IN_WATT).rounded_to(0.5)
+    assert rule.evaluate(ctx) == 3_000.0
+    assert Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT).evaluate(ctx) == 2_000.0
+    assert rule.facts_read() == (("heating_load_in_watt", Cardinality.ONE), ("pv_peak_power_in_watt", Cardinality.ONE))
+    assert Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT).describe() == (
+        "Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT)"
+    )
+    assert (Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT) * 2).describe().startswith("2 * Min(")
+    assert (Size.HEATING_LOAD_IN_WATT * 0.00033).rounded_to(0.5).evaluate(ctx) == 3.5
+    with pytest.raises(SizingError, match="positive step"):
+        (Size.HEATING_LOAD_IN_WATT).rounded_to(0.0)
 
 
 @pytest.mark.base
@@ -389,7 +409,7 @@ def test_boiler_presets_reproduce_the_former_factory_values():
     expected_max = max(8_000.0, 2_500.0 * 1) * 1.1  # the old scale_thermal_power
     scaled = GenericBoilerConfig.preset_condensing_gas("CondensingGasBoiler").resolve(ctx)
     assert scaled.maximal_thermal_power_in_watt == expected_max
-    assert scaled.minimal_thermal_power_in_watt == 0.0
+    assert scaled.minimal_thermal_power_in_watt == pytest.approx(0.2 * expected_max)
     pellet = GenericBoilerConfig.preset_pellets("ConventionalPelletBoiler").resolve(ctx)
     assert pellet.minimal_thermal_power_in_watt == 1 / 12 * expected_max
     nominal = GenericBoilerConfig.preset_condensing_gas_12kw("CondensingGasBoiler")
@@ -401,10 +421,7 @@ def test_boiler_presets_reproduce_the_former_factory_values():
 @pytest.mark.base
 def test_hds_preset_is_sizing_mandatory_and_enum_typed():
     """The heat distribution preset resolves its enum fact and rounds the mass flow."""
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     ctx = SizingContext(
         water_mass_flow_rate_in_kg_per_second=0.2712,
@@ -432,10 +449,7 @@ def test_an_enum_typed_sizable_field_read_from_json_holds_the_member():
     and identity is what a component comparing ``is HeatDistributionSystemType.FLOORHEATING``
     relies on.
     """
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     wire = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").to_dict()
     wire["heating_system"] = "FLOORHEATING"
@@ -468,10 +482,7 @@ def test_an_unknown_member_name_on_a_sizable_enum_field_is_refused_naming_field_
     The class's own ``from_dict`` is a path no energy-system codec wraps, so the decoder's message
     is the whole report: it has to say which field was wrong and which words it accepts.
     """
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     wire = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").to_dict()
     wire["heating_system"] = "FLOOR"
@@ -550,10 +561,7 @@ def test_every_member_of_a_sizable_enum_field_survives_an_encode_decode_round_tr
     """
     from hisim import loadtypes as lt
     from hisim.components.gas_meter import GasMeterConfig
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     heat_distribution = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
     for member in HeatDistributionSystemType:

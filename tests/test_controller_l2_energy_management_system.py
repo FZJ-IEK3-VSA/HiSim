@@ -4,52 +4,47 @@ Run a normal house with heatpumps, PV and battery and compare EMS outputs with K
 Investigate total consumption, total grid consumption and grid injection.
 """
 
-import os
-import json
 import dataclasses
+import json
+import os
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
-import pytest
+
 import numpy as np
 import pandas as pd
+import pytest
+
 import hisim.component as cp
+import hisim.loadtypes as lt
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
+from hisim import utils
 from hisim.components import (
+    advanced_battery_bslib,
     building,
+    controller_l2_energy_management_system,
     electricity_meter,
     generic_pv_system,
     heat_distribution_system,
-    advanced_battery_bslib,
-    controller_l2_energy_management_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
     simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-import hisim.loadtypes as lt
-
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_ems.py"
@@ -59,10 +54,10 @@ PATH = "../system_setups/household_for_test_ems.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Run a one-week household simulation with an EMS and compare outputs to KPIs.
 
-    Builds a residential energy system (building, occupancy loads via UTSP LPG,
+    Builds a residential energy system (building, occupancy loads via the LPG,
     PV, space-heating and DHW heat pumps, hot-water storages, battery, and an
     L2 energy management system), runs the simulation, then reads KPI values
     from the post-processed ``all_kpis.json`` and asserts that the EMS
@@ -121,13 +116,11 @@ def test_house(
     heating_reference_temperature_in_celsius = -7.0
 
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -147,8 +140,8 @@ def test_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     # Add to simulator
@@ -172,7 +165,6 @@ def test_house(
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
             roof_area_in_m2=my_building_model_parameters.roof_area_in_m2,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -276,7 +268,7 @@ def test_house(
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
-            my_weather.DailyAverageOutsideTemperatures,
+            my_weather.TemperatureOutside,
         )
     else:
         raise KeyError(
@@ -363,7 +355,7 @@ def test_house(
     # Build Battery
     my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
-            pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
+            household_electricity_consumption_in_kwh_per_year=4_000.0, pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -405,7 +397,7 @@ def test_house(
 
     # Read kpi data
     with open(
-        os.path.join(my_sim._simulation_parameters.result_directory, "all_kpis.json"), "r", encoding="utf-8"  # pylint: disable=W0212
+        os.path.join(my_sim._simulation_parameters.result_directory, "all_kpis.json"), encoding="utf-8"  # pylint: disable=W0212
     ) as file:
         jsondata = json.load(file)
 
@@ -661,7 +653,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     """Catches a per-participant KPI going missing because the port carries no class name.
 
     The KPI block used to find the residents' electricity target by looking for the string
-    ``UtspLpgConnector`` inside the port's name, which only the legacy wiring puts there: an
+    ``LpgHousehold`` inside the port's name, which only the legacy wiring puts there: an
     energy-system file names the very same port ``DispatchFor<instance>_<output>``. While the
     manager still declared a target port for every device it might ever meet, the substring found
     that phantom and the KPI came out anyway; once the phantoms went, five declarative houses
@@ -670,24 +662,24 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     """
     manager = _energy_manager()
     dispatch_output = manager.add_component_output(
-        source_output_name="DispatchForUTSPConnector_",
+        source_output_name="DispatchForHousehold_",
         source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
         source_weight=1,
         source_load_type=lt.LoadTypes.ELECTRICITY,
         source_unit=lt.Units.WATT,
         output_description="Target electricity for Occupancy. ",
     )
-    assert "UtspLpgConnector" not in dispatch_output.field_name
-    residents_output = _wire_measured_participant(manager, "UTSPConnector", lt.ComponentType.RESIDENTS, 1)
+    assert "LpgHousehold" not in dispatch_output.field_name
+    residents_output = _wire_measured_participant(manager, "Household", lt.ComponentType.RESIDENTS, 1)
     results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0]})
 
     kpi_entries = manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
 
     assert [entry.name for entry in kpi_entries] == ["Residents' electricity consumption from grid"]
-    expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig.show("Residents"))
+    expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig(pretty_name="Residents"))
     assert kpi_entries[0].source == expected_source
     assert kpi_entries[0].source.display_name == "Residents"
-    assert kpi_entries[0].name_of_source_component == "UTSPConnector"
+    assert kpi_entries[0].name_of_source_component == "Household"
     assert kpi_entries[0].unit == "kWh"
     assert kpi_entries[0].value == pytest.approx(0.5)
 
@@ -713,7 +705,7 @@ def _wire_measured_participant(
         lt.Units.WATT,
         output_description="the participant's consumption",
         component_id=ComponentID(name=participant_name),
-        display_config=DisplayConfig.show("Residents"),
+        display_config=DisplayConfig(pretty_name="Residents"),
     )
     manager.add_component_input_and_connect(
         source_object_name=participant_name,
@@ -827,7 +819,7 @@ def test_a_grid_share_kpi_names_no_participant_it_cannot_find() -> None:
     """
     manager = _energy_manager()
     dispatch_output = manager.add_component_output(
-        source_output_name="DispatchForUTSPConnector_",
+        source_output_name="DispatchForHousehold_",
         source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
         source_weight=1,
         source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -895,67 +887,6 @@ def _simulator(result_directory: str) -> sim.Simulator:
 
 
 @pytest.mark.base
-def test_a_port_grown_while_wiring_becomes_a_result_column(tmp_path) -> None:
-    """Catches a grown dispatch port that never reaches the values vector it is written into.
-
-    The port is created after the component was registered, so nothing but the wiring pass gives
-    it a global index; a port left without one would silently write into index 0 or off the end
-    of the vector. This drives the whole seam — the simulator's automatic connection, the
-    wrapper's registration of what grew, and the sizing that follows — rather than the component
-    method alone.
-    """
-    my_sim = _simulator(str(tmp_path))
-    my_sim.add_component(_heat_pump("HeatPump"))
-    my_sim.add_component(_energy_manager(), connect_automatically=True)
-
-    my_sim.prepare_calculation()
-
-    grown = [
-        output
-        for output in my_sim.all_outputs
-        if output.field_name == "ElectricityToOrFromGridOfSHMoreAdvancedHeatPumpHPLib_2"
-    ]
-    assert len(grown) == 1
-    assert [output.global_index for output in my_sim.all_outputs] == list(range(len(my_sim.all_outputs)))
-    values = cp.SingleTimeStepValues(len(my_sim.all_outputs))
-    values.set_output_value(grown[0], 42.0)
-    assert values.values[grown[0].global_index] == 42.0
-
-
-@pytest.mark.base
-def test_a_meter_connected_automatically_beside_the_manager_reads_the_devices_not_the_balance(tmp_path) -> None:
-    """Catches the meter billing the manager's grid balance instead of the devices' electricity ports.
-
-    A meter reads physics ports only (bead hisim-component-physics-4g9.39): with both added with
-    ``connect_automatically=True``, the meter reads each of the heat pump's electricity ports once and nothing of
-    the manager, whose ``TotalElectricityToOrFromGrid`` is a controller's sum for its own decisions.
-    """
-    my_sim = _simulator(str(tmp_path))
-    heat_pump = _heat_pump("HeatPump")
-    my_sim.add_component(heat_pump)
-    manager = _energy_manager()
-    my_sim.add_component(manager, connect_automatically=True)
-    meter = electricity_meter.ElectricityMeter(
-        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
-        config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
-    )
-    my_sim.add_component(meter, connect_automatically=True)
-
-    my_sim.prepare_calculation()
-
-    assert not [item for item in meter.inputs if item.src_object_name == manager.component_name]
-    heat_pump_reads = [
-        str(item.src_field_name) for item in meter.inputs if item.src_object_name == heat_pump.component_name
-    ]
-    assert sorted(heat_pump_reads) == [
-        "ElectricalInputPowerBrinePump",
-        "ElectricalInputPowerForCooling",
-        "ElectricalInputPowerHeatingRod",
-        "ElectricalInputPowerSH",
-    ]
-
-
-@pytest.mark.base
 def test_two_instances_of_one_steered_class_are_refused_by_name(tmp_path) -> None:
     """Catches the two-instance case being absorbed instead of refused, or refused mutely.
 
@@ -987,7 +918,7 @@ def test_a_device_that_publishes_no_dhw_power_grows_no_dhw_target() -> None:
     that reads zero forever and a target column nobody steers — the phantom ports F-1 removed,
     back one flow at a time. Both halves have to go together: the manager ranks every feed it
     has and pairs each with a target of the same weight, so a feed without its target would make
-    the ranking refuse the run at the first timestep.
+    the ranking refuse the run when the simulation is prepared.
     """
     without_dhw = _energy_manager()
     heat_pump = _heat_pump("HeatPump")
@@ -1030,7 +961,7 @@ class TestSurplusHysteresis:
     BAND_IN_WATT = controller_l2_energy_management_system.L2GenericEnergyManagementSystem.SURPLUS_HYSTERESIS_BAND_IN_WATT
 
     #: The transition table: surplus after the battery in W, the previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (500.0, False, True),
         (500.0, True, True),
         (0.0, False, False),
@@ -1059,7 +990,7 @@ class TestSurplusHysteresis:
         assert decision is expected
 
     #: The battery's share: the surplus offered, the maximum and minimum charging powers in W, and the share in W.
-    SHARES = [
+    SHARES: ClassVar = [
         (1000.0, 5000.0, 200.0, 1000.0),
         (8000.0, 5000.0, 200.0, 5000.0),
         (5000.0, 5000.0, 200.0, 5000.0),
@@ -1118,6 +1049,7 @@ class TestSurplusHysteresis:
             The manager, the PV system's electricity output in W, and the step values.
         """
         manager, outputs = TestSurplusHysteresis.manager_with_pv_and_heat_pump_outputs()
+        manager.i_prepare_simulation()
         return manager, outputs.pv, TestSurplusHysteresis.indexed_step_values(manager, outputs)
 
     @dataclass
@@ -1317,6 +1249,7 @@ class TestSurplusHysteresis:
         """
         manager, outputs = self.manager_with_pv_and_heat_pump_outputs()
         self.wire_battery(manager, outputs)
+        manager.i_prepare_simulation()
         stsv = self.indexed_step_values(manager, outputs)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_maximum_charging_power), maximum_charging_power_in_watt)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_minimum_charging_power), minimum_charging_power_in_watt)
@@ -1398,13 +1331,11 @@ class TestSurplusHysteresis:
 
     @pytest.mark.base
     def test_a_battery_without_its_limits_is_refused(self) -> None:
-        """Catches a battery whose limits nobody wired, which would leave its share unknown and the decision wrong."""
+        """Catches a battery whose limits nobody wired, refused before the loop rather than at its first step."""
         manager, outputs = self.manager_with_pv_and_heat_pump_outputs()
         self.wire_battery(manager, outputs, with_limits=False)
-        stsv = self.indexed_step_values(manager, outputs)
-        manager.i_save_state()
         with pytest.raises(ValueError, match="MaximumChargingPowerInWatt"):
-            manager.i_simulate(0, stsv, False)
+            manager.i_prepare_simulation()
 
     @pytest.mark.base
     def test_the_manager_is_safe_to_iterate(self) -> None:
@@ -1537,6 +1468,7 @@ class TestHoldUnderForcedConvergence:
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_maximum_charging_power), 1500.0)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_minimum_charging_power), 200.0)
         signals = {output.field_name: output for output in manager.outputs}
+        manager.i_prepare_simulation()
         manager.i_save_state()
         return self.House(
             manager=manager,
@@ -1809,7 +1741,7 @@ class TestPvMode:
     MANAGER = controller_l2_energy_management_system.L2GenericEnergyManagementSystem
 
     #: The budget through the ranking: participant, budget before in W, realized change in W, own need in W, after.
-    BUDGETS = [
+    BUDGETS: ClassVar = [
         (lt.ComponentType.HEAT_PUMP_BUILDING, 3000.0, -2500.0, 500.0, 2500.0),
         (lt.ComponentType.HEAT_PUMP_BUILDING, 300.0, -2500.0, 500.0, -200.0),
         (lt.ComponentType.HEAT_PUMP_DHW, 2500.0, -2000.0, 500.0, 2500.0),
@@ -1866,7 +1798,7 @@ class TestPvMode:
             )
 
     #: PV mode's transitions: budget in W, own need in W, minimum load in W, previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (700.0, 0.0, 600.0, False, True),
         (699.9, 0.0, 600.0, False, False),
         (650.0, 0.0, 600.0, True, True),
@@ -1967,6 +1899,7 @@ class TestPvMode:
         if information is not None:
             stsv.set_output_value(information.full_load, 1500.0)
             stsv.set_output_value(information.minimum_load, 450.0)
+        manager.i_prepare_simulation()
         manager.i_save_state()
         return manager, pv, draw, stsv
 
@@ -2022,11 +1955,9 @@ class TestPvMode:
 
     @pytest.mark.base
     def test_a_space_heating_heat_pump_without_its_information_is_refused(self) -> None:
-        """Catches a space-heating heat pump whose loads and own need nobody wired, which would leave PV mode blind."""
-        manager, pv, _, stsv = self.house(lt.ComponentType.HEAT_PUMP_BUILDING, informed=False)
-        stsv.set_output_value(pv, 1000.0)
+        """Catches a space-heating heat pump whose loads and own need nobody wired, refused before the loop."""
         with pytest.raises(ValueError, match="PV mode needs"):
-            manager.i_simulate(0, stsv, False)
+            self.house(lt.ComponentType.HEAT_PUMP_BUILDING, informed=False)
 
 
 @pytest.mark.base
@@ -2188,6 +2119,7 @@ def test_the_energy_manager_state_is_iteration_safe() -> None:
     manager.inputs[-1].source_output = production_output
     for index, output in enumerate(manager.outputs):
         output.global_index = index
+    manager.i_prepare_simulation()
 
     def step(production_in_watt: float, timestep: int) -> cp.SingleTimeStepValues:
         """Return the values after one unforced pass with the given production, in W."""

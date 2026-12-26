@@ -18,17 +18,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
-from hisim.postprocessing.energy_balance import (
-    LoopColumns,
-    DeclaredPorts,
-    EnergyBalanceReport,
-    PeerKind,
-)
+from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
 from hisim.setup_rules.energy_ports import EnergyPortWiringError
 from hisim.setup_rules.results import EnergyBalanceError

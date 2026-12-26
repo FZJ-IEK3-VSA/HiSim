@@ -64,6 +64,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import yaml
 
+from hisim import log
 from hisim.renovisor.contract import ContractFiles
 
 
@@ -280,7 +281,7 @@ class ContractRefresher:
             if filename in entries:
                 entries[filename]["note"] = note
         pin = {
-            "refreshed_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat(),
+            "refreshed_at": datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat(),
             "files": entries,
         }
         header = (
@@ -443,10 +444,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ).run()
     for filename, entry in entries.items():
         if ContractRefresher.GENERATOR_KEY in entry:
-            print(f"{filename:36} <- {entry[ContractRefresher.GENERATOR_KEY]} from {', '.join(entry[ContractRefresher.INPUTS_KEY])}")
+            log.console(f"{filename:36} <- {entry[ContractRefresher.GENERATOR_KEY]} from {', '.join(entry[ContractRefresher.INPUTS_KEY])}")
             continue
         held = " (held at its pin)" if entry.get(ContractRefresher.HELD_KEY) else ""
-        print(f"{filename:36} <- {entry['repository']} {entry['ref']}@{entry['commit'][:12]} ({entry['commit_date']}){held}")
+        log.console(f"{filename:36} <- {entry['repository']} {entry['ref']}@{entry['commit'][:12]} ({entry['commit_date']}){held}")
     return 0
 
 

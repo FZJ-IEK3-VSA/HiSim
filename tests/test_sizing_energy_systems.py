@@ -5,19 +5,13 @@ such as pv system, battery, heat pumps, water storage, etc. need to be scaled up
 """
 
 from typing import Dict
-import pytest
-import numpy as np
-from hisim.components import (
-    building,
-    generic_pv_system,
-    advanced_battery_bslib,
-    simple_water_storage,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 
-from hisim import log
-from hisim import loadtypes as lt
-from hisim import utils
+import numpy as np
+import pytest
+
+from hisim import loadtypes as lt, log, utils
+from hisim.components import advanced_battery_bslib, building, generic_pv_system, simple_water_storage
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext, concrete
 
 
@@ -29,7 +23,9 @@ def test_energy_system_scalability() -> None:
     Sizes the energy system with a scaling factor of 1 and again with 5, then asserts
     that PV output, heat-pump thermal power, space-heating storage volume, and battery
     capacity scale by ~5×, while the DHW storage scales with the
-    number of apartments (within 1 % relative tolerance).
+    number of apartments (within 1 % relative tolerance). The household's yearly
+    electricity scales with the floor area too, so the consumption term drives the
+    battery at both sizes rather than capping at the same value.
     """
 
     scaling_factor = 5
@@ -152,7 +148,6 @@ def simulation_for_one_timestep(
     my_pv_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=my_residence_information.roof_area_in_m2,
-            weather_identity="Aachen",
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -185,8 +180,16 @@ def simulation_for_one_timestep(
     )
 
     # Set Battery
+    # 3,650 kWh/a gives 2.0 * 3650 / 365 = 20.0 kWh on the original house, a half-kWh rounding
+    # step, so the scaled house lands on exactly 5 * 20.0 = 100.0 kWh rather than on a rounding edge.
+    household_electricity_consumption_in_kwh_per_year = (
+        3_650.0 * scaling_factor_for_absolute_conditioned_floor_area
+    )
     my_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
+            household_electricity_consumption_in_kwh_per_year=(
+                household_electricity_consumption_in_kwh_per_year
+            ),
             pv_peak_power_in_watt=(concrete(my_pv_config.power_in_watt),),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )

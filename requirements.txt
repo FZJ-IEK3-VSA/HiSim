@@ -2,7 +2,6 @@ numpy
 pandas==3.1.2
 matplotlib
 seaborn
-reportlab
 pvlib # ==0.10.2
 oemof.thermal
 openpyxl
@@ -22,7 +21,6 @@ bslib==0.7
 psutil
 pydot
 graphviz
-utspclient==0.2.1
 html2image
 control
 plotly
@@ -35,12 +33,11 @@ timezonefinder<10.0
 cdsapi
 xarray
 pygfunction
-pyloadprofilegenerator==0.1.1
-portalocker
+pyloadprofilegenerator==0.2.0
 pydantic
 # Assembly test harness (hisim/energy_system/assemblies/testing): the seeded Latin hypercube sample of an
 # assembly's parameter box (scipy.stats.qmc.LatinHypercube). Several components already use scipy.
-scipy>=1.17.1
+scipy>=1.18.1
 # Energy-system files (hisim/energy_system): the YAML read and write path. Also the worked-example
 # library, whose converter (tools/convert_worked_examples.py) writes the YAML fixtures that
 # tests/test_worked_examples.py reads (cost-spec-v2 §3.3).
@@ -57,7 +54,3 @@ Pillow
 numpy_financial
 # RenoVisor translator (hisim/renovisor): REST result submission
 requests
-# HPC harness (scripts/hpc_harness): REST queue server + worker fleet
-fastapi
-uvicorn
-httpx

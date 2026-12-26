@@ -35,15 +35,8 @@ from hisim.energy_system.bindings import ClassBinding
 from hisim.energy_system.channels import FeedRequest, TagDecoder
 from hisim.energy_system.configure import ConfiguredSystem
 from hisim.energy_system.errors import EnergySystemErrorId, WiringRefusal
-from hisim.energy_system.model import (
-    AggregatorFeed,
-    ComponentEntry,
-    ConsumingOutput,
-    DefaultInputs,
-    EnergySystemFile,
-    ExplicitWire,
-)
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
+from hisim.energy_system.model import AggregatorFeed, ComponentEntry, ConsumingOutput, DefaultInputs, EnergySystemFile, ExplicitWire
 from hisim.energy_system.resolution import ResolvedDynamicConnection, ResolvedDynamicWire
 from hisim.simulationparameters import SimulationParameters
 
@@ -517,7 +510,7 @@ def wire_energy_system(
 ) -> WiredSystem:
     """Builds every component of a configured energy system and plans its connections as the file says.
 
-    The seventh and eighth stages of the lifecycle in one call, because they are one unit from
+    The construction and wiring stage of the lifecycle in one call, because they are one unit from
     outside: a component's ports exist only once it is constructed, so nothing about the
     connections can be decided before construction, and nothing should be constructed that is
     not going to be connected. The connections are planned, not made: the wiring rules of the setup

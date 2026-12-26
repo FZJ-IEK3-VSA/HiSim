@@ -23,12 +23,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Iterable, List, Optional, Tuple
 
 from hisim import loadtypes as lt
-from hisim.config.channels import (
-    ChannelDeclarationError,
-    ConnectionTag,
-    DispatchRule,
-    DynamicConnectionChannel,
-)
+from hisim.config.channels import ChannelDeclarationError, ConnectionTag, DispatchRule, DynamicConnectionChannel
 from hisim.energy_system.errors import EnergySystemErrorId, WiringRefusal
 
 __all__ = [

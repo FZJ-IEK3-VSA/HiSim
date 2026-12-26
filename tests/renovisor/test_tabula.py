@@ -15,17 +15,10 @@ from typing import Optional
 
 import pytest
 
-from hisim.renovisor.constants import DesignTemperatures
 from hisim.renovisor.request import SemanticChecks
-from hisim.renovisor.tabula import (
-    AgeBand,
-    ArchetypeEnvelope,
-    BuildingCode,
-    BuildingCodeSelector,
-    TabulaIndex,
-    TabulaUnresolvable,
-)
-from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
+from hisim.renovisor.tabula import AgeBand, ArchetypeEnvelope, BuildingCode, BuildingCodeSelector, TabulaIndex, TabulaUnresolvable
+from hisim.renovisor.vocabulary import Country, RetrofitStatus, TabulaBuildingType, ThermalElement
+from hisim.renovisor.weather_regions import WeatherRegions
 
 
 def select(
@@ -48,14 +41,34 @@ class TestTheIndex:
     """What the processed TABULA table carries, read as HiSim's own reader reads it."""
 
     def test_every_country_with_a_generic_typology_is_indexed(self) -> None:
-        """Seventeen countries carry ``.N.`` codes; Ireland and the Netherlands are two of them."""
+        """Seventeen countries carry ``.N.`` codes, Ireland and the Netherlands among them; Spain comes with its ``.ME.`` ones."""
         countries = TabulaIndex.countries()
-        assert len(countries) == 17
-        assert {"IE", "NL", "DE"} <= countries
+        assert len(countries) == 18
+        assert {"IE", "NL", "DE", "ES"} <= countries
 
-    def test_spain_has_no_generic_typology_at_all(self) -> None:
-        """``ES`` is in the request schema and not in the table, which is a refusal, not a gap."""
-        assert "ES" not in TabulaIndex.countries()
+    def test_spain_has_its_mediterranean_houses(self) -> None:
+        """Four typologies of six bands, each in all three states; other regional codes (``DE.East``, ``AT.MT``) stay out."""
+        spanish = {code for code in TabulaIndex.codes() if code.startswith("ES.")}
+
+        assert TabulaIndex.typologies("ES") == {"SFH", "TH", "MFH", "AB"}
+        assert spanish == {
+            f"ES.ME.{typology}.0{band}.Gen.ReEx.001.00{variant}"
+            for typology in ("SFH", "TH", "MFH", "AB") for band in range(1, 7) for variant in (1, 2, 3)
+        }
+        assert not [code for code in TabulaIndex.codes() if code.split(".")[1] != ("ME" if code.startswith("ES.") else "N")]
+
+    def test_a_code_is_put_together_with_the_countrys_region(self) -> None:
+        """``N`` for a whole country, ``ME`` for Spain."""
+        assert TabulaIndex.stem("ES", "SFH") == "ES.ME.SFH"
+        assert TabulaIndex.stem("IE", "SFH", "05") == "IE.N.SFH.05"
+        assert TabulaIndex.code("ES", "AB", "01", "003") == "ES.ME.AB.01.Gen.ReEx.001.003"
+
+    def test_a_corrected_row_is_read_corrected(self) -> None:
+        """The index and the ``Building`` read the same U-value: 0.46 for a roof the table leaves at 4.17."""
+        code = "ES.ME.SFH.04.Gen.ReEx.001.003"
+
+        assert TabulaIndex.rows_by_code()[code]["U_Actual_Roof_1"] == "0,46"
+        assert ArchetypeEnvelope.of(code, 100.0).u_value(ThermalElement.ROOF) == pytest.approx(0.46)
 
     def test_ireland_carries_three_of_the_four_typologies_the_inventory_can_name(self) -> None:
         """SFH, TH and AB; Ireland has no generic MFH rows."""
@@ -78,7 +91,7 @@ class TestTheIndex:
         base -- so without that constant the weather cannot be built.
         """
         for country in TabulaIndex.countries() & {"IE", "NL", "ES"}:
-            assert country in DesignTemperatures.BY_COUNTRY, country
+            assert country in WeatherRegions.countries_with_weather(), country
 
 
 @pytest.mark.base
@@ -294,6 +307,14 @@ class TestTheArchetypeEnvelope:
         assert floor.adjustment_factor == 0.5
         assert floor.adjustment_factor_from_row
 
+    def test_a_facade_of_the_default_german_row_is_weighted_over_its_sub_areas(self) -> None:
+        """DE.N.SFH.05's facade mixes a b=1 outside wall with a b=0 unheated-space wall; the weighted factor is 0.9469."""
+        facade = ArchetypeEnvelope.of("DE.N.SFH.05.Gen.ReEx.001.002", 140).elements[ThermalElement.FACADE]
+
+        assert facade.adjustment_factor == pytest.approx(0.9468932965360708)
+        assert facade.adjustment_factor != 1.0
+        assert facade.adjustment_factor_from_row
+
     @pytest.mark.parametrize("code", ["IE.N.SFH.10.Gen.ReEx.001.002", "IE.N.SFH.99.Gen.ReEx.001.001"])
     def test_a_code_the_table_lacks_is_refused(self, code: str) -> None:
         """Every entry point refuses it as unresolvable, not with the Building's IndexError."""
@@ -302,15 +323,28 @@ class TestTheArchetypeEnvelope:
         with pytest.raises(TabulaUnresolvable, match=code.replace(".", r"\.")):
             ArchetypeEnvelope.for_code(BuildingCode(code=code, typology="SFH", notes=()), 140)
 
+    def test_a_row_with_an_unclear_roof_is_refused_by_name(self) -> None:
+        """Hungary's SFH band 03 is one of the 21 rows no building can be made of; the reason comes from the building model."""
+        with pytest.raises(TabulaUnresolvable, match=r"^TABULA building HU\.N\.SFH\.03\.Gen\.ReEx\.001\.001: the tilt of its roof is unknown"):
+            ArchetypeEnvelope.of("HU.N.SFH.03.Gen.ReEx.001.001", 140)
+
+    @pytest.mark.parametrize("country", [member.value for member in Country])
+    def test_no_country_of_the_contract_has_a_row_no_building_can_be_made_of(self, country: str) -> None:
+        """Fails if a country a request may name gets houses HiSim refuses, whatever type, age and refurbishment they have."""
+        codes = [code for code in sorted(TabulaIndex.codes()) if code.startswith(f"{country}.")]
+        assert codes
+        for code in codes:
+            ArchetypeEnvelope.of(code, 140)
+
     def test_a_written_u_value_switches_to_the_fixed_factor_whatever_the_rows(self) -> None:
-        """AT.N.SFH.01's floor has b_Transmission 1; a stated or insulated floor uses the fixed 0.5 instead.
+        """AT.N.SFH.01's floor row factor is the weighted ~0.5851; a stated or insulated floor uses the fixed 0.5.
 
         Kept by owner decision (2026-09-26); the mapping note of a defaulted-then-insulated
         element names both numbers.
         """
         elements = ArchetypeEnvelope.of("AT.N.SFH.01.Gen.ReEx.001.001", 140).elements
 
-        assert elements[ThermalElement.FLOOR].adjustment_factor == pytest.approx(1.0)
+        assert elements[ThermalElement.FLOOR].adjustment_factor == pytest.approx(0.5850545802677629)
         assert elements[ThermalElement.FLOOR].fixed_adjustment_factor == pytest.approx(0.5)
         for element in (ThermalElement.ROOF, ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR):
             assert elements[element].fixed_adjustment_factor == pytest.approx(1.0)
@@ -342,6 +376,21 @@ class TestEveryRowIsSelectable:
         assert any("nearest band 09" in note for note in selection.notes)
 
     def test_a_country_with_no_typology_is_refused(self) -> None:
-        """Spain has no ``.N.`` codes, which the request validation turns into a named problem."""
+        """Portugal has no codes at all, which the request validation turns into a named problem."""
         with pytest.raises(TabulaUnresolvable):
-            select(TabulaBuildingType.SFH, 1990, country="ES")
+            select(TabulaBuildingType.SFH, 1990, country="PT")
+
+    def test_a_spanish_house_is_called_mediterranean(self) -> None:
+        """The band fits, and the typology is still an approximation: it describes one region of the country."""
+        selection = select(TabulaBuildingType.SFH, 1970, country="ES")
+
+        assert selection.code == "ES.ME.SFH.04.Gen.ReEx.001.001"
+        assert selection.is_approximated()
+        assert "Mediterranean house type" in selection.notes[0]
+
+    def test_the_notes_of_a_row_are_its_corrections_and_remarks(self) -> None:
+        """The adobe wall is a remark; an Irish row has nothing to say."""
+        adobe = select(TabulaBuildingType.SFH, 1890, country="ES")
+
+        assert [note for note in adobe.row_notes if "adobe" in note]
+        assert not select(TabulaBuildingType.SFH, 1975).row_notes

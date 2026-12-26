@@ -29,13 +29,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -93,9 +87,9 @@ class TestSubsidyProvenanceThroughTheEvaluator:
     """
 
     def test_without_a_catalog_the_legacy_flat_share_books_nothing(self):
-        """The §10.1 shim is retired: a device entry's legacy share is no longer a grant.
+        """The §10.1 shim is retired and its device field removed: no catalog books nothing.
 
-        The shipped DE heat-pump entry still carries a 30 % ``legacy_flat_subsidy_share``, and a
+        The shipped DE heat-pump entry no longer carries a legacy flat share (hisim-orsv), and a
         subsidies-on perspective with no catalog used to book it as ``LEGACY_FLAT`` support with a
         ``LEGACY_MIGRATION_SHIM`` provenance record (W2.6). With no catalog, nothing is booked,
         nothing is decided and nothing is recorded under the shim's origin.

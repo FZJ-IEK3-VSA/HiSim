@@ -13,7 +13,7 @@ of what the subcommand does.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
@@ -23,24 +23,18 @@ from hisim.economics.calculators.energy import StatedPrices
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
+from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.serialization import SerializationFileNames, write_inputs
-from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
-from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_cli import StagedCli
+from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
+from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, StageRecordError
 from hisim.renovisor.economics import EconomicContextBuilder
-
-from tests.economics.synthetic_stages import (
-    StageReports,
-    SyntheticPlan,
-    baseline_stage,
-    envelope_stage,
-    heat_pump_stage,
-    write_database,
-)
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, envelope_stage, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 
@@ -231,29 +225,25 @@ def _arguments(workspace: Path, out: Path) -> List[str]:
 class TestADocumentTheEngineGotWrong:
     """A document that fails its own consistency checks is an engine failure, exit 3 (not 2).
 
-    :class:`~hisim.economics.staged_document.SubsidyReconciliationError` and
-    :class:`~hisim.economics.staged_document.BandOrderError` are ValueErrors, which ``main`` would
-    otherwise report as a mistyped invocation. The engine produces neither on purpose, so the check
-    is replaced by one that refuses: monkeypatching is the only way to reach the branch.
+    A consistency error, a figure without a list of its inputs and an input without a name are ValueErrors, which
+    ``main`` would otherwise report as a mistyped invocation. The engine produces none on purpose, so the step that
+    raises it is replaced by one that refuses: monkeypatching is the only way to reach the branch.
     """
 
-    @pytest.mark.parametrize("error_name", ["SubsidyReconciliationError", "BandOrderError"])
-    def test_it_exits_3_and_writes_nothing(self, workspace, monkeypatch, capsys, error_name):
+    @pytest.mark.parametrize("error, step", [
+        (SubsidyReconciliationError, "assert_subsidies_reconciled"), (BandOrderError, "assert_bands_ordered"), (InputListError, "to_json"), (InputLabelError, "to_json"),
+    ])
+    def test_it_exits_3_and_writes_nothing(self, workspace, monkeypatch, capsys, error, step):
         """The message reaches stderr, and ``--out`` is never written."""
-        from hisim.economics import staged_document
 
-        error = getattr(staged_document, error_name)
-
-        def refuse(_document) -> None:
+        def refuse(*_arguments) -> None:
             raise error("the engine contradicted itself")
 
-        check = "assert_subsidies_reconciled" if error_name == "SubsidyReconciliationError" else "assert_bands_ordered"
-        monkeypatch.setattr(StagedDocument, check, staticmethod(refuse))
+        monkeypatch.setattr(StagedDocument, step, refuse)
         out = workspace / "economics_result.json"
         assert main(_arguments(workspace, out)) == StagedCli.ENGINE_FAILED
         assert "the engine contradicted itself" in capsys.readouterr().err
-        assert not out.exists()
-        assert not (workspace / ExportFileNames.PROVENANCE_FILE_NAME).exists()
+        assert not out.exists() and not (workspace / ExportFileNames.PROVENANCE_FILE_NAME).exists()
 
 
 class TestTheStageArgument:
@@ -909,7 +899,7 @@ class TestTheParameterBlockTheBackendSends:
     #: The block of `economics-backend-spec.md` §2.1, with the perspective id the shipped bundle
     #: has. It is quoted rather than built so that a change to the contract's example breaks this
     #: case instead of passing quietly.
-    BACKEND_EXAMPLE: Dict[str, Any] = {
+    BACKEND_EXAMPLE: ClassVar[Dict[str, Any]] = {
         "horizon_years": 20,
         "interest_rate": 0.03,
         "perspective_id": "brownfield_net",
@@ -1475,7 +1465,7 @@ class TestStatedEnergyPricesEndToEnd:
     ones that differ from the database's.
     """
 
-    BLOCK: Dict[str, Any] = {
+    BLOCK: ClassVar[Dict[str, Any]] = {
         "energy_prices": {
             "ELECTRICITY": {
                 "working_price_in_euro_per_kwh": {"min": 0.24, "best": 0.26, "max": 0.29},
@@ -1522,21 +1512,21 @@ class TestStatedEnergyPricesEndToEnd:
         electricity = [row for row in document["plan"]["energy_year1"] if row["carrier"] == "ELECTRICITY"]
         assert electricity, "the plan bills electricity in year 1"
 
-    def test_the_written_ledger_cites_the_stated_prices_as_request_records(self, workspace):
-        """``cost_provenance.json`` names the plan's statement, not a database row, for each term."""
+    def test_the_written_ledger_cites_the_stated_prices_as_the_blocks_statements(self, workspace):
+        """``cost_provenance.json`` names the block's statement, not a database row, for each term (spec D20)."""
         assert self._run(workspace, self.BLOCK, "ledger") == 0
         stored = json.loads(
             (workspace / "ledger" / ExportFileNames.PROVENANCE_FILE_NAME).read_text(encoding="utf-8")
         )
         ledger = ProvenanceLedger.from_json(stored["brownfield_gross"])
-        stated = {record.parameter: record for record in ledger.records if record.origin.value == "REQUEST"}
+        stated = {record.parameter: record for record in ledger.records if record.origin is ParameterOrigin.CONFIG_OVERRIDE and "energy_prices" in record.parameter}
         assert set(stated) == {
             "parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh",
             "parameters.energy_prices.ELECTRICITY.standing_charge_in_euro_per_year",
             "parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh",
         }
         record = stated["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh"]
-        assert record.source_ids == (StatedPrices.SOURCE_ID,)
+        assert (record.source_ids, record.source_text, record.unit) == ((), "the staged command's --parameters block (parameters.energy_prices)", "EUR/kWh")
         assert record.detail is not None and record.detail.startswith(StatedPrices.DETAIL)
         assert not any(
             record.parameter.endswith(".ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records

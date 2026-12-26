@@ -12,13 +12,13 @@ complete pin file are drawn in one round without repair moves (``PlacementSearch
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.energy_balance.figure.connectors import Bands, Obstacle, Port, Route, RouteRequest, Router
+from hisim.postprocessing.energy_balance.figure.connectors import Bands, Obstacle, Port, Route, Router, RouteRequest
 from hisim.postprocessing.energy_balance.figure.drawing import DrawnDiagram, SankeyBuild, SankeyBuildError
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Side
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, FlowKind, GraphBuilder, Role
@@ -286,6 +286,9 @@ class Connecting:
 class Repair:
     """One deterministic repair move per finding."""
 
+    #: A connector inside the chain's tree is turned to one common side and, when that is blocked too, to the other.
+    MAXIMAL_TURNS: ClassVar[int] = 2
+
     @staticmethod
     def chain_to_root(parameters: Parameters, name: str) -> List[str]:
         """Return a sub-diagram and its priors up to its tree's root, nearest first."""
@@ -312,6 +315,35 @@ class Repair:
         return max(0.0, fixed_high - moving_low + margin)
 
     @staticmethod
+    def is_shallower_sibling(graph: DrawnGraph, parameters: Parameters, path: Sequence[str], other_path: Sequence[str]) -> bool:
+        """Return whether a branch stays shallow against a sibling of the same role on the same side of their parent.
+
+        Of two children the parent feeds, the one nearest the trunk stays: a battery gives back on the side of the
+        trunk's tail, so the deeper battery's band runs under the shallow one. Of two sources that feed the parent, the
+        one farthest from the trunk stays: a source stretches away from the trunk, over the bands of the farther ones.
+        The other way round a sibling would cross the band of its neighbour. Example: of two batteries below a meter the
+        one charged more is stacked nearest the trunk and stays; of two PV systems above it the one nearest the trunk goes higher.
+
+        Args:
+            graph: The drawn graph, for the roles.
+            parameters: The library's parameters.
+            path: The first sub-diagram and its priors up to the root (``chain_to_root``).
+            other_path: The same for the second.
+        """
+        common = next((name for name in path if name in other_path), None)
+        if common is None or common in (path[0], other_path[0]):
+            return False
+        branch, other = (parameters.diagram(names[names.index(common) - 1]) for names in (path, other_path))
+        parent = parameters.diagram(common)
+        flow, other_flow = parent.flow(str(branch.prior_flow)), parent.flow(str(other.prior_flow))
+        if graph.roles[branch.component] is not graph.roles[other.component] or flow.orientation != other_flow.orientation or flow.orientation == 0:
+            return False
+        # The library stacks a frame's top in list order from the trunk and its bottom in reversed order.
+        is_nearer = (parent.index(flow.flow_id) - parent.index(other_flow.flow_id)) * flow.orientation < 0
+        feeds_parent = flow.value_kwh > 0
+        return is_nearer != feeds_parent
+
+    @staticmethod
     def band_move(
         graph: DrawnGraph, parameters: Parameters, drawn: Mapping[str, DrawnDiagram], pair: Tuple[str, str], adjustments: Adjustments, constants: LayoutConstants
     ) -> None:
@@ -319,10 +351,13 @@ class Repair:
 
         Of the two, the later one in the build order moves. In another tree than the earlier one, its tree slides away
         from the chain until clear; in the same tree, the tree connection of its branch below the common ancestor is
-        lengthened until its subtree clears the other by ``node_margin`` (siblings are staggered in depth).
+        lengthened until its subtree clears the other by ``node_margin`` (siblings are staggered in depth). Of two
+        siblings of one role on one side, ``is_shallower_sibling`` names the one that stays.
         """
         first, second = sorted(pair, key=parameters.position)
         path_first, path_second = Repair.chain_to_root(parameters, first), Repair.chain_to_root(parameters, second)
+        if Repair.is_shallower_sibling(graph, parameters, path_second, path_first):
+            first, second, path_first, path_second = second, first, path_second, path_first
         box_first = TreePlacement.box_of(drawn, [first])
         if path_first[-1] != path_second[-1]:
             root = path_second[-1]
@@ -336,6 +371,8 @@ class Repair:
         if child.prior is None or child.prior_flow is None:
             return
         direction = drawn[child.prior].direction(child.prior_flow)
+        if parameters.diagram(child.prior).flow(child.prior_flow).value_kwh > 0:
+            direction = direction.opposite()  # a source moves away against its band
         subtree = [d.component for d in parameters.diagrams if branch in Repair.chain_to_root(parameters, d.component)]
         distance = Repair.clearing_distance(box_first, TreePlacement.box_of(drawn, subtree), direction, constants.node_margin)
         Adjustments.add(adjustments.pathlength, child.prior_flow, max(distance, constants.grow))
@@ -409,21 +446,23 @@ class Repair:
 
     @staticmethod
     def turn(parameters: Parameters, connector: ConnectorParams, adjustments: Adjustments) -> None:
-        """Move both ends of a failed connector inside the chain's tree to one common side, once (``turned_sides``).
+        """Move both ends of a failed connector inside the chain's tree to one common side (``turned_sides``).
 
         The chain's tree never slides, so a connector between two of its nodes that finds no route stays failed under
         every other move: its stubs face a band the tree encloses them with (the PV's heat stub stacked against the
-        meter's tail, the building's input under the household's heat). A connector whose end was turned before is
-        left as it is, so the search cannot flip it back and forth. Example: the PV's heat to the building gets
-        ``adjustments.sides`` entries of ``Side.LEFT`` for its PV end and its building end.
+        meter's tail, the building's input under the household's heat). When the first common side is blocked too, the
+        second turn moves both ends to the opposite one; after ``Repair.MAXIMAL_TURNS`` the connector is left as it is,
+        so the search cannot flip it back and forth. Example: the PV's heat to the building gets ``adjustments.sides``
+        entries of ``Side.LEFT`` for its PV end and its building end. In a house with an air conditioner the meter's
+        line to it closes that side, and the next round gets ``Side.RIGHT`` for both.
 
         Args:
             parameters: The library's parameters of the round in which the route failed.
             connector: The failed connector.
-            adjustments: The search's adjustments; its ``sides`` gain the connector's two ends.
+            adjustments: The search's adjustments; ``sides`` holds the new side of both ends, ``turns`` counts their turns.
         """
         ends = ((connector.source_flow, False), (connector.target_flow, True))
-        if any(flow_id in adjustments.sides for flow_id, _ in ends):
+        if any(adjustments.turns.get(flow_id, 0) >= Repair.MAXIMAL_TURNS for flow_id, _ in ends):
             return
         faces = []
         for flow_id, is_input in ends:
@@ -432,13 +471,16 @@ class Repair:
         source_side, target_side = Repair.turned_sides(faces[0], faces[1])
         adjustments.sides[connector.source_flow] = source_side
         adjustments.sides[connector.target_flow] = target_side
+        for flow_id, _ in ends:
+            adjustments.turns[flow_id] = adjustments.turns.get(flow_id, 0) + 1
 
     @staticmethod
     def apply(graph: DrawnGraph, parameters: Parameters, drawing: Drawing, findings: Sequence[Overlap], adjustments: Adjustments, constants: LayoutConstants) -> None:
         """Apply one move per finding, in the findings' order; a label or tree moves once per round.
 
         A failed or blind connector slides a further tree at one of its ends; a failed one with both ends in the chain's
-        tree, which never slides, is turned to one side of it instead (``turn``).
+        tree, which never slides, is turned to one side of it instead (``turn``), but not in a round that still separates
+        bands: the way may open when the nodes have moved.
         """
         moved: set = set()
         labels = {label.key: label for label in drawing.labels}
@@ -472,7 +514,8 @@ class Repair:
                 continue
             connector = next(c for c in parameters.connectors if c.link_id == link_id)
             if route.shape == "failed" and all(flow_id.split("|", 1)[0] in trees[0] for flow_id in (connector.source_flow, connector.target_flow)):
-                Repair.turn(parameters, connector, adjustments)
+                if not any(finding.kind == "band/band" for finding in findings):
+                    Repair.turn(parameters, connector, adjustments)
                 continue
             for flow_id in (connector.source_flow, connector.target_flow):
                 tree = next(t for t in trees if flow_id.split("|", 1)[0] in t)
@@ -516,7 +559,7 @@ class PlacementSearch:
             )
             layout = PlacementSearch.round(context, parameters, adjustments, previous)
             layout.title, layout.rounds = title, number
-            if layout.drawing is None or not layout.overlaps and not layout.faults:
+            if layout.drawing is None or (not layout.overlaps and not layout.faults):
                 break
             before = (adjustments.signature(), PlacementSearch.label_signature(previous))
             Repair.apply(graph, parameters, layout.drawing, layout.overlaps, adjustments, constants)
@@ -548,7 +591,9 @@ class PlacementSearch:
         links = {}
         for link in graph.links:
             flow = next(f for f in graph.node(link.source).flows if f.link_id == link.link_id)
-            name = context.style.flow_name(flow, FigureTexts.owner_class(flow, context.inputs.class_of))
+            owner_class = FigureTexts.owner_class(flow, context.inputs.class_of)
+            source_class = FigureTexts.source_class(flow, context.inputs.class_of)
+            name = context.style.flow_name(flow, owner_class, source_class)
             lines = (*name.split("\n"), "00,000 kWh")
             links[link.link_id] = context.measure.size(TextBlock(lines, constants.font_pt, len(lines)))[0]
         return TextSizes(titles, links)

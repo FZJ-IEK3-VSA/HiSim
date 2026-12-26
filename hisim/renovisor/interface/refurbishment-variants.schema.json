@@ -66,6 +66,10 @@
       "additionalProperties": false,
       "properties": {
         "country_code": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "note": {
+          "type": "string",
+          "description": "Only where the country's houses describe one region of it: which region, and where HiSim uses them. Show it beside the houses."
+        },
         "typologies": {
           "type": "array",
           "minItems": 1,
@@ -110,7 +114,7 @@
         },
         "tabula_code_stem": {
           "type": "string",
-          "pattern": "^[A-Z]{2}\\.N\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001$"
+          "pattern": "^([A-Z]{2}\\.N|ES\\.ME)\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001$"
         },
         "variants": {
           "type": "object",
@@ -141,6 +145,12 @@
       "additionalProperties": false,
       "properties": {
         "retrofit_status": { "$ref": "#/$defs/RetrofitStatus" },
+        "tabula_row_notes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Only where HiSim corrects the TABULA row or one of its values is unusual: one sentence each."
+        },
         "tabula_variant": {
           "type": "string",
           "enum": ["001", "002", "003"],
@@ -148,7 +158,7 @@
         },
         "tabula_code": {
           "type": "string",
-          "pattern": "^[A-Z]{2}\\.N\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001\\.00[123]$"
+          "pattern": "^([A-Z]{2}\\.N|ES\\.ME)\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001\\.00[123]$"
         },
         "fallback": {
           "oneOf": [
@@ -173,7 +183,7 @@
         "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
           "type": "number",
           "minimum": 0,
-          "description": "What the Building uses: the row's delta_U_ThermalBridging, or HiSim's 0.1 for a row that says 0."
+          "description": "What the Building uses: the row's delta_U_ThermalBridging, or HiSim's 0.1 for a row that says 0, unless HiSim's corrections confirm the 0."
         },
         "thermal_bridging_surcharge_origin": {
           "type": "string",
@@ -292,7 +302,11 @@
           "enum": ["Roof_1", "Roof_2", "Wall_1", "Wall_2", "Wall_3", "Floor_1", "Floor_2", "Window_1", "Window_2", "Door_1"]
         },
         "measure_code": { "type": "string", "description": "Code_Measure_<sub-element>, verbatim." },
-        "measure_type": { "type": "string", "enum": ["Add", "Replace", "ReplaceInsulation"] },
+        "measure_type": {
+          "type": ["string", "null"],
+          "enum": ["Add", "Replace", "ReplaceInsulation", null],
+          "description": "Code_MeasureType_<sub-element>; null where the row names a measure and no type."
+        },
         "mapping_rule": {
           "type": "string",
           "enum": ["code", "roof_type", "cellar_condition"],

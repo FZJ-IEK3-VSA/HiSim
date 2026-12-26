@@ -10,26 +10,23 @@ touch the key. And the window geometry is key material, so two buildings with di
 share a series.
 """
 
-import importlib
 import pathlib
-import sys
-from types import ModuleType
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from hisim.caching import CacheKey, Fingerprints, ImportClosure, ProducerLayering
-from hisim.components.building import solar_gains
+from hisim.caching import CacheKey, ImportClosure, ProducerLayering
+from hisim.components.building import solar_gains, window
 from hisim.components.building.solar_gains import (
     ARTIFACT_KIND,
-    OPAQUE_SERIES_COLUMN,
-    SERIES_COLUMN,
     OpaqueSurfaceGeometry,
+    SeriesColumn,
     SolarGainsInputs,
     WindowGeometry,
     produce_solar_gains,
 )
 from hisim.components.building.window import Window
+from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -40,95 +37,31 @@ __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
 
 
-class ProducerCopy:
-    """A copy of the real producer and the real window optics, in a package a test may edit.
+ROOT = "solar_gains_probe"
+WINDOW = "window"
+REAL_WINDOW_IMPORT = "from hisim.components.building.window import Window"
 
-    Copying rather than writing toy modules is the point: the fingerprint is measured on the code that
-    actually computes the gains, so a test that only proved a synthetic module's hash moves would pass
-    even if the real producer had been made unhashable. The copy lives under its own root package,
-    which is also the root the closure is computed against, so that the real ``hisim`` imports inside
-    it are recorded as outside names rather than followed -- :meth:`code_fingerprint` therefore hashes
-    the copied sources alone. The producer's import of the window module is rewritten to the copy, so
-    that editing the optics is an edit inside the closure, exactly as it is in the package.
+
+def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ProducerCopy:
+    """Copy the real producer and window optics into an editable package.
+
+    The producer's import of the window module is rewritten to the copy, so that editing the optics
+    is an edit inside the closure, exactly as it is in the package.
+
+    Args:
+        directory: the directory to write the package into.
+        monkeypatch: used to extend ``sys.path``.
+
+    Returns:
+        ProducerCopy: the probe.
     """
-
-    #: The package the copy lives in.
-    ROOT: ClassVar[str] = "solar_gains_probe"
-
-    #: The module name the producer is copied to.
-    PRODUCER: ClassVar[str] = "producer"
-
-    #: The module name the window optics are copied to.
-    WINDOW: ClassVar[str] = "window"
-
-    #: The import the copied producer must reach the copied optics through.
-    REAL_WINDOW_IMPORT: ClassVar[str] = "from hisim.components.building.window import Window"
-
-    def __init__(self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Write the package and put it on the import path for the test's lifetime.
-
-        Args:
-            directory: the directory to write the package into.
-            monkeypatch: used to extend ``sys.path``.
-        """
-        self.directory = directory / self.ROOT
-        self.directory.mkdir()
-        (self.directory / "__init__.py").write_text("", encoding="utf-8")
-        window_module = importlib.import_module("hisim.components.building.window")
-        self.write(self.WINDOW, pathlib.Path(window_module.__file__ or "").read_text(encoding="utf-8"))
-        producer_source = pathlib.Path(solar_gains.__file__ or "").read_text(encoding="utf-8")
-        assert self.REAL_WINDOW_IMPORT in producer_source, (
-            "the producer no longer imports the window optics the way this probe rewrites; point it at "
-            "the new import, or the copy would measure the real module instead of the copied one"
-        )
-        self.write(
-            self.PRODUCER,
-            producer_source.replace(self.REAL_WINDOW_IMPORT, f"from {self.ROOT}.{self.WINDOW} import Window"),
-        )
-        monkeypatch.syspath_prepend(str(directory))
-
-    def write(self, module: str, source: str) -> None:
-        """Write or overwrite one module of the package.
-
-        Args:
-            module: the module name below the root.
-            source: its source.
-        """
-        (self.directory / f"{module}.py").write_text(source, encoding="utf-8")
-
-    def source(self, module: str) -> str:
-        """Return one module's current source.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            str: the source.
-        """
-        return (self.directory / f"{module}.py").read_text(encoding="utf-8")
-
-    def load(self, module: str) -> ModuleType:
-        """Import one module of the package freshly.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            ModuleType: the imported module.
-        """
-        for name in list(sys.modules):
-            if name == self.ROOT or name.startswith(self.ROOT + "."):
-                del sys.modules[name]
-        importlib.invalidate_caches()
-        return importlib.import_module(f"{self.ROOT}.{module}")
-
-    def code_fingerprint(self) -> str:
-        """Return the code fingerprint of the copied producer as it stands on disk.
-
-        Returns:
-            str: the fingerprint.
-        """
-        return Fingerprints.code(ImportClosure.of(self.load(self.PRODUCER), root_package=self.ROOT))
+    return ProducerCopy(
+        directory,
+        monkeypatch,
+        root=ROOT,
+        modules={WINDOW: window, ProducerCopy.PRODUCER: solar_gains},
+        rewrites={ProducerCopy.PRODUCER: {REAL_WINDOW_IMPORT: f"from {ROOT}.{WINDOW} import Window"}},
+    )
 
 
 def window_geometry(**overrides: Any) -> WindowGeometry:
@@ -239,9 +172,13 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
+        "hisim",
+        "hisim.caching",
+        "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.building",
         "hisim.components.building.solar_gains",
         "hisim.components.building.window",
-        "hisim.caching.keys",
     }, (
         "every HiSim module in the closure is hashed into the gains' cache key, so adding one means its "
         "edits invalidate every cached gains series; pass plain values through the DTO instead"
@@ -260,7 +197,7 @@ def test_an_edit_to_the_producer_changes_its_code_fingerprint(
     name, an mtime, a stale ``__pycache__`` -- which would serve gains computed by the previous version
     of the calculation, the #628 failure one component further down.
     """
-    probe = ProducerCopy(tmp_path, monkeypatch)
+    probe = _probe(tmp_path, monkeypatch)
     before = probe.code_fingerprint()
 
     source = probe.source(ProducerCopy.PRODUCER)
@@ -286,16 +223,16 @@ def test_an_edit_to_the_window_optics_changes_the_fingerprint(
 
     Catches: the closure being narrowed to the producer's own file.
     """
-    probe = ProducerCopy(tmp_path, monkeypatch)
+    probe = _probe(tmp_path, monkeypatch)
     before = probe.code_fingerprint()
 
-    source = probe.source(ProducerCopy.WINDOW)
+    source = probe.source(WINDOW)
     edited = source.replace(
         "return (1 + math.cos(self.window_tilt_angle_rad)) / 2",
         "return (1 + math.cos(self.window_tilt_angle_rad)) / 2.0",
     )
     assert edited != source, "the line the edit targets has moved; point this test at another line"
-    probe.write(ProducerCopy.WINDOW, edited)
+    probe.write(WINDOW, edited)
 
     assert probe.code_fingerprint() != before
 
@@ -311,7 +248,7 @@ def test_an_edit_outside_the_closure_leaves_the_fingerprint_alone(
 
     Catches: a fingerprint widened to the package, the repository or the commit.
     """
-    probe = ProducerCopy(tmp_path, monkeypatch)
+    probe = _probe(tmp_path, monkeypatch)
     probe.write("stranger", '"""A module nothing imports."""\n\nVALUE = 1\n')
     before = probe.code_fingerprint()
 
@@ -412,8 +349,8 @@ def test_the_produced_series_has_one_value_per_timestep_and_is_dark_at_night() -
 
     produced = produce_solar_gains(inputs)
 
-    assert list(produced.columns) == [SERIES_COLUMN, OPAQUE_SERIES_COLUMN]
-    for column in (SERIES_COLUMN, OPAQUE_SERIES_COLUMN):
+    assert list(produced.columns) == ["solar_gain_through_windows", "solar_gain_through_opaque_elements"]
+    for column in SeriesColumn:
         gains = produced[column].tolist()
         assert len(gains) == 3
         assert gains[1] == 0.0
@@ -449,8 +386,8 @@ def test_a_surface_on_a_windows_plane_uses_the_windows_irradiance(monkeypatch: p
     produced = produce_solar_gains(inputs)
 
     assert counting.planes == [(90.0, 180.0), (45.0, 180.0)]
-    assert produced[SERIES_COLUMN].tolist() == [100.0 * window_geometry().as_window().reduction_factor_with_area]
-    assert produced[OPAQUE_SERIES_COLUMN].tolist() == [100.0 * 0.12 + 200.0 * 0.3]
+    assert produced[SeriesColumn.THROUGH_WINDOWS].tolist() == [100.0 * window_geometry().as_window().reduction_factor_with_area]
+    assert produced[SeriesColumn.THROUGH_OPAQUE_ELEMENTS].tolist() == [100.0 * 0.12 + 200.0 * 0.3]
 
 
 @pytest.mark.base
@@ -467,7 +404,7 @@ def test_a_surface_that_collects_nothing_adds_no_plane(monkeypatch: pytest.Monke
     produced = produce_solar_gains(inputs)
 
     assert counting.planes == [(90.0, 180.0)]
-    assert produced[OPAQUE_SERIES_COLUMN].tolist() == [0.0]
+    assert produced[SeriesColumn.THROUGH_OPAQUE_ELEMENTS].tolist() == [0.0]
 
 
 @pytest.mark.base
@@ -480,8 +417,8 @@ def test_the_surfaces_leave_the_window_column_bit_identical() -> None:
     without = produce_solar_gains(calculation_inputs(opaque_surfaces=()))
     with_surfaces = produce_solar_gains(calculation_inputs(opaque_surfaces=(opaque_surface(), roof)))
 
-    assert with_surfaces[SERIES_COLUMN].tolist() == without[SERIES_COLUMN].tolist()
-    assert without[OPAQUE_SERIES_COLUMN].tolist() == [0.0, 0.0]
+    assert with_surfaces[SeriesColumn.THROUGH_WINDOWS].tolist() == without[SeriesColumn.THROUGH_WINDOWS].tolist()
+    assert without[SeriesColumn.THROUGH_OPAQUE_ELEMENTS].tolist() == [0.0, 0.0]
 
 
 @pytest.mark.base

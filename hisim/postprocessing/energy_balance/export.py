@@ -25,7 +25,10 @@ every meter with what it publishes, the ports it reads and whether the two agree
 unlinked port; every undeclared component; and every exempt component with its reason. Its ``statistics.loops``
 lists every resolved fluid loop's flow-weighted temperatures and the hours above the emitter's design supply. Beside it,
 ``energy_sankeys/`` holds ``energy_sankey.json`` (every view's nodes and links: ``overall``, the connected graph, and
-one filter per carrier, every edge of each) and one plotly HTML per view with a flow to draw, which share one
+one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
+``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
+ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
+pure ``COOLING`` filter) and one plotly HTML per view with a flow to draw, which share one
 ``plotly.min.js``. The HTML draws a view made readable (:class:`~.sankey.SankeyDrawing`: ``overall`` starts the PV at
 its electricity, flows below 1 Wh are left out, small nodes merge into "other" nodes, labels are one line); a view
 with nothing left to draw, such as a cooling view with a few mWh, gets no HTML.
@@ -42,13 +45,7 @@ import pandas as pd
 from hisim import log
 from hisim.component import ComponentOutput
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
-from hisim.postprocessing.energy_balance.check import (
-    BalanceCheck,
-    ComponentBalance,
-    LinkBalance,
-    NonFinitePort,
-    Tolerance,
-)
+from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
@@ -325,7 +322,7 @@ class EnergyBalanceReport:
         return PortEnergies(ports=ports, loop_tags=tuple(loop_tags), meters=meters)
 
     def sankeys(self) -> Dict[str, Dict[str, Any]]:
-        """Every view of the run's Sankey graph: ``overall``, the connected graph, then one filter per carrier."""
+        """Every view of the run's Sankey graph: ``overall``, one filter per carrier, then ``cooling_subsystem`` if any."""
         builder = SankeyBuilder(self.declared, self.balances, self.meter_check.balances, self.links)
         links = builder.build()
         return SankeyDiagram.views(links, builder.kinds)

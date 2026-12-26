@@ -10,25 +10,10 @@ from typing import Any, Dict
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier, bill_subjects, revenue_subject
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    EnergyFlowFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, EnergyFlowFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CategoryRules,
-    CostCategory,
-    SignExpectation,
-    discount_factor,
-    expected_sign,
-    sign_violation,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory, SignExpectation, discount_factor, expected_sign, sign_violation
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -364,6 +349,10 @@ class TestProvenanceLedger:
             origin=ParameterOrigin.DATABASE_ENTRY,
             data_file="devices_DE.json",
             source_ids=("DE_BWP_2024",),
+            unit="EUR/kW",
+            evidence_class=EvidenceClass.JUDGEMENT,
+            author=EvidenceAuthor.HUMAN,
+            band_basis=BandBasis.JUDGEMENT,
         )
 
     def test_identical_records_are_interned_under_one_id(self):
@@ -394,13 +383,13 @@ class TestProvenanceLedger:
                 )
             )
 
-    def test_simulation_outputs_and_engine_defaults_need_no_sources(self):
-        """Those two origins legitimately carry no source ids."""
+    def test_simulation_outputs_need_no_sources(self):
+        """A simulation output legitimately carries no source ids; an engine default no longer does."""
         ledger = ProvenanceLedger()
-        for origin in (ParameterOrigin.SIMULATION_OUTPUT, ParameterOrigin.ENGINE_DEFAULT):
-            assert not origin.requires_sources
-            ledger.record(ParameterProvenance(parameter=f"x.{origin.value}", value=1.0, origin=origin))
-        assert len(ledger) == 2
+        assert not ParameterOrigin.SIMULATION_OUTPUT.requires_sources
+        assert ParameterOrigin.ENGINE_DEFAULT.requires_sources
+        ledger.record(ParameterProvenance(parameter="x.SIMULATION_OUTPUT", value=1.0, origin=ParameterOrigin.SIMULATION_OUTPUT, unit="kWh/a"))
+        assert len(ledger) == 1
 
     def test_json_roundtrip_restores_records_and_bands(self):
         """Archived results stay explainable offline."""

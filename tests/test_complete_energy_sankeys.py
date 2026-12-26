@@ -31,8 +31,8 @@ class Acceptance:
 
     #: The meters each household must draw as nodes: every household meters its electricity, the boiler house its gas.
     METERS: ClassVar[Dict[str, Set[str]]] = {
-        "household_gas_building_sizer": {"ElectricityMeter", "GasMeter"},
-        "household_heatpump_building_sizer": {"ElectricityMeter"},
+        "household_gas_building_sizer": {"grid-ElectricityMeter", "gas-GasMeter"},
+        "household_heatpump_building_sizer": {"grid-ElectricityMeter"},
     }
 
     #: The node kinds of the Sankey graph that mean a flow the balance cannot place (``NodeKind`` in

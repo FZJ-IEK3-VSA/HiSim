@@ -1,31 +1,20 @@
 """Car Battery implementation built upon the bslib library. It contains a CarBattery Class together with its Configuration and State."""
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
-import importlib
-from dataclasses import dataclass
-from typing import Any, ClassVar, List
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, List, NamedTuple, Optional
 
 import pandas as pd
 from bslib import bslib as bsl
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-from hisim.component import (
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    SingleTimeStepValues,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -52,17 +41,9 @@ class CarBatteryConfig(ConfigBase):
     #: name of battery to search in database (bslib)
     system_id: str = "SG1"
     #: charging and discharging power in Watt
-    p_inv_custom: float = 1e4
-    #: battery capacity in in kWh
-    e_bat_custom: float = 30.0
-    #: amount of energy used to charge the car battery. Not an author's input: the component
-    #: writes the figure into its own configuration during post-processing (see
-    #: ``get_cost_opex`` and ``get_component_kpi_entries``), so it starts at zero and holds a
-    #: result once the run is over.
-    total_charged_energy_in_kilowatthour: float = 0.0
-    #: amount of energy discharged from the battery. Not an author's input either, written by
-    #: the component in the same two places.
-    total_discharged_energy_in_kilowatthour: float = 0.0
+    p_inv_custom: float = field(default=1e4, metadata={"unit": Units.WATT})
+    #: battery capacity in kWh
+    e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
 
     @preset
     @classmethod
@@ -80,6 +61,16 @@ class CarBatteryConfig(ConfigBase):
             The configuration, fully concrete -- the class has no sizable field.
         """
         return cls(component_id=ComponentID(name=name))
+
+
+class CarBatteryEnergyTotals(NamedTuple):
+    """The car battery's charged and discharged energy over a run, in kWh.
+
+    A total is ``None`` when the component's outputs passed to post-processing hold no matching output.
+    """
+
+    charged_energy_in_kwh: Optional[float]
+    discharged_energy_in_kwh: Optional[float]
 
 
 class CarBattery(PhysicsComponent):
@@ -276,17 +267,13 @@ class CarBattery(PhysicsComponent):
 
     def get_default_connections_from_charge_controller(self) -> Any:
         """Get default connections from charge controller."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.controller_l1_generic_ev_charge"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "L1Controller")
         connections: List[ComponentConnection] = []
-        ev_charge_controller_classname = component_class.get_classname()
+        ev_charge_controller_classname = "L1Controller"
         connections.append(
             ComponentConnection(
                 CarBattery.TargetPowerToOrFromBattery,
                 ev_charge_controller_classname,
-                component_class.ElectricityTargetToOrFromCarBattery,
+                "ElectricityTargetToOrFromCarBattery",
             )
         )
         return connections
@@ -400,80 +387,69 @@ class CarBattery(PhysicsComponent):
         """Writes Car Battery values to report."""
         return self.battery_config.get_string_dict()
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
+    @staticmethod
+    def compute_energy_totals_in_kwh(
+        *,
+        all_outputs: List[ComponentOutput],
         postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs.
+        component_name: str,
+        seconds_per_timestep: float,
+    ) -> CarBatteryEnergyTotals:
+        """Return the car battery's charged and discharged energy over a run, in kWh, rounded to 0.1 kWh.
 
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
+        An output matches only when its ``postprocessing_flag`` is not ``None``, its
+        ``component_name`` equals ``component_name``, its ``load_type`` is
+        ``LoadTypes.ELECTRICITY``, its ``unit`` is ``Units.WATT``, and its ``field_name`` is
+        exactly ``CarBattery.AcBatteryChargingPower`` or
+        ``CarBattery.AcBatteryDischargingPower``. ``postprocessing_results`` column ``i`` is
+        read positionally for ``all_outputs[i]``; its column labels need not match the output
+        names. Each matched power series is integrated over the run and rounded with
+        ``round(..., 1)``.
 
-        electricity_consumption is considered vor generic_car already
+        Args:
+            all_outputs: Every output of the run, in the same order as the result columns.
+            postprocessing_results: The run's output time series, in W; column ``i`` belongs
+                to ``all_outputs[i]``.
+            component_name: Name of the battery component whose outputs are summed.
+            seconds_per_timestep: Length of one time step, in s.
+
+        Returns:
+            The charged and discharged energy totals in kWh, each rounded to 0.1 kWh, with
+            ``None`` for a field whose matching output is absent.
         """
-        battery_losses_in_kwh: float = 0.0
+        charged_energy_in_kwh: Optional[float] = None
+        discharged_energy_in_kwh: Optional[float] = None
         for index, output in enumerate(all_outputs):
-            # get charged energy
             if (
-                output.postprocessing_flag is not None
-                and output.component_name == self.component_name
-                and output.field_name == self.AcBatteryChargingPower
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.unit == Units.WATT
+                output.postprocessing_flag is None
+                or output.component_name != component_name
+                or output.load_type != LoadTypes.ELECTRICITY
+                or output.unit != Units.WATT
             ):
-
-                self.battery_config.total_charged_energy_in_kilowatthour = round(
+                continue
+            if output.field_name == CarBattery.AcBatteryChargingPower:
+                charged_energy_in_kwh = round(
                     KpiHelperClass.compute_total_energy_from_power_timeseries(
                         power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                        time_resolution_in_seconds=seconds_per_timestep,
                     ),
                     1,
                 )
-
-            # get discharged energy
-            if (
-                output.postprocessing_flag is not None
-                and output.component_name == self.component_name
-                and output.field_name == self.AcBatteryDischargingPower
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.unit == Units.WATT
-            ):
+            elif output.field_name == CarBattery.AcBatteryDischargingPower:
                 # AcBatteryDischargingPower is non-negative: it is 0.0 while
                 # charging and a positive power (W) while discharging, so
                 # summing the full timeseries yields the total discharged energy.
-                self.battery_config.total_discharged_energy_in_kilowatthour = round(
+                discharged_energy_in_kwh = round(
                     KpiHelperClass.compute_total_energy_from_power_timeseries(
                         power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                        time_resolution_in_seconds=seconds_per_timestep,
                     ),
                     1,
                 )
-        # calculate battery losses
-        battery_losses_in_kwh = (
-            self.battery_config.total_charged_energy_in_kilowatthour
-            - self.battery_config.total_discharged_energy_in_kilowatthour
+        return CarBatteryEnergyTotals(
+            charged_energy_in_kwh=charged_energy_in_kwh,
+            discharged_energy_in_kwh=discharged_energy_in_kwh,
         )
-        # Todo: Battery Aging like in component advanced_battery_bslib? Or is this considered in maintenance cost of car?
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=battery_losses_in_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.CAR_BATTERY,
-        )
-
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: CarBatteryConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,
@@ -482,67 +458,37 @@ class CarBattery(PhysicsComponent):
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         list_of_kpi_entries: List[KpiEntry] = []
-
-        battery_losses_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            # get charged energy
-            if (
-                output.postprocessing_flag is not None
-                and output.component_name == self.component_name
-                and output.field_name == self.AcBatteryChargingPower
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.unit == Units.WATT
-            ):
-
-                self.battery_config.total_charged_energy_in_kilowatthour = round(
-                    KpiHelperClass.compute_total_energy_from_power_timeseries(
-                        power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                    ),
-                    1,
-                )
-                my_kpi_entry_1 = KpiEntry(
-                    name="Total charged electricity for electric car",
-                    unit="kWh",
-                    value=self.battery_config.total_charged_energy_in_kilowatthour,
-                    tag=KpiTagEnumClass.CAR_BATTERY,
-                    description=self.component_name,
-                )
-                list_of_kpi_entries.append(my_kpi_entry_1)
-
-            # get discharged energy
-            if (
-                output.postprocessing_flag is not None
-                and output.component_name == self.component_name
-                and output.field_name == self.AcBatteryDischargingPower
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.unit == Units.WATT
-            ):
-                # AcBatteryDischargingPower is non-negative: it is 0.0 while
-                # charging and a positive power (W) while discharging, so
-                # summing the full timeseries yields the total discharged energy.
-                self.battery_config.total_discharged_energy_in_kilowatthour = round(
-                    KpiHelperClass.compute_total_energy_from_power_timeseries(
-                        power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                    ),
-                    1,
-                )
-                my_kpi_entry_2 = KpiEntry(
-                    name="Total discharged electricity for electric car",
-                    unit="kWh",
-                    value=self.battery_config.total_discharged_energy_in_kilowatthour,
-                    tag=KpiTagEnumClass.CAR_BATTERY,
-                    description=self.component_name,
-                )
-                list_of_kpi_entries.append(my_kpi_entry_2)
-
-        # calculate battery losses
-        battery_losses_in_kwh = round(
-            self.battery_config.total_charged_energy_in_kilowatthour
-            - self.battery_config.total_discharged_energy_in_kilowatthour,
-            1,
+        totals = self.compute_energy_totals_in_kwh(
+            all_outputs=all_outputs,
+            postprocessing_results=postprocessing_results,
+            component_name=self.component_name,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
+
+        if totals.charged_energy_in_kwh is not None:
+            my_kpi_entry_1 = KpiEntry(
+                name="Total charged electricity for electric car",
+                unit="kWh",
+                value=totals.charged_energy_in_kwh,
+                tag=KpiTagEnumClass.CAR_BATTERY,
+                description=self.component_name,
+            )
+            list_of_kpi_entries.append(my_kpi_entry_1)
+
+        if totals.discharged_energy_in_kwh is not None:
+            my_kpi_entry_2 = KpiEntry(
+                name="Total discharged electricity for electric car",
+                unit="kWh",
+                value=totals.discharged_energy_in_kwh,
+                tag=KpiTagEnumClass.CAR_BATTERY,
+                description=self.component_name,
+            )
+            list_of_kpi_entries.append(my_kpi_entry_2)
+
+        charged_energy_in_kwh = 0.0 if totals.charged_energy_in_kwh is None else totals.charged_energy_in_kwh
+        discharged_energy_in_kwh = 0.0 if totals.discharged_energy_in_kwh is None else totals.discharged_energy_in_kwh
+        # calculate battery losses
+        battery_losses_in_kwh = round(charged_energy_in_kwh - discharged_energy_in_kwh, 1)
         my_kpi_entry = KpiEntry(
             name="Total losses of car battery",
             unit="kWh",

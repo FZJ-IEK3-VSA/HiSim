@@ -12,8 +12,8 @@ from typing import Sequence, Type
 
 import pytest
 
-from hisim.config.introspection import describe_config
 from hisim.components.building import BuildingConfig
+from hisim.config.introspection import describe_config
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes
@@ -301,7 +301,7 @@ def test_the_binder_records_an_unresolved_class_and_leaves_an_undeclared_preset_
 
 
 def test_config_class_of_raises_the_binding_error_of_an_unresolved_class() -> None:
-    """Catches the one-entry lookup of the assemblies and the recorder no longer refusing a bad class path."""
+    """Catches the one-entry lookup of the assemblies no longer refusing a bad class path."""
     model = fft.BindingRules.file("  ghost:\n    class: hisim.components.no_such_module.Ghost\n    preset: x\n" + Entries.BOILER)
 
     with pytest.raises(EnergySystemBindingError) as raised:

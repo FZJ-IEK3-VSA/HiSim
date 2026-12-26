@@ -17,15 +17,15 @@ Note on the package layout:
     well, because their ``__module__`` is pinned below.
 
 Note on ``SimpleCHP.__module__`` and ``L1CHPController.__module__``:
-    Both are pinned to this package below. ``get_full_classname`` and the energy-system recorder
-    derive a component's class path from ``__module__``, so without the pin the split would move
-    the two component classes to ``hisim.components.generic_chp.chp.SimpleCHP`` and
-    ``hisim.components.generic_chp.controller.L1CHPController``. Nothing recorded names a CHP
-    class yet, so nothing would break today; the pin is for consistency with the other component
-    packages, which pin for exactly this reason, and it is what makes this docstring's claim
-    about fully-qualified classname strings true rather than half true:
-    ``SimpleCHP.get_full_classname()`` is ``hisim.components.generic_chp.SimpleCHP`` and
-    ``L1CHPController.get_full_classname()`` is ``hisim.components.generic_chp.L1CHPController``.
+    Both are pinned to this package below. ``get_full_classname`` derives a component's class path
+    from ``__module__`` (while the JSON schema names the shortest exporting
+    package via ``recorded_class_path``), so without the pin ``get_full_classname`` would move the
+    two component classes to ``hisim.components.generic_chp.chp.SimpleCHP`` and
+    ``hisim.components.generic_chp.controller.L1CHPController``. The pin keeps consistency with
+    the other component packages and makes this docstring's claim about fully-qualified classname
+    strings true: ``SimpleCHP.get_full_classname()`` is ``hisim.components.generic_chp.SimpleCHP``
+    and ``L1CHPController.get_full_classname()`` is
+    ``hisim.components.generic_chp.L1CHPController``.
 
     The configuration dataclasses are not pinned -- they are not in the other packages either --
     so ``CHPConfig.get_config_classname()`` is ``hisim.components.generic_chp.chp.CHPConfig`` and
@@ -42,11 +42,7 @@ Note on ``SimpleCHP.__module__`` and ``L1CHPController.__module__``:
 """
 
 from hisim.components.generic_chp.chp import CHPConfig, GenericCHPState, SimpleCHP
-from hisim.components.generic_chp.controller import (
-    L1CHPController,
-    L1CHPControllerConfig,
-    L1CHPControllerState,
-)
+from hisim.components.generic_chp.controller import L1CHPController, L1CHPControllerConfig, L1CHPControllerState
 
 __authors__ = "Frank Burkrad, Maximilian Hillen, Johanna Ganglbauer"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

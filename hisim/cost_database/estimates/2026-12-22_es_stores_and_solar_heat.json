@@ -1,0 +1,1158 @@
+{
+  "batch": "2026-12-22_es_stores_and_solar_heat",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Spain between Bilbao and Barcelona, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Spain. The houses stand in the Basque Country around Bilbao and in the provinces from there to Barcelona. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/es-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/es-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/es/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Which region a value is for\n\nOne price per item will be used for all houses from Bilbao to Barcelona, so give the price level of that region. If Bilbao and Barcelona differ, the best estimate stands for the Bilbao area and the band covers both.\n\n**Look in this order and stop when the evidence suffices:**\n\n1. **Basque Country**: the energy agency EVE, the statistics office Eustat, the construction cluster Eraikune, the Basque government's price base, price annexes of Basque public tenders on euskadi.eus, energy cooperatives and firms in Bizkaia, Gipuzkoa and Álava\n2. **Catalonia**: the energy institute ICAEN, the price bank BEDEC of ITeC, price annexes of Catalan tenders, firms in and around Barcelona\n3. **The regions between them**: Navarre, La Rioja, Aragon\n4. **Spain**: IDAE, CYPE's price generator, INE, CNMC, MITECO, OCU, consumer portals\n5. **Abroad**, first Portugal, France and Italy, only for things Spain has no price for\n\n**Every value says on which level it rests**: `level` holds one of `basque_country`, `catalonia`, `neighbouring_region`, `spain`, `abroad` per field. Take the level of the page that decides the value, not of the best page you looked at. For each part of the brief, `regional_search` says which Basque and Catalan sources you looked for and what you found, also when it was nothing. Do not correct a Spanish price to the region unless an opened page states the difference for this kind of work.\n\nThe Canary Islands, Ceuta and Melilla have other taxes and are out: do not use prices from there.\n\n### What we know about the sources\n\nPages tested on 22 December 2026. This saves time; it is not a list of sources you must use.\n\n- **EVE** (<https://www.eve.eus/es-es/ayudas>) opens. Its programmes state the highest costs it accepts per kW; such a limit is a check, not a price.\n- **Basque price base** (Base de Precios de la Edificación y Urbanización, Euskadiprecios): its old address no longer exists and the last edition found was of 2015. Look for a newer one once. A price of 2015 is only usable for ratios.\n- **BEDEC** (<https://metabase.itec.cat/bedec/ca/>) opens, but the prices come through a search form that `fetch.py` cannot fill in. Prices also appear in Catalan tender documents.\n- **CYPE's price generator** (<https://generadordeprecios.info/rehabilitacion/Fachadas_y_particiones.html> and its other chapters) opens and shows the price and its parts. Use the part for renovation (rehabilitación), not new buildings.\n- **AVEBIOM** publishes a quarterly price index for pellets and wood chips with taxes and transport.\n- **The tax agency** (<https://sede.agenciatributaria.gob.es>), **INE**, **CNMC**, **MITECO** and **BOE** open.\n\n### Turning a database price into a household's price\n\nCYPE says of its prices: \"Estos precios no incluyen: Costes indirectos, Gastos generales de la empresa constructora, Beneficio industrial del contratista, Impuestos y gastos financieros\". Convert every database price the same way: direct cost × 1.03 (indirect costs) × 1.19 (13 % overheads and 6 % profit, as in article 131 of Real Decreto 1098/2001), then VAT. If a price already contains one of these, leave it out and say so.\n\nA database prices a site of medium size and difficulty. One household with one house often pays more. So compare at least one real offer, bill or price statistic wherever one exists. `best_estimate` is your judgement on both together; say how far they are apart.\n\nMove a price of an earlier year to 2026 with a published index of INE, Eustat or Idescat for this kind of work or product. Show the factor.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/es/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Each price rests on at least two opened pages, where they exist**; the air conditioners on three. One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n3. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n4. **A search result is not a source**, and neither is the summary a search tool writes. List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n5. **If a site refuses automated access, move on** to another source.\n6. **Exchange rates are looked up**: open a page that states the rate and its date.\n7. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, or moving a price of an earlier year to 2026 with a published index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate (IVA), as a fraction |\n| `vat_reduced_rate_renovation` | reduced rate that applies to renovation work on dwellings, as a fraction |\n| `vat_electricity` | VAT rate on household electricity in December 2026, as a fraction |\n| `vat_natural_gas` | the same for natural gas |\n| `vat_pellets_and_wood_chips` | the same for pellets and wood chips |\n| `vat_heating_oil` | the same for heating oil |\n| `vat_solar_panels` | VAT rate on solar panels bought with their installation for a dwelling, as a fraction |\n| `electricity_tax_rate` | electricity tax (Impuesto Especial sobre la Electricidad) in December 2026, as a fraction |\n| `gas_tax_in_euro_per_kwh` | tax on natural gas (Impuesto sobre Hidrocarburos) for heating a dwelling, without VAT, per kWh of gross calorific value |\n| `price_of_contracted_power_in_euro_per_kw_and_year` | what one more kW of contracted power costs a household a year, with taxes |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n\n**The tax cuts of 2026.** Real Decreto-ley 7/2026 cut the VAT on electricity, gas, pellets and fuels and the electricity tax from 22 March 2026 for a limited time; later decrees changed it. Look up when each cut ended and what applies in December 2026. **All prices below are the average of 2026 without these cuts**: take the net price averaged over 2026 as far as it is published, and put the normal taxes on it. Name the cuts and their end in the reasoning. If a cut has become permanent, use it and say so.\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, 2,500 to 5,000 kWh a year, average over all hours of the day; start from the regulated tariff PVPC (2.0TD) and compare the free market | generation for the peninsular grid per kWh, newest full calendar year of Red Eléctrica; without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | what the household gets per kWh of surplus solar power under simplified compensation (compensación simplificada) | exactly 0 |\n| `NATURAL_GAS` | natural gas from the network, per kWh of **gross** calorific value (PCS), 8,000 to 15,000 kWh a year; start from the regulated tariff TUR and compare the free market | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (gasóleo C) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel (gasóleo A) at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, for the blend sold at the pump |\n| `PELLETS` | wood pellets ENplus A1 delivered to a household, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a network, small user, per kWh of heat; look first at the networks in Barcelona, San Sebastián and Vitoria | emissions of Spanish networks per kWh of heat delivered, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nIf an official list has several scopes, take the one the table names and mention the others.\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, with VAT and every tax, without fixed amounts. The carbon price that ETS2 will add later is not in it. For fuels sold by litre or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh; say how the monthly limit of the compensation works and what is lost through it.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with taxes: supply, network, contracted power and meter rent. For electricity use a contracted power of 4.6 kW. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to end the contract and have the connection removed or sealed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, energy taxes and levies in the working price, as a fraction of it. Network charges are not a tax. Say what you did with the charges (cargos) in the electricity price.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household will pay the **ETS2** price on top of the working price. Emissions under the older system ETS1 (power plants, large heat plants) are not in it, because their price is already in the working price. It is exactly 0 for `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `PELLETS`, `WOOD_CHIPS` and `HYDROGEN`. For `DISTRICT_HEATING`, look for how the heat is made and how much of the fuel is outside ETS1, and give a band.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (Spain's energy and climate plan PNIEC, the Bank of Spain, the European Commission). 2026 was a year of crisis prices for gas and oil: say how you treat the start.\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts in Spain and what official projections and the price-stability rules say.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy, tax deduction or payment for energy-saving certificates (CAE)**, in euro. Spanish offers often show the price after such a deduction: add it back and say so.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the technical project, the works licence (licencia de obra), its tax (ICIO) and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state one of these separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators, roller shutters) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference house**: a detached or end-of-row house of about 1970 with 140 m2 of floor area on two storeys, walls of brick or hollow block with an empty cavity, 150 m2 of external wall without openings, a pitched roof of 85 m2 with clay tiles, an unheated basement or garage under the ground floor of 70 m2, 10 windows with 20 m2 in all, single or old double glazing and roller shutters in boxes, 2 outside doors, 3 wet rooms, 10 radiators, an old gas boiler or, for oil and wood boilers, an old oil boiler with its tank, a design heat load of 10 kW. **For heat generators, one kW is one kW of the design heat load**: divide the whole job by 10, even if the device on sale is larger.\n\n### The second size\n\nThe price of a boiler hardly grows with its power; the price of solar panels grows almost in step. The tool needs to know which. So for the items marked **(second size: ...)** also give `whole_job_at_second_size_in_euro`: the price of the **whole job** at that size, not per unit.\n\n- **How the tool uses the two prices.** It draws the curve price = a × size^b through the two best estimates and prices every size on it. The bands of the first size are scaled along. The curve is used in this range:\n\n| item | range in which the curve is used |\n|---|---|\n| heat generators | 5 to 30 kW of design heat load |\n| solar panels | 2 to 20 kW of peak power |\n| battery | 4 to 25 kWh |\n| buffer tank and combined store | 100 to 1,500 litres |\n| hot-water cylinder | 120 to 500 litres |\n| solar water heater | 3 to 15 m2 of collector |\n| air conditioner, split | 2 to 7 kW of cooling |\n| air conditioner, multi-split | 4 to 14 kW of cooling |\n| air conditioner, VRF | 10 to 30 kW of cooling |\n\n- Take both prices from the same source where one prices several sizes: a cost function, a cost study, a price list by power, or offers of one firm. Prices of two different sources differ for other reasons than size. Do not make the second price from the first times a factor.\n- The jobs at both sizes are the same job in a larger house. For a heat generator that includes what grows with the house, such as the pellet store, and leaves out what does not, such as the chimney sweep's inspection.\n- The range in the table is the one the price pair must hold for. If the pages show another course, for example a jump where a second device or another permit is needed, say so in the reasoning and at which size. If a page prices a size near an end of the range, name its price in the reasoning.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\nTwo pages of the tax agency decide it, <https://sede.agenciatributaria.gob.es/Sede/iva/iva-operaciones-inmobiliarias/que-tipo-se-aplica-obras-viviendas.html> and the same address with `/obras-construccion-rehabilitacion.html` at its end:\n\n- \"Como norma general, el tipo aplicable será el general (21%).\"\n- \"Sin embargo, tributarán al tipo reducido (10%) las ejecuciones de obra de renovación y reparación en edificaciones destinadas principalmente a viviendas\", if the client is a private person who uses the dwelling, a community of owners or a landlord who lets it as a main home; if the building was finished at least two years before; if the bill is paid through a bank; and if \"La persona que realice las obras no aporte materiales para su ejecución o, en el caso de que los aporte, su coste no exceda del 40 por ciento de la base imponible de la operación.\"\n- The rate is one for the whole job, never a mix: \"Una obra por un importe total de 10.000 €, si los materiales aportados ascienden a 5.000 €, tributa, sin embargo, al tipo general.\"\n- \"La entrega sin instalación de puertas, ventanas, armarios, muebles de cocina, etc, para la realización de obras en edificaciones tributarán en todo caso al tipo general del 21%\".\n\nSo for each item estimate the share of the materials, devices included, in the price without VAT. Up to 40 % the rate is 0.10, above it 0.21. **State the share.** Where firms' prices lie on both sides of 40 %, the best estimate is the more frequent case and the band goes from 0.10 to 0.21. What a household buys without installation carries the standard rate.\n\nThe second page has a wider rule for a whole rehabilitation project, in which insulation and heating can carry 10 % whatever their materials cost: more than half of the project must be work on structure, facades or roofs, and it must cost more than a quarter of the building's value without the land. Do not assume it for a single measure. Say in the reasoning of the insulation, facade and roof items if the job alone could meet it.\n\nLook up how the agency treats services such as assessments and tests, and whether solar panels, heat pumps and air conditioners have a rule of their own.\n\n### Service life\n\nLook at a published table first: one of ITeC, IDAE or the Spanish certification rules, else the German building ministry's (BBSR, \"Nutzungsdauern von Bauteilen\") or VDI 2067. Give the years until the part is typically renewed. For an assessment: the years its result stays valid.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary (the boiler and gas inspections of the RITE rules included), filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for a service that leaves no part behind, for a passive part protected from the weather, for what needs no upkeep anyone pays for, and for the meters, whose upkeep the standing charge pays for: `HOT_WATER_TANK_AND_PIPE_INSULATION`, `HYDRAULIC_BALANCING`, `ELECTRICITY_METER`, `GAS_METER`, `WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `DIY_AIR_LEAK_SEALING`, `HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`, `WOODEN_BEAM_END_SURVEY`, `FACADE_HYDROPHOBIC_COATING`, `ROOF_REFLECTIVE_PAINT`, `SHADING_INSIDE_PERMANENT`, `WINDOW_THERMAL_COVERS`, `RADIATOR_REFLECTOR_PANELS`, `LOW_ENERGY_LIGHTING`, `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example in BEDEC's environmental data, in the German database ÖKOBAUDAT or in the Swiss list KBOB, *Ökobilanzdaten im Baubereich*;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `CONSUMER_UNIT`: count what is built in (support, plaster, cables, the unit), not what is removed.\n- It is exactly 0 for a service that leaves no part behind: `HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`, `WOODEN_BEAM_END_SURVEY`.\n- Count everything the job installs, to the job boundary above. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **Solar panels**: the modules, one inverter, the mounting frame and the cables, per kW of peak power, without a battery. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 87 items, five or six fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `whole_job_at_second_size_in_euro` | EUR | only for the items marked (second size) |\n| `service_life_in_years` | a | see the rule |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\n### Heat generators, unit: kW of design heat load (`heat_generators`)\n\n1. `HEAT_PUMP`: unit **kW of design heat load**: an air-to-water heat pump (aerotermia), fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system; **no** hot-water cylinder, **no** buffer tank, **no** new radiators. Spanish offers usually contain a cylinder: take it out and say how much (second size: 20 kW)\n2. `GAS_HEATER`: a condensing gas boiler (caldera de condensación) with the change of the flue and the controls, replacing an old boiler (second size: 20 kW)\n3. `OIL_HEATER`: a condensing oil boiler (caldera de gasóleo) with flue; the tank stays (second size: 20 kW)\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a pellet store (second size: 20 kW)\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler (caldera de astillas) with feed, flue and a chip store (second size: 20 kW)\n6. `DISTRICT_HEATING`: the transfer station and the connection of the house to an existing district heating network (red de calor), as the household pays it (second size: 20 kW)\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels, storage heaters or an electric boiler; say which one your price is for (second size: 20 kW)\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so (second size: 20 kW)\n\n### Solar, battery and stores (`solar_and_stores`)\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting, connection, legalisation and registration for self-consumption with surplus; no battery (second size: 12 kW)\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed in the same contract as a solar system (second size: 16 kWh)\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a combined store of 500 litres for heating and hot water, insulated, with connections (second size: 1,000 litres)\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank (depósito de inercia) of 300 litres in the heating circuit, insulated, with connections (second size: 800 litres)\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder (interacumulador) of 250 litres with a heat exchanger, replacing an old one (second size: 400 litres)\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the store (second size: 10 m2)\n15. `HOT_WATER_TANK_AND_PIPE_INSULATION`: unit **one house**: a firm insulates an existing, poorly insulated hot-water system in one visit: a fitted jacket of at least 80 mm around the 250-litre cylinder, and tubular insulation, as thick as the pipe's diameter, on 15 m of hot-water pipe that can be reached, with its bends and valves. The best estimate is the price of a firm. If households usually do it themselves, say so and name the cost of the material in the reasoning; do not put it into the band\n\n### Heat distribution, meters and control (`heat_distribution_and_meters`)\n\n16. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating (suelo radiante) in all rooms, laid as a low system **on top of the existing floors** or milled into the screed, with manifolds and the pipes to them; the floor covering is not in the price\n17. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: new radiators of the usual size and kind (steel panel or aluminium) in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n18. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: unit **m2 of floor area of the house**: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too\n19. `HYDRAULIC_BALANCING`: unit **one house**: hydraulic balancing (equilibrado hidráulico) of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record\n20. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter. If it is free, the price is 0: say so\n21. `GAS_METER`: unit **one**: the same for its gas meter\n22. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Air conditioning, unit: kW of rated cooling capacity. **These four prices matter most in Spain** (`air_conditioning`)\n\n23. `AIR_CONDITIONER_SPLIT`: a reversible air conditioner that cools and heats: one outdoor and one indoor wall unit, 3.5 kW of cooling, inverter, energy class A++ or better (second size: 7 kW, one outdoor and one indoor unit)\n24. `AIR_CONDITIONER_MULTI_SPLIT`: one outdoor unit with 3 indoor wall units, 7 kW, installed (second size: 10 kW with 4 indoor units)\n25. `AIR_CONDITIONER_VRF`: a variable refrigerant flow system with 6 indoor units, 14 kW, for a large house, installed (second size: 28 kW)\n26. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit (climatizador evaporativo) without refrigerant, 5 kW of cooling, installed\n\nThe price holds the units, wall or roof bracket, up to 5 m of refrigerant pipe per indoor unit, condensate drain, the electrical supply with its own circuit and protection, commissioning and the installer's certificate. For each of the first three items use **at least three opened pages**, one of them with prices of an installer or shop in the Basque Country or Catalonia, and compare a price database with real offers. Say in the reasoning of `AIR_CONDITIONER_MULTI_SPLIT` what a ducted system (aire acondicionado por conductos) for the same house costs, because it is common in Spain. Say also whether a flat costs more or less than the house, and why.\n\n### Building envelope, unit: m2 of the element (`envelope_elements`)\n\n27. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n28. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n29. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n30. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n31. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n32. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n33. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement, garage or a crawl space (forjado sanitario) that can be entered\n34. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n35. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n36. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window. Spanish offers often contain a new roller shutter with its box: take it out and say how much\n37. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n38. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n39. `DIY_AIR_LEAK_SEALING`: unit **one house**: the household seals air leaks itself with draught strips, sealant, foam, a letterbox cover and a chimney balloon. Materials only; its time costs nothing\n\n### Whole-house ventilation and dehumidifiers, unit: one system for the reference house (`ventilation`)\n\n40. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n41. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n42. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n43. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n44. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n45. `PASSIVE_STACK_VENTILATION`: unit **one house**: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets\n46. `DEHUMIDIFIER_STAND_ALONE`: unit **one appliance**: a portable dehumidifier for a house, bought by the household\n47. `DEHUMIDIFIER_VENTILATING`: unit **one house**: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed\n\n### Assessments, a report each, unit: one job (`assessments`)\n\n48. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n49. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n50. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n51. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n52. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n53. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n54. `WOODEN_BEAM_END_SURVEY`: unit **one survey**: finding the wooden floor-joist ends in the external wall, documenting their condition and judging their risk of rot before internal insulation, with moisture measurements and a few opened spots, by a surveyor or building physicist, as a written report. The service life is the time until a new survey is needed\n\n### Facade finishes, unit: m2 of external wall (`facades`)\n\n55. `FACADE_RENDER`: renewing the render (revoco, mortero monocapa): remove or repair the old one, new render, painted where needed; no insulation\n56. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or metal boards on battens; no insulation\n57. `FACADE_FACING_MASONRY`: renewing the face of a wall of facing brick (ladrillo caravista) or stone: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n58. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n59. `FACADE_HYDROPHOBIC_COATING`: unit **m2 of external wall**: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning and access it needs\n\n### Roof coverings, unit: m2 of roof covering (`roof_coverings`)\n\n60. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n61. `ROOF_COVERING_CLAY_TILES`: clay tiles\n62. `ROOF_COVERING_SLATE`: natural slate\n63. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n64. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n65. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n66. `ROOF_REFLECTIVE_PAINT`: unit **m2 of roof covering**: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n### Window shading, unit: m2 of window, all 10 windows in one job (`window_shading`)\n\n67. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: external venetian blinds, screens or awnings on the face of the wall or window, motorised with sun or time control\n68. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: the same, worked by hand\n69. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter (persiana) whose box is built into the wall; the house has old shutters, so the price is for new shutter, guides, box lining and motor\n70. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box (cajón de persiana aislado)\n71. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall, replacing the old shutter\n72. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n73. `SHADING_INSIDE_PERMANENT`: unit **m2 of window**: a solar-control film fixed on the glass by a firm\n74. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n75. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n76. `WINDOW_THERMAL_COVERS`: unit **m2 of window**: thermal (insulated, lined) curtains or insulating blinds against heat loss, with their rails, bought and hung by the household\n\n### Controls, appliances, charger, electrics and chimney, unit: one job, set or unit for the reference house (`controls_appliances_building_works`)\n\n77. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n78. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n79. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n80. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n81. `LOW_ENERGY_LIGHTING`: unit **one house**: replacing all 30 lamps of the house with LED lamps, some of them spotlights; lamps only, fitted by the household\n82. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house or in its garage with cable, protection, the extra circuit and the paperwork the network operator asks for; never the car\n83. `CONSUMER_UNIT`: unit **one house**: replacing the consumer unit (cuadro eléctrico) and the wiring of the circuits behind it, renewed together as one job, with removal of the old wiring, making good and the electrician's certificate (boletín, CIE)\n84. `CHIMNEY_REMOVAL_COMPLETE`: unit **one chimney**: a disused chimney removed from the stack above the roof down through all storeys to the ground floor, with structural support, closing the roof and making good walls, floors and ceilings; structural engineer and permit in the price\n85. `CHIMNEY_REMOVAL_INTERNAL`: unit **one chimney**: only the chimney breast inside the house removed; the stack above stays and is supported. With making good; structural engineer and permit in the price\n\n### Small hydro and wind power, unit: kW of electrical power (`small_power`)\n\n86. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n87. `WINDTURBINE`: unit **kW of rated electrical power**: a small wind turbine of 5 kW for one house, on its own mast, with foundation, inverter, permit and grid connection\n\n## Part 4: 56 envelope prices\n\nThree fields: `price_in_euro_per_m2` is EUR per m2 of insulated surface, or of window or door, as defined in part 2, including the lining, membrane or protective layer the measure needs to be finished. `vat_rate` follows the VAT rule. `thickness_in_mm` is the thickness the price is for: assume what a renovation needs to meet the Spanish building code (CTE DB-HE) in winter climate zone D; it is `null` for windows and doors. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement, a garage or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed, without a roller shutter; m2 of window | low-emissivity double glazing with argon |\n| `windows.triple_glazed` | the same | low-emissivity triple glazing |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"regional_search\": {\"country_data\": \"which Basque and Catalan sources you looked for, and what you found\", \"...\": \"one per part\"},\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\", \"level\": \"spain\"}, \"...\": \"all six\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\", \"level\": \"spain\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\", \"level\": \"abroad\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\", \"level\": \"basque_country\"}, \"...\": \"all five or six\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"vat_rate\": \"the share of the materials and why\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {}, \"vat_rate\": {}, \"thickness_in_mm\": {}}, \"reasoning\": {\"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nThe parts of `regional_search` are `country_data`, `heat_generators`, `solar_and_stores`, `heat_distribution_and_meters`, `air_conditioning`, `envelope_elements`, `ventilation`, `assessments`, `facades`, `roof_coverings`, `window_shading`, `controls_appliances_building_works`, `small_power`, `envelope_prices`. A fact of the whole EU, such as an ETS2 rule, has the level `abroad`.\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/es/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, that a VAT rate is one of the two, that a second size costs more than the first, the levels and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer pages behind the price than asked for, how many prices rest on each level, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.specific_investment",
+      "unit": "EUR/liter",
+      "value": {
+        "min": 4.6,
+        "best_estimate": 7.4,
+        "max": 12.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_13",
+        "src_web_autosolar_interacumuladores_interacumulador_acs_500l_acero_v"
+      ],
+      "reasoning": "CYPE: combined store of 785 l for heating with hot-water module 4,667.94 EUR direct x 1.2257 x 1.21 = 6,920 EUR. Shop price of a 500 l cylinder with coil 2,284.66 EUR with VAT. A combined store of 500 l costs about 2,500 EUR, fitting with valves, expansion vessel, pipes and insulation 1,200 EUR: 3,700 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 4.8,
+          "best_estimate": 7.2,
+          "max": 10.5
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_14",
+          "src_web_selectra_es_aerotermia_precio"
+        ],
+        "reasoning": "CYPE: combined store of 500 litres with a stainless coil for hot water, insulated, with valves and labour, 3,135 EUR direct = 4,650 EUR with uplifts and VAT, which is the maker's list price. Shops and installers sell about a quarter below list, and Selectra prices simple cylinders at 800 to 2,000 EUR. Best estimate 3,600 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0,
+        "best_estimate": 0.00946,
+        "max": 0.0243
+      },
+      "sources_read": [],
+      "reasoning": "Anode or valve now and then.",
+      "second_estimate": {
+        "value": {
+          "min": 0.00139,
+          "best_estimate": 0.00556,
+          "max": 0.0139
+        },
+        "sources_read": [],
+        "reasoning": "Anode or check of the safety valve; mostly part of the boiler service. About 20 EUR a year (5 to 50) on a whole price of 3,600 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 17.0,
+        "best_estimate": 20.0,
+        "max": 25.0
+      },
+      "sources_read": [],
+      "reasoning": "No table with this device could be opened (the BBSR table lists building parts only); estimate from common practice in the trade. Steel stores 20 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_verbraucherzentrale_rlp_node_46043"
+        ],
+        "reasoning": "Consumer advice with VDI values: hot-water stores 20 to 25 years; combined stores with a coil 20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.embodied_co2",
+      "unit": "kg/liter",
+      "value": {
+        "min": 0.9,
+        "best_estimate": 1.25,
+        "max": 1.8
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+      ],
+      "reasoning": "ÖKOBAUDAT buffer tank (steel) 3.02 kg CO2e per kg x 165 kg = 500 kg; foam insulation 8 kg (47 kg); pipes and valves 70 kg = 620 kg for 500 l.",
+      "second_estimate": {
+        "value": {
+          "min": 0.6,
+          "best_estimate": 0.85,
+          "max": 1.25
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT, buffer store of steel 3.02 kg CO2e per kg, of stainless steel 4.01. 100 kg of steel, 25 kg of stainless coil and 10 kg of insulation: 425 kg / 500 litres.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.6,
+          "best_estimate": 0.85,
+          "max": 1.25
+        },
+        "decided_on": "2026-12-23",
+        "wording": "Yes, as recommended (Recommended)",
+        "source_id": "src_owner_decision_2026_12_23"
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+      ],
+      "reasoning": "The store is 60 to 65 % of the net price: 21 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+        ],
+        "reasoning": "Materials and devices are about 80 to 90 % of the price without VAT. Above 40 %, so the whole job carries 21 %.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.THERMAL_ENERGY_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.256,
+        "best_estimate": 0.545,
+        "max": 0.545
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_13",
+        "src_web_autosolar_interacumuladores_interacumulador_acs_500l_acero_v",
+        "src_web_autosolar_interacumuladores_interacumulador_acs_300l_acero_v"
+      ],
+      "reasoning": "The whole job at 500 and at 1000 liter: 3,700 and 5,400 EUR, so ln(5,400/3,700) / ln(1000/500) = 0.545. The band is the range between the two estimators' exponents. Second size: From the shop's own list 300 l 1,360.55 and 500 l 2,284.66 EUR and CYPE's 785 l: the device grows a little slower than its volume, the fitting hardly. 5,400 EUR for 1,000 l. A store above about 800 mm width may not pass the door and is insulated on site.",
+      "second_estimate": {
+        "value": {
+          "min": 0.256,
+          "best_estimate": 0.256,
+          "max": 0.545
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_14",
+          "src_web_selectra_es_aerotermia_precio",
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_15"
+        ],
+        "reasoning": "The whole job at 500 and at 1000 liter: 3,600 and 4,300 EUR, so ln(4,300/3,600) / ln(1000/500) = 0.256. The band is the range between the two estimators' exponents. Second size: CYPE's same series: 3,135 EUR direct for 500 litres and 3,543 for 1,000, only 13 % more, because coil and fittings are the same; a simpler series of buffer stores doubles in price. Best estimate 19 % more.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.specific_investment",
+      "unit": "EUR/liter",
+      "value": {
+        "min": 3.1667,
+        "best_estimate": 5.0,
+        "max": 8.0
+      },
+      "sources_read": [
+        "src_web_autosolar_depositos_de_inercia_deposito_de_inercia_300l_acer",
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_16"
+      ],
+      "reasoning": "Shop price of a 300 l buffer tank in carbon steel 802.97 EUR with VAT. Fitting into the circuit with valves, vent, short pipes and refilling about 600 to 700 EUR: 1,500 EUR. CYPE: 600 l 2,012.14 EUR direct x 1.2257 x 1.21 = 2,980 EUR fitted.",
+      "second_estimate": {
+        "value": {
+          "min": 2.6,
+          "best_estimate": 4.2,
+          "max": 6.5
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_16",
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_17"
+        ],
+        "reasoning": "CYPE: heating store of 500 litres 1,353.95 EUR direct = 2,008 EUR with uplifts and VAT, inertia store of 600 litres 2,012.14 EUR direct with large valves. For 300 litres I go down along the series to about 950 EUR direct, 1,400 EUR; offers lie below list prices. Best estimate 1,260 EUR with connections.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0,
+        "best_estimate": 0.008,
+        "max": 0.0233
+      },
+      "sources_read": [],
+      "reasoning": "Hardly anything: a vent or valve.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0,
+          "best_estimate": 0.00635,
+          "max": 0.0198
+        },
+        "sources_read": [],
+        "reasoning": "Nearly nothing: a look at the insulation and the vent during the boiler service. About 8 EUR a year (0 to 25) on a whole price of 1,260 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 17.0,
+        "best_estimate": 20.0,
+        "max": 25.0
+      },
+      "sources_read": [],
+      "reasoning": "No table with this device could be opened (the BBSR table lists building parts only); estimate from common practice in the trade.",
+      "second_estimate": {
+        "value": {
+          "min": 18,
+          "best_estimate": 25,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_verbraucherzentrale_rlp_node_46043"
+        ],
+        "reasoning": "Closed heating water, no corrosion: 20 to 30 years; the consumer advice gives 20 to 25 for hot-water stores.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.embodied_co2",
+      "unit": "kg/liter",
+      "value": {
+        "min": 0.6,
+        "best_estimate": 0.9,
+        "max": 1.4
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+      ],
+      "reasoning": "ÖKOBAUDAT buffer tank (steel) 3.02 x 65 kg = 196 kg; foam 5 kg 30 kg; pipes and valves 45 kg = 270 kg for 300 l.",
+      "second_estimate": {
+        "value": {
+          "min": 0.5,
+          "best_estimate": 0.7,
+          "max": 1.0
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT 3.02 kg CO2e per kg of steel store x 62 kg, plus 6 kg of insulation and fittings: 210 kg / 300 litres.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+      ],
+      "reasoning": "The tank with valves is about 55 to 60 % of the net price: 21 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+        ],
+        "reasoning": "Materials and devices are about 75 to 85 % of the price without VAT. Above 40 %, so the whole job carries 21 %.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SPACE_HEATING_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.599,
+        "best_estimate": 0.599,
+        "max": 0.758
+      },
+      "sources_read": [
+        "src_web_autosolar_depositos_de_inercia_deposito_de_inercia_300l_acer",
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_16"
+      ],
+      "reasoning": "The whole job at 300 and at 800 liter: 1,500 and 2,700 EUR, so ln(2,700/1,500) / ln(800/300) = 0.599. The band is the range between the two estimators' exponents. Second size: CYPE's 600 l tank at 2,980 EUR and the shop's 300 l tank bracket the course; 800 l about 2,700 EUR at shop level.",
+      "second_estimate": {
+        "value": {
+          "min": 0.599,
+          "best_estimate": 0.758,
+          "max": 0.758
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_16",
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_17",
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_18"
+        ],
+        "reasoning": "The whole job at 300 and at 800 liter: 1,260 and 2,650 EUR, so ln(2,650/1,260) / ln(800/300) = 0.758. The band is the range between the two estimators' exponents. Second size: CYPE's series of heating stores: 1,354 EUR direct for 500 litres and 2,318 for 800; from 300 to 800 litres the price rises by the factor 2 to 2.2, an exponent of about 0.76. Stores above about 800 litres often do not pass a door and are welded or insulated on site.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.specific_investment",
+      "unit": "EUR/liter",
+      "value": {
+        "min": 4.8,
+        "best_estimate": 7.6,
+        "max": 11.6
+      },
+      "sources_read": [
+        "src_web_autosolar_interacumuladores",
+        "src_web_autosolar_interacumuladores_interacumulador_acs_300l_acero_v",
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_19"
+      ],
+      "reasoning": "Shop list with VAT: cylinder with large coil 200 l 1,108.17, 300 l 1,360.55 EUR; for 250 l about 1,240. Taking out the old one, safety group, pipes and labour 650 EUR: 1,900 EUR. CYPE: 300 l with one coil 1,627.61 EUR direct x 1.2257 x 1.21 = 2,410 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 4.8,
+          "best_estimate": 7.6,
+          "max": 11
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_19",
+          "src_web_generadordeprecios_rehabilitacion_demoliciones_instalaciones",
+          "src_web_selectra_es_aerotermia_precio"
+        ],
+        "reasoning": "CYPE: cylinder of 300 litres with one coil, 1,627.61 EUR direct = 2,414 EUR with uplifts and VAT; taking the old one down 55 EUR direct. Selectra: 800 to 2,000 EUR for 150 to 300 litres in a heat pump offer. Best estimate 1,900 EUR for 250 litres with removal and new safety group.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.00526,
+        "best_estimate": 0.0184,
+        "max": 0.0421
+      },
+      "sources_read": [],
+      "reasoning": "Magnesium anode every two to three years and the safety valve.",
+      "second_estimate": {
+        "value": {
+          "min": 0.00632,
+          "best_estimate": 0.0168,
+          "max": 0.0368
+        },
+        "sources_read": [],
+        "reasoning": "A new magnesium anode every two to four years and a check for limescale. About 32 EUR a year (12 to 70) on a whole price of 1,900 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 12.0,
+        "best_estimate": 17.0,
+        "max": 22.0
+      },
+      "sources_read": [],
+      "reasoning": "No table with this device could be opened (the BBSR table lists building parts only); estimate from common practice in the trade. Enamelled steel 12 to 15 years, stainless steel longer.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_verbraucherzentrale_rlp_node_46043"
+        ],
+        "reasoning": "Consumer advice with VDI values: 20 to 25 years; with hard water and enamelled steel often less.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.embodied_co2",
+      "unit": "kg/liter",
+      "value": {
+        "min": 1.0,
+        "best_estimate": 1.55,
+        "max": 2.2
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+      ],
+      "reasoning": "ÖKOBAUDAT tank factor 3.02 kg CO2e per kg x 105 kg with coil = 317 kg; foam and jacket 35 kg; fittings 35 kg = 387 kg for 250 l. Stainless steel is lighter (4.01 x 60 kg).",
+      "second_estimate": {
+        "value": {
+          "min": 0.95,
+          "best_estimate": 1.3,
+          "max": 1.8
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT 3.02 kg CO2e per kg x 98 kg of steel, plus insulation, coil and fittings 30 kg: 325 kg / 250 litres.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+      ],
+      "reasoning": "The cylinder is about 60 % of the net price: 21 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+        ],
+        "reasoning": "Materials and devices are about 70 to 80 % of the price without VAT. Above 40 %, so the whole job carries 21 %.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.DOMESTIC_HOT_WATER_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.626,
+        "best_estimate": 0.626,
+        "max": 0.708
+      },
+      "sources_read": [
+        "src_web_autosolar_interacumuladores",
+        "src_web_autosolar_interacumuladores_interacumulador_acs_300l_acero_v",
+        "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_19"
+      ],
+      "reasoning": "The whole job at 250 and at 400 liter: 1,900 and 2,550 EUR, so ln(2,550/1,900) / ln(400/250) = 0.626. The band is the range between the two estimators' exponents. Second size: Same shop: 500 l 2,284.66 EUR; between 300 and 500 l about 1,820 for 400 l, plus 730 for fitting: 2,550 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 0.626,
+          "best_estimate": 0.708,
+          "max": 0.708
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci_19",
+          "src_web_generadordeprecios_rehabilitacion_demoliciones_instalaciones",
+          "src_web_selectra_es_aerotermia_precio"
+        ],
+        "reasoning": "The whole job at 250 and at 400 liter: 1,900 and 2,650 EUR, so ln(2,650/1,900) / ln(400/250) = 0.708. The band is the range between the two estimators' exponents. Second size: No second size of this very series opened. CYPE's other series of coil stores rises with an exponent of about 0.75 between 300 and 800 litres; for 400 litres that gives about 40 % more than for 250.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 480.0,
+        "best_estimate": 740.0,
+        "max": 1100.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_8",
+        "src_web_roams_energia_energia_renovable_energia_solar_placas_solares"
+      ],
+      "reasoning": "CYPE: split solar water heater with 4.04 m2 of collector, pump group, control, pipes and a 300 l store 3,170.81 EUR direct. The store is about 1,000 of this and is taken out: 2,170 x 1.2257 x 1.21 = 3,220 EUR for 4 m2; for 5 m2 3,700 EUR = 740 EUR/m2. Roams gives 1,275 to 1,445 EUR for a complete 300 l thermosiphon set and about 1,800 EUR installed, the cheap kind that stands on the roof.",
+      "second_estimate": {
+        "value": {
+          "min": 430,
+          "best_estimate": 640,
+          "max": 900
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_8",
+          "src_web_habitissimo_presupuestos_instalar_energia_solar_termica_cale"
+        ],
+        "reasoning": "CYPE: a complete kit with two flat collectors of 4.0 m2, a cylinder of 300 litres and the pump group, 3,170.81 EUR direct = 4,703 EUR with uplifts and VAT. Without the store (about 1,900 EUR) 2,800 EUR, 690 per m2 of collector. habitissimo: 600 to 1,000 EUR per m2 with store for flat collectors. Best estimate 3,200 EUR for 5 m2 without store.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0108,
+        "best_estimate": 0.0216,
+        "max": 0.0405
+      },
+      "sources_read": [],
+      "reasoning": "Check of fluid and pressure, fluid change every five years: 80 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 0.0141,
+          "best_estimate": 0.0297,
+          "max": 0.0531
+        },
+        "sources_read": [],
+        "reasoning": "Check of pressure and antifreeze every one or two years, new fluid after about six, pump. About 95 EUR a year (45 to 170) on a whole price of 3,200 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 17.0,
+        "best_estimate": 20.0,
+        "max": 25.0
+      },
+      "sources_read": [],
+      "reasoning": "No table with this device could be opened (the BBSR table lists building parts only); estimate from common practice in the trade. Flat collectors 20 to 25 years.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_1790_vdi_2067_wirtschaftlichkeit_2"
+        ],
+        "reasoning": "VDI 2067: 20 years for flat collectors.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 100.0,
+        "best_estimate": 130.0,
+        "max": 180.0
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+      ],
+      "reasoning": "ÖKOBAUDAT (kind 1/2, generic data set, modules A1 to A3): flat collector 95.6 kg CO2e per m2; frame 1.5 kg aluminium per m2 (16), copper and insulation of 20 m pipe (11), pump group and fluid (7) = 130.",
+      "second_estimate": {
+        "value": {
+          "min": 75,
+          "best_estimate": 105,
+          "max": 210
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d",
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Kind 1: ÖKOBAUDAT, solar system with flat collector 95.6 kg CO2e per m2, plus frame and pipe insulation. KBOB's 289 kg per m2 for a small house contains the store and the disposal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+      ],
+      "reasoning": "Collectors, group and pipe are 55 % of the net price: 21 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+        ],
+        "reasoning": "Materials and devices are about 65 to 80 % of the price without VAT. Above 40 %, so the whole job carries 21 %.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.SOLAR_THERMAL_SYSTEM@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.721,
+        "best_estimate": 0.721,
+        "max": 0.755
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_8",
+        "src_web_roams_energia_energia_renovable_energia_solar_placas_solares"
+      ],
+      "reasoning": "The whole job at 5 and at 10 m2: 3,700 and 6,100 EUR, so ln(6,100/3,700) / ln(10/5) = 0.721. The band is the range between the two estimators' exponents. Second size: Collectors and frame double, pump group, control and most pipe work stay: 6,100 EUR for 10 m2.",
+      "second_estimate": {
+        "value": {
+          "min": 0.721,
+          "best_estimate": 0.755,
+          "max": 0.755
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_8",
+          "src_web_habitissimo_presupuestos_instalar_energia_solar_termica_cale"
+        ],
+        "reasoning": "The whole job at 5 and at 10 m2: 3,200 and 5,400 EUR, so ln(5,400/3,200) / ln(10/5) = 0.755. The band is the range between the two estimators' exponents. Second size: No page prices two sizes. Pump group, control, roof passage and travel stay the same (about 1,100 EUR), collectors, frame and pipe double: 1,100 + 2 x 2,150 = 5,400 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 360.0,
+        "best_estimate": 620.0,
+        "max": 1050.0
+      },
+      "sources_read": [
+        "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_9",
+        "src_web_habitissimo_presupuestos_instalar_termo_electrico"
+      ],
+      "reasoning": "CYPE: elastomeric tube insulation of 25 mm 17.45 EUR/m direct x 15 m = 262; bends and valves 40; fitted jacket of 80 mm around the cylinder about 160 = 460 EUR direct x 1.2257 x 1.10 = 620 EUR, which holds one visit of about a day of work. Many households do it themselves: material 90 to 160 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 280,
+          "best_estimate": 460,
+          "max": 780
+        },
+        "sources_read": [
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_10",
+          "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica_9",
+          "src_web_generadordeprecios_rehabilitacion_aislamientos_e_impermeabil"
+        ],
+        "reasoning": "One visit. CYPE: replacing pipe insulation by flexible tube 18.90 EUR per metre direct; 15 m with bends and valves about 330 EUR direct. Jacket of 80 mm for the cylinder, about 2.3 m2, material 90 and labour 40 EUR. A small job carries a minimum charge for travel, so the best estimate is slightly below the 682 EUR that the database leads to only because simple pipes go faster. Households usually do it themselves: material 120 to 200 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0,
+        "best_estimate": 0.0,
+        "max": 0.0
+      },
+      "sources_read": [],
+      "reasoning": "Exactly 0 by the brief's rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's rule: insulation stays without upkeep.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15.0,
+        "best_estimate": 20.0,
+        "max": 30.0
+      },
+      "sources_read": [],
+      "reasoning": "Insulation in a protected place lasts as long as the pipes; 20 years until cylinder or pipes are renewed.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 20,
+          "max": 30
+        },
+        "sources_read": [],
+        "reasoning": "Closed-cell tube under cover: about as long as the pipes, 20 to 30 years; the jacket is renewed with the cylinder.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 20.0,
+        "best_estimate": 45.0,
+        "max": 85.0
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+      ],
+      "reasoning": "A1 to A3 factors of ÖKOBAUDAT (kind 3); stored carbon counted as 0. Jacket 0.23 m3 of mineral wool or soft foam (10 to 25 kg) with cover (7 kg); pipe foam 0.06 m3 at 252 kg/m3 = 15 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 26,
+          "max": 50
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d"
+        ],
+        "reasoning": "Kind 3: 6 kg of elastomer tube at about 2.9 (rubber profile, ÖKOBAUDAT 2.85) = 17 kg, 0.18 m3 of light mineral wool at 38 = 7 kg, foil and tape 2 kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_ES.HOT_WATER_TANK_AND_PIPE_INSULATION@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.1,
+        "best_estimate": 0.1,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+      ],
+      "reasoning": "Labour dominates, materials about 30 to 35 % of the net price: 10 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.1,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que"
+        ],
+        "reasoning": "Materials and devices are about 45 to 60 % of the price without VAT. Most offers lie above 40 %, so 21 %; a labour-heavy job can stay below and carry 10 %.",
+        "agrees": true
+      }
+    }
+  ]
+}

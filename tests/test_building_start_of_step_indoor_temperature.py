@@ -72,7 +72,7 @@ class StartOfStepDay:
         """
         config = OneDaySnapshot.config_for(variant_name)
         building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
-        building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(building)
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
         input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
 
@@ -143,7 +143,7 @@ def test_the_start_of_step_indoor_temperature_is_the_previous_steps_indoor_tempe
     day = start_of_step_days[variant_name]
     indoor = day.indoor_air_temperatures_in_celsius
     at_start = day.start_of_step_temperatures_in_celsius
-    assert any(later != earlier for earlier, later in zip(indoor, indoor[1:])), "the synthetic day never moves the room"
+    assert any(later != earlier for earlier, later in zip(indoor, indoor[1:], strict=False)), "the synthetic day never moves the room"
     assert at_start[0] == day.initial_temperature_in_celsius
     assert at_start[1:] == indoor[:-1]
 
@@ -162,7 +162,7 @@ def test_the_start_of_step_indoor_temperature_is_the_same_in_every_pass_of_a_ste
     moved_steps = [
         timestep
         for timestep, (with_extra_heat, without) in enumerate(
-            zip(day.indoor_air_temperatures_with_extra_heat_in_celsius, day.indoor_air_temperatures_in_celsius)
+            zip(day.indoor_air_temperatures_with_extra_heat_in_celsius, day.indoor_air_temperatures_in_celsius, strict=True)
         )
         if with_extra_heat != without
     ]

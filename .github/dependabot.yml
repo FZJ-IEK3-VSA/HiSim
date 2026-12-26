@@ -9,7 +9,7 @@ updates:
   # Most lines there are unpinned (numpy, matplotlib, pydantic, ...) and Dependabot will never
   # propose anything for them: an unpinned requirement already resolves to the newest release, so
   # there is no version in the file to raise. In practice this entry therefore covers the pinned
-  # handful only — pandas, bslib, utspclient, pyhumps and the timezonefinder<6.0 ceiling.
+  # handful only — pandas, bslib, pyloadprofilegenerator, pyhumps and the timezonefinder<6.0 ceiling.
   # The commented-out wetterdienst line is not seen at all; that upgrade waits on the API
   # migration noted next to it.
   - package-ecosystem: "pip"
@@ -18,9 +18,9 @@ updates:
       interval: "weekly"
       day: "monday"
     ignore:
-      # pyloadprofilegenerator 0.2.0 changes the bindings API and the LPG release it downloads; that
-      # migration is bead hisim-pylpg-0-2-pegf, which removes this entry when it is done.
-      - dependency-name: "pyloadprofilegenerator"
+      # pep8-naming==0.10.0 is a locked transitive dependency of prospector==1.21.0 in
+      # requirements-ci-linters.txt; bumping it breaks Dockerfile.test builds.
+      - dependency-name: "pep8-naming"
     groups:
       # One pull request for the lot. Five separate ones for five pinned packages is how a
       # dependency bot stops being read.
@@ -56,13 +56,12 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # The base image of Dockerfile (python:3.11-slim) and Dockerfile.test
-  # (python:3.11-slim-bookworm).
+  # The base image of Dockerfile.test (python:3.12-slim-bookworm).
   #
-  # Patch tags only. The 3.11 floor is a decision about which Python this project supports, taken
-  # by the owner and stated in several places; a bot raising the image to 3.12 would quietly
+  # Patch tags only. The 3.12 floor is a decision about which Python this project supports, taken
+  # by the owner and stated in several places; a bot raising the image to 3.13 would quietly
   # overrule it. Ignoring major and minor updates leaves Dependabot doing the part that is
-  # genuinely maintenance — picking up the security patches inside 3.11.
+  # genuinely maintenance — picking up the security patches inside 3.12.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

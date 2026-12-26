@@ -1,10 +1,11 @@
 """Classes to provide the structure for the KPI generation."""
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Union, List, Tuple
-from enum import Enum
 from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json, LetterCase, config as dataclasses_json_config
-import pandas as pd
+from enum import Enum
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+
 import numpy as np
+import pandas as pd
+from dataclasses_json import LetterCase, config as dataclasses_json_config, dataclass_json
 
 if TYPE_CHECKING:
     from hisim.config import ComponentID, DisplayConfig
@@ -15,7 +16,6 @@ class KpiTagEnumClass(Enum):
 
     GENERAL = "General"
     COSTS = "Costs"
-    EMISSIONS = "Emissions"
     BUILDING = "Building"
     AIR_CONDITIONER = "Air Conditioner"
     BATTERY = "Battery"
@@ -48,10 +48,6 @@ class KpiTagEnumClass(Enum):
     # EMS = "Energy Management System"
     ELECTRICITY_GRID = "Electricity Grid"
     THERMAL_GRID = "Thermal Grid"
-    COSTS_DISTRICT_GRID = "Costs Of District Grid"
-    EMISSIONS_DISTRICT_GRID = "Emissions Of District Grid"
-    CONTRACTING = "Contracting"
-    GENERIC_HEAT_SOURCE = "Generic Heat Source"  # used in simple_heat_source.py
     GROUND_PROBE = "Ground Probe"
     ELECTRIC_HEATING = "Electric Heating"
     ENERGY_MANAGEMENT_SYSTEM = "Energy Management System"
@@ -205,9 +201,12 @@ class KpiSource:
                 "equal path[0], and both be null for a site component, whose path is empty."
             )
 
-    def identity(self) -> Tuple[Any, ...]:
-        """The values of :attr:`IDENTITY_FIELDS`, in that order: what two sources of one component share."""
-        return (self.import_key, self.instance, self.path, self.member, self.assembly, self.name)
+    def place(self) -> Tuple[Any, ...]:
+        """The identity fields without the assembly: where the component stands, whichever assembly of its import stands there.
+
+        Example: the buffer ``heating-Buffer`` of a gas boiler and the one of the heat pump that replaces it share it.
+        """
+        return (self.import_key, self.instance, self.path, self.member, self.name)
 
     @classmethod
     def for_component(cls, component_id: "ComponentID", display_config: "DisplayConfig") -> "KpiSource":
@@ -357,10 +356,10 @@ class KpiEntry:
     """Class for storing one KPI entry.
 
     Serialized with camelCase keys (``nameOfSourceComponent``): the dicts produced by
-    ``to_dict`` are the wire format of the webtool KPI JSON, which predates the repo-wide
+    ``to_dict`` are the wire format of the KPI JSON, which predates the repo-wide
     dataclasses_json convention, so the historical spelling is pinned here explicitly.
 
-    Webtool JSON contract (``all_kpis.json``, ``roadmap/kpi_address_spec.md``): the document is
+    KPI JSON contract (``all_kpis.json``, ``roadmap/kpi_address_spec.md``): the document is
     nested ``building -> tag -> key -> entry``. A **component KPI** is always keyed
     ``"<name> (<source.name>)"``, whether or not another component of the building reports the
     same name, and its entry carries ``source`` (:class:`KpiSource`, an object with the fields
@@ -406,7 +405,7 @@ class KpiEntry:
     value: Optional[Union[float, str]]
     description: Optional[str] = None
     # The tag is written as its enum *value* ("Battery", "General", ...) directly in
-    # to_dict(), because the resulting dicts are json.dump'ed as-is by the webtool export.
+    # to_dict(), because the resulting dicts are json.dump'ed as-is by the KPI export.
     tag: Optional[KpiTagEnumClass] = field(
         default=None,
         metadata=dataclasses_json_config(
@@ -417,8 +416,8 @@ class KpiEntry:
     name_of_source_component: Optional[str] = None
     # Snake_case field names inside the camelCase entry: KpiSource pins its own spelling.
     source: Optional[KpiSource] = None
-    # Optional uncertainty band (roadmap/cost_spec.md §7.3): `value` is the AVERAGE slot. Additive —
-    # legacy KPIs leave these unset during the parallel phase of the lifecycle cost engine.
+    # Optional uncertainty band (roadmap/cost_spec.md §7.3): `value` is the AVERAGE slot. Only the
+    # entries of the lifecycle cost engine have one.
     value_min: Optional[float] = None
     value_max: Optional[float] = None
 

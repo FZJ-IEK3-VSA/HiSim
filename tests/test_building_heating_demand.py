@@ -4,22 +4,16 @@ The aim is to compare the calculated heat demand in the building module with the
 """
 from pathlib import Path
 from typing import Optional
-import pytest
 
 import numpy as np
+import pytest
 
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import room_thermostat
-from hisim.components import electricity_meter
-from hisim import log
-from hisim import utils
+from hisim import log, utils
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, room_thermostat, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
@@ -46,10 +40,10 @@ PATH: str = "../system_setups/household_for_test_building_heat_demand.py"
 @utils.measure_execution_time
 def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Test annual heating energy demand against TABULA reference values.
 
-    Builds a household simulation with occupancy (LPG UTSP connector), weather
+    Builds a household simulation with occupancy (LPG connector), weather
     (Aachen), a German single-family-home building, and an idealized electric
     heater, then runs a full year and compares the calculated floor-area-
     normalised heating demand against the TABULA reference value with a 10 %
@@ -109,13 +103,11 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -127,8 +119,8 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

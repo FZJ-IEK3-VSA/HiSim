@@ -14,7 +14,7 @@ an aggregator, which participants it ended up with, including the port names res
 that appear in no file at all.
 
 Every one of them renders itself into plain data. The audit is machine-facing above all — a
-webtool, a diff, a reviewer's script — so nothing in it is prose that has to be parsed back.
+diff, a reviewer's script — so nothing in it is prose that has to be parsed back.
 """
 
 from __future__ import annotations

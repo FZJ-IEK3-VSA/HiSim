@@ -1,15 +1,15 @@
 """ Makes an overview of all the components and collects important information for each module. """
-from types import ModuleType
-from typing import List, Optional, Set, TypedDict, Union
-from pathlib import Path as Pathlibpath
-import importlib
 import importlib.machinery
 import importlib.util
-from dataclasses import dataclass, field
 import inspect
 import logging
 import os
 import sys
+from dataclasses import dataclass, field
+from pathlib import Path as Pathlibpath
+from types import ModuleType
+from typing import List, Optional, Set, TypedDict, Union
+
 from openpyxl import Workbook  # type: ignore
 from openpyxl.worksheet.worksheet import Worksheet  # type: ignore
 
@@ -333,7 +333,7 @@ class OverviewGenerator:
             row = row + 1
         return row
 
-    def process_one_file(self, filename: str) -> FileInformation:  # noqa
+    def process_one_file(self, filename: str) -> FileInformation:
         """Build the :class:`FileInformation` for a single source file.
 
         Creates a :class:`FileInformation` keyed by ``filename``, counts its
@@ -453,7 +453,7 @@ class OverviewGenerator:
             spec.loader.exec_module(module)
             sys.modules[myfi.module_name] = module
             return module
-        except BaseException as e:  # noqa: BLE001 # pylint: disable=broad-except
+        except BaseException as e:  # pylint: disable=broad-except
             # ``BaseException`` (not just ``Exception``) is intentional: a module
             # may raise non-Exception outcomes while it executes. ``SystemExit``
             # comes from files like setup.py that call setup() at import time;
@@ -524,11 +524,11 @@ class OverviewGenerator:
             None
         """
         count = 0
-        with open(filename, "r", encoding="utf8") as sourcefile:
+        with open(filename, encoding="utf8") as sourcefile:
             # The loop body is empty on purpose: only the index of the last
             # line is wanted, and iterating the file object counts the lines
             # without reading the whole file into memory.
-            for count, _line in enumerate(sourcefile):
+            for count, _line in enumerate(sourcefile):  # noqa: B007  # loop index read after loop
                 pass
         myfi.lines = count
 

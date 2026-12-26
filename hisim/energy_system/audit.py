@@ -38,16 +38,9 @@ import yaml
 
 from hisim import log
 from hisim.config.introspection import SizableFieldKind
-from hisim.config.sizing import AUTO, _encode_sizable  # pylint: disable=protected-access
 from hisim.config.laws import SizingLaw
-from hisim.energy_system.audit_records import (
-    AuditRecord,
-    BuiltFrom,
-    ComponentAudit,
-    FeedAudit,
-    OverriddenField,
-    SizedField,
-)
+from hisim.config.sizing import AUTO, encode_sizable
+from hisim.energy_system.audit_records import AuditRecord, BuiltFrom, ComponentAudit, FeedAudit, OverriddenField, SizedField
 from hisim.energy_system.record import ConfigBlockWriter, SizingSourceWriter
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
@@ -222,7 +215,7 @@ class AuditBuilder:
         if value is AUTO:
             # The one mapping from the sentinel to its wire spelling lives in the sizing layer;
             # rendering it here through the same encoder keeps a future respelling in one place.
-            return _encode_sizable(value)
+            return encode_sizable(value)
         if isinstance(value, SizingLaw):
             return value.describe()
         return ConfigBlockWriter.plain(value, name, field)

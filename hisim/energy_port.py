@@ -133,14 +133,21 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components.configuration import PhysicsConfig
 
 
 @dataclass(frozen=True)
 class EnergyPort:
-    """Role and carrier of one energy-carrying output or input; the wiring finds its peer."""
+    """Role and carrier of one energy-carrying output or input; the wiring finds its peer.
+
+    An electricity ``CONSUMPTION`` or ``LOSS`` port may also say which part of its flow drives cooling for the
+    cooling-subsystem Sankey (owner decision of 2026-12-17, bead hisim-i7yq): ``cooling_only`` when the port carries
+    cooling electricity alone (a cooling-only unit or a dedicated cooling-mode output), or ``cooling_share_output``
+    when the port carries a shared flow and a second, unported output of the same component publishes its cooling
+    share in the same unit. Neither changes the energy balance or the meter, which still read the whole flow on this
+    port once.
+    """
 
     role: lt.EnergyRole
     carrier: lt.EnergyBalanceCarrier
@@ -148,6 +155,10 @@ class EnergyPort:
     environment: Optional[lt.EnvironmentNode] = None
     #: True when the output is published with the opposite sign of the role (heat leaving as a negative number).
     negated: bool = False
+    #: True for an electricity consumption port that carries cooling electricity alone (cooling-subsystem view only).
+    cooling_only: bool = False
+    #: Name of an unported output on the same component carrying this port's cooling share in the same unit.
+    cooling_share_output: Optional[str] = None
 
     #: Kilowatt hours per step of one unit of an energy output.
     ENERGY_UNITS_IN_KILOWATT_HOUR: ClassVar[Dict[lt.Units, float]] = {
@@ -210,6 +221,19 @@ class EnergyPort:
                 f"A {self.role.value} port of {self.carrier.value} is metered and names no environment "
                 f"({self.environment.value!r}): its peer is the meter that reads it."
             )
+        if self.cooling_only or self.cooling_share_output is not None:
+            if self.carrier != lt.EnergyBalanceCarrier.ELECTRICITY or self.role not in (
+                lt.EnergyRole.CONSUMPTION,
+                lt.EnergyRole.LOSS,
+            ):
+                raise ValueError(
+                    "cooling_only and cooling_share_output mark the cooling share of an electricity consumption "
+                    f"or loss port, not a {self.role.value} port of {self.carrier.value}."
+                )
+            if self.cooling_only and self.cooling_share_output is not None:
+                raise ValueError("An energy port cannot be cooling_only and name a cooling_share_output at once.")
+            if self.cooling_share_output is not None and not self.cooling_share_output.strip():
+                raise ValueError("cooling_share_output must name an output of the same component.")
 
     def check_fits_an_input(self, component_name: str, field_name: str, unit: lt.Units) -> None:
         """Refuse this port on an input it cannot describe: an input port books energy exchanged with its source.
@@ -233,6 +257,8 @@ class EnergyPort:
                 and the input is no mass flow.
         """
         where = f"The energy port of the input {component_name}.{field_name} ({self.role.value}, {self.carrier.value})"
+        if self.cooling_only or self.cooling_share_output is not None:
+            raise ValueError(f"{where} marks cooling electricity, which belongs on an output, not on an input.")
         if self.role not in (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION):
             raise ValueError(f"{where} is no exchange with its source: an input port is consumption or production.")
         if self.environment is not None:

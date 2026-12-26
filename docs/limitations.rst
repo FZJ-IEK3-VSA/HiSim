@@ -127,7 +127,7 @@ Load Profiles
 --------------
 
 - **Standardized profiles.** Electrical load profiles are generated from
-  standardized templates (e.g., UTSP load-profile data). They represent
+  standardized templates (e.g., LoadProfileGenerator households). They represent
   statistical averages for household types, not measured consumption for
   individual occupants.
 

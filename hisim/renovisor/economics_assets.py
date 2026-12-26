@@ -212,10 +212,10 @@ class EnvelopeAssets:
 
 
 class DeviceAssets:
-    """The three non-heating devices a request's inventory can carry, and what replaces them.
+    """The two non-heating devices with one unit a request's inventory can carry, and what replaces them.
 
     Keeping the component name, the asset class and the measure that supersedes each device in
-    one row is what lets the register be built by iterating a table rather than by three
+    one row is what lets the register be built by iterating a table rather than by two
     near-identical blocks, and is where a reader looks to see whether a device is in the register
     at all.
     """
@@ -234,12 +234,8 @@ class DeviceAssets:
             asset_class: What the cost database prices it as.
             measure_id: The catalogue measure that replaces it, so the register can say so.
             size_key: The request field holding its size, when it has one.
-            size_unit: The unit the register records the size in, which is the unit the cost
+            size_unit: The unit of the request's field and of the register, which is the unit the cost
                 database prices that asset class per.
-            to_register_size: What the request's field has to be multiplied by to become
-                ``size_unit``. One where the request already states the register's unit, and
-                ``1/1000`` for the array, whose request field is in watts while the database
-                prices photovoltaics per kilowatt.
         """
 
         house_block: str
@@ -248,23 +244,9 @@ class DeviceAssets:
         measure_id: str
         size_key: Optional[str]
         size_unit: Units
-        to_register_size: float = 1.0
 
-    #: Watts per kilowatt: the array's request field is ``power_in_watt`` and the register's unit
-    #: is the kilowatt the cost database prices photovoltaics per.
-    WATT_PER_KILOWATT: ClassVar[float] = 1000.0
-
-    #: The devices the register carries besides the generator and the envelope.
+    #: The devices the register carries besides the generator, the envelope and the solar arrays (:class:`SolarArrayCosts`).
     ALL: ClassVar[Tuple["DeviceAssets.Device", ...]] = (
-        Device(
-            house_block="pv_system",
-            component=ComposedNames.SHARED.pv,
-            asset_class=ComponentType.PV,
-            measure_id="photovoltaic_system",
-            size_key="power_in_watt",
-            size_unit=Units.KILOWATT,
-            to_register_size=1.0 / WATT_PER_KILOWATT,
-        ),
         Device(
             house_block="battery",
             component=ComposedNames.SHARED.battery,

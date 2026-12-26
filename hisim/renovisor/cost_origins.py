@@ -19,9 +19,69 @@ from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, Type
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
+
+
+class CostBlock:
+    """Reads the price block a package measure may carry: two ends in one unit, and where they come from."""
+
+    SOURCE_KEY: ClassVar[str] = "source"
+
+    @classmethod
+    def ends(cls, block: Any, minimum_key: str, maximum_key: str) -> Optional[Tuple[float, float, str]]:
+        """Return the lower end, the upper end and the source of a block that states both ends in one unit, else None.
+
+        Raises:
+            ValueError: If the block states both ends but no source, which the request check refuses.
+        """
+        if not isinstance(block, Mapping):
+            return None
+        minimum, maximum = block.get(minimum_key), block.get(maximum_key)
+        if (
+            isinstance(minimum, bool)
+            or isinstance(maximum, bool)
+            or not isinstance(minimum, (int, float))
+            or not isinstance(maximum, (int, float))
+        ):
+            return None
+        source = block.get(cls.SOURCE_KEY)
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError(f"a cost block with {minimum_key} and {maximum_key} must state its {cls.SOURCE_KEY}, got {block!r}")
+        return float(minimum), float(maximum), source
+
+
+@dataclass(frozen=True)
+class PvCostBand:
+    """The installed price a photovoltaic measure states, in euro per kilowatt of peak power, with its source."""
+
+    minimum_in_euro_per_kwp: float
+    maximum_in_euro_per_kwp: float
+    source: str
+
+    MINIMUM_KEY: ClassVar[str] = "min_in_euro_per_kwp"
+    MAXIMUM_KEY: ClassVar[str] = "max_in_euro_per_kwp"
+
+    @classmethod
+    def of_block(cls, block: Any) -> Optional["PvCostBand"]:
+        """Return the band of a price block, or None when it states none in euro per kilowatt."""
+        ends = CostBlock.ends(block, cls.MINIMUM_KEY, cls.MAXIMUM_KEY)
+        return None if ends is None else cls(*ends)
+
+    def investment_in_euro(self, power_in_kilowatt: float) -> UncertainValue:
+        """Return the band times a peak power, with its middle as the best estimate: 2 kW at 1,000 to 1,400 EUR is 2,400."""
+        low_in_euro, high_in_euro = (end * power_in_kilowatt for end in (self.minimum_in_euro_per_kwp, self.maximum_in_euro_per_kwp))
+        return UncertainValue(best_estimate=(low_in_euro + high_in_euro) / 2.0, minimum=low_in_euro, maximum=high_in_euro)
+
+    def investment_provenance(self, cost_path: str) -> StatedProvenance:
+        """Return the origin of the price: the request's block at *cost_path*, citing the band's own source."""
+        return StatedProvenance(ParameterOrigin.REQUEST, source_text=self.source, request_pointer=InventoryPaths.pointer(cost_path))
+
+    def override_source(self, power_in_kilowatt: float) -> str:
+        """Return the sentence that says what the band is multiplied with."""
+        return f"the request's measures[photovoltaic_system].cost block, over {power_in_kilowatt:g} kWp"
 
 
 @dataclass(frozen=True)
@@ -44,7 +104,7 @@ class RequestCostBand:
     #: The block's two price fields and the provenance string beside them (calculation-request.md §3.4).
     MINIMUM_KEY: ClassVar[str] = "min_in_euro_per_m2"
     MAXIMUM_KEY: ClassVar[str] = "max_in_euro_per_m2"
-    SOURCE_KEY: ClassVar[str] = "source"
+    SOURCE_KEY: ClassVar[str] = CostBlock.SOURCE_KEY
 
     @classmethod
     def of_block(cls, block: Any) -> Optional["RequestCostBand"]:
@@ -63,20 +123,8 @@ class RequestCostBand:
         Raises:
             ValueError: If the block states both ends but no `source` string.
         """
-        if not isinstance(block, Mapping):
-            return None
-        minimum, maximum = block.get(cls.MINIMUM_KEY), block.get(cls.MAXIMUM_KEY)
-        if (
-            isinstance(minimum, bool)
-            or isinstance(maximum, bool)
-            or not isinstance(minimum, (int, float))
-            or not isinstance(maximum, (int, float))
-        ):
-            return None
-        source = block.get(cls.SOURCE_KEY)
-        if not isinstance(source, str) or not source.strip():
-            raise ValueError(f"a cost block with {cls.MINIMUM_KEY} and {cls.MAXIMUM_KEY} must state its {cls.SOURCE_KEY}, got {block!r}")
-        return cls(minimum_in_euro_per_m2=float(minimum), maximum_in_euro_per_m2=float(maximum), source=source)
+        ends = CostBlock.ends(block, cls.MINIMUM_KEY, cls.MAXIMUM_KEY)
+        return None if ends is None else cls(*ends)
 
     def investment_provenance(self, measure_path: str) -> StatedProvenance:
         """Return the origin of the investment this band prices: the request, citing the band's own `source`.
@@ -147,7 +195,7 @@ class RequestCostOrigins:
         "placement": "the build-up position its table of insulation measures gives the measure's layer",
         ACHIEVED_U_VALUE_ATTRIBUTE: "the element's U-value after the package, written onto the Building config",
         "layer_resistance_in_m2_kelvin_per_watt": "the thickness of the measure's insulation layer over its thermal conductivity",
-        "peak_power_in_kwp": "the renovated array's peak power, the summed power_in_watt of its face records in kWp",
+        "peak_power_in_kwp": "the array's peak power, the power_in_watt of its face record (for an extension, less the kept array's) in kWp",
     })
     #: The option a window or door replacement of the package may state its U-value in; the element's achieved U-value
     #: is then that field's value.
@@ -236,10 +284,10 @@ class RequestCostOrigins:
     def year_pointer(document: Mapping[str, Any], path: str) -> str:
         """Return the JSON Pointer of the installation year a register asset is dated by, read from the request.
 
-        A path with ``[]`` names one year per record, e.g. ``…photovoltaic_system.faces[].installation_year``; the
+        A path with ``[]`` names one year per record, e.g. ``…solar_thermal_system.faces[].installation_year``; the
         oldest record's year dates the asset, so the pointer names that record (the first of equal years).
 
-        Example: faces stating 2015 and 2009 give ``/home_inventory/already_performed_measures/photovoltaic_system/faces/1/installation_year``.
+        Example: faces stating 2015 and 2009 give ``/home_inventory/already_performed_measures/solar_thermal_system/faces/1/installation_year``.
 
         Args:
             document: The request as read.

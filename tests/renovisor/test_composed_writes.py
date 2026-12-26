@@ -156,6 +156,7 @@ class TestWhatATranslationMayNotChange:
         "imports: it removes non-optional import(s) dhw": lambda document: document["imports"].pop("dhw"),
         "battery and control must be": lambda document: document["imports"].pop("battery"),
         "'imports.heating.assembly'": lambda document: document["imports"]["heating"].update(assembly="heating/oil_boiler"),
+        "imports.battery.instances: it adds second": lambda document: document["imports"]["battery"]["instances"].update(second={}),
         "'imports.dhw.bind'": lambda document: document["imports"]["dhw"].update(bind={"circuit": "heating.space_heating"}),
         "'imports.gas.parameters.supply': unknown": lambda document: document["imports"]["gas"].update(parameters={"supply": "LPG_TANK"}),
         "'imports.gas.parameters.gas_supply': value 'TANK' not in": lambda document: document["imports"]["gas"].update(
@@ -167,8 +168,7 @@ class TestWhatATranslationMayNotChange:
         "'imports.pv.instances.pv_system.tilt_in_degree': value 95 outside": lambda document: document["imports"]["pv"].update(
             instances={"pv_system": {"tilt_in_degree": 95}}
         ),
-        "imports.pv.instances: it adds second": lambda document: document["imports"]["pv"]["instances"].update(second={}),
-        "imports.pv.instances: it adds array": lambda document: document["imports"]["pv"].update(instances={"array": {}}),
+        "imports.battery.instances: it adds store": lambda document: document["imports"]["battery"].update(instances={"store": {}}),
         "imports.battery.instances: it removes battery": lambda document: document["imports"]["battery"].pop("instances"),
         "'imports.battery.instances.battery.installation_year'": lambda document: document["imports"]["battery"].update(
             instances={"battery": {"installation_year": 2020}}
@@ -194,11 +194,11 @@ class TestWhatATranslationMayNotChange:
             ImportRule.check(base, translated)
 
     def test_a_parameter_of_an_instance_may_not_disappear(self) -> None:
-        """A base file's array facing east may be written with another azimuth, but not fall back to the assembly's south."""
+        """A base file's battery of 5 kWh may be written with another capacity, but not fall back to the assembly's own."""
         base, translated = Composed.document(self.BASE), Composed.document(self.BASE)
-        base["imports"]["pv"]["instances"] = {"pv_system": {"azimuth_in_degree": 90}}
+        base["imports"]["battery"]["instances"] = {"battery": {"capacity_in_kwh": 5}}
 
-        with pytest.raises(TranslateError, match="'imports.pv.instances.pv_system': it removes azimuth_in_degree"):
+        with pytest.raises(TranslateError, match="'imports.battery.instances.battery': it removes capacity_in_kwh"):
             ImportRule.check(base, translated)
 
     def test_translate_checks_the_document_it_wrote(self, monkeypatch: pytest.MonkeyPatch) -> None:

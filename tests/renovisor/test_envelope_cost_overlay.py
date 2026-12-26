@@ -83,6 +83,7 @@ class TestTheShippedFile:
         assert EconomicContextBuilder.PRICED_FROM_REQUEST - EnvelopeCostOverlay.MEASURES == {
             "external_foundation_insulation",
             "facade_surface",
+            "photovoltaic_system",
             "roof_covering",
             "shallow_air_tightness_measures",
             "window_shading",

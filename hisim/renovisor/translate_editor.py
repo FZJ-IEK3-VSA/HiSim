@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import AbstractSet, Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.imports_model import ImportEntry
+from hisim.energy_system.imports_model import ImportEntry, InstanceEntry
 from hisim.energy_system.model import (
     ComponentEntry,
     ConstructorCall,
@@ -127,8 +127,10 @@ class DocumentPaths:
         return f"{cls.IMPORTS}.{import_key}.assembly"
 
     @classmethod
-    def import_installation_year(cls, import_key: str) -> str:
-        """Return the dotted location of one import's reserved installation_year field."""
+    def import_installation_year(cls, import_key: str, instance_key: Optional[str] = None) -> str:
+        """Return the dotted location of the reserved installation_year field of one import, or of one instance of it."""
+        if instance_key is not None:
+            return f"{cls.IMPORTS}.{import_key}.instances.{instance_key}.installation_year"
         return f"{cls.IMPORTS}.{import_key}.installation_year"
 
     @classmethod
@@ -403,9 +405,19 @@ class SystemEditor:
         entry = self._imports[import_key]
         self._imports[import_key] = entry.model_copy(update={"assembly": assembly})
 
-    def set_import_installation_year(self, import_key: str, year: int) -> None:
-        """Set the reserved installation_year field on one import."""
+    def set_import_instances(self, import_key: str, instance_keys: Sequence[str]) -> None:
+        """Give one import these instances and no others, each without a parameter, to be written afterwards."""
+        instances = {key: InstanceEntry(name=key) for key in instance_keys}
+        self._imports[import_key] = self._imports[import_key].model_copy(update={"instances": instances})
+
+    def set_import_installation_year(self, import_key: str, year: int, *, instance_key: Optional[str] = None) -> None:
+        """Set the reserved installation_year field on one import, or on one named instance of it."""
         entry = self._imports[import_key]
+        if instance_key is not None:
+            instances = dict(entry.instances or {})
+            instances[instance_key] = instances[instance_key].model_copy(update={"installation_year": year})
+            self._imports[import_key] = entry.model_copy(update={"instances": instances})
+            return
         self._imports[import_key] = entry.model_copy(update={"installation_year": year})
 
     def drop_imports(self, import_keys: Sequence[str]) -> None:
@@ -604,12 +616,15 @@ class ImportRule:
 
     Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
     the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
-    other type of the same boiler, the installation year of ``heating``, and other values for the parameters of the
-    assemblies and their instances within the declared ranges.
+    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
+    other values for the parameters of the assemblies and their instances within the declared ranges.
     """
 
     #: The imports a house may be without.
     OPTIONAL_IMPORTS: ClassVar[AbstractSet[str]] = frozenset({"pv", "battery", "control"})
+
+    #: The import whose instances the translator decides: one array per face of the roof.
+    SOLAR_ARRAYS: ClassVar[str] = "pv"
 
     #: The heating assemblies a base file's may be exchanged for: the same boiler in both types.
     BOILER_SIBLINGS: ClassVar[Mapping[str, AbstractSet[str]]] = {
@@ -691,7 +706,12 @@ class ImportRule:
             resolved = default_assembly_resolver().resolve(trans_assembly, f"imports.{name}")
             declared = resolved.model.parameters
             cls._check_parameters(b_entry.get("parameters", {}), t_entry.get("parameters", {}), declared, f"imports.{name}.parameters")
-            cls._check_instances(b_entry.get("instances") or {}, t_entry.get("instances") or {}, declared, f"imports.{name}.instances")
+            instances = t_entry.get("instances") or {}
+            if name == cls.SOLAR_ARRAYS:
+                for array, body in instances.items():
+                    cls._check_parameters({}, cls._parameters_of(body), declared, f"imports.{name}.instances.{array}")
+            else:
+                cls._check_instances(b_entry.get("instances") or {}, instances, declared, f"imports.{name}.instances")
 
     @classmethod
     def _check_instances(
@@ -703,8 +723,12 @@ class ImportRule:
             for key in ImportEntry.RESERVED_KEYS:
                 if base[name].get(key) != body.get(key):
                     raise TranslateError(f"'{location}.{name}.{key}'")
-            before, after = ({k: v for k, v in fields.items() if k not in ImportEntry.RESERVED_KEYS} for fields in (base[name], body))
-            cls._check_parameters(before, after, declared, f"{location}.{name}")
+            cls._check_parameters(cls._parameters_of(base[name]), cls._parameters_of(body), declared, f"{location}.{name}")
+
+    @staticmethod
+    def _parameters_of(instance: Mapping[str, Any]) -> Dict[str, Any]:
+        """The parameters an instance states, without the keys every instance may have, such as its installation year."""
+        return {key: value for key, value in instance.items() if key not in ImportEntry.RESERVED_KEYS}
 
     @classmethod
     def _check_optional_bind(

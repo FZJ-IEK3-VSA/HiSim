@@ -148,7 +148,7 @@ class TestWriteProvenance:
         assert roof_shape_line is not None and roof_shape_line.value == "pitched"
 
     def test_competing_pv_tilt_sources_name_winner_in_rule(self) -> None:
-        """PV tilt names both roof.shape and photovoltaic_system.faces and states which one won."""
+        """The tilt comes from the record's face where it names one, and from roof.shape where it does not; the sources name the one read."""
         # Case 1: roof.shape wins when PV faces omit tilt
         no_face_tilt = _translate(
             _baseline(
@@ -178,12 +178,11 @@ class TestWriteProvenance:
                 }
             )
         )
-        tilt_from_face = with_face_tilt.report.write_entry("imports.pv.instances.pv_system.tilt_in_degree")
+        tilt_from_face = with_face_tilt.report.write_entry("imports.pv.instances.azimuth_180_tilt_45.tilt_in_degree")
         assert tilt_from_face is not None
         assert tilt_from_face.origin is WriteOrigin.REQUEST_DIRECT
         assert tilt_from_face.value == 45
-        assert tilt_from_face.sources[InventoryPaths.ROOF_SHAPE] == "pitched"
-        assert "overriding roof.shape" in tilt_from_face.rule
+        assert tilt_from_face.sources == {"home_inventory.already_performed_measures.photovoltaic_system.faces[0].tilt_in_degree": 45}
 
     def test_competing_heat_pump_outputs_record_both_sources_and_winner(self) -> None:
         """When both power_w35_in_watt and power_w55_in_watt are stated, sources lists both and rule names the winner."""

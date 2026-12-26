@@ -210,16 +210,16 @@ class TestTheRegister:
         assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
-        """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
+        """The solar arrays follow the same rule, with their own service life."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)
-        array = built.context.existing_assets.find(ComponentType.PV)
+        [array] = [asset for asset in built.context.existing_assets.assets if asset.asset_class is ComponentType.PV]
         # An IE array lives 25 years: 2026 - round(25 / 2) = 2026 - 12 = 2014 (half to even).
         assert array.installation_year == 2014
         lines = {path: (value, note) for path, value, note in built.approximations}
-        assert lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][0] == 2014
-        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][1]
+        assert lines["home_inventory.already_performed_measures.photovoltaic_system.faces[0].installation_year"][0] == 2014
+        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.faces[0].installation_year"][1]
 
     def test_a_mid_life_year_is_never_before_the_house_was_built(self) -> None:
         """A device of a house built last year is as old as the house, not older."""
@@ -341,9 +341,8 @@ class TestTheRegister:
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 6000}]}}]
         register = _built(document).context.existing_assets
-        array = register.find(ComponentType.PV)
-        assert array is not None
-        assert array.replaced_by_asset_classes == [ComponentType.PV]
+        [array] = [asset for asset in register.assets if asset.asset_class is ComponentType.PV]
+        assert (array.subject, array.replaced_by_asset_classes) == ("pv-pv_system_renewed-PVSystem", [ComponentType.PV])
 
 
 @pytest.mark.base
@@ -379,10 +378,13 @@ class TestTheEnvelopeCostSubjects:
         assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * FACADE_FACTOR_MAXIMUM * 173.0)
 
     def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
-        """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
+        """The envelope measures, the economics-only ones priced per m2 and the solar arrays; any other block is reported unread."""
         assert set(EconomicContextBuilder.PRICED_FROM_REQUEST) == set(MeasureRegistry.INSULATION) | set(
             EnvelopeAssets.UNIT_REPLACEMENTS
-        ) | {"external_foundation_insulation", "facade_surface", "roof_covering", "shallow_air_tightness_measures", "window_shading", "window_thermal_covers"}
+        ) | {
+            "external_foundation_insulation", "facade_surface", "photovoltaic_system", "roof_covering", "shallow_air_tightness_measures",
+            "window_shading", "window_thermal_covers",
+        }
         document = _mockup()
         for measure in document["package"]["measures"]:
             measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})
@@ -390,7 +392,7 @@ class TestTheEnvelopeCostSubjects:
         read = {path: flag for path, _block, flag in EconomicContextBuilder.cost_blocks(document)}
 
         assert read == {
-            f"package.measures[{index}].cost": measure["id"] == "external_insulation"
+            f"package.measures[{index}].cost": measure["id"] in ("external_insulation", "photovoltaic_system")
             for index, measure in enumerate(document["package"]["measures"])
         }
 
@@ -596,7 +598,7 @@ class TestTheMappingReportHalf:
     def test_a_simulated_device_names_the_measure_that_installed_it(self) -> None:
         """The engine names the cost subject; only the translator knows which measure put it there."""
         built = _built(_mockup())
-        assert built.subjects.get("pv-pv_system-PVSystem") == "photovoltaic_system"
+        assert built.subjects.get("pv-azimuth_180_tilt_30-PVSystem") == "photovoltaic_system"
 
     def test_the_defaults_carry_the_value_they_applied(self) -> None:
         """A default without its value is a sentence nobody can check (the report's own rule)."""
@@ -1038,12 +1040,12 @@ class TestTheTechnicalAttributes:
         document = _mockup()
         document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"]
         attributes = _built(document).context.technical_attributes_by_subject
-        assert EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT not in attributes
+        assert not [subject for subject in attributes if subject.startswith("pv-")]
 
     def test_the_mockups_planned_pv_publishes_its_peak_power(self) -> None:
         """The mockup's PV record states 12 030 W since contract a2dc2f4, so its peak power is known before the run."""
         attributes = _built(_mockup()).context.technical_attributes_by_subject
-        assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(12.03)}
+        assert attributes["pv-azimuth_180_tilt_30-PVSystem"] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(12.03)}
 
     def test_a_pinned_array_publishes_its_peak_power_in_kilowatt_peak(self) -> None:
         """The attribute a condition on array size could read; no shipped scheme reads it.
@@ -1057,9 +1059,7 @@ class TestTheTechnicalAttributes:
             measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"
         ]
         attributes = _built(document).context.technical_attributes_by_subject
-        assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {
-            EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(3.5)
-        }
+        assert attributes["pv-pv_system-PVSystem"] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(3.5)}
 
     def test_a_stated_scop_pair_is_published_for_no_subject(self) -> None:
         """The rated SCOP rates the pump in the house, and no grant is for it (renovisorissues #8).
@@ -1210,8 +1210,7 @@ class TestTheTables:
         leave the subjects map pointing at names the engine never produces -- which this pins.
         """
         by_component = {device.component: device for device in DeviceAssets.ALL}
-        assert set(by_component) == {Targets.PV, Targets.BATTERY, Targets.SOLAR_THERMAL}
-        assert by_component[Targets.PV].size_key == Targets.POWER_IN_WATT
+        assert set(by_component) == {Targets.BATTERY, Targets.SOLAR_THERMAL}
         assert by_component[Targets.BATTERY].size_key == Targets.BATTERY_CAPACITY
         assert by_component[Targets.SOLAR_THERMAL].size_key == Targets.COLLECTOR_AREA
 

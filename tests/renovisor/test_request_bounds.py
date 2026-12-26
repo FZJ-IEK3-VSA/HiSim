@@ -94,8 +94,8 @@ class TestD35RequestBounds:
 
     @pytest.mark.parametrize("where", ["building", "plan"])
     def test_a_photovoltaic_installation_whose_records_sum_past_the_array_range_is_refused(self, where: str) -> None:
-        """Each record's bound is legal, but the translator sums them into one PV array: 60 + 60 kW exceeds 100 kW."""
-        faces = [{**SOUTH, "power_in_watt": 60000}, {**SOUTH, "power_in_watt": 60000}]
+        """Each record's power is legal, but the bound holds for the installation: 60 + 60 kW exceeds 100 kW."""
+        faces = [{**SOUTH, "power_in_watt": 60000}, {"power_in_watt": 60000}]
         document = _mockup()
         if where == "building":
             _stage_zero(document)["photovoltaic_system"] = {"faces": faces}
@@ -108,8 +108,8 @@ class TestD35RequestBounds:
 
     @pytest.mark.parametrize("where", ["building", "plan"])
     def test_a_photovoltaic_installation_whose_records_sum_to_the_array_maximum_is_accepted(self, where: str) -> None:
-        """Two legal records whose powers sum to the array's 100 kW top are one valid PV system."""
-        faces = [{**SOUTH, "power_in_watt": 50000}, {**SOUTH, "power_in_watt": 50000}]
+        """Two legal records whose powers sum to 100 kW, the most an installation may have, are accepted."""
+        faces = [{**SOUTH, "power_in_watt": 50000}, {"power_in_watt": 50000}]
         document = _mockup()
         if where == "building":
             _stage_zero(document)["photovoltaic_system"] = {"faces": faces}

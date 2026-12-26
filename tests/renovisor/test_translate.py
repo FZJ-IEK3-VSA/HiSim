@@ -430,7 +430,7 @@ class TestTheImportsAHouseMayBeWithout:
         faces = system.report.to_json()["measures"][0]["options"][0]
         assert (faces["name"], faces["status"]) == ("faces", ReportStatus.DEFAULTED.value)
         line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system.faces[0].azimuth_in_degree")
-        assert line is not None and line.status is ReportStatus.APPROXIMATED and "replaced" in str(line.note)
+        assert line is not None and line.status is ReportStatus.APPROXIMATED and "takes them down" in str(line.note)
 
 
 @pytest.mark.base
@@ -1131,77 +1131,36 @@ class TestTheBuildingsDevices:
 
         assert config_of(named, Targets.SOLAR_THERMAL) == config_of(unnamed, Targets.SOLAR_THERMAL)
 
-    def test_one_face_record_is_the_pv_system_simulated(self) -> None:
-        """A single record's power, azimuth and tilt pin the PV system and are reported used, each at its own path."""
-        record = {"power_in_watt": 3000, "azimuth_in_degree": 260, "tilt_in_degree": 20}
-        system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": [record]}}))
-
-        config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (3000, 260, 20)
-        for name, value in record.items():
-            line = system.report.line(f"{self.ARRAY}.faces[0].{name}")
-            assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
-        face = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
-        assert face is not None and (face.status, face.target) == (ReportStatus.USED, "imports.pv.instances.pv_system.azimuth_in_degree")
-
-    def test_several_face_records_are_one_pv_system_of_their_summed_power_oriented_as_the_largest(self) -> None:
-        """Until a twin carries one PVSystem per face: every power is approximated, and every orientation but the largest's."""
-        records = [
-            {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20},
-            {"power_in_watt": 3000, "azimuth_in_degree": 90, "tilt_in_degree": 45},
-        ]
-        system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": records}}))
-
-        config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (4000, 90, 45)
-        statuses = {
-            (index, name): system.report.line(f"{self.ARRAY}.faces[{index}].{name}").status  # type: ignore[union-attr]
-            for index in (0, 1)
-            for name in records[0]
-        }
-        assert statuses == {
-            (0, "power_in_watt"): ReportStatus.APPROXIMATED,
-            (0, "azimuth_in_degree"): ReportStatus.APPROXIMATED,
-            (0, "tilt_in_degree"): ReportStatus.APPROXIMATED,
-            (1, "power_in_watt"): ReportStatus.APPROXIMATED,
-            (1, "azimuth_in_degree"): ReportStatus.USED,
-            (1, "tilt_in_degree"): ReportStatus.USED,
-        }
-        note = system.report.line(f"{self.ARRAY}.faces[0].power_in_watt").note  # type: ignore[union-attr]
-        assert note is not None and "2 face records (azimuth 260°, tilt 20°, azimuth 90°, tilt 45°) are simulated as one PV system" in note
-
-    def test_face_records_of_equal_power_give_one_pv_system_and_one_report_in_either_order(self) -> None:
-        """``faces`` is unordered: listed both ways, the system is the same and each record gets the same lines."""
+    def test_every_face_record_is_an_array_reported_used_in_either_order(self) -> None:
+        """Each record's power, azimuth and tilt pin its own array and are reported used there, whatever the order of the records."""
         east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 45}
-        west = {"power_in_watt": 4000, "azimuth_in_degree": 260, "tilt_in_degree": 20}
+        west = {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20}
         systems = []
-        lines = []
         for records in ([east, west], [west, east]):
             system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": records}}))
-            config = config_of(system, Targets.PV)
-            systems.append((config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]))
-            lines.append(
-                {
-                    (record["azimuth_in_degree"], name): (line.status, line.value, line.note)
-                    for index, record in enumerate(records)
-                    for name in record
-                    for line in [system.report.line(f"{self.ARRAY}.faces[{index}].{name}")]
-                    if line is not None
-                }
-            )
+            for index, record in enumerate(records):
+                instance = f"azimuth_{record['azimuth_in_degree']}_tilt_{record['tilt_in_degree']}"
+                config = config_of(system, f"pv-{instance}-PVSystem")
+                assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == tuple(record.values())
+                for name, value in record.items():
+                    line = system.report.line(f"{self.ARRAY}.faces[{index}].{name}")
+                    assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
+                    assert line.target == f"imports.pv.instances.{instance}.{name}"
+            face = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
+            assert face is not None and (face.status, face.target) == (ReportStatus.USED, "imports.pv.instances.azimuth_260_tilt_20.azimuth_in_degree")
+            systems.append(system.model)
 
-        assert systems[0] == systems[1] == (8000, 90, 45)
-        assert lines[0][(90, "azimuth_in_degree")][0] is ReportStatus.USED
-        assert lines[0][(260, "azimuth_in_degree")][0] is ReportStatus.APPROXIMATED
-        assert {key: value[:2] for key, value in lines[0].items()} == {key: value[:2] for key, value in lines[1].items()}
+        assert systems[0].imports == systems[1].imports
 
-    def test_the_oldest_face_record_dates_the_pv_system(self) -> None:
-        """Each record states its year, and every year is a used line of the economics stage."""
+    def test_every_face_record_dates_its_own_array(self) -> None:
+        """Each record states its year, which is a used line of the economics stage, and its array is registered with it."""
         records = [{"power_in_watt": 3000, "installation_year": 2018}, {"power_in_watt": 1000, "azimuth_in_degree": 180, "tilt_in_degree": 30, "installation_year": 2012}]
         system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": records}}))
 
-        array = system.economic_context.existing_assets.find(ComponentType.PV)  # type: ignore[union-attr]
-        assert array is not None and array.installation_year == 2012
+        arrays = [asset for asset in system.economic_context.existing_assets.assets if asset.asset_class is ComponentType.PV]  # type: ignore[union-attr]
+        assert [(array.subject, array.size, array.installation_year) for array in arrays] == [
+            ("pv-azimuth_180_tilt_30-PVSystem", 1.0, 2012), ("pv-pv_system-PVSystem", 3.0, 2018),
+        ]
         for index, record in enumerate(records):
             line = system.report.line(f"{self.ARRAY}.faces[{index}].installation_year")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, record["installation_year"])
@@ -1221,8 +1180,8 @@ class TestTheBuildingsDevices:
 
         for component, asset_class in ((Targets.PV, ComponentType.PV), (Targets.BATTERY, ComponentType.BATTERY)):
             facts = twin.facts_of_component(component)
-            asset = register.find(asset_class)
-            assert facts is not None and asset is not None
+            [asset] = [asset for asset in register.assets if asset.asset_class is asset_class]
+            assert facts is not None
             assert asset.size == pytest.approx(facts.size) and facts.size > 1.0, component
             line = system.report.line(f"economic_context.existing_assets.{component}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED
@@ -1237,7 +1196,7 @@ class TestTheBuildingsDevices:
         record = {"power_in_watt": 4200, "azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25}
         system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": [record]}}))
 
-        assert config_of(system, Targets.PV)[Targets.POWER_IN_WATT] == 4200
+        assert config_of(system, "pv-azimuth_180_tilt_30-PVSystem")[Targets.POWER_IN_WATT] == 4200
         share = system.report.line(f"{self.ARRAY}.faces[0].used_area_in_percent")
         assert share is not None and share.status is ReportStatus.NOT_IMPLEMENTED_YET
         power = system.report.line(f"{self.ARRAY}.faces[0].power_in_watt")
@@ -1300,7 +1259,8 @@ class TestTheBuildingsDevices:
         for name in superseded:
             line = system.report.line(f"home_inventory.already_performed_measures.{key}.{name}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
-            assert f"the {measure['id']} measure replaced" in (line.note or ""), name
+            sentence = "which replaces them" if key == "photovoltaic_system" else f"the {measure['id']} measure replaced"
+            assert sentence in (line.note or ""), name
 
 
 @pytest.mark.base
@@ -2003,7 +1963,7 @@ class TestTheEconomicsOnlyLeaves:
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
             "HiSim prices this measure from its cost database; a request's cost block is used only for "
-            "insulation, windows, doors and air sealing so far."
+            "insulation, windows, doors, air sealing, facade surfaces, roof coverings, window shading and thermal covers, and solar panels so far."
         )
 
 

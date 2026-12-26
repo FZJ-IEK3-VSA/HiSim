@@ -8,17 +8,21 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import (
     Callable,
     ClassVar,
     Dict,
     FrozenSet,
     List,
+    Mapping,
     Optional,
     Tuple,
+    Union,
 )
 
+from hisim.loadtypes import ComponentType, Units
+from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.financing import loan_principal_in_euro
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 
@@ -51,6 +55,36 @@ from hisim.economics.subsidies.context import SubsidyDataError
 
 #: The three per-slot cap ratios of :func:`_overall_cap_ratios`.
 CapRatios = PerSlot[float]
+
+
+@dataclass(frozen=True)
+class StagePurchases:
+    """The sizes one stage buys of each asset class, for a grant that is paid once however many units are bought.
+
+    Example: a grant for the first 4 kW of solar arrays goes to arrays of 2 kW and 3 kW in proportion to their size.
+
+    Attributes:
+        bought: The size bought in the stage, by asset class and unit.
+        paid: The part of it that costs something. A reader's quote for two arrays prices the first and leaves the
+            second at zero, and a grant cannot be more than the price it is for, so the first gets the whole grant.
+    """
+
+    bought: Mapping[Tuple[ComponentType, Units], float]
+    paid: Mapping[Tuple[ComponentType, Units], float]
+
+    @staticmethod
+    def costs_nothing(facts: ComponentCostFacts) -> bool:
+        """Return whether the purchase is stated to cost nothing because another subject's price includes it."""
+        price = facts.purchase_cost_override_in_euro
+        return price is not None and price.maximum <= 0.0
+
+    def shared_amount_in_euro(self, benefit: Union[PerUnitBenefit, TieredPerUnitBenefit], facts: ComponentCostFacts) -> float:
+        """Return one unit's part of the grant for everything the stage buys of its class; nothing for one of size zero or without a price."""
+        key = (facts.asset_class, facts.size_unit)
+        size = facts.size * facts.count
+        if facts.is_not_installed() or self.costs_nothing(facts):
+            return 0.0
+        return benefit.amount_for(self.bought.get(key, size)) * size / self.paid.get(key, size)
 
 
 class CumulationLimits:
@@ -180,6 +214,7 @@ def _combination_awards(
     measure: MeasureForSubsidy,
     context: SubsidyContext,
     overall_cap_share: Optional[float],
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> List[SubsidyAward]:
     """Value one admissible combination of schemes in all three slots.
 
@@ -199,6 +234,7 @@ def _combination_awards(
         measure: The measure being funded, supplying the cost and its size.
         context: The building context the eligible-cost rules read.
         overall_cap_share: The catalog's state-aid ceiling as a share of gross cost, or ``None`` for no ceiling.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         One award per scheme, in nominal year-0 euro per slot. A loan or VAT award may be zero-valued, since it carries
@@ -272,6 +308,8 @@ def _combination_awards(
                     f"sized in {measure.facts.size_unit.value!r}; the amount cannot be priced on that size."
                 )
             amount = UncertainValue.exact(benefit.amount_for(measure.facts.size))
+            if scheme.aggregate_over_subjects_in_stage and stage_purchases is not None:
+                amount = UncertainValue.exact(stage_purchases.shared_amount_in_euro(benefit, measure.facts))
             awards.append(
                 SubsidyAward(
                     scheme_id=scheme.id,
@@ -447,6 +485,7 @@ def scheme_maximum(
     context: SubsidyContext,
     overall_cap_share: Optional[float],
     financed_share: float = 1.0,
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> SchemeMaximum:
     """Return the most one scheme can pay for one measure on its own, whatever its eligibility verdict.
 
@@ -474,6 +513,7 @@ def scheme_maximum(
         overall_cap_share: The catalog's state-aid ceiling, or None.
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when a
             solve states no financing plan, so the principal is the whole measure cost.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         The maximum as a positive band in nominal year-0 euro, or None with the reason.
@@ -482,7 +522,7 @@ def scheme_maximum(
     unstated = _unstated_maximum_note(scheme, measure)
     if unstated is not None:
         return SchemeMaximum(amount_in_euro=None, note=unstated)
-    award = _combination_awards([scheme], measure, context, overall_cap_share)[0]
+    award = _combination_awards([scheme], measure, context, overall_cap_share, stage_purchases)[0]
     if isinstance(benefit, LoanTermsBenefit):
         if not benefit.repayment_grant_rate:
             return SchemeMaximum(amount_in_euro=None, note=SchemeMaximumNotes.SOFT_LOAN)
@@ -609,6 +649,7 @@ def solve_cumulation(
     discount: Callable[[int], float],
     admits: Optional[Callable[[str], bool]] = None,
     financed_share: float = 1.0,
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> SubsidyDecision:
     """Pick the best admissible combination of ELIGIBLE schemes for one measure and report everything.
 
@@ -634,6 +675,7 @@ def solve_cumulation(
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]. The repayment
             grant is valued on that principal. A solve without a financing plan uses 1.0, so the grant is valued on
             the whole net measure cost.
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
 
     Returns:
         The :class:`SubsidyDecision` with the chosen awards, rejected and undetermined schemes, the optimistic bound,
@@ -665,7 +707,7 @@ def solve_cumulation(
 
     for assessment in assessments:
         decision.maximum_by_scheme[assessment.scheme.id] = scheme_maximum(
-            assessment.scheme, measure, context, catalog.overall_cap_share, financed_share
+            assessment.scheme, measure, context, catalog.overall_cap_share, financed_share, stage_purchases
         )
 
     def admissible(combination: List[SubsidyScheme]) -> bool:
@@ -696,7 +738,7 @@ def solve_cumulation(
         combination = [eligible[index] for index in range(count) if mask & (1 << index)]
         if not admissible(combination):
             continue
-        awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
+        awards = _combination_awards(combination, measure, context, catalog.overall_cap_share, stage_purchases)
         key = "|".join(sorted(scheme.id for scheme in combination)) or "<none>"
         slot_values = _support_values_by_slot(
             awards, measure, discount, slot_getters, financed_share
@@ -738,7 +780,7 @@ def solve_cumulation(
             combination = [optimistic[index] for index in range(opt_count) if mask & (1 << index)]
             if not admissible(combination):
                 continue
-            awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
+            awards = _combination_awards(combination, measure, context, catalog.overall_cap_share, stage_purchases)
             best_optimistic = max(
                 best_optimistic,
                 _support_value(awards, measure, discount, slot_getters.best_estimate, financed_share),

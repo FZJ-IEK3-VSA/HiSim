@@ -148,7 +148,10 @@ class TestTheExcerpt:
         "plan": {
             "by_subject": [
                 {"subject": subject}
-                for subject in ("pv-pv_system-PVSystem", "pv-pv_system-PVSystem", "external_insulation", "hot_water_tank_and_pipe_insulation", "envelope_floor")
+                for subject in (
+                    "pv-azimuth_180_tilt_30-PVSystem", "pv-azimuth_180_tilt_30-PVSystem", "external_insulation",
+                    "hot_water_tank_and_pipe_insulation", "envelope_floor",
+                )
             ],
             "subsidies": [{"scheme": "OTHER"}, {"scheme": CostInputsExample.SCHEME}, {"scheme": CostInputsExample.SCHEME}],
         },

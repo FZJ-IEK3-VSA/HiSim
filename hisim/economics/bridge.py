@@ -112,6 +112,39 @@ class CostlessPart:
         )
 
 
+@dataclass(frozen=True)
+class SubjectCostOverride:
+    """What a caller states about the purchase of one simulated component (`EconomicContext.subject_cost_overrides`).
+
+    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes.
+
+    Attributes:
+        installed_price_in_euro: The price of the component with its installation, or None to keep the database's.
+        price_source: Where that price comes from, recorded as the override's source.
+        price_origin: Its provenance.
+        own_register_entry: `ComponentCostFacts.own_register_entry`: True for an addition to a unit the house keeps.
+    """
+
+    installed_price_in_euro: Optional[UncertainValue] = None
+    price_source: str = ""
+    price_origin: Optional[StatedProvenance] = None
+    own_register_entry: bool = False
+
+    def applied_to(self, facts: ComponentCostFacts) -> ComponentCostFacts:
+        """Return a copy of the facts with what is stated; the installation is in the stated price and costs nothing more."""
+        facts = replace(facts, own_register_entry=self.own_register_entry or facts.own_register_entry)
+        if self.installed_price_in_euro is None:
+            return facts
+        origins = {} if self.price_origin is None else {"investment_cost_override_in_euro": self.price_origin}
+        return replace(
+            facts,
+            investment_cost_override_in_euro=self.installed_price_in_euro,
+            installation_cost_override_in_euro=UncertainValue.exact(0.0),
+            override_source=f"{facts.override_source}; {self.price_source}" if facts.override_source else self.price_source,
+            stated_provenance={**facts.stated_provenance, **origins},
+        )
+
+
 @dataclass
 class EconomicContext:
     """Everything a system setup can declare about the decision situation beyond what the simulation knows.
@@ -168,6 +201,8 @@ class EconomicContext:
     # that comes with a battery): they stay cost subjects, priced at zero, and live that system's
     # life.
     costless_subjects: Dict[str, CostlessPart] = field(default_factory=dict)
+    # What the caller states about the purchase of a simulated component, by subject name (a quoted solar array):
+    subject_cost_overrides: Dict[str, SubjectCostOverride] = field(default_factory=dict)
     # The size each subject is bought at, by subject name, where it differs from the size the
     # simulation runs (a faded battery), in the size unit the adapter extracts:
     purchased_sizes_by_subject: Dict[str, float] = field(default_factory=dict)
@@ -888,7 +923,17 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if part is not None:
             zeroed_subjects.add(subject_facts.subject)
             subject_facts.facts = part.applied_to(subject_facts.facts)
+    for subject_facts in inputs.cost_facts:
+        override = context.subject_cost_overrides.get(subject_facts.subject)
+        if override is not None:
+            subject_facts.facts = override.applied_to(subject_facts.facts)
     known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
+    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
+    if unmatched_overrides:
+        raise ValueError(
+            f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "
+            f"matches, so a stated price would be lost. Known subjects: {known_subjects}."
+        )
     unmatched = sorted(set(context.technical_attributes_by_subject) - matched_subjects)
     if unmatched:
         # A subject name that matches nothing is a typo or a renamed component, and its attributes

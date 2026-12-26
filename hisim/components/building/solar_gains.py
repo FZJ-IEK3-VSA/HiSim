@@ -334,5 +334,5 @@ def gains_in_watt(shares: Sequence[PlaneShare], irradiance_by_plane: Mapping[Pla
     """
     total_in_watt = np.zeros(timesteps)
     for share in shares:
-        total_in_watt = total_in_watt + irradiance_by_plane[share.plane] * share.collecting_area_in_m2
+        total_in_watt += irradiance_by_plane[share.plane] * share.collecting_area_in_m2
     return total_in_watt

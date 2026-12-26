@@ -140,4 +140,6 @@ the translator's own build rather than a user's request.
 #: (``pv-azimuth_180_tilt_30-PVSystem``), where several were one system of their summed power. A plan's records are compared
 #: with the building's face by face: an equal record keeps the array, one with a larger share and more power extends it, any
 #: other difference replaces it. Only what a plan buys is paid for, and the measure's ``cost`` block, in euro per kWp, prices it.
-TRANSLATOR_VERSION: str = "7.1.0"
+#: ``7.2.0`` the economics count the embodied CO2 of an ``external_foundation_insulation`` that states its material and its
+#: thickness, planned or in the house, as that material's at that thickness, no longer as its cost class's figure per m2.
+TRANSLATOR_VERSION: str = "7.2.0"

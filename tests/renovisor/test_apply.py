@@ -498,7 +498,7 @@ class TestTheNewInsulationMeasuresOfRouteE:
 
     def test_a_foundation_edge_writes_nothing_and_is_priced_only(self) -> None:
         """EN ISO 13370 gives edge insulation as a perimeter correction the request has no inputs for."""
-        entry = {"id": "external_foundation_insulation", "options": {"material": "cellular_glass_boards"}}
+        entry = {"id": "external_foundation_insulation", "options": {"material": "cellular_glass_boards", "thickness_in_mm": 100}}
 
         applied = apply(anchor(), measures_of(entry), whitelist())
 

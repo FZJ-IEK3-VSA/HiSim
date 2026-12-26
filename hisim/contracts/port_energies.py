@@ -120,8 +120,7 @@ class LoopTag:
     """One fluid loop a component tags on its channels, whether or not the energy balance books the loop's heat.
 
     A component that tags a loop of space-heating or hot-water heat takes part in the heating, even where the balance
-    does not book the loop: the heat distribution system without a buffer tags its loop but books no heat on it. For
-    example, a gas boiler that heats its space-heating loop is ``LoopTag("GasBoiler", "space_heating",
+    does not book the loop. For example, a gas boiler that heats its space-heating loop is ``LoopTag("GasBoiler", "space_heating",
     SPACE_HEATING_HEAT, supplies=True)``.
 
     Attributes:

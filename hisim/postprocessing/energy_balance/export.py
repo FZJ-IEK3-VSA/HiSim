@@ -295,6 +295,11 @@ class EnergyBalanceReport:
                 module_area_in_square_metre=tag.module_area_in_square_metre,
                 solar_consumption_in_kilowatt_hour=solar_by_component.get(component_name),
             )
+        return self._compute_state_entry_without_rating(tag, values, index)
+
+    def _compute_state_entry_without_rating(self, tag: Any, values: Any, index: Any) -> Dict[str, Any]:
+        """Compute the state-statistics dictionary of a counter, a storage, a temperature or the occupants."""
+        role = tag.role
         if role is lt.StatisticRole.START_COUNTER:
             return StateStatistics.start_counter(values)
         if role is lt.StatisticRole.STORAGE_TEMPERATURE:

@@ -47,7 +47,13 @@ class HouseWithoutManager:
             ),
             "ElectricHeating": ("ElectricOutputDhwPower", "ElectricOutputShPower"),
             "SolarThermalSystem": ("ElectricityConsumptionOutput",),
+            "CarBattery_1": ("AcBatteryChargingPower",),
         }
+    )
+
+    #: The feeds that name the kind of component they come from.
+    COMPONENT_TYPES: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"PVSystem.ElectricityOutput": "PV", "CarBattery_1.AcBatteryChargingPower": "CAR_BATTERY"}
     )
 
     @classmethod
@@ -58,8 +64,10 @@ class HouseWithoutManager:
             {"from": output, "tags": ["ELECTRICITY_CONSUMPTION_UNCONTROLLED"], "weight": 999} for output in sorted(outputs)
         ]
         for feed in feeds:
+            if feed["from"] in cls.COMPONENT_TYPES:
+                feed["component_type"] = cls.COMPONENT_TYPES[feed["from"]]
             if feed["from"] == "PVSystem.ElectricityOutput":
-                feed.update(component_type="PV", tags=["ELECTRICITY_PRODUCTION"])
+                feed["tags"] = ["ELECTRICITY_PRODUCTION"]
         return feeds
 
     @classmethod

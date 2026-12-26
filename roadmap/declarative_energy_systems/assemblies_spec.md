@@ -529,8 +529,8 @@ modifier are bound together or not at all; for these devices the actuated target
 controller is an L1 as well (`ElectricityTargetFromEMS`, the car twin). A **controller assembly** owns the policy:
 `control/ems_self_consumption` first, later `control/ems_tariff` and `control/ems_peak_shaving`, each with the EMS as
 member, observing the flows and outputting their grid balance (§4.3). **In v1 (D26)** the controller ranks what its
-class ranks, at the class's own weights (residents 1, space heating 2, hot water 3, solar thermal 4, battery 6), and
-the k-th further instance (participant) of a kind gets `default + k` in written order, every ranked feed of one
+class ranks, at the class's own weights (residents 1, space heating 2, hot water 3, solar thermal 4, electric car 5,
+battery 6), and the k-th further instance (participant) of a kind gets `default + k` in written order, every ranked feed of one
 participant at its offset, and a feed without a component type at its declared weight; a `target_input` output is ranked
 by exactly one controller (by none only with `optional: true`). **A derived weight that reaches another kind's base
 weight is refused** (decided, owner, 2026-10-07, D27): when `default + k` (`k > 0`) equals the weight the class ranks
@@ -546,6 +546,7 @@ priorities:                                                   # control/ems_self
   - {component_type: [HEAT_PUMP_BUILDING, ELECTRIC_HEATING_SH]}   # space heating
   - {component_type: [HEAT_PUMP_DHW, ELECTRIC_HEATING_DHW]}       # hot water
   - {component_type: SOLAR_THERMAL_SYSTEM}
+  - {component_type: CAR_BATTERY}
   - {component_type: BATTERY}                                     # instance order
 ```
 
@@ -557,8 +558,8 @@ rank-only feeds for `HEAT_PUMP_BUILDING` and `HEAT_PUMP_DHW` as it does for resi
 result-neutral component change, every EMS twin controls its heat pump), so its consumption stays in the EMS balance
 and the priorities list simply does not steer it. Not in v1 (D26), with the list: the lowering derives the EMS
 weights deterministically. Each entry starts from the EMS class default of its component types (residents 1, space
-heating 2, hot water 3, solar thermal 4, battery 6: `controller_l2_energy_management_system.py:409`, `:444`, `:466`,
-`:503`, `:525`, `:555`, `:581`); the k-th further instance of a type gets `default + k`, and an entry not above every
+heating 2, hot water 3, solar thermal 4, electric car 5, battery 6:
+`controller_l2_energy_management_system.py:409`, `:444`, `:466`, `:503`, `:525`, `:555`, `:581`); the k-th further instance of a type gets `default + k`, and an entry not above every
 earlier entry's weight is raised to the next free one. A default-order list with one device each therefore yields
 today's weights, so a one-battery file is byte-identical to its twin under the rename map (§13); a second battery gets
 7, and a reordered list (a tariff controller putting the battery before hot water) gets weights in list order. A bound

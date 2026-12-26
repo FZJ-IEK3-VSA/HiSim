@@ -1,0 +1,91 @@
+# An electric car with its traction battery and L1 wallbox charge controller.
+# The car reads its driven distance from a site CarDriving profile and draws driving electricity directly from its
+# CarBattery. The L1 charge controller reads the car's location and demand, the battery's start-of-step SOC, and
+# optionally an L2 energy manager (SurplusControlIsOff and surplus dispatch offer on ElectricityTargetFromEMS).
+# Without an energy manager (the metered_directly shape), the controllable port is optional and the charger draws full
+# station power whenever the car is parked at home below battery_set_soc.
+
+schema_version: 5
+kind: assembly
+name: mobility/electric_car
+description: >-
+  Electric car with traction battery and 11 kW home wallbox charge controller, reading driving distance and parking
+  location from a CarDriving source and optionally taking PV surplus dispatch from an energy manager.
+
+parameters:
+  battery_capacity_in_kwh:
+    {type: float, unit: KWH, default: 30.0, range: {min: 20, max: 120},
+     description: Usable capacity of the car's traction battery.}
+  inverter_power_in_watt:
+    {type: float, unit: WATT, default: 10000, range: {min: 3600, max: 22000},
+     description: Maximum AC charging and discharging power of the car's onboard inverter.}
+  battery_set_soc:
+    {type: float, unit: ANY, default: 0.4, range: {min: 0.1, max: 1.0},
+     description: Minimum state of charge below which the charger draws full station power regardless of PV surplus.}
+
+components:
+  Car:
+    class: hisim.components.generic_car.Car
+    preset: electric
+    inputs:
+      - {$port: driving}
+      - CarBattery
+  CarBattery:
+    class: hisim.components.advanced_ev_battery_bslib.CarBattery
+    preset: standard
+    config:
+      e_bat_custom: {$param: battery_capacity_in_kwh}
+      p_inv_custom: {$param: inverter_power_in_watt}
+    inputs:
+      - L1EVChargeControl
+  L1EVChargeControl:
+    class: hisim.components.controller_l1_generic_ev_charge.L1Controller
+    config:
+      charging_station_set:
+        Name: Charging At Home with 11 kW
+        Guid:
+          StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2
+      lower_threshold_charging_power_in_watt: 1100.0
+      source_weight: 1
+      battery_set_soc: {$param: battery_set_soc}
+      device_co2_footprint_in_kg: 100.0
+      investment_costs_in_euro: 1000.0
+      lifetime_in_years: 10.0
+      maintenance_costs_in_euro_per_year: 50.0
+      subsidy_as_percentage_of_investment_costs: 0.0
+    inputs:
+      - CarBattery
+      - {$port: driving}
+      - Car
+      - {$port: ems}
+
+interface:
+  needs:
+    driving:
+      {into: [Car, L1EVChargeControl], partner: CarDriving}
+    ems:
+      {into: [L1EVChargeControl], partner: L2GenericEnergyManagementSystem, optional: true}
+    grid:
+      {carrier: electricity}
+  provides:
+    charging_power:
+      {output: L1EVChargeControl.BatteryChargingPowerToEMS,
+       controllable: {target_input: ElectricityTargetFromEMS, optional: true}}
+
+tests:
+  bounds:
+    - {output: Car.ElectricityOutput, unit: WATT, min: 0, max: 50000}
+    - {output: CarBattery.AcBatteryChargingPower, unit: WATT, min: 0, max: 25000}
+    - {output: CarBattery.DcBatteryChargingPower, unit: WATT, min: 0, max: 25000}
+    - {output: CarBattery.StateOfCharge, unit: ANY, min: 0, max: 1}
+    - {output: CarBattery.StateOfChargeAtStartOfStep, unit: ANY, min: 0, max: 1}
+    - {output: CarBattery.AcBatteryDischargingPower, unit: WATT, min: 0, max: 50000}
+    - {output: CarBattery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -15000, max: 10000}
+    - {output: CarBattery.InverterLossInWatt, unit: WATT, min: -0.001, max: 10000}
+    - {output: CarBattery.CellLossInWatt, unit: WATT, min: -0.001, max: 10000}
+    - {output: L1EVChargeControl.ElectricityTargetToOrFromCarBattery, unit: WATT, min: -50000, max: 25000}
+    - {output: L1EVChargeControl.BatteryChargingPowerToEMS, unit: WATT, min: 0, max: 25000}
+  monotone:
+    - {parameter: battery_set_soc, kpi: Total charged electricity for electric car, member: CarBattery, direction: increasing}
+  expect:
+    - {kpi: Electricity demand for driving, member: Car, min: 0.0, max: 50.0}

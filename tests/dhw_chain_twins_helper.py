@@ -67,6 +67,7 @@ class DhwTwins:
         ),
         "heatpump_car": (
             "household_heatpump_car_building_sizer",
+            "household_heatpump_car_building_sizer.composed",
         ),
         "boilers": (
             "household_gas_building_sizer",

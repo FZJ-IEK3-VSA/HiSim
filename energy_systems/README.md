@@ -538,7 +538,8 @@ cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
-`supply/district_heating_connection`. `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
+`supply/district_heating_connection` and `mobility/electric_car` (the car, its battery and the charge controller of its
+wallbox). `household_heatpump_building_sizer.composed.energy_system.yaml` is the site of
 the heat-pump twin plus six of them (the heat pump with DHW, the cylinder, the array, the battery, the energy manager
 and the grid); the composed files of the gas, oil, pellets, wood-chips and hydrogen-boiler twins
 (`household_<fuel>_building_sizer.composed.energy_system.yaml`) are the same site plus seven (the fuel's boiler and its
@@ -554,7 +555,13 @@ beside the gas boiler, and the heat-pump-plus-solar one
 pump, with that twin's two heat-pump controllers reordered before the pump so the heating block is contiguous; both
 bind the cylinder's optional `solar_dhw` end (§13 step 5). Since 2026-10-21 (owner decision on
 hisim-dhw-tank-one-return-7kq2) both cylinders take the generator on their primary coil and the collector on their
-secondary, solar coil, through the cylinder's default connections. The table
+secondary, solar coil, through the cylinder's default connections.
+`household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
+site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
+home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
+battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
+feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`. The table
 `hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
 twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
 expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the

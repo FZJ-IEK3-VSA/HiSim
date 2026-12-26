@@ -1,7 +1,7 @@
 """Car Battery implementation built upon the bslib library. It contains a CarBattery Class together with its Configuration and State."""
 
 # Import packages from standard library or the environment e.g. pandas, numpy etc.
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, List, NamedTuple, Optional
 
 import pandas as pd
@@ -51,9 +51,9 @@ class CarBatteryConfig(ConfigBase):
     #: name of battery to search in database (bslib)
     system_id: str = "SG1"
     #: charging and discharging power in Watt
-    p_inv_custom: float = 1e4
-    #: battery capacity in in kWh
-    e_bat_custom: float = 30.0
+    p_inv_custom: float = field(default=1e4, metadata={"unit": Units.WATT})
+    #: battery capacity in kWh
+    e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
 
     @preset
     @classmethod

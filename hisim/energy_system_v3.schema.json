@@ -2659,6 +2659,26 @@
                   "pumps_space_heating_loop": {
                     "type": "boolean"
                   },
+                  "minimum_firing_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "minimum_pause_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "consumption_in_kilowatt_hour": {
                     "type": "number"
                   }

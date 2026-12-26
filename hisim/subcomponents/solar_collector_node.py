@@ -10,6 +10,7 @@ import numpy as np
 
 from hisim import hydronics
 from hisim.subcomponents.base import Subcomponent
+from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 
 
 def flat_plate_collector_heat_w_m2(
@@ -547,3 +548,46 @@ class SolarCollectorThermalNode(Subcomponent):
             active_flow_fraction=requested_ratio,
             stored_change_j=cap_total * (t_end_c - t0_c),
         )
+
+
+def collector_operating_point(
+    *,
+    pump: FixedLiftPump,
+    curve: FlatPlateCollectorCurve,
+    inlet_temperature_in_celsius: float,
+    ambient_temperature_in_celsius: float,
+    irradiance_in_watt_per_m2: float,
+    area_m2: float,
+) -> PumpOperatingPoint:
+    """Return the flow and supply of a collector field and its temperature-sensor pump at a given inlet."""
+    heat_in_watt = (
+        curve.heat_in_watt_per_m2(
+            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+            inlet_to_mean_temperature_difference_in_kelvin=pump.target_lift_in_kelvin / 2,
+            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
+            irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
+        )
+        * area_m2
+    )
+    point = pump.operating_point(
+        heat_power_in_watt=max(heat_in_watt, 0.0), return_temperature_in_celsius=inlet_temperature_in_celsius
+    )
+    if not point.flow_is_clamped:
+        return point
+    lift_in_kelvin = curve.lift_at_mass_flow_in_kelvin(
+        inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+        ambient_temperature_in_celsius=ambient_temperature_in_celsius,
+        irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
+        mass_flow_in_kg_per_second_per_m2=point.mass_flow_in_kg_per_second / area_m2,
+    )
+    if lift_in_kelvin <= 0.0:
+        return PumpOperatingPoint(
+            mass_flow_in_kg_per_second=0.0,
+            supply_temperature_in_celsius=inlet_temperature_in_celsius,
+            flow_is_clamped=False,
+        )
+    return PumpOperatingPoint(
+        mass_flow_in_kg_per_second=point.mass_flow_in_kg_per_second,
+        supply_temperature_in_celsius=inlet_temperature_in_celsius + lift_in_kelvin,
+        flow_is_clamped=True,
+    )

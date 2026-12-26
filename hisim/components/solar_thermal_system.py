@@ -15,13 +15,14 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.part_load import PartLoadCommand, PartLoadControl
+from hisim.part_load import OperatingTimeAndStartsOutputs, PartLoadCommand, PartLoadControl, PartLoadRunTimeEstimator
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 from hisim.subcomponents.solar_collector_node import (
     FlatPlateCollectorCurve,
     SolarCollectorThermalNode,
+    collector_operating_point,
     flat_plate_collector_heat_w_m2,
 )
 
@@ -329,6 +330,10 @@ class SolarThermalSystem(PhysicsComponent):
     ThermalEnergyIncreaseInCollector: ClassVar[str] = "ThermalEnergyIncreaseInCollector"
     #: The solar pump's electricity, which the model does not add to the fluid: it leaves to outdoors (W).
     SolarPumpHeatLoss: ClassVar[str] = "SolarPumpHeatLoss"
+    #: Active operating time of the solar pump in this step, in s.
+    OperatingTimeInSeconds: ClassVar[str] = "OperatingTimeInSeconds"
+    #: Number of starts of the solar pump in this step, dimensionless.
+    NumberOfStarts: ClassVar[str] = "NumberOfStarts"
 
     def __init__(
         self,
@@ -571,6 +576,12 @@ class SolarThermalSystem(PhysicsComponent):
             output_description="Electricity of the solar pump, which the model does not add to the fluid [W].",
             energy_port=EnergyPort(loadtypes.EnergyRole.LOSS, loadtypes.EnergyBalanceCarrier.ELECTRICITY),
         )
+        self.operating_time_and_starts = OperatingTimeAndStartsOutputs(
+            self,
+            operating_time_output_name=self.OperatingTimeInSeconds,
+            starts_output_name=self.NumberOfStarts,
+            device_description="the solar pump",
+        )
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
         self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
@@ -602,6 +613,13 @@ class SolarThermalSystem(PhysicsComponent):
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
         assert electricity_consumption_in_kilowatt_hour is not None
         total_thermal_energy_delivered_in_kilowatt_hour = dhw_thermal_energy_delivered_in_kilowatt_hour
+        operating_hours, number_of_starts = OperatingTimeAndStartsOutputs.totals_from_results(
+            all_outputs,
+            postprocessing_results,
+            component_name=self.component_name,
+            operating_time_field_name=self.OperatingTimeInSeconds,
+            starts_field_name=self.NumberOfStarts,
+        )
         return [
             KpiEntry(
                 name="Total thermal energy delivered",
@@ -628,6 +646,20 @@ class SolarThermalSystem(PhysicsComponent):
                 name="Energy consumption for doemstic hot water",
                 unit="kWh",
                 value=electricity_consumption_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Operating hours",
+                unit="h",
+                value=round(operating_hours, 1),
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Number of starts",
+                unit="-",
+                value=int(round(number_of_starts)),
                 tag=KpiTagEnumClass.SOLAR_THERMAL,
                 description=self.component_name,
             ),
@@ -659,61 +691,20 @@ class SolarThermalSystem(PhysicsComponent):
 
     def get_default_connections_from_weather(self) -> List[ComponentConnection]:
         """Get default connections from weather."""
+        return [
+            ComponentConnection(SolarThermalSystem.TemperatureOutsideDegC, "Weather", "TemperatureOutside"),
+            ComponentConnection(SolarThermalSystem.GlobalHorizontalIrradianceWM2, "Weather", "GlobalHorizontalIrradiance"),
+            ComponentConnection(SolarThermalSystem.DiffuseHorizontalIrradianceWM2, "Weather", "DiffuseHorizontalIrradiance"),
+            ComponentConnection(SolarThermalSystem.Azimuth, "Weather", "Azimuth"),
+            ComponentConnection(SolarThermalSystem.ApparentZenith, "Weather", "ApparentZenith"),
+        ]
 
-        connections: List[ComponentConnection] = []
-        weather_classname = "Weather"
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.TemperatureOutsideDegC,
-                weather_classname,
-                "TemperatureOutside",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.GlobalHorizontalIrradianceWM2,
-                weather_classname,
-                "GlobalHorizontalIrradiance",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.DiffuseHorizontalIrradianceWM2,
-                weather_classname,
-                "DiffuseHorizontalIrradiance",
-            )
-        )
-        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, "Azimuth"))
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.ApparentZenith,
-                weather_classname,
-                "ApparentZenith",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_controller(
-        self,
-    ) -> List[ComponentConnection]:
+    def get_default_connections_from_controller(self) -> List[ComponentConnection]:
         """Get Controller default connections."""
-        connections: List[ComponentConnection] = []
-        l1_controller_classname = "SolarThermalSystemController"
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.ControlSignal,
-                l1_controller_classname,
-                "ControlSignalToSolarThermalSystem",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystem.RequestedPartLoadRatio,
-                l1_controller_classname,
-                "RequestedPartLoadRatio",
-            )
-        )
-        return connections
+        return [
+            ComponentConnection(SolarThermalSystem.ControlSignal, "SolarThermalSystemController", "ControlSignalToSolarThermalSystem"),
+            ComponentConnection(SolarThermalSystem.RequestedPartLoadRatio, "SolarThermalSystemController", "RequestedPartLoadRatio"),
+        ]
 
     def i_save_state(self) -> None:
         """Save the collector's end-of-step temperature from the last pass as the next step's start temperature."""
@@ -825,53 +816,14 @@ class SolarThermalSystem(PhysicsComponent):
         irradiance_in_watt_per_m2: float,
         area_m2: float,
     ) -> PumpOperatingPoint:
-        """Return the flow and the supply of a collector field and its temperature-sensor pump, at an inlet.
-
-        First the pump's target lift: the collector heat at a mean temperature half the target lift above the inlet,
-        and the pump's flow for that heat (:meth:`FixedLiftPump.operating_point`). Within the pump's bounds that is
-        the point, and the supply is the inlet plus the target lift. Outside them the pump runs the nearer bound, and
-        the collector's heat depends on its own outlet, so the collector evaluates its lift again at that flow
-        (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
-        above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
-        The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
-        45 °C inlet in 20 °C air with a 20 K target lift and 5 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
-        800 W/m², and the smallest flow, 0.0056 kg/s, with an 8.5 K lift (198 W) at 200 W/m².
-
-        Args:
-            pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.
-            curve: The collector's efficiency curve.
-            inlet_temperature_in_celsius: The collector's inlet temperature, in °C.
-            ambient_temperature_in_celsius: The outside air temperature, in °C.
-            irradiance_in_watt_per_m2: The irradiance on the collector plane, in W/m².
-            area_m2: The collector area, in m².
-
-        Returns:
-            The operating point.
-        """
-        heat_in_watt = (
-            curve.heat_in_watt_per_m2(
-                inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-                inlet_to_mean_temperature_difference_in_kelvin=pump.target_lift_in_kelvin / 2,
-                ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-            )
-            * area_m2
-        )
-        point = pump.operating_point(
-            heat_power_in_watt=max(heat_in_watt, 0.0), return_temperature_in_celsius=inlet_temperature_in_celsius
-        )
-        if not point.flow_is_clamped:
-            return point
-        lift_in_kelvin = curve.lift_at_mass_flow_in_kelvin(
+        """Return the flow and the supply of a collector field and its temperature-sensor pump, at an inlet."""
+        return collector_operating_point(
+            pump=pump,
+            curve=curve,
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,
             ambient_temperature_in_celsius=ambient_temperature_in_celsius,
             irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-            mass_flow_in_kg_per_second_per_m2=point.mass_flow_in_kg_per_second / area_m2,
-        )
-        if lift_in_kelvin <= 0.0:
-            return PumpOperatingPoint(mass_flow_in_kg_per_second=0.0, supply_temperature_in_celsius=inlet_temperature_in_celsius, flow_is_clamped=False)
-        return PumpOperatingPoint(
-            mass_flow_in_kg_per_second=point.mass_flow_in_kg_per_second, supply_temperature_in_celsius=inlet_temperature_in_celsius + lift_in_kelvin, flow_is_clamped=True
+            area_m2=area_m2,
         )
 
     def sensor_temperature_at_start_of_step_in_celsius(self, *, ambient_temperature_in_celsius: float) -> float:
@@ -967,7 +919,20 @@ class SolarThermalSystem(PhysicsComponent):
 
         pump_actual_ratio = thermal_step.active_flow_fraction
         self.part_load_command.publish_actual_ratio(stsv, pump_actual_ratio)
-        self.state = SolarThermalSystemState(collector_temperature_in_celsius=thermal_step.t_end_c)
+        run_and_starts = PartLoadRunTimeEstimator.step_run_time_and_starts(
+            part_load_ratio=pump_actual_ratio,
+            seconds_per_timestep=dt_s,
+            runs_part_load=self.my_simulation_parameters.runs_part_load(),
+            was_running=self.previous_state.pump_was_running,
+            minimum_power_fraction=1.0,
+            minimum_running_time_in_seconds=0.0,
+            minimum_idle_time_in_seconds=0.0,
+        )
+        self.operating_time_and_starts.publish(stsv, run_and_starts)
+        self.state = SolarThermalSystemState(
+            collector_temperature_in_celsius=thermal_step.t_end_c,
+            pump_was_running=run_and_starts.is_running,
+        )
         thermal_power_output_w = circuit.power_w
         thermal_energy_output_wh: float = (
             thermal_power_output_w * dt_s / hydronics.UnitConversion.JOULES_PER_WATT_HOUR
@@ -1006,7 +971,7 @@ class SolarThermalSystem(PhysicsComponent):
 
 @dataclass(frozen=True)
 class SolarThermalSystemState:
-    """The collector's state: its continuous temperature at the end of the step.
+    """The collector's state: its continuous temperature and whether the solar pump ran at the end of the step.
 
     The collector keeps two of them: the state of the step being iterated, as the latest pass computed it, and the
     saved state, the temperature the previous step ended at. Before the first step ``collector_temperature_in_celsius``
@@ -1015,6 +980,8 @@ class SolarThermalSystemState:
 
     #: Collector temperature in °C, or ``None`` before the first step (starts at ambient air temperature).
     collector_temperature_in_celsius: Optional[float] = None
+    #: Whether the solar pump ran in the previous step, for exact off-to-on start counting.
+    pump_was_running: bool = False
 
 
 @dataclass_json
@@ -1226,32 +1193,12 @@ class SolarThermalSystemController(L1ControllerComponent):
         """Get stratified DHW storage default connections."""
         return self.get_default_connections_from_simple_hot_water_storage("StratifiedDHWStorage")
 
-    def get_default_connections_from_solar_thermal_system(
-        self,
-    ) -> List[ComponentConnection]:
-        """Return the connections from the collector: its sensor temperature at the step start and its pump's actual ratio.
-
-        Returns:
-            The connection list.
-        """
-
-        connections: List[ComponentConnection] = []
-        collector_classname = "SolarThermalSystem"
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius,
-                collector_classname,
-                "CollectorSensorTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystemController.ActualPartLoadRatio,
-                collector_classname,
-                "ActualPartLoadRatio",
-            )
-        )
-        return connections
+    def get_default_connections_from_solar_thermal_system(self) -> List[ComponentConnection]:
+        """Return the connections from the collector: its sensor temperature at the step start and its pump's actual ratio."""
+        return [
+            ComponentConnection(SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius, "SolarThermalSystem", "CollectorSensorTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.ActualPartLoadRatio, "SolarThermalSystem", "ActualPartLoadRatio"),
+        ]
 
     def i_save_state(self) -> None:
         """Save the pump state the step that just ended was left with, from its last pass, as the state to start from.

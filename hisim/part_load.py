@@ -64,7 +64,8 @@ Terms:
   on the next step, as a fine-step run does.
 """
 
-from typing import ClassVar, Optional, Tuple
+import math
+from typing import Any, ClassVar, NamedTuple, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
@@ -929,3 +930,225 @@ class StartOfStepPartLoadControl:
         return PartLoadRule.validated_ratio(
             stsv.get_input_value(self.actual_ratio_channel), f"{self.actual_ratio_channel.fullname} (actual ratio)"
         )
+
+
+class StepRunTimeAndStarts(NamedTuple):
+    """Per-step active run time (in s), starts (dimensionless), and running state for a part-loaded device.
+
+    A ``NamedTuple`` rather than a frozen dataclass because devices compute one in every pass of every step.
+    """
+
+    #: Active run time of the device in this step, in s, within ``[0, seconds_per_timestep]``.
+    run_time_in_seconds: float
+    #: Starts attributed to this step, dimensionless, ``>= 0`` (exact 0 or 1 at/below the part-load threshold,
+    #: estimated above it).
+    starts_in_step: float
+    #: Whether the device ran in this step (``part_load_ratio > 0``), carried as ``was_running`` into the next step.
+    is_running: bool
+
+
+class PartLoadRunTimeEstimator:
+    """Pure, stateless estimator of per-step run time and starts for devices with or without minimum run/idle times.
+
+    At and below the part-load threshold (``runs_part_load=False``, e.g. 60 s), counting is exact: active seconds
+    are ``run_time_fraction * dt`` and starts are ``1.0`` strictly on an ``off -> on`` transition (``0.0`` while
+    staying on).
+
+    Above the threshold (``runs_part_load=True``, e.g. 900 s or 3600 s), a device splits ``part_load_ratio`` ``r``
+    against its minimum power share ``p_min`` (``1.0`` for an on/off device or fixed-speed pump):
+
+    * ``r == 0``: idle (0 s run time, 0 starts).
+    * ``r >= p_min``: continuous running / modulation across the whole step (``tau = 1``, ``run_time = dt``);
+      counts ``1.0`` start only on an ``off -> on`` transition, ``0.0`` while remaining on.
+    * ``0 < r < p_min``: cycling at ``p_min`` with duty share ``tau = r / p_min`` in ``(0, 1)`` and
+      ``run_time = tau * dt``:
+      - when ``t_run_min > 0`` or ``t_idle_min > 0`` (e.g. pellet/wood-chip boilers, heat pump with cycling on,
+        gas boiler with configured minimum times): duty-cycle estimate
+        ``dt / max(t_run_min / tau, t_idle_min / (1 - tau))``;
+      - when ``t_run_min == 0`` and ``t_idle_min == 0`` (gas/oil/hydrogen burners without minimum times, solar
+        collector pump, heat pump with cycling off): ``1.0`` start per cycling step (never dividing by zero).
+    """
+
+    @staticmethod
+    def _validate_times(
+        *,
+        seconds_per_timestep: float,
+        minimum_running_time_in_seconds: float,
+        minimum_idle_time_in_seconds: float,
+    ) -> None:
+        """Refuse non-finite or out-of-range timestep or minimum run/idle times."""
+        if not math.isfinite(seconds_per_timestep) or seconds_per_timestep <= 0.0:
+            raise ValueError(
+                f"seconds_per_timestep must be a finite number above 0 s, got {seconds_per_timestep!r}."
+            )
+        if not math.isfinite(minimum_running_time_in_seconds) or minimum_running_time_in_seconds < 0.0:
+            raise ValueError(
+                "minimum_running_time_in_seconds must be a finite number >= 0 s, "
+                f"got {minimum_running_time_in_seconds!r}."
+            )
+        if not math.isfinite(minimum_idle_time_in_seconds) or minimum_idle_time_in_seconds < 0.0:
+            raise ValueError(
+                "minimum_idle_time_in_seconds must be a finite number >= 0 s, "
+                f"got {minimum_idle_time_in_seconds!r}."
+            )
+
+    @classmethod
+    def cycling_starts_per_step(
+        cls,
+        *,
+        run_time_fraction: float,
+        seconds_per_timestep: float,
+        minimum_running_time_in_seconds: float = 0.0,
+        minimum_idle_time_in_seconds: float = 0.0,
+    ) -> float:
+        """Return the estimated starts in one cycling coarse step for duty fraction ``run_time_fraction`` (``tau``).
+
+        Args:
+            run_time_fraction: Duty share ``tau`` of the step, within ``[0, 1]``. ``0`` and ``1`` do not cycle and
+                return ``0.0``.
+            seconds_per_timestep: Length of the step, in s, strictly positive.
+            minimum_running_time_in_seconds: Shortest on phase ``t_run_min``, in s, ``>= 0``.
+            minimum_idle_time_in_seconds: Shortest off phase ``t_idle_min``, in s, ``>= 0``.
+
+        Returns:
+            Estimated starts in the step, dimensionless, ``>= 0``.
+        """
+        tau = PartLoadRule.validated_ratio(run_time_fraction, "run_time_fraction")
+        cls._validate_times(
+            seconds_per_timestep=seconds_per_timestep,
+            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
+            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+        )
+        if tau <= 0.0 or tau >= 1.0:
+            return 0.0
+        if minimum_running_time_in_seconds > 0.0 or minimum_idle_time_in_seconds > 0.0:
+            cycle_period_in_seconds = max(
+                minimum_running_time_in_seconds / tau,
+                minimum_idle_time_in_seconds / (1.0 - tau),
+            )
+            return seconds_per_timestep / cycle_period_in_seconds
+        return 1.0
+
+    @classmethod
+    def step_run_time_and_starts(
+        cls,
+        *,
+        part_load_ratio: float,
+        seconds_per_timestep: float,
+        runs_part_load: bool,
+        was_running: bool,
+        minimum_power_fraction: float = 1.0,
+        minimum_running_time_in_seconds: float = 0.0,
+        minimum_idle_time_in_seconds: float = 0.0,
+    ) -> StepRunTimeAndStarts:
+        """Return active run time (in s), starts, and running flag for one step of a part-loaded device.
+
+        Args:
+            part_load_ratio: Fraction of full load delivered in the step, within ``[0, 1]``.
+            seconds_per_timestep: Step length, in s, strictly positive.
+            runs_part_load: Whether coarse-step part-load estimation is active (``dt > part_load_above_seconds``).
+            was_running: Whether the device was running in the previous step, for ``off -> on`` transitions.
+            minimum_power_fraction: Lowest continuous modulating power fraction ``p_min``, within ``[0, 1]``;
+                ``1.0`` for non-modulating / on-off devices or when ``part_load_ratio`` is already a time fraction.
+            minimum_running_time_in_seconds: Minimum on time ``t_run_min``, in s, ``>= 0``.
+            minimum_idle_time_in_seconds: Minimum idle time ``t_idle_min``, in s, ``>= 0``.
+
+        Returns:
+            :class:`StepRunTimeAndStarts` for this step.
+        """
+        ratio = PartLoadRule.validated_ratio(part_load_ratio, "part_load_ratio")
+        p_min = PartLoadRule.validated_ratio(minimum_power_fraction, "minimum_power_fraction")
+        cls._validate_times(
+            seconds_per_timestep=seconds_per_timestep,
+            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
+            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+        )
+        if ratio <= 0.0:
+            return StepRunTimeAndStarts(run_time_in_seconds=0.0, starts_in_step=0.0, is_running=False)
+        run_time_fraction = 1.0 if ratio >= p_min else ratio / p_min
+        run_time_in_seconds = run_time_fraction * seconds_per_timestep
+        if not runs_part_load or run_time_fraction >= 1.0:
+            return StepRunTimeAndStarts(
+                run_time_in_seconds=run_time_in_seconds,
+                starts_in_step=0.0 if was_running else 1.0,
+                is_running=True,
+            )
+        starts_in_step = cls.cycling_starts_per_step(
+            run_time_fraction=run_time_fraction,
+            seconds_per_timestep=seconds_per_timestep,
+            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
+            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+        )
+        return StepRunTimeAndStarts(
+            run_time_in_seconds=run_time_in_seconds,
+            starts_in_step=starts_in_step,
+            is_running=True,
+        )
+
+
+class OperatingTimeAndStartsOutputs:
+    """Reusable pair of ``OperatingTimeInSeconds`` and ``NumberOfStarts`` outputs for a part-loaded device.
+
+    Both outputs declare :attr:`hisim.loadtypes.OutputAggregation.SUM` so daily, monthly and run-total summaries sum
+    the per-step active seconds and starts directly.
+    """
+
+    def __init__(
+        self,
+        device: Component,
+        *,
+        operating_time_output_name: str,
+        starts_output_name: str,
+        device_description: str,
+    ) -> None:
+        """Register the operating-time and starts outputs on ``device``."""
+        self.operating_time_channel: ComponentOutput = device.add_output(
+            object_name=device.component_name,
+            field_name=operating_time_output_name,
+            load_type=lt.LoadTypes.TIME,
+            unit=lt.Units.SECONDS,
+            output_description=(
+                f"Active operating time of {device_description} in this step, in s: exact active seconds at and "
+                "below the part-load threshold, and the active duty fraction times the step length above it."
+            ),
+            aggregation=lt.OutputAggregation.SUM,
+        )
+        self.starts_channel: ComponentOutput = device.add_output(
+            object_name=device.component_name,
+            field_name=starts_output_name,
+            load_type=lt.LoadTypes.ANY,
+            unit=lt.Units.ANY,
+            output_description=(
+                f"Number of starts of {device_description} in this step, dimensionless: exact off-to-on transitions "
+                "at and below the part-load threshold, and the part-load cycling starts estimate above it."
+            ),
+            aggregation=lt.OutputAggregation.SUM,
+        )
+
+    def publish(self, stsv: SingleTimeStepValues, step_result: StepRunTimeAndStarts) -> None:
+        """Write this step's operating time (in s) and starts to the device's outputs."""
+        stsv.set_output_value(self.operating_time_channel, step_result.run_time_in_seconds)
+        stsv.set_output_value(self.starts_channel, step_result.starts_in_step)
+
+    @staticmethod
+    def totals_from_results(
+        all_outputs: Sequence[ComponentOutput],
+        postprocessing_results: Any,
+        *,
+        component_name: str,
+        operating_time_field_name: str,
+        starts_field_name: str,
+    ) -> Tuple[float, float]:
+        """Return ``(operating_time_in_hours, number_of_starts)`` summed from ``postprocessing_results``."""
+        operating_time_in_seconds: Optional[float] = None
+        number_of_starts: Optional[float] = None
+        for index, output in enumerate(all_outputs):
+            if output.component_name != component_name:
+                continue
+            if output.field_name == operating_time_field_name and output.unit == lt.Units.SECONDS:
+                operating_time_in_seconds = float(postprocessing_results.iloc[:, index].sum())
+            elif output.field_name == starts_field_name and output.unit == lt.Units.ANY:
+                number_of_starts = float(postprocessing_results.iloc[:, index].sum())
+        assert operating_time_in_seconds is not None
+        assert number_of_starts is not None
+        return operating_time_in_seconds / 3600.0, number_of_starts

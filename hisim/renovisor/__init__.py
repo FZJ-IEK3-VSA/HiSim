@@ -189,6 +189,6 @@ the translator's own build rather than a user's request.
 #: The fill of a cavity wall is refused beside ``cavity_wall_exists: false``, beside a ``wall_type`` without a cavity unless
 #: ``cavity_wall_exists`` is true, and beside a cavity width of 0. Where the request does not state the attic, the basement, the
 #: shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what the measure needs and says so
-#: in the mapping report; two measures that need different houses are both refused. A new roof covering beside a planned insulation
-#: of the attic floor is as large as the pitched roof, also where the attic is not stated.
+#: in the mapping report; two measures that need different houses are both refused. A house with a roof stated as flat has no attic. A new
+#: roof covering beside a planned insulation of the attic floor is as large as the pitched roof, also where the attic is not stated.
 TRANSLATOR_VERSION: str = "7.15.0"

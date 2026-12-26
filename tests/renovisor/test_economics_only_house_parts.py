@@ -23,6 +23,7 @@ from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
+from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
@@ -110,6 +111,15 @@ class TestTheKeptPart:
             (ComponentType.ROOF_COVERING_SLATE, 1990, [])
         ]
         assert result.subjects["existing_roof_covering"] is None
+
+    def test_a_kept_roof_covering_has_one_size_with_and_without_a_package(self) -> None:
+        """Insulating the floor of an unstated attic does not enlarge the covering the house keeps, whose renewal the comparison pays as well."""
+        without, _assets, _result = built(request_with(general={"attic": None}), also_implemented=["roof_covering"])
+        beside_insulation, _assets, _result = built(
+            request_with(ProbeSet.package("rolled_out_attic_insulation"), general={"attic": None}), also_implemented=["roof_covering"],
+        )
+
+        assert beside_insulation["existing_roof_covering"].size == without["existing_roof_covering"].size
 
     def test_a_renewed_part_is_not_kept_as_well(self) -> None:
         """With a new roof covering in the package the old one is no subject: it would be paid for beside the new one."""

@@ -228,7 +228,7 @@ jobs:
   lpg-profile-cap:
     name: lpg-profile-cap
     needs: [pants-test, repository-tests]
-    if: always() && needs.pants-test.result != 'skipped'
+    if: ${{ !cancelled() && needs.pants-test.result != 'skipped' }}
     runs-on: [self-hosted, hisim-local]
     steps:
       - uses: actions/checkout@v7

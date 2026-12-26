@@ -66,8 +66,7 @@ class TabulaUnresolvable(Exception):
     """No TABULA row can be chosen for a dwelling, so the request cannot be simulated.
 
     Raised for a country and typology the table does not carry, a code it lacks, and a row that does not say how its roof
-    lies. The caller turns it into a ``tabula.unresolvable`` or
-    ``location.country.unsupported`` problem; it never reaches an exit code of its own.
+    lies. The caller turns it into a ``tabula.unresolvable`` problem; it never reaches an exit code of its own.
     """
 
 

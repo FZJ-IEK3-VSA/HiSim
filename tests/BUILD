@@ -37,7 +37,8 @@ python_tests(
     overrides={
         "test_advanced_battery_bslib.py": {"dependencies": ["simulation_parameters:files"]},
         "test_advanced_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_air_conditioner.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_air_conditioner.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
+        "test_air_conditioner_controller.py": {"dependencies": ["simulation_parameters:files", "tests/goldens:files"]},
         "test_air_conditioner_sizing.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
         "test_battery_controller.py": {"dependencies": ["simulation_parameters:files"]},
         "test_battery_installation_location.py": {"dependencies": ["simulation_parameters:files"]},
@@ -46,6 +47,7 @@ python_tests(
         "test_boiler_space_heating_balance.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_gas_building_sizer.composed.energy_system.yaml:yamls", "energy_systems/household_pellets_building_sizer.composed.energy_system.yaml:yamls", "energy_systems/household_wood_chips_building_sizer.composed.energy_system.yaml:yamls", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/fuel_meter.py", "hisim/components/gas_meter.py", "hisim/components/generic_boiler.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather", "simulation_parameters:files"]},
         "test_boiler_type_assemblies.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},
         "test_building.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_building_air_conditioner_ports.py": {"dependencies": ["simulation_parameters:files", "tests/goldens:files"]},
         "test_building_both_set_points.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_characterization.py": {"dependencies": ["tests/goldens:files"]},
         "test_building_comfort_kpis.py": {"dependencies": ["simulation_parameters:files"]},

@@ -110,7 +110,12 @@ def test_the_air_conditioner_books_both_directions_and_the_air(signal: float, ou
     }
     values = closing_step(
         conditioner,
-        {AirConditioner.ModulatingPowerSignal: signal, AirConditioner.OutdoorAirTemperature: outside_in_celsius},
+        {
+            AirConditioner.ModulatingPowerSignal: signal,
+            AirConditioner.RequestedPartLoadRatio: 1.0,
+            AirConditioner.OutdoorAirTemperature: outside_in_celsius,
+            AirConditioner.TemperatureIndoorAir: 22.0,
+        },
     )
     delivered = values[AirConditioner.ThermalPowerDelivered]
     assert values[AirConditioner.HeatDeliveredInWatt] == max(0.0, delivered)

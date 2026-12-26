@@ -17,6 +17,7 @@ from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.information import BuildingInformation
+from hisim.components.building.air_conditioner_ports import BuildingAirConditionerPorts
 from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.heating_curve import HeatingCurveController
@@ -144,7 +145,7 @@ class BuildingState:
         )
 
 
-class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
+class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, BuildingAirConditionerPorts):
     """Building class.
 
     This class calculates the thermal behaviour of the building based on the RC Simulator (** paper [1]) and the EN ISO 13790 norm (see header).
@@ -189,9 +190,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     #: The heat a cooling device takes out of the building, in W, >= 0: an energy port that books the cooling
     #: direction of the device feeding ThermalPowerDelivered.
     HeatRemovedByCoolingInWatt = "HeatRemovedByCoolingInWatt"
-    #: The heat an air conditioner takes out of the building, in W, >= 0, beside whatever heats the building through
-    #: ThermalPowerDelivered. The building computes with it, and it is an energy port.
-    HeatRemovedByAirConditionerInWatt = "HeatRemovedByAirConditionerInWatt"
 
     # Inputs -> occupancy
     HeatingByResidents = "HeatingByResidents"
@@ -426,10 +424,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             False,
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
         )
-        self.heat_removed_by_air_conditioner_channel: cp.ComponentInput = self.add_input(
-            self.component_name, self.HeatRemovedByAirConditionerInWatt, lt.LoadTypes.COOLING, lt.Units.WATT, False,
-            energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
-        )
+        self.add_air_conditioner_inputs()
         self.altitude_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.Altitude,
@@ -714,6 +709,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
+        self.add_air_conditioner_outputs()
 
         # =================================================================================================================================
         # Add and get default connections
@@ -722,7 +718,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
-        self.add_default_connections(self.get_default_connections_from_simple_air_conditioner())
+        self.add_air_conditioner_default_connections()
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
@@ -917,11 +913,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_air_conditioner() -> List[cp.ComponentConnection]:
-        """Get the simple air conditioner's default connection: the heat it draws from the room, >= 0."""
-        return [cp.ComponentConnection(Building.HeatRemovedByAirConditionerInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt")]
-
-    @staticmethod
     def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
         """Return the default connection from the heating curve: the heating season it publishes.
 
@@ -1032,14 +1023,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
-        has_air_conditioner = self.heat_removed_by_air_conditioner_channel.source_output is not None
-        removed_by_air_conditioner_in_watt = stsv.get_input_value(self.heat_removed_by_air_conditioner_channel) if has_air_conditioner else 0.0
+        net_heat_of_air_conditioner_in_watt = self.net_heat_of_air_conditioner_in_watt(stsv)
         # read before the heat of the CHP is added, which would hide a small cooling
         if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows and not self.buildingconfig.heating_device_also_cools:
             raise ValueError(f"The heating device of {self.component_name!r} cools in timestep {timestep} beside opening windows: set heating_device_also_cools to true.")
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
-        thermal_power_delivered_in_watt -= removed_by_air_conditioner_in_watt
+        thermal_power_delivered_in_watt += net_heat_of_air_conditioner_in_watt
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
@@ -1071,6 +1061,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
         step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
+        air_temperature_with_shut_windows_in_celsius = step_result[2]
+        air_temperature_with_open_windows_in_celsius: Optional[float] = None  # None in a step without airing
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1085,19 +1077,18 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         aired_temperature_in_celsius = self.buildingconfig.aired_temperature_in_celsius(is_heating_season, set_heating_temperature_modified_in_celsius)
         windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
             windows_were_open=self.state.windows_are_open,
-            a_device_may_cool=not is_heating_season and (has_air_conditioner or self.buildingconfig.heating_device_also_cools),
+            a_device_may_cool=not is_heating_season and (self.has_air_conditioner() or self.buildingconfig.heating_device_also_cools),
             aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
         if windows_are_open:
-            fully_open_result = solve_step(
-                base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin
-            )
+            fully_open_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
+            air_temperature_with_open_windows_in_celsius = fully_open_result[2]
             window_open_share_of_step = self.window_open_share_of_step(
-                air_temperature_with_shut_windows_in_celsius=step_result[2],
-                air_temperature_with_open_windows_in_celsius=fully_open_result[2],
+                air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
+                air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
                 window_closing_temperature_in_celsius=aired_temperature_in_celsius,
                 outside_temperature_in_celsius=temperature_outside_in_celsius,
             )
@@ -1105,8 +1096,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 step_result = fully_open_result
             elif window_open_share_of_step > 0.0:
                 step_result = solve_step(
-                    base_ventilation_conductance_in_watt_per_kelvin
-                    + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+                    base_ventilation_conductance_in_watt_per_kelvin + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
                 )
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
         # The occupants leave the windows open for the next step while the room needs them to stay at the aired temperature.
@@ -1263,6 +1253,12 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
+        )
+        self.publish_what_the_air_does_without_air_conditioner(
+            stsv, net_heat_in_watt=net_heat_of_air_conditioner_in_watt,
+            air_temperature_with_shut_windows_in_celsius=air_temperature_with_shut_windows_in_celsius,
+            air_temperature_with_open_windows_in_celsius=air_temperature_with_open_windows_in_celsius,
+            aired_temperature_in_celsius=aired_temperature_in_celsius, outside_temperature_in_celsius=temperature_outside_in_celsius,
         )
 
     # =================================================================================================================================

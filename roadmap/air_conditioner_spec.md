@@ -1,6 +1,8 @@
 # Spec: HiSim has one air conditioner, which behaves like a real unit at 60 s and agrees with itself at longer steps
 
-Status: decided (owner, 2026-12-25), nothing built yet. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+Status: decided (owner, 2026-12-25); the unit, its controller and the building's two outputs are built, `air_conditioned_house`
+uses them. Open: the switch of RenoVisor and the deletion of `SimpleAirConditioner` (§9), and the owner's word on the aim of
+§4.4, which the measurement changed. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
@@ -69,14 +71,16 @@ run time and a minimum idle time. The 60 s run is the reference.
 
 ### 4.2 What the building publishes
 
-The building already solves the step's air temperature, which is linear in the heat taken from the room. It adds two outputs,
+The building already solves the step's air temperature, which with shut windows is linear in the heat taken from the room. It adds two outputs,
 calculated only when something reads them:
 
-- the indoor air temperature of this step without the air conditioner, in °C;
-- the response, in K/W.
+- the indoor air temperature of this step without the air conditioner, in °C
+  (`TemperatureIndoorAirWithoutAirConditionerInCelsius`);
+- the response, in K/W (`IndoorAirResponseToHeatInKelvinPerWatt`).
 
-Both use the ventilation of the current pass, open windows included. They are port quantities of the room, so a controller
-still knows nothing about how the building is modelled.
+Both are those of the step without the unit, the occupants' airing included. The airing of the pass itself would not do: a unit
+that heats an aired room lengthens it, so the values would follow from the unit's own heat. They are port quantities of the
+room, so a controller still knows nothing about how the building is modelled.
 
 ### 4.3 The controller up to 600 s
 
@@ -96,16 +100,28 @@ instead of iterating it makes it stable at any step length. **No condition depen
 pass**, so the passes cannot swing between on and off.
 
 Heating mirrors the table at the heating set temperature. The unit cools only outside the heating season and heats only
-inside it. When the season changes, it stops at once, whatever its run time.
+inside it. When the season changes, it stops at once, whatever its run time, and rests for its idle time.
 
 ### 4.4 The controller above 600 s
 
 The unit runs the share that ends the step at an aim temperature, by the rule in `hisim/part_load.py`. Below the minimum
 share it runs at the minimum share for a part of the step. Ramp, run time and idle time do not apply, because a step is
-about as long as they are.
+about as long as they are. So a unit that cooled in the step before the heating season starts may heat in the next one.
 
-**The aim is the middle between the set temperature and the temperature at which the unit stops**, for cooling
-`T_set - hysteresis / 2`. This is where the air of the 60 s reference lies on average while the unit cools.
+**The aim is where the short steps hold the air on average**, and that depends on whether the unit modulates or cycles. With
+`T_wo`, `F` and `m` as in §4.3:
+
+- If the share that ends the step at `T_set` is at least `m`, the unit modulates and the aim is `T_set`.
+- Below it the unit cycles at its minimum share. The air swings between `T_set`, where the unit starts, and the point where it
+  stops: `hysteresis` beyond it, or `m F` if the minimum power alone takes the room further, because the unit has to run for
+  its minimum time. The aim is the middle of that swing, `T_set - max(hysteresis, m F) / 2`, and the unit runs at most `m`.
+
+For cooling the share of the step is therefore
+
+    max((T_wo - T_set) / F, min(m, (T_wo - T_set + max(hysteresis, m F) / 2) / F))
+
+The first design aimed at `T_set - hysteresis / 2` at every load. Measured, that is right for a minimum share of 0.65, whose
+unit cycles most of the time, and wrong for one of 0.35, which modulates and holds the set temperature (§7).
 
 ### 4.5 The minimum share
 
@@ -122,7 +138,7 @@ cooling capacity and power input at minimum, nominal and maximum) gives:
 | 71N | 2.3 / 7.1 / 7.3 | 0.32 | 5.12 / 2.64 / 2.23 |
 
 A unit whose request states no minimum takes the one of the size nearest to it. Several units simulated as one take the
-minimum share of one unit of the largest size.
+minimum share of one unit of the largest size. A scale factor on a catalogue unit leaves the share of that unit as it is.
 
 ## 5. What changes and what does not
 
@@ -144,28 +160,61 @@ minimum share of one unit of the largest size.
 
 ## 7. Measured results
 
-Trial of 2026-12-25 on the example house in Aachen (predefined household, 2 kW, set temperature 24 °C, hysteresis 1 K, ramp
-1800 s per kelvin, May to September), with both controllers patched into main. The first pull request replaces these numbers
-with its own.
+Measured on 2026-12-25 with the code of the first pull request and the predefined household. Aachen is the example house of
+§1 with a 2 kW unit from May to September; Seville is `air_conditioned_house` over the year 2021, whose unit has 3.2 kW at 35 °C and also
+heats. Set temperature 24 °C, hysteresis 1 K, ramp 1800 s per kelvin. No run had a forced step. The share of 0.37 is rounded;
+the house itself has 1300 / 3500 = 0.3714, and its golden references lie up to 0.05 % beside these rows.
 
-**The 60 s reference and the calibrated rule:**
+**Cooling:**
 
-| | 60 s reference, minimum share 0.65 | Rule at 900 s | Rule at 1800 s | Rule at 3600 s |
+| House, minimum share | Step | Cooling, kWh | Electricity, kWh | Starts | Hours above 24.5 °C | Air while cooling, °C |
+|---|---|---|---|---|---|---|
+| Aachen, 0.65 | 60 s | 694.1 | 139.6 | 247 | 42 | 23.71 |
+| | 900 s | 686.7 (-1.1 %) | 137.3 (-1.7 %) | 104 | 36 | 23.88 |
+| | 3600 s | 691.1 (-0.4 %) | 138.2 (-1.0 %) | 61 | 35 | 23.84 |
+| Aachen, 0.35 | 60 s | 664.1 | 131.2 | 112 | 47 | 24.00 |
+| | 900 s | 648.6 (-2.3 %) | 129.1 (-1.6 %) | 101 | 42 | 24.06 |
+| | 3600 s | 645.3 (-2.8 %) | 128.6 (-2.0 %) | 58 | 40 | 24.05 |
+| Seville, 0.65 | 60 s | 5913.5 | 1123.0 | 1244 | 260 | 23.65 |
+| | 900 s | 6028.1 (+1.9 %) | 1134.5 (+1.0 %) | 161 | 217 | 23.77 |
+| | 3600 s | 6065.3 (+2.6 %) | 1142.0 (+1.7 %) | 98 | 209 | 23.73 |
+| Seville, 0.37 | 60 s | 5679.5 | 1060.8 | 279 | 279 | 24.07 |
+| | 900 s | 5670.3 (-0.2 %) | 1057.8 (-0.3 %) | 162 | 263 | 24.10 |
+| | 3600 s | 5664.7 (-0.3 %) | 1056.9 (-0.4 %) | 99 | 255 | 24.09 |
+
+**Heating, Seville:**
+
+| Minimum share | Step | Heat, kWh | Electricity, kWh | Starts | Hours below 19.5 °C | Air while heating, °C |
+|---|---|---|---|---|---|---|
+| 0.65 | 60 s | 6287.3 | 1285.3 | 2545 | 242 | 21.29 |
+| | 900 s | 6527.5 (+3.8 %) | 1313.2 (+2.2 %) | 115 | 14 | 20.88 |
+| | 3600 s | 6595.6 (+4.9 %) | 1328.8 (+3.4 %) | 50 | 14 | 20.94 |
+| 0.37 | 60 s | 5901.9 | 1173.2 | 905 | 23 | 20.34 |
+| | 900 s | 5914.4 (+0.2 %) | 1169.4 (-0.3 %) | 122 | 14 | 20.23 |
+| | 3600 s | 5938.9 (+0.6 %) | 1174.5 (+0.1 %) | 54 | 14 | 20.26 |
+
+Cooling and its electricity lie within the 3 % of §6 everywhere. The heating of Seville at a minimum share of 0.65 does not, by up
+to 4.9 % in heat and 3.4 % in electricity: at 0.65 its unit heats the room by about 2 K within a quarter of an hour and starts 2545 times a year. That unit's own share is 0.37, so
+this is a stress test and no house HiSim has.
+
+**The aim of the first design**, `T_set - hysteresis / 2` at every load, gives at 900 s:
+
+| | Cooling | Cooling electricity | Heat | Heating electricity |
 |---|---|---|---|---|
-| Cooling, kWh | 714.6 | 706.5 | 705.0 | 703.1 |
-| Electricity, kWh | 145.0 | 145.0 | 144.9 | 144.6 |
-| Air while cooling, °C | 23.70 | 23.77 | 23.77 | 23.76 |
-| Hours above 24.5 °C | 41 | 30 | 29 | 29 |
-| Forced steps | 0 | 0 | 0 | 0 |
+| Aachen, 0.65 | -0.2 % | +1.0 % | | |
+| Aachen, 0.35 | +4.3 % | +7.5 % | | |
+| Seville, 0.65 | +0.3 % | +0.4 % | -3.9 % | -6.1 % |
+| Seville, 0.37 | +4.4 % | +6.3 % | +2.4 % | +2.9 % |
 
-The daily cooling of rule and reference differs by 0.27 kWh on average at 900 s, against 10.2 kWh on a cooling day.
+**The minimum share matters.** At 60 s, 0.1 instead of 0.35 gives 617.9 kWh of cooling and 123.0 kWh of electricity in
+Aachen; the rule is 1.8 % and 0.9 % below that at 900 s.
 
-**The minimum share matters.** At 60 s, 0.35 gives 682.6 kWh of cooling and 135.9 kWh of electricity, and 0.1 gives 634.4 and
-127.3 kWh. With the aim of §4.4 the rule is 3.5 % above the first and 11 % above the second. In the trial the rule itself had
-no minimum share. If the tolerance of §6 is missed with it, the aim has to depend on the minimum share.
+**The controller of §4.3 used above its range** stays 1.6 % below the 60 s cooling at 900 s and 2.4 % below it at 3600 s
+(Aachen, 0.35), about as good as the rule.
 
-**The controller of §4.3 used above its range** gives 693.0 kWh at 900 s and 677.1 kWh at 3600 s, 3 % and 5 % below the
-reference.
+**Before**, `air_conditioned_house` with this household used 908 kWh of electricity for 5506 kWh of cooling and 1118 kWh for
+5647 kWh of heat at 60 s. The new unit draws more per kWh of cooling because its efficiency now follows the indoor air: it cools a room at
+24 °C, not at the 27 °C of the rating.
 
 ## 8. Open questions
 
@@ -180,10 +229,11 @@ Epic hisim-component-physics-4g9.
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-air-conditioner-one-unit-a7k3 (P2) | the building's two outputs, the unit with rating points, the new controller; `air_conditioned_house` is measured again | – |
+| hisim-air-conditioner-one-unit-a7k3 (P2) | the building's two outputs, the unit with rating points, the new controller; `air_conditioned_house` is measured again | the first |
 | hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | – |
 | hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | – |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
 
-The work also settles hisim-2pwg, hisim-air-conditioner-runs-into-heating-season-t5hd, hisim-component-physics-4g9.59 and
-hisim-cost-data-l07.17; the pull request that does so closes the bead.
+The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. The work
+also settles hisim-2pwg, once `SimpleAirConditioner` is gone, and hisim-cost-data-l07.17, once the older cost calculation
+follows the size too; the pull request that does so closes the bead.

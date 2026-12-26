@@ -1,5 +1,7 @@
 """Unit tests for the pure PI room-thermostat valve subcomponent on hand numbers."""
 
+from typing import List, Tuple
+
 import pytest
 
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
@@ -24,7 +26,7 @@ class TestPiThermostatValve:
 
     def test_integral_updates_once_per_step_with_anti_windup_and_season_reset(self) -> None:
         """Integral integrates error/band * dt/T_i, halts on saturation in error direction, and resets when inactive."""
-        valve = PiThermostatValve(proportional_band_in_kelvin=2.0, integral_time_in_seconds=3600.0)
+        valve = PiThermostatValve()
         # 1 K error over 900 s with 2 K band and 3600 s T_i: (1/2) * (900/3600) = 0.125
         assert valve.next_integral(
             integral=0.0, error_in_kelvin=1.0, opening=0.5, seconds_per_timestep=900, active=True
@@ -89,7 +91,7 @@ class TestPiThermostatValve:
 
     def test_hold_rule_and_closed_threshold(self) -> None:
         """Tiny changes below hold_tolerance hold the previous opening; openings below closed_threshold snap to 0."""
-        valve = PiThermostatValve(hold_tolerance=1e-4, closed_threshold=1e-5)
+        valve = PiThermostatValve()
         result = valve.step_opening(
             target=0.50005, previous_opening=0.5, timestep=1, active_mode=1, memory=PiValveSecantMemory()
         )
@@ -176,7 +178,7 @@ class TestPiThermostatValve:
 
     def test_hold_tolerance_preserves_prior_secant_anchor(self) -> None:
         """Holding the opening under hold_tolerance keeps the prior secant point so a later pass still takes secant."""
-        valve = PiThermostatValve(hold_tolerance=1e-4)
+        valve = PiThermostatValve()
         mem = PiValveSecantMemory(
             timestep=4, active_mode=1, bracket_low=0.0, bracket_high=1.0, last_opening=0.3, last_residual=0.1
         )
@@ -220,3 +222,60 @@ class TestPiThermostatValve:
         )
         assert res.opening == pytest.approx(0.45)
         assert res.memory.slow_shrink_streak == 0
+
+    @staticmethod
+    def sunny_day(seconds_per_timestep: int, opening_at_the_start: float) -> Tuple[List[float], List[float], List[float]]:
+        """Run the valve on a room of 150 W/K and 6 MJ/K at 0 °C outside with 4 kW of radiators: 8 h with 6 kW of sun, 14 h without.
+
+        Returns:
+            Per step the room temperature in °C, the opening and the integral.
+        """
+        valve = PiThermostatValve()
+        capacity_in_watt_seconds_per_kelvin, loss_in_watt_per_kelvin, power_in_watt = 6e6, 150.0, 4000.0
+        room_in_celsius, integral = 20.0, 0.0
+        state, opening, secant = 1, opening_at_the_start, PiValveSecantMemory()
+        rooms, openings, integrals = [], [], []
+        for timestep in range(22 * 3600 // seconds_per_timestep):
+            sun_in_watt = 6000.0 if timestep * seconds_per_timestep < 8 * 3600 else 0.0
+            for _ in range(30):
+                rise = seconds_per_timestep * (power_in_watt * opening + sun_in_watt) / capacity_in_watt_seconds_per_kelvin
+                room_at_end = (room_in_celsius + rise) / (1.0 + seconds_per_timestep * loss_in_watt_per_kelvin / capacity_in_watt_seconds_per_kelvin)
+                decision = valve.decide_step(
+                    room_temperature_in_celsius=room_at_end,
+                    set_heating_temperature_in_celsius=20.0,
+                    set_cooling_temperature_in_celsius=25.0,
+                    is_heating_season=True,
+                    cooling_enabled=False,
+                    integral_heating=integral,
+                    integral_cooling=0.0,
+                    previous_state=state,
+                    previous_opening=opening,
+                    previous_secant=secant,
+                    timestep=timestep,
+                    seconds_per_timestep=seconds_per_timestep,
+                )
+                settled = decision.opening == opening
+                state, opening, secant = decision.state, decision.opening, decision.secant
+                if settled:
+                    break
+            assert settled
+            room_in_celsius, integral = room_at_end, decision.integral_heating
+            rooms.append(room_in_celsius)
+            openings.append(opening)
+            integrals.append(integral)
+        return rooms, openings, integrals
+
+    @pytest.mark.parametrize("opening_at_the_start", [0.4, 3e-4, 2e-4, 5e-5])
+    @pytest.mark.parametrize("seconds_per_timestep", [60, 900, 3600])
+    def test_a_sunny_day_leaves_the_room_warm_in_the_evening(self, seconds_per_timestep: int, opening_at_the_start: float) -> None:
+        """The sun shuts the valve, the integral waits, and after sunset the room comes back to its set point.
+
+        Catches: a valve left open by a hair, which counts as not closed: the integral runs to -1 in the sun and the room falls
+        to 18.9 °C at 3600 s; and an integral that is not carried from step to step, which leaves the room 0.5 K below it.
+        """
+        rooms, openings, integrals = self.sunny_day(seconds_per_timestep, opening_at_the_start)
+        steps_of_sun = 8 * 3600 // seconds_per_timestep
+        assert openings[steps_of_sun - 1] == 0.0
+        assert integrals[steps_of_sun - 1] > -0.1
+        assert min(rooms) > 19.4
+        assert rooms[-1] == pytest.approx(20.0, abs=0.02)

@@ -382,6 +382,9 @@ class ElementAreas:
     #: The field of the record's ``Building`` config that states the building as a description.
     DESCRIPTION_KEY: ClassVar[str] = "description"
 
+    #: The field of the record's ``Building`` config with the outside design temperature, which the translated one leaves to the sizing.
+    DESIGN_TEMPERATURE_KEY: ClassVar[str] = "heating_reference_temperature_in_celsius"
+
     #: The element of the description that holds each element's area: its own name, but ``facade`` is ``wall``.
     DESCRIPTION_ELEMENTS: ClassVar[Mapping[ThermalElement, str]] = {
         ThermalElement.ROOF: "roof",
@@ -433,7 +436,8 @@ class ElementAreas:
         """
         description = building_config.get(cls.DESCRIPTION_KEY)
         if description is not None:
-            return cls.from_description(description, house, translated_config or {})
+            design_temperature_in_celsius = building_config.get(cls.DESIGN_TEMPERATURE_KEY)
+            return cls.from_description(description, house, SimulatedEnvelope(translated_config or {}, design_temperature_in_celsius))
         areas: Dict[ThermalElement, float] = {}
         statements: Dict[ThermalElement, StatedProvenance] = {}
         envelope = SimulatedEnvelope(building_config)
@@ -485,7 +489,7 @@ class ElementAreas:
         return StatedProvenance(ParameterOrigin.REQUEST, source_text=path, detail=detail, request_pointer=InventoryPaths.pointer(path))
 
     @classmethod
-    def from_description(cls, description: Mapping[str, Any], house: House, translated_config: Mapping[str, Any]) -> "ElementAreas":
+    def from_description(cls, description: Mapping[str, Any], house: House, translated: SimulatedEnvelope) -> "ElementAreas":
         """Return the areas of a Building stated as a description: each element's ``area_in_m2``.
 
         For example, ``{"wall": {"area_in_m2": 160.2, ...}, ...}`` gives the facade 160.2 m², read at
@@ -495,8 +499,8 @@ class ElementAreas:
         Args:
             description: The ``description`` mapping of the record's ``Building`` config.
             house: The renovated house, for the areas and the number of storeys the request states.
-            translated_config: The ``Building`` configuration the run was started from; its TABULA code gives the
-                length of the outer walls. Without a code the length follows from the description.
+            translated: The envelope of the ``Building`` configuration the run was started from; its TABULA code gives
+                the length of the outer walls. Without a code the length follows from the description.
 
         Returns:
             The areas; an element of zero area is absent, as a zero TABULA area is.
@@ -515,10 +519,9 @@ class ElementAreas:
                 else StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=f"{detail}, from {description['source']} (the request states none)")
             )
         storeys = house.building.number_of_storeys
-        envelope = SimulatedEnvelope(translated_config)
         outer_walls_in_m: Optional[Callable[[], float]] = None
-        if envelope.building_code() is not None:
-            outer_walls_in_m = partial(envelope.exposed_edge_length_in_m, storeys)
+        if translated.building_code() is not None:
+            outer_walls_in_m = partial(translated.exposed_edge_length_in_m, storeys)
         elif storeys is not None:
             outer_walls_in_m = partial(cls.outer_walls_of_description_in_m, description, storeys)
         return cls(areas=areas, statements=statements, outer_walls_in_m=outer_walls_in_m)

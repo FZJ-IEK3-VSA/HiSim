@@ -266,10 +266,7 @@ one method: run the system. What a caller varies is the parameters file (A18).
 ### The PDF report
 
 `report.pdf` is rendered outside HiSim, from the result payload HiSim returns. Recorded in
-`requirements.md` as a non-goal rather than dropped silently, because of a trap: HiSim's own
-`GENERATE_PDF_REPORT` post-processing option is a *different* artifact — a developer's view of a
-run, reachable through the parameters file — and someone who finds it in `PostProcessingOptions`
-could easily conclude the requirement is already met.
+`requirements.md` as a non-goal rather than dropped silently.
 
 ---
 

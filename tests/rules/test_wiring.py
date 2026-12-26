@@ -14,15 +14,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.model import ConsumingOutput
-from hisim.energy_system.wiring import PlannedWire, WiredSystem
-from hisim.contracts.setup_kind import SetupKind
-from hisim.setup_rules.rule import RuleStage, Skip
 from hisim.energy_system.rules.subjects import BuiltDocument
 from hisim.energy_system.rules.wiring import (
     ChannelMatches,
@@ -47,6 +45,8 @@ from hisim.energy_system.rules.wiring import (
     UnmeteredOutputOfANeed,
     WiringRule,
 )
+from hisim.energy_system.wiring import PlannedWire, WiredSystem
+from hisim.setup_rules.rule import RuleStage, Skip
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base

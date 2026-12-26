@@ -2761,25 +2761,31 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
             )
             if self.my_simulation_parameters.runs_part_load() and space_heating_part_load_ratio > 0.0:
-                cool_op = (
-                    self.passive_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
-                    if self.passive_cooling_with_brine
-                    else self.active_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
-                )
-                return HeatPumpOperation.hot_water_and_cooling(hot_water=dhw_op, cooling=cool_op)
+                cooling = self.cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
+                return HeatPumpOperation.hot_water_and_cooling(hot_water=dhw_op, cooling=cooling)
             return dhw_op
         if on_off == -1:
             if space_heating_part_load_ratio == 0.0:
                 # a cooling charge that runs no share of the step is idle: no flow, its outlet its return
                 return HeatPumpOperation.idle(conditions)
-            if self.passive_cooling_with_brine:
-                return self.passive_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
-            return self.active_cooling(
+            return self.cooling(
                 conditions, part_load_ratio=space_heating_part_load_ratio, started_up_share=cooling_started_up_share
             )
         if on_off == 0:
             return HeatPumpOperation.idle(conditions)
         raise ValueError("Unknown mode for Advanced HPLib On_Off.")
+
+    def cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float, started_up_share: float = 1.0) -> "HeatPumpOperation":
+        """Return a cooling step: passively through the brine if the heat pump is built for it, else actively with the compressor.
+
+        Args:
+            conditions: The step's temperatures.
+            part_load_ratio: The fraction of the step the heat pump cools, above 0 and at most 1.
+            started_up_share: The share of its power the compressor reaches over that time, because it starts up. Passive cooling has none.
+        """
+        if self.passive_cooling_with_brine:
+            return self.passive_cooling(conditions, part_load_ratio=part_load_ratio)
+        return self.active_cooling(conditions, part_load_ratio=part_load_ratio, started_up_share=started_up_share)
 
     def space_heating(
         self,

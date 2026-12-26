@@ -240,6 +240,7 @@ class ComponentWrapper:
                         )
                     # Connect, i.e, save ComponentOutput in ComponentInput
                     component_input.source_output = global_output
+                    global_output.is_read = True
                     log.debug(f"Connected input '{component_input.fullname}' to '{global_output.full_name}'")
 
             # A mandatory input that stays unconnected is refused by the setup rule CB-06, unless it may stay so

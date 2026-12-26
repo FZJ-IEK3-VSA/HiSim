@@ -8,7 +8,7 @@ both for every subclass in ``hisim.components``, found as subclasses of the base
 * **No hidden state.** Each controller runs for one winter day at 900 s in a recorded energy system that names its
   class, with the predefined occupancy profile in place of the local LoadProfileGenerator. After every step, no
   instance attribute other than the base's two state references may differ from its value after
-  ``i_prepare_simulation``. Channels, configuration, simulation parameters and the simulation repository are not
+  ``i_prepare_simulation``. Channels, configuration, simulation parameters and the prepared series are not
   memory and are left out; everything else is compared through deep copies.
 * **The committed state belongs to the published outputs.** In the same run, after every step, :meth:`publish` (or
   :meth:`publish_forced` on a forced step) of the committed state writes exactly the outputs the step converged to.
@@ -53,8 +53,8 @@ class Memory:
 
     The memory is every instance attribute except the base's two state references, the input and output channels
     (they describe the wiring; a pass writes its values to the step's value vector), the configuration and the
-    simulation parameters (fixed for the run), the simulation repository and the prepared series (shared by all components). Channels held
-    inside other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
+    simulation parameters (fixed for the run) and the prepared series (shared by all components). Channels held inside
+    other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
     """
 
     #: Attribute values that are not the controller's memory.

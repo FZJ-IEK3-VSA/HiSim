@@ -7,18 +7,16 @@ inventory document ``homeinventory.resolved.yaml`` and compare them member for m
 value added tomorrow is a failing test today, which is what "invent none" means in practice.
 """
 
-from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.energy_system.loader import load_energy_system
+from hisim.renovisor.composer import AssemblyComposer
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import SemanticChecks
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.vocabulary import (
     FrameMaterial,
     HeatDistributionType,
@@ -158,12 +156,10 @@ class TestTheDesignSupplyClassOfAGenerator:
     generator. Detect, not prevent: a generator whose twin publishes another class fails here.
     """
 
-    REPOSITORY = Path(__file__).resolve().parents[2]
-
     @pytest.mark.parametrize("generator", list(HeatGenerator), ids=lambda member: member.value)
     def test_it_is_the_class_the_twins_controller_resolves(self, generator: HeatGenerator) -> None:
-        """Realize the generator's recorded twin and read the class its heat-distribution controller sized."""
-        model = load_energy_system(self.REPOSITORY / BaseFiles.DIRECTORY / BaseFiles.select(generator, False))
+        """Realize the generator's composed house and read the class its heat-distribution controller sized."""
+        model = AssemblyComposer.compose(generator, with_solar_thermal=False)
         configs = {name: config for name, _, config in RealizedTwin.of(model, simulation_parameters=SimulationParameters.one_day_only(year=2021)).components}
         controller = configs.get("HeatDistributionController")
 

@@ -13,7 +13,7 @@ so it must import neither ``hisim`` nor either of them.
 """
 from __future__ import annotations
 
-from typing import Any, ClassVar, Dict, Optional
+from typing import Any, ClassVar, Dict, Optional, Sequence
 
 
 class HorizonVocabulary:
@@ -38,74 +38,64 @@ class HorizonVocabulary:
         "year": "full_year",
     }
 
-    #: The reverse view: which horizon a parameter set's factory belongs to. Used to honour a
-    #: setup's own ``horizons`` restriction (a setup listed only for the week gate must not
-    #: enter the full-year matrix, whose cost is what the restriction exists to spare).
+    #: The reverse view: which horizon a parameter set's factory belongs to.
     FACTORY_HORIZONS: ClassVar[Dict[str, str]] = {
         factory: horizon for horizon, factory in HORIZON_FACTORIES.items()
     }
 
     @classmethod
-    def runs_factory(cls, horizons: Optional[list], factory: str) -> bool:
-        """Whether a setup with these horizons participates in parameter sets built by ``factory``.
+    def runs_parameter_set(cls, parameter_sets: Optional[Sequence[str]], parameter_set_id: str) -> bool:
+        """Whether a setup runs one parameter set of the config.
 
-        This is the one participation rule the emitter and the runner share. It assumes its
-        inputs were validated by :meth:`check_horizons` and :meth:`check_factory`; malformed
-        input belongs there, where it can be refused with a location, not here.
+        Example: a setup with ``"parameter_sets": ["one_week_60s"]`` runs the January week at 60 s and nothing else. This
+        is the one participation rule the emitter and the runner share.
 
         Args:
-            horizons: the setup's restriction, or ``None`` for no restriction.
-            factory: the ``SimulationParameters`` factory name of a parameter set.
+            parameter_sets: the ids the setup's entry names, checked by :meth:`check_parameter_sets`, or ``None`` for no
+                restriction.
+            parameter_set_id: the id of a parameter set of the config.
 
         Returns:
-            bool: True when the setup carries no restriction, or the factory's horizon is
-            among the ones it names.
+            bool: True when the setup carries no restriction or names the parameter set.
         """
-        return horizons is None or cls.FACTORY_HORIZONS.get(factory) in horizons
+        return parameter_sets is None or parameter_set_id in parameter_sets
 
     @classmethod
-    def check_horizons(cls, horizons: Any, where: str) -> None:
-        """Refuses every malformed ``horizons`` value with a message naming the entry.
+    def check_parameter_sets(cls, parameter_sets: Any, known: Sequence[str], where: str) -> None:
+        """Refuses a malformed ``parameter_sets`` entry of a setup with a message naming the setup.
 
-        Three mistakes would otherwise pass silently or fail nonsensically: an empty list makes
-        a setup participate in nothing (it vanishes from every gate with no error anywhere), a
-        bare string iterates per character (reporting unknown horizons ``['w', 'e', 'e', 'k']``),
-        and a number raises a bare ``TypeError`` far from the config.
+        An empty list would drop the setup from every gate with no error anywhere, a bare string would be read letter by
+        letter, and a misspelt id would leave out the run it was meant for.
 
         Args:
-            horizons: the raw config value; ``None`` (no restriction) is valid.
+            parameter_sets: the raw config value; ``None`` (no restriction) is valid.
+            known: the ids of the config's parameter sets.
             where: how the message names the offending entry.
 
         Raises:
-            ValueError: for a non-list value, an empty list, or an unknown horizon name.
+            ValueError: for a value that is not a list, an empty list, or an id the config has no parameter set for.
         """
-        if horizons is None:
+        if parameter_sets is None:
             return
-        if not isinstance(horizons, list):
+        if not isinstance(parameter_sets, list):
             raise ValueError(
-                f"{where}: 'horizons' must be a list of horizon names, not "
-                f"{type(horizons).__name__} ({horizons!r})."
+                f"{where}: 'parameter_sets' must be a list of parameter-set ids, not {type(parameter_sets).__name__} ({parameter_sets!r})."
             )
-        if not horizons:
+        if not parameter_sets:
             raise ValueError(
-                f"{where}: 'horizons' is an empty list, so the setup would participate in "
-                "nothing at all; drop the key to run every horizon, or name the ones it runs."
+                f"{where}: 'parameter_sets' is an empty list, so the setup would run nothing at all; drop the key to run every "
+                "parameter set, or name the ones it runs."
             )
-        unknown = [h for h in horizons if h not in cls.HORIZON_FACTORIES]
+        unknown = [parameter_set for parameter_set in parameter_sets if parameter_set not in known]
         if unknown:
-            raise ValueError(
-                f"{where} names unknown horizons {unknown}; "
-                f"valid horizons: {sorted(cls.HORIZON_FACTORIES)}."
-            )
+            raise ValueError(f"{where} names unknown parameter sets {unknown}; the config has {sorted(known)}.")
 
     @classmethod
     def check_factory(cls, factory: Any, where: str) -> None:
         """Refuses a parameter-set factory the horizon vocabulary does not know.
 
-        An unmapped factory would resolve to no horizon, and the participation rule would then
-        silently exclude every restricted setup from that parameter set while the unrestricted
-        ones run it — an asymmetry nobody asked for. A new factory therefore has to enter
-        :attr:`HORIZON_FACTORIES` consciously before a parameter set may use it.
+        An unmapped factory would belong to no horizon, and no CI tier would run its parameter set. A new factory
+        therefore has to enter :attr:`HORIZON_FACTORIES` before a parameter set may use it.
 
         Args:
             factory: the raw factory name from the config.

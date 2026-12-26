@@ -43,13 +43,14 @@ def _output(field_name: str, unit: lt.Units, aggregation: lt.OutputAggregation |
 def test_the_unit_rule_is_the_rule_of_the_mean_units() -> None:
     """Every unit averaged by default is averaged and every other one summed, as before.
 
-    The thirteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
-    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN``), so a change to the set, which moves
+    The fourteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
+    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN`` and ``KELVIN_PER_WATT``), so a change to the set, which moves
     the monthly values and run totals of every output that declares none, fails here.
     """
     averaged_units = {
         lt.Units.CELSIUS,
         lt.Units.KELVIN,
+        lt.Units.KELVIN_PER_WATT,
         lt.Units.ANY,
         lt.Units.METER_PER_SECOND,
         lt.Units.DEGREES,
@@ -108,6 +109,7 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         OutputWithoutCharts("Comp", "Mode", "-", None),
     ]
     assert [output.field_name for output in selection.constant_outputs] == ["MinimumPower"]
+    assert selection.note_on_the_rest() == "No charts for 2 outputs: Comp.MinimumPower (constant at -10000 W), Comp.Mode (no aggregate declared)"
 
 
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:

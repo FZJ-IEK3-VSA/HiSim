@@ -10,7 +10,6 @@ the contract growing.
 """
 
 import copy
-from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 import pytest
@@ -26,11 +25,11 @@ from hisim.renovisor.whitelist import Whitelist
 
 
 def translate(document: Mapping[str, Any]) -> TranslatedSystem:
-    """Validate, apply and translate one request document over the recorded twins."""
+    """Validate, apply and translate one request document into its energy system."""
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    return Translator(Path(__file__).resolve().parents[2] / "energy_systems", whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 @pytest.mark.base

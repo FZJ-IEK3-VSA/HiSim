@@ -71,7 +71,7 @@ def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[No
     if not (REPO_ROOT / ".git").exists() and (
         name.startswith("test_system_setups_")
         or name in (
-            "test_simple_air_conditioner_household_building_sizer.py",
+            "test_air_conditioner_household_building_sizer.py",
             "test_ledger_completeness_runs.py",
             "test_write_guard.py",
         )

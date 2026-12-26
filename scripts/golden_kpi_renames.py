@@ -151,6 +151,11 @@ class MemberRenames:
             new="Household",
             change="the household component's name lost the UTSP (preparation_phase_spec.md, D8)",
         ),
+        MemberRename(
+            old="SimpleAirConditioner",
+            new="AirConditioner",
+            change="the assembly of the cooled house holds HiSim's one air conditioner (air_conditioner_spec.md, D1)",
+        ),
     )
 
     @classmethod

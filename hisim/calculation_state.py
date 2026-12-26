@@ -127,7 +127,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         reset_name=SCOPED_BY_CALCULATION_SCOPE,
     ),
     SurveyEntry("hisim.postprocessing.charts:mpl.rcParams['agg.path.chunksize']", "the path chunk size", "the import-time assignment", StateKind.PURE),
-    SurveyEntry("hisim.postprocessingoptions:RETIRED_POST_PROCESSING_OPTIONS", "the reason why each deleted option is gone", "nothing, read-only", StateKind.PURE),
     SurveyEntry("hisim.project_code_overview_generator:BUILT_IN_ATTRIBUTES", "the attribute names of the code overview", "nothing", StateKind.PURE),
     SurveyEntry("hisim.units:UnitType._types_registered", "the unit types registered at import", "the unit symbol", StateKind.PURE),
     SurveyEntry("hisim.utils:HISIMPATH", "the paths of the shipped input files", "nothing, read-only after import", StateKind.PURE),

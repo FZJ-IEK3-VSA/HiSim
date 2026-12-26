@@ -5,13 +5,12 @@ is simulated over 2 to 4 January at 900 s, days with mean outside temperatures o
 emitters' rating is written into its file, and in both cases the heating curve is drawn for radiators sized to the
 house, so the curve asks for the same supply in both:
 
-* radiators rated at 0.6 times the house's heating load fall short of the building's ideal demand in 233 of the 288
-  steps (148.6 kWh), and the room drops to 16.8 °C. It is below its set point in 231 steps, and in every one of them
-  the radiators fell short; the two shortfall steps left out, of 11 W and 5 W, leave the room within 0.01 K of its set
-  point. The supply lies at the curve (median +0.03 K over the run), since without hot water the boiler charges the
+* radiators rated at 0.6 times the house's heating load fall short of the building's ideal demand in 242 of the 288
+  steps (170 kWh), and the room drops to 16.4 °C. It is more than 0.5 K below its set point in 216 steps, and in every
+  one of them the radiators fell short. The supply lies at the curve (median +0.03 K over the run), since without hot water the boiler charges the
   buffer to the curve (#1311); the radiators' cap is the reason the room falls short;
-* radiators sized to the house, 1.1 times its load, give the whole demand in every step, and the room holds its set
-  point in the steps where the smaller radiators left it cold.
+* radiators sized to the house, 1.1 times its load, could give the whole demand in every step, and the room stays within
+  0.2 K of its set point, the distance the thermostat's valve needs to open further.
 
 Each run simulates a whole energy system and so runs in the ``extendedbase2`` shard. The load-profile generator is
 replaced by the shipped predefined profile.
@@ -169,7 +168,7 @@ def fixture_twin_runs(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Dic
 def test_radiators_rated_below_the_load_leave_the_room_below_its_set_point(twin_runs: Dict[str, Dict[str, np.ndarray]]) -> None:
     """Catches emitters whose size does not reach the room: ideal delivery would hold it at its set point.
 
-    The room is below its set point in 231 of the 288 steps, and every one of them is a step in which the radiators
+    The room is more than 0.5 K below its set point in 216 of the 288 steps, and every one of them is a step in which the radiators
     fell short of the building's ideal demand, so the cold comes from the radiators. That the curve and the boiler
     would hold the room is the second test's run: the same curve and boiler with radiators sized to the house.
     """
@@ -186,7 +185,7 @@ def test_radiators_sized_to_the_house_give_the_whole_demand_where_smaller_ones_f
     """Catches emitters that fall short although sized to the house, or a room left cold with them.
 
     The radiators at 1.1 times the load never fall short, and in the steps where the radiators at 0.6 times the load
-    left the room cold, they hold it at its set point.
+    left the room cold, they hold it within 0.5 K of its set point.
     """
     sized, undersized = twin_runs["sized"], twin_runs["undersized"]
     assert np.count_nonzero(sized["shortfall"] > 0.0) == 0

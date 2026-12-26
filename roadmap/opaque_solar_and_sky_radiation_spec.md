@@ -144,7 +144,7 @@ vertical, 1 horizontal) with the window U-value; the door is vertical with the d
 *Amendment (decided by the author of the spec, 2026-12-09):* a window radiates with its area per direction, `scaled_window_areas_in_m2` of a TABULA
 row and `solar_windows` of a description, not with the area of the window element, which the transmission uses. The
 catalogue states the two apart, and they differ for 627 of the 2847 codes HiSim builds, the default house among them:
-25.0 m² per direction against 27.1 m². The area per direction carries the tilt that F_r needs. Consequence: where the
+25.0 m² over all directions against 27.1 m². The area per direction carries the tilt that F_r needs. Consequence: where the
 two differ, the U · A of the windows' sky term is not that of H_tr,w, 32.5 against 35.2 W/K for the default house; §4.7
 computes with the area per direction.
 
@@ -155,9 +155,9 @@ vertical and 0.8 for horizontal surfaces in every German row, and the windows ap
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
 obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
 gives a value for it. A surface of an explicit building states its own shading factor. Consequence: one more column of
-the row is read, `F_sh_hor` (`TabulaBuildingDerivation.get_constants` reads `F_sh_vert` only today); no new
+the row is read, `F_sh_hor` (`TabulaBuildingDerivation.get_constants` read `F_sh_vert` only before); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
-(`Building.get_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
+(`TabulaBuildingDerivation._solar_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
 **D8 — An element whose adjustment factor b is below 1, and every element of an unconditioned space, is excluded from
 both terms** (decided by the author of the spec, 2026-12-02). Eq. 42 sums Φ_sol,k over the elements of the conditioned zone and adds (1 − b_tr,l)
@@ -235,8 +235,8 @@ TABULA building derivation states no α for a wall or roof surface, so the confi
 of an explicit building states its own, as the ASHRAE 140 cases with α 0.1 and 0.9 will, or leaves it open. The
 configuration field thus acts beside a `description` too, so the description spec's refusal of a field without effect in
 the chosen path (its D6) does not concern it. Windows and the door keep α_k = 0 (D6). Consequence: `solar_absorptance`
-of a surface is optional, `null` meaning the building's α; it is the one field of a description with a default, an
-exception to that spec's rule that every field is stated. One expression in `envelope.py` resolves α_k for every
+of a surface may be `null`, which means the building's α. A description still writes the field, as that spec asks of
+every field, so a reader sees that the building's value is taken. One expression in `envelope.py` resolves α_k for every
 surface, with no distinction between the two paths.
 
 ## 3. Terms
@@ -412,7 +412,7 @@ irradiances are pvlib's isotropic sums of that file: horizontal 1067 kWh/m²; ve
 | Wall 2: 8.7 m², U 0.213, b 0 | – | excluded (D8) | 0 | 0 | 0 |
 | Roof: 168.9 m², U 0.41, TR, share 1 | 69.2 | 35°, four quarters (D5) | 0.910 · 1.98 · 69.2 = 124.7 | 0.332 per quarter (F_sh 0.8) | 0.332 · 3913 = 1301 |
 | the same roof horizontal (Q3) | 69.2 | 0° | 1 · 1.98 · 69.2 = 137.1 | 1.330 | 1.330 · 1067 = 1418 |
-| Windows: 25.0 m² per direction (S 6.3, E 5.7, N 4.1, W 8.9), U 1.3 | 32.5 | vertical | 0.5 · 1.98 · 32.5 = 32.2 | – | – |
+| Windows: 25.0 m² over all directions (S 6.3, E 5.7, N 4.1, W 8.9), U 1.3 | 32.5 | vertical | 0.5 · 1.98 · 32.5 = 32.2 | – | – |
 | Door: 2.1 m², U 1.3 | 2.7 | vertical | 2.7 | – | – |
 | Floor: 115.8 m² | – | never | 0 | 0 | 0 |
 | **Sum, roof at 35°** | | | **192.3 W = 1685 kWh/a** | | **1610** |

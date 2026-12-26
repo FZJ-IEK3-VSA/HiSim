@@ -218,7 +218,9 @@
 # Decision D-C (challenges.md): the image ships the precomputed CHR01 couple; hisim-renovisor-translator-epc.6 puts the
 # LoadProfileGenerator in it and takes residents, appliances and cars off this list.
 - path: home_inventory.occupancy_config.residents_count
-  note: Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image.
+  note: >-
+    Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image. Only the size of an air
+    conditioner without a cooling point follows the stated number of residents, who warm the house it is sized for.
   tracked: hisim-renovisor-translator-epc.6
 
 - path: home_inventory.occupancy_config.residents_type

@@ -24,7 +24,6 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.cooling_unit import CoolingCapacities
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.request import Request
@@ -44,34 +43,17 @@ class TestTheReplacedPart:
     COOLING_7000_W = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
     WIND_AND_HYDRO = RowsFor(ComponentType.WINDTURBINE, ComponentType.SMALL_HYDRO_TURBINE)
 
-    def test_the_old_air_conditioner_keeps_its_own_power(self) -> None:
+    def test_the_old_evaporative_cooler_keeps_its_own_power(self) -> None:
         """A 2.5 kW unit replaced by one of 7 kW was registered with 7 kW, so its renewal cost nearly three times too much."""
         _facts, assets, _result = built(
             request_with(
-                {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
-                stage_zero={"air_conditioners": {"type_of_system": "split", "cooling_rating_points": self.COOLING_2500_W}},
+                {"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": self.COOLING_7000_W}},
+                stage_zero={"air_conditioners": {"type_of_system": "evaporative_cooling", "cooling_rating_points": self.COOLING_2500_W}},
             ),
-            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT),
+            RowsFor(ComponentType.EVAPORATIVE_COOLER),
         )
 
         assert [(asset.subject, asset.size, asset.size_unit) for asset in assets] == [("air_conditioners", 2.5, Units.KILOWATT)]
-
-    def test_an_old_air_conditioner_of_unstated_type_and_power_has_its_simulated_size(self) -> None:
-        """The inventory states only its year: the house before the package has 5 kW, so the register does too, and the type is the new unit's."""
-        _facts, assets, result = built(
-            request_with(
-                {"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": self.COOLING_7000_W}},
-                stage_zero={"air_conditioners": {"installation_year": 2015}},
-            ),
-            RowsFor(ComponentType.AIR_CONDITIONER_SPLIT), cooling=CoolingCapacities(before_in_kilowatt=5.0, after_in_kilowatt=7.0),
-        )
-        inventory = "home_inventory.already_performed_measures.air_conditioners"
-        lines = {path: (value, note) for path, value, note in result.approximations if path.startswith(inventory)}
-
-        assert [(asset.size, asset.installation_year) for asset in assets] == [(5.0, 2015)]
-        assert lines[f"{inventory}.cooling_rating_points"][0] == 5.0
-        assert lines[f"{inventory}.type_of_system"][0] == "AIR_CONDITIONER_SPLIT"
-        assert "like the part that replaces it" in lines[f"{inventory}.type_of_system"][1]
 
     def test_a_stated_shading_area_is_the_old_shading_s_area(self) -> None:
         """8 m2 of old blinds stay 8 m2 when 12.5 m2 of new ones replace them."""

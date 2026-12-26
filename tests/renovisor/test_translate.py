@@ -1814,8 +1814,8 @@ class TestTheReportAccountsForTheRequest:
         assert line is not None
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note == (
-            "Every household is simulated as a working couple (CHR01) until the "
-            "LoadProfileGenerator is in the image."
+            "Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image. Only the size of an air "
+            "conditioner without a cooling point follows the stated number of residents, who warm the house it is sized for."
         )
 
     def test_the_report_names_the_twin_and_the_file(self) -> None:

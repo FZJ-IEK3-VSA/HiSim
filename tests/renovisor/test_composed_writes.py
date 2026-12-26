@@ -88,6 +88,7 @@ class ReadBack:
         }),
         (COOLED, "cooling-SimpleAirConditioner", {
             WriteRole.COOLING_POWER: ("nominal_cooling_power_w", 3600.0), WriteRole.COOLING_RATED_EFFICIENCY: ("rated_energy_efficiency_ratio", 3.4),
+            WriteRole.COOLING_TYPE: ("air_conditioner_type", "VRF"),
         }),
         (COLLECTOR, "solar-Collector", {
             WriteRole.SOLAR_AREA: ("area_m2", 6.1), WriteRole.SOLAR_AZIMUTH: ("azimuth", 92.0), WriteRole.SOLAR_TILT: ("tilt", 43.0),

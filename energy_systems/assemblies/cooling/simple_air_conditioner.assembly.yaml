@@ -1,4 +1,4 @@
-# Simple split air conditioner with a Carnot-efficiency cooling law and hysteresis controller.
+# Simple air conditioner with a Carnot-efficiency cooling law and hysteresis controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
 # site's room thermostat. The unit and its controller read the indoor air temperature at the start of the step, so the
 # result does not depend on the order of evaluation. The Building reads the heat drawn from the rooms through its
@@ -8,15 +8,18 @@ schema_version: 6
 kind: assembly
 name: cooling/simple_air_conditioner
 description: >-
-  Split air conditioner with Carnot-efficiency cooling law and two-point hysteresis controller cooling a building.
+  Air conditioner with a Carnot-efficiency cooling law and two-point hysteresis controller cooling a building.
 
 parameters:
   nominal_cooling_power_in_watt:
     {type: float, unit: WATT, default: 2000.0, range: {min: 500, max: 50000},
-     description: Nominal cooling capacity of the split unit.}
+     description: Nominal cooling capacity of the unit.}
   rated_energy_efficiency_ratio:
     {type: float, unit: ANY, default: 3.75, range: {min: 1.0, max: 9.5},
      description: Cooling power divided by electrical power at 35 °C outdoors and 27 °C indoors (EN 14511).}
+  air_conditioner_type:
+    {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
+     description: The kind of unit. It decides the price; every kind is simulated as one unit that cools the whole house.}
   deadband_in_kelvin:
     {type: float, unit: KELVIN, default: 0.5, range: {min: 0.1, max: 3.0},
      description: Half-width of the hysteresis band around the cooling set point.}
@@ -28,6 +31,7 @@ components:
     config:
       nominal_cooling_power_w: {$param: nominal_cooling_power_in_watt}
       rated_energy_efficiency_ratio: {$param: rated_energy_efficiency_ratio}
+      air_conditioner_type: {$param: air_conditioner_type}
     inputs:
       - SimpleAirConditionerController
       - {$port: building}

@@ -613,7 +613,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
   built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
-  already for the house before it. The price is that of the same size, and it does not depend on the simulated period. A
+  already for the house before it. The price is that of the
+  simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
+  type is a split unit in both. A
   planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
   simulated. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
@@ -897,7 +899,12 @@ figure is withheld. The measures come from the mapping report's `energy_effect_n
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
 acted on and the key is `null`.
 
-What such a measure buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
+A measure whose purchase is a component of the simulated house, e.g. a heat pump, is priced as that component
+(`hisim/renovisor/simulated_purchases.py`): the translation marks it, and a quote in the request replaces only its price. A measure on
+the envelope is priced by the area of its element, and every other occurrence without a mark from the request. The mark belongs to the occurrence and not to the measure: a split unit has one, an evaporative cooler has none. A measure
+priced at two places, or at none, fails the translation.
+
+What a measure without a mark buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
 `by_subject` row is named by the measure id, and an add-on an option switches on is a row of its own beside it (`roof_covering.reflective_paint`,
 `facade_surface.hydrophobic_coating`, `hygrothermal_assessment.includes_mould_growth`, and
 `other_electricity_generation.wind` / `.hydro`). Each part has an asset class (one per value of the option
@@ -908,8 +915,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   occurrence states, else the element's (window shading), the roof's covering area (over a cold attic the
   ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
   area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
-  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
-  the capacity of its cooling point nearest 35 °C, or without one by the size its house needs, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an evaporative cooler by
+  the capacity of its cooling point nearest 35 °C, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed beyond those the
   household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
   none, and the row's note says so), or one flat job (an assessment);
@@ -918,8 +925,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
   `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
   a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
-  states; where it states none, those of the new part, which the mapping report calls `approximated`. Only an air
-  conditioner without a cooling point has the size it is simulated with. A new
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A simulated air conditioner
+  the house has is entered as the unit that was simulated instead: a split unit sized for the house where nothing is stated. A new
   addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
   balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
   `economic_inputs.json`).

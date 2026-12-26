@@ -280,8 +280,8 @@ class Translator:
             plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
-        # have no row for it (renovisorissues #58).
-        MeasureSubjects.assert_every_measure_has_subject(applied, built)
+        # have no row for it, and for one place its price is read from.
+        built.purchase_places.assert_every_measure_is_priced_once(MeasureSubjects.acted_on(applied), built.subjects)
         report.set_subjects(built.subjects)
         report.set_unpriced_subjects(built.unpriced_subjects)
         report.set_costless_subjects(built.costless_subjects)

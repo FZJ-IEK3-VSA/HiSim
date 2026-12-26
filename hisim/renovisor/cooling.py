@@ -1,23 +1,23 @@
 """The ``air_conditioners`` measure: the house model it changes, and the assembly the translator writes for it.
 
-A unit with a refrigerant is simulated with the assembly ``cooling/simple_air_conditioner``. An evaporative cooler is priced
-and not simulated. :class:`~hisim.renovisor.cooling_unit.CoolingUnit` decides which it is.
+A unit with a refrigerant is simulated with the assembly ``cooling/simple_air_conditioner`` and priced as the component it is
+there. An evaporative cooler is priced from the request and not simulated. :class:`~hisim.renovisor.cooling_unit.CoolingUnit`
+decides which it is.
 """
 
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Tuple
 
-from hisim.economics.evaluator import SubjectCostFacts
+from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.apply_types import HousePaths
 from hisim.renovisor.cooling_load import HouseCoolingLoad
-from hisim.renovisor.cooling_unit import CoolingCapacities, CoolingUnit
+from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.economics_only import EconomicsOnly, EconomicsOnlySpec
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.roles import ComposedNames, ComposedRoleTable, ProvenanceSpec, WriteOrigin, WriteRole
+from hisim.renovisor.roles import ComposedRoleTable, ProvenanceSpec, WriteOrigin, WriteRole
 from hisim.renovisor.vocabulary import EnergyEffect, ReportStatus
 
 if TYPE_CHECKING:
     from hisim.renovisor.apply import MeasureContext
-    from hisim.renovisor.economics import RealizedTwin
 
 
 class AirConditioning:
@@ -30,7 +30,7 @@ class AirConditioning:
         EnergyEffect.NOT_SIMULATED, (CoolingUnit.TYPE, CoolingUnit.COOLING_POINTS), None
     )
     #: The parameters a simulated unit writes.
-    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_POWER, WriteRole.COOLING_RATED_EFFICIENCY)
+    ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_TYPE, WriteRole.COOLING_POWER, WriteRole.COOLING_RATED_EFFICIENCY)
 
     #: The note of a unit with several indoor units.
     SEVERAL_ROOMS_NOTE: ClassVar[str] = "simulated as one unit that cools the whole house; the price is that of the stated type"
@@ -101,7 +101,7 @@ class AirConditioning:
         lines: Dict[str, Tuple[ReportStatus, Optional[str]]] = {CoolingUnit.TYPE: (ReportStatus.USED, None)}
         if kind is None:
             lines[CoolingUnit.TYPE] = (ReportStatus.DEFAULTED, cls.DEFAULT_TYPE_NOTE)
-        elif kind != CoolingUnit.DEFAULT_TYPE:
+        elif CoolingUnit.type_of(options) is not AirConditionerType.SPLIT:
             lines[CoolingUnit.TYPE] = (ReportStatus.APPROXIMATED, cls.SEVERAL_ROOMS_NOTE)
         lines[CoolingUnit.COOLING_POINTS] = (ReportStatus.USED, None)
         if CoolingUnit.is_sized_for_the_house(options):
@@ -135,32 +135,6 @@ class AirConditioning:
         return CoolingUnit.is_simulated(house.get(HousePaths.AIR_CONDITIONING))
 
     @classmethod
-    def capacities(cls, baseline_twin: Optional["RealizedTwin"], plan_twin: Optional["RealizedTwin"]) -> CoolingCapacities:
-        """Return the capacities the units are simulated with, read from the translated houses, so that the costs use the same.
-
-        Args:
-            baseline_twin: The house before the package, or None when the caller has none.
-            plan_twin: The house after the package, or None when the caller has none.
-        """
-        facts = [None if twin is None else twin.facts_of_component(ComposedNames.SHARED.cooling) for twin in (baseline_twin, plan_twin)]
-        return CoolingCapacities(*(None if item is None else item.size for item in facts))
-
-    @classmethod
-    def purchased_as(cls, house: Mapping[str, Any], purchases: Iterable[SubjectCostFacts]) -> Dict[str, str]:
-        """Return the simulated air conditioner with the cost subject that is its purchase, or nothing without a unit.
-
-        The costs know the unit by its measure: ``air_conditioners`` for a planned one, ``existing_air_conditioners`` for the
-        house's own. Its price depends on the type, which the simulated component does not hold.
-
-        Args:
-            house: The house model.
-            purchases: The cost facts of the measures priced from the request.
-        """
-        if not cls.is_simulated(house):
-            return {}
-        return {ComposedNames.SHARED.cooling: next(item.subject for item in purchases if item.subject.endswith(cls.MEASURE))}
-
-    @classmethod
     def translate(cls, state: Any) -> None:
         """Write the house's unit into the assembly, and report the building's own unit unless a plan replaces it.
 
@@ -182,20 +156,21 @@ class AirConditioning:
             next(line for line in measure.options if line.name == CoolingUnit.COOLING_POINTS).note = note_of_the_size
         path = InventoryPaths.occurrence(cls.MEASURE)
         if planned:
-            cls._report_replaced_type_of_null(state)
+            cls._report_unstated_type_of_the_replaced_unit(state)
             return
         if options is None or not isinstance(state.stated(path), Mapping):
             return
         lines = {CoolingUnit.TYPE: (ReportStatus.APPROXIMATED, cls.NOT_SIMULATED_NOTE)} if unit is None else cls.option_lines(options)
         for name, (status, note) in lines.items():
             leaf = InventoryPaths.occurrence_option(cls.MEASURE, name)
-            target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(WriteRole.COOLING_POWER)
+            role = WriteRole.COOLING_TYPE if name == CoolingUnit.TYPE else WriteRole.COOLING_POWER
+            target = EconomicsOnly.TARGET if unit is None else ComposedRoleTable.composed_report_target(role)
             if unit is not None and name == CoolingUnit.COOLING_POINTS and note_of_the_size is not None:
                 state.report.defaulted(leaf, unit.nominal_cooling_power_in_watt, note_of_the_size, target=target)
             elif state.stated(leaf) is not None:
                 state.report.field(leaf, status, target=target, value=state.stated(leaf), note=note)
             elif unit is not None:
-                state.report.defaulted(leaf, CoolingUnit.DEFAULT_TYPE, str(note), target=target)
+                state.report.defaulted(leaf, cls.default_type_as_stated(), str(note), target=target)
 
     @classmethod
     def _unit(cls, state: Any, options: Mapping[str, Any], planned: bool) -> CoolingUnit:
@@ -206,25 +181,41 @@ class AirConditioning:
         if not CoolingUnit.is_sized_for_the_house(options):
             return CoolingUnit.stated(options)
         editor = state.editor if planned or state.base_case is None else state.base_case.editor
-        return CoolingUnit.for_load(HouseCoolingLoad.in_watt(editor, state.writer.names, state.house.occupancy.number_of_residents))
+        load_in_watt = HouseCoolingLoad.in_watt(editor, state.writer.names, state.house.occupancy.number_of_residents)
+        return CoolingUnit.for_load(load_in_watt, CoolingUnit.type_of(options))
 
     @classmethod
-    def _report_replaced_type_of_null(cls, state: Any) -> None:
-        """Report the type of the unit a plan replaces when the request states it as null, which says that nobody knows it.
+    def _report_unstated_type_of_the_replaced_unit(cls, state: Any) -> None:
+        """Report that the unit a plan replaces is simulated and priced as a split unit when the inventory states no type.
 
-        Example: ``{"type_of_system": null}`` is a split unit in the house before the package, as is a unit without the key.
+        Example: ``{"type_of_system": null}``, which says that nobody knows it, and ``{}`` are both a split unit in the house
+        before the package.
         """
         leaf = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
-        if state.present(leaf) and state.stated(leaf) is None:
-            state.report.defaulted(leaf, CoolingUnit.DEFAULT_TYPE, cls.DEFAULT_TYPE_NOTE, target="the house before the package")
+        if isinstance(state.stated(InventoryPaths.occurrence(cls.MEASURE)), Mapping) and state.stated(leaf) is None:
+            state.report.defaulted(leaf, cls.default_type_as_stated(), cls.DEFAULT_TYPE_NOTE, target="the house before the package")
+
+    @staticmethod
+    def default_type_as_stated() -> str:
+        """Return the default type in the request's spelling, ``split``."""
+        return CoolingUnit.DEFAULT_TYPE.value.lower()
 
     @classmethod
     def _write(cls, state: Any, unit: CoolingUnit) -> None:
-        """Write the unit's power and efficiency."""
+        """Write the unit's type, power and efficiency."""
         source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.COOLING_POINTS)
+        type_source = InventoryPaths.occurrence_option(cls.MEASURE, CoolingUnit.TYPE)
         origin = WriteOrigin.REQUEST_DEFAULT if unit.design_load_in_watt is not None else WriteOrigin.REQUEST_CONVERTED
         planned = state.planned_options(cls.MEASURE)
-        sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else {f"package.measures[id={cls.MEASURE}].options": dict(planned)}
+        options = state.stated(InventoryPaths.occurrence(cls.MEASURE)) if planned is None else planned
+        type_origin = WriteOrigin.REQUEST_DEFAULT if (options or {}).get(CoolingUnit.TYPE) is None else WriteOrigin.REQUEST_CONVERTED
+        package = {f"package.measures[id={cls.MEASURE}].options": dict(planned or {})}
+        sources: Dict[str, Any] = {source: state.stated(source)} if planned is None else package
+        type_sources: Dict[str, Any] = {type_source: state.stated(type_source)} if planned is None else package
+        state.writer.write(
+            WriteRole.COOLING_TYPE, unit.air_conditioner_type.name, source=type_source, note="the kind of unit, which decides its price",
+            provenance=ProvenanceSpec(type_origin, type_sources, "The stated type_of_system, or a split unit when none is stated."),
+        )
         for role, value, note, rule in (
             (
                 WriteRole.COOLING_POWER, unit.nominal_cooling_power_in_watt, "the unit's cooling capacity",

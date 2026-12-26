@@ -76,7 +76,7 @@ class DesignCoolingLoad(BuildingRcNetwork):
 
         The days are ranked by their load, not by the outside temperature: a cooler day with more sun can need more cooling.
         Days in the heating season count as days without a load. Example: a Dutch terraced house of 110 m2 as built needs
-        3852 W at 25 °C, and a detached house in Dublin as built 0 W, because it never gets that warm.
+        3887 W at 25 °C, and a detached house in Dublin as built 0 W, because it never gets that warm.
 
         Args:
             model_parameters: The house.

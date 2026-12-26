@@ -509,6 +509,16 @@ def test_postprocessing_option_export_energy_balance(
     )
 
 
+def test_postprocessing_option_plot_system_overview(
+    postprocessing_option_framework: PostProcessingOptionTestFramework,
+) -> None:
+    """Test that PostProcessingOptions.PLOT_SYSTEM_OVERVIEW runs cleanly even on a minimal baseline system."""
+    postprocessing_option_framework.run(
+        PostProcessingOptions.PLOT_SYSTEM_OVERVIEW,
+        expected_files=["hisim_simulation.log"],
+    )
+
+
 def test_each_postprocessing_option_has_a_named_test() -> None:
     """Guard against adding enum values without adding a dedicated runtime-statistics test."""
 

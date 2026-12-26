@@ -178,6 +178,7 @@ class ParameterFileName:
                 "PLOT_MONTHLY_BAR_CHARTS",
                 "PLOT_SPECIAL_TESTING_SINGLE_DAY",
                 "MAKE_NETWORK_CHARTS",
+                "PLOT_SYSTEM_OVERVIEW",
             ),
         ),
         (

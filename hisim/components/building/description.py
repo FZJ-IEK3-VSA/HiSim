@@ -3,8 +3,8 @@
 A building description lists the envelope elements with their areas, U-values and adjustment factors, the windows
 that receive solar gains, the wall and roof planes that face the sky, the air change rates and the air volume, the
 ISO 13790 thermal mass and surface quantities, the apartment count and the thermal-bridging surcharge.
-``BuildingModelParameters`` computes the conductances, capacities and the maximum heating demand from it and from
-nothing else of the building. A TABULA building gets its description from the TABULA building derivation
+``BuildingModelParameters`` computes the conductances and capacities from it alone, and the maximum heating demand
+from it and the design outside temperature, unless the configuration states that demand. A TABULA building gets its description from the TABULA building derivation
 (``TabulaBuildingDerivation(config).description`` in ``tabula_derivation.py``).
 This module imports no other module of HiSim, so every other module of the building package can import it.
 
@@ -87,7 +87,11 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{owner}.{field_name} must be a number, not {value!r} of type {type(value).__name__}")
-    if not math.isfinite(value):
+    try:
+        is_finite = math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        is_finite = False
+    if not is_finite:
         raise ValueError(f"{owner}.{field_name} must be a finite number, not {value!r}")
     if not allowed.contains(value):
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
@@ -574,6 +578,11 @@ class BuildingDescription:
         require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")
+        if self.use_air_change_rate_per_hour + self.infiltration_air_change_rate_per_hour <= 0:
+            raise ValueError(
+                f"{owner}.use_air_change_rate_per_hour and infiltration_air_change_rate_per_hour must not both be 0: "
+                "the 5R1C network divides by the ventilation conductance"
+            )
         if self.effective_mass_area_in_m2 > self.total_internal_surface_area_in_m2:
             raise ValueError(
                 f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "

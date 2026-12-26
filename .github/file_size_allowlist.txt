@@ -1,5 +1,5 @@
 # Today's Python files over 750 lines of code under hisim/, tests/ and scripts/, each with the owning bead or epic.
-# Checked by tests/test_file_size.py and the config-attrs job of .github/workflows/quality.yml: a new file over the
+# Checked by tests/test_file_size.py and the static-checks job of .github/workflows/quality.yml: a new file over the
 # limit, a listed file that grew, a stale entry and an entry higher than the file's count all fail.
 # A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
@@ -9,7 +9,7 @@ files:
 - {file: "hisim/components/generic_boiler.py", count: 1871, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 812, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1199, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2617, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2615, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 1631, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 813, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_plots.py", count: 1183, bead: "hisim-repo-cleanup-o6a"}

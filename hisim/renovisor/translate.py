@@ -41,6 +41,7 @@ from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, R
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
@@ -244,15 +245,13 @@ class Translator:
         base_file_name = stages.base_file_name
         editor = stages.editor
         report = stages.report
-        edits = stages.edits
 
-        content_hash = request.content_hash()
-        name = self.NAME_TEMPLATE.format(hash=content_hash)
+        name = self.NAME_TEMPLATE.format(hash=request.content_hash())
         editor.set_document(
             name,
             self.DESCRIPTION_TEMPLATE.format(version=TRANSLATOR_VERSION, base=base_file_name),
         )
-        edits.append(
+        stages.edits.append(
             Edit(
                 kind=EditKind.DOCUMENT,
                 location="name",
@@ -290,6 +289,9 @@ class Translator:
         for path, value, note in built.defaults:
             if not report.has(path):
                 report.defaulted(path, value, note)
+        # The line such a leaf may already have says only that the request states nothing; this one names the value and the measure.
+        for path, value, note in HouseNeeds.assumptions(request.document):
+            report.defaulted(path, value, note)
         for path, value, note in built.approximations:
             if not report.has(path):
                 report.approximated(path, note, value=value)
@@ -303,7 +305,7 @@ class Translator:
             names=names,
             file_name=file_name,
             yaml_text=text,
-            edits=tuple(edits),
+            edits=tuple(stages.edits),
             report=report,
             economic_context=built.context,
         )
@@ -835,9 +837,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
         )
         state.report.used(area_path, state.writer.target_of(area_role), value=block.area_in_m2)
     else:
-        state.report.defaulted(
-            area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used",
-        )
+        state.report.defaulted(area_path, "TABULA", note="absent from the request; the archetype's own area, scaled to the conditioned floor area, is used")
     if element in InventoryPaths.OPENING_OCCURRENCES:
         for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
             path = InventoryPaths.element_field(element, name)

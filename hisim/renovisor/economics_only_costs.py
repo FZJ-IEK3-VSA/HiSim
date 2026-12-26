@@ -50,6 +50,7 @@ from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.oil_tank import OilTankRemoval
@@ -849,7 +850,7 @@ class EconomicsOnlyCosts:
         """Return a part's size in m2 from the area of its envelope element: the element, the roof covering or the perimeter strip."""
         assert part.element is not None, f"{measure_id}: an area basis names its element"
         area = self._area(measure_id, part.element)
-        if part.size is SizeBasis.ROOF_COVERING_AREA and self._is_under_unheated_attic():
+        if part.size is SizeBasis.ROOF_COVERING_AREA and self._is_under_unheated_attic(measure_id):
             pitch_in_degree, source = self._roof_pitch()
             return SizedPart(area / math.cos(math.radians(pitch_in_degree)), Units.SQUARE_METER, 1, RequestCostOrigins.translator_computation(
                 f"the roof element's {area:g} m2 is the ceiling under an unheated attic ({self.ATTIC_PATH}), so the covering "
@@ -873,9 +874,17 @@ class EconomicsOnlyCosts:
             )
         return area
 
-    def _is_under_unheated_attic(self) -> bool:
-        """Return whether the roof element is the ceiling under a cold, pitched roof space, as the inventory states."""
-        return self._general().get("attic") == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
+    def _is_under_unheated_attic(self, measure_id: str) -> bool:
+        """Return whether the roof element is the ceiling under a cold, pitched roof space.
+
+        The inventory states it, or a planned insulation of that ceiling needs it (:class:`~hisim.renovisor.house_needs.HouseNeeds`).
+        The second counts only for a covering the package buys. The covering the house keeps costs the same with and without the
+        package.
+        """
+        attic = self._general().get("attic")
+        if attic is None and any(measure.id == measure_id for measure in self._request.measures):
+            attic = {path: value for path, value, _ in HouseNeeds.assumptions(self._request.document)}.get(self.ATTIC_PATH)
+        return attic == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
 
     def _general(self) -> Mapping[str, Any]:
         """Return the general facts of the building the request states, e.g. its attic and its storeys."""

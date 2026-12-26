@@ -216,6 +216,15 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    two rating points at one temperature, ... (and `measure.option.missing` for a rating point without its
    temperature, efficiency or capacity). Which generator a combi sits beside is left to the feasibility
    rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
+   A **planned** insulation measure has to fit the stated house too (`HouseNeeds`): the insulation of a basement ceiling beside
+   `basement: none` is refused at `package.measures[i].id`, and so is the fill of a cavity wall beside `cavity_wall_exists: false`,
+   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. A house whose roof is stated as
+   flat has no attic, so the insulation of an attic floor is refused there. Where the request says nothing
+   about the basement, the attic, the shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what
+   the measure needs, and the mapping report has a `defaulted` line that names the assumed value and the measure. Unlike for a planned
+   fill, silence is not enough for a cavity fill the house already has: its cavity wall has to be stated. Two measures that need
+   different houses are both refused, e.g. the insulation of a basement ceiling and `external_foundation_insulation`, which is for a
+   house without a basement.
 4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
    construction year, the conditioned floor area, the residents and a stated heat generator with its
    `type_of_system`), its bounds

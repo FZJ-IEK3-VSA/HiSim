@@ -266,7 +266,7 @@ coded attached); with an explicit `attached_neighbours` the stated value wins ov
 
 ## 14. Draft: one module for all dimensions of a house (2026-12-24, for discussion)
 
-Status: a proposal for the owner and Nicolai Gölz, nothing is built. The decisions of §1 to §13 stay valid; this section widens
+Status: a proposal for the owner and Nicolai Gölz; only the rules of §14.3 are built (`HouseNeeds`). The decisions of §1 to §13 stay valid; this section widens
 them from the five element areas to every dimension HiSim works out. The field names of §5 are out of date: the contract has
 `building_config.general.attic` and `.basement` by now, with `none`, `unconditioned` and `conditioned`. "Heated in part" counts as
 `conditioned` there, so `partly_heated` has no value of its own. Decided so far are only the two points marked "(owner, 2026-12-24)".
@@ -330,15 +330,15 @@ it describes a typical house: none of the 42 Irish rows has a cellar, 21 of the 
 | What is known | What HiSim does |
 |---|---|
 | The stated house contradicts a planned measure, e.g. "none" and basement insulation | refuses it, as it does for a measure the house already has (owner, 2026-12-24) |
-| Nothing is stated, and a measure needs a basement | proposed: calculates, since whoever insulates a basement has one, and reports "basement assumed because of this measure" |
-| Nothing is stated, and two measures need different houses, e.g. a basement ceiling and a foundation without a basement | proposed: refuses both by name |
+| Nothing is stated, and a measure needs a basement | calculates, since whoever insulates a basement has one, and reports that it is assumed because of this measure (owner, 2026-12-26) |
+| Nothing is stated, and two measures need different houses, e.g. a basement ceiling and a foundation without a basement | refuses both by name (owner, 2026-12-26) |
 
-The same holds for the attic, the shape of the roof and the kind of ground floor (`FITS` in `hisim/renovisor/request.py`). It needs a frontend that
-sends nothing where the user has not answered, never the row's value.
+The same holds for the attic, the shape of the roof, the kind of ground floor and the cavity wall (`HouseNeeds` in
+`hisim/renovisor/house_needs.py`). It needs a frontend that sends nothing where the user has not answered, never the row's value.
 
 This differs from the contract. `homeinventory.yaml` says of the attic that an absent value "lets the typology's attic stand in", and
 of the basement that it is treated alike. The first row of the table changes nothing about that. For the other two the contract's
-sentence has to change, so the contract owner has to agree. The areas would still come from the TABULA row.
+sentence has to change, which the contract owner has to hear. The areas would still come from the TABULA row.
 
 ### 14.4 Order of the work
 
@@ -350,7 +350,7 @@ sentence has to change, so the contract owner has to agree. The areas would stil
 5. #1438 (sun on walls and roof, heat radiated to the sky) comes last, since it changes nearly every house. Its example house needs
    25 % more cooling, and the cooling demand of Spanish houses is already too high without shutters (hisim-spain-roller-shutters-s6h2).
 
-The refusal in §14.3 needs none of this and can come first (hisim-envelope-geometry-4vho.11).
+The rules of §14.3 need none of this and are done.
 
 ### 14.5 Open questions
 

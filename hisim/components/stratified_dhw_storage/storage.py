@@ -22,7 +22,7 @@ from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage.layers import LayerStep, StratifiedLayers
+from hisim.components.stratified_dhw_storage.layers import LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -606,35 +606,42 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             mains_water_temperature_c=warm_water_demand.freshwater_temperature,
             dt_s=float(self.seconds_per_timestep),
         )
-        self.upper_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.upper_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.upper_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.lower_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.lower_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        primary_outlet_layer = self.layers.coil_ports[0].outlet_layer
-        #: 1-based inclusive layer span ``(low, high)`` of the backup charge-control zone (primary coil outlet through
-        #: upper sensor pocket; layers 5..7 at the default N = 10 layout).
-        self.charge_control_layer_range: Tuple[int, int] = (
-            min(primary_outlet_layer, self.upper_sensor_layer),
-            max(primary_outlet_layer, self.upper_sensor_layer),
+        #: Fractional layer weights for the smooth backup charge-control signal: equal blend of the primary coil outlet
+        #: height and the continuous interval average over ``[primary_coil_outlet, upper_sensor]``. Anchors coarse-step
+        #: heat-pump trajectory COP near the coil return while staying smooth across charge-front crossings and bounded
+        #: by ``T(primary_outlet) <= T_cc <= T(upper_sensor)`` on every monotone profile.
+        outlet_weights = self.layers.coil_ports[0].outlet_weights
+        zone_weights = StratifiedLayers.interval_weights(
+            cfg.primary_coil_outlet_height_as_fraction_of_height,
+            cfg.upper_sensor_height_as_fraction_of_height,
+            self.layers.number_of_layers,
         )
+        cc_accum: dict[int, float] = {}
+        for layer, weight in outlet_weights:
+            cc_accum[layer] = cc_accum.get(layer, 0.0) + 0.5 * weight
+        for layer, weight in zone_weights:
+            cc_accum[layer] = cc_accum.get(layer, 0.0) + 0.5 * weight
+        self.charge_control_weights: LayerWeights = tuple(sorted(cc_accum.items()))
         self.water_mass_in_storage_in_kg: float = self.layers.layer_mass_kg * self.layers.number_of_layers
         self.total_heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
 
     def charge_control_temperature_in_celsius(self, layer_temperatures_in_celsius: Sequence[float]) -> float:
-        """Return the equal-capacity mean temperature of the backup charge-control zone, in °C.
+        """Return the continuous height-averaged temperature of the backup charge-control zone, in °C.
 
-        Spans the layers between the primary charging coil's outlet layer and the upper sensor pocket inclusive
-        (:attr:`charge_control_layer_range`). Because every layer holds the same mass and heat capacity and buoyancy
-        merging keeps the profile monotone, this mean rises smoothly across charge-front crossings and stays at or
-        below the upper sensor pocket's temperature whenever the pocket sits at or above the primary coil outlet.
+        Integrates the linearly interpolated layer profile between the primary charging coil's outlet height and the
+        upper sensor pocket height (:attr:`charge_control_weights`). Because buoyancy merging keeps the profile
+        monotone, this mean rises smoothly across charge-front crossings and stays at or below the upper sensor
+        pocket's temperature whenever the pocket sits at or above the primary coil outlet.
         """
-        low_layer, high_layer = self.charge_control_layer_range
-        zone = layer_temperatures_in_celsius[low_layer - 1 : high_layer]
-        return math.fsum(zone) / len(zone)
+        return StratifiedLayers.weighted_temperature(layer_temperatures_in_celsius, self.charge_control_weights)
 
     def i_prepare_simulation(self) -> None:
         """Refuse a secondary charging coil that is wired by half, before the first step."""
@@ -696,8 +703,6 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.largest_number_of_substeps_in_step, layer_step.number_of_substeps
         )
 
-        upper_idx = self.upper_sensor_layer - 1
-        lower_idx = self.lower_sensor_layer - 1
         end_layers_without_primary = (
             layer_step.t_end_c_per_layer
             if primary.mass_flow_kg_per_s <= 0.0
@@ -709,10 +714,12 @@ class StratifiedDHWStorage(SimpleWaterStorage):
                 largest_earlier_number_of_substeps=1,
             ).t_end_c_per_layer
         )
-        end_without_primary_c = end_layers_without_primary[upper_idx]
+        end_without_primary_c = StratifiedLayers.weighted_temperature(
+            end_layers_without_primary, self.upper_sensor_weights
+        )
         charge_control_end_without_primary_c = self.charge_control_temperature_in_celsius(end_layers_without_primary)
-        end_without_secondary_c = (
-            layer_step.t_end_c_per_layer[lower_idx]
+        end_layers_without_secondary = (
+            layer_step.t_end_c_per_layer
             if secondary.mass_flow_kg_per_s <= 0.0
             else self.layers.step(
                 t0_c_per_layer=start_temperatures,
@@ -720,7 +727,10 @@ class StratifiedDHWStorage(SimpleWaterStorage):
                 demand_kg_per_s=demand_in_kg_per_second,
                 t_amb_c=surrounding_c,
                 largest_earlier_number_of_substeps=1,
-            ).t_end_c_per_layer[lower_idx]
+            ).t_end_c_per_layer
+        )
+        end_without_secondary_c = StratifiedLayers.weighted_temperature(
+            end_layers_without_secondary, self.lower_sensor_weights
         )
         stsv.set_output_value(
             self.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
@@ -749,20 +759,26 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         primary, secondary = coil_streams
         t_ret_primary_c, t_ret_secondary_c = layer_step.coil_return_c_per_coil
         heat_primary_j, heat_secondary_j = layer_step.coil_heat_j_per_coil
-        upper_idx = self.upper_sensor_layer - 1
-        lower_idx = self.lower_sensor_layer - 1
 
         stsv.set_output_value(self.water_temperature_to_heat_generator_channel, t_ret_primary_c)
         stsv.set_output_value(self.water_temperature_secondary_heat_generator_output_channel, t_ret_secondary_c)
         stsv.set_output_value(self.water_temperature_from_heat_generator_channel, primary.temperature_c)
         stsv.set_output_value(self.water_temperature_from_secondary_heat_generator_channel, secondary.temperature_c)
-        stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperatures[upper_idx])
         stsv.set_output_value(
-            self.water_temperature_at_end_of_step_in_celsius_channel, layer_step.t_end_c_per_layer[upper_idx]
+            self.water_temperature_at_start_of_step_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.upper_sensor_weights),
         )
-        stsv.set_output_value(self.lower_sensor_water_temperature_at_start_of_step_channel, start_temperatures[lower_idx])
         stsv.set_output_value(
-            self.lower_sensor_water_temperature_at_end_of_step_channel, layer_step.t_end_c_per_layer[lower_idx]
+            self.water_temperature_at_end_of_step_in_celsius_channel,
+            StratifiedLayers.weighted_temperature(layer_step.t_end_c_per_layer, self.upper_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.lower_sensor_water_temperature_at_start_of_step_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.lower_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.lower_sensor_water_temperature_at_end_of_step_channel,
+            StratifiedLayers.weighted_temperature(layer_step.t_end_c_per_layer, self.lower_sensor_weights),
         )
         stsv.set_output_value(
             self.charge_control_temperature_at_start_of_step_channel,

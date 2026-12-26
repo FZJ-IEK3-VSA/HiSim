@@ -520,14 +520,16 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
         assert link["verdict"] == "closes"
         assert link["sent_kwh"] == link["received_kwh"]
 
-    # Pocket outputs match their configured layers (upper = layer 7, lower = layer 1 at N=10).
+    # Pocket outputs match linearly interpolated layer centres (at N=10: lower 0.1 = 0.5*(L1+L2), upper 0.7 = 0.5*(L7+L8)).
     frame: pd.DataFrame = built.simulator.results_data_frame
     layer1 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(1))
+    layer2 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(2))
     layer7 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(7))
+    layer8 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(8))
     lower_t0 = _column(frame, "DHWStorage", StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius)
     upper_t0 = _column(frame, "DHWStorage", StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius)
-    assert (lower_t0 == layer1).all()
-    assert (upper_t0 == layer7).all()
+    assert ((lower_t0 - 0.5 * (layer1 + layer2)).abs() <= 1e-12).all()
+    assert ((upper_t0 - 0.5 * (layer7 + layer8)).abs() <= 1e-12).all()
 
 
 # ======================================================================================================================

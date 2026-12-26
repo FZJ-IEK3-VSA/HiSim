@@ -249,7 +249,7 @@ class TestOneClassForTwoParts:
     """Parts of one asset class are told apart by name."""
 
     def test_the_old_foundation_insulation_is_replaced_by_the_new_one_only(self) -> None:
-        """Old and new insulation are both GROUND_EXTERNAL_INSULATION, and the engine refused two register entries for one of them."""
+        """A planned foundation insulation replaces the one the house already has, and no other part of the same asset class."""
         request = request_with({"id": "external_foundation_insulation"}, stage_zero={"external_foundation_insulation": {}})
         result = EconomicsOnlyPlan.context(request, acting_on("external_foundation_insulation"))
         investment = EconomicsOnlyPlan.evaluate(CostDatabase(), (0, result)).charged_subjects_by_stage[0]

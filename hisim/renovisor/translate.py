@@ -245,15 +245,13 @@ class Translator:
         base_file_name = stages.base_file_name
         editor = stages.editor
         report = stages.report
-        edits = stages.edits
 
-        content_hash = request.content_hash()
-        name = self.NAME_TEMPLATE.format(hash=content_hash)
+        name = self.NAME_TEMPLATE.format(hash=request.content_hash())
         editor.set_document(
             name,
             self.DESCRIPTION_TEMPLATE.format(version=TRANSLATOR_VERSION, base=base_file_name),
         )
-        edits.append(
+        stages.edits.append(
             Edit(
                 kind=EditKind.DOCUMENT,
                 location="name",
@@ -288,9 +286,12 @@ class Translator:
         report.set_costless_subjects(built.costless_subjects)
         report.set_subject_notes(built.subject_notes)
         report.set_replaces_subjects(built.replaces_subjects)
-        for path, value, note in [*built.defaults, *HouseNeeds.assumptions(request.document)]:
+        for path, value, note in built.defaults:
             if not report.has(path):
                 report.defaulted(path, value, note)
+        # The line such a leaf may already have says only that the request states nothing; this one names the value and the measure.
+        for path, value, note in HouseNeeds.assumptions(request.document):
+            report.defaulted(path, value, note)
         for path, value, note in built.approximations:
             if not report.has(path):
                 report.approximated(path, note, value=value)
@@ -304,7 +305,7 @@ class Translator:
             names=names,
             file_name=file_name,
             yaml_text=text,
-            edits=tuple(edits),
+            edits=tuple(stages.edits),
             report=report,
             economic_context=built.context,
         )

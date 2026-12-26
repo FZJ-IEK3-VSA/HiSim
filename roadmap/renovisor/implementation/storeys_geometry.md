@@ -333,8 +333,8 @@ it describes a typical house: none of the 42 Irish rows has a cellar, 21 of the 
 | Nothing is stated, and a measure needs a basement | calculates, since whoever insulates a basement has one, and reports that it is assumed because of this measure (owner, 2026-12-26) |
 | Nothing is stated, and two measures need different houses, e.g. a basement ceiling and a foundation without a basement | refuses both by name (owner, 2026-12-26) |
 
-The same holds for the attic, the shape of the roof and the kind of ground floor (`HouseNeeds` in `hisim/renovisor/house_needs.py`). It needs a frontend that
-sends nothing where the user has not answered, never the row's value.
+The same holds for the attic, the shape of the roof, the kind of ground floor and the cavity wall (`HouseNeeds` in
+`hisim/renovisor/house_needs.py`). It needs a frontend that sends nothing where the user has not answered, never the row's value.
 
 This differs from the contract. `homeinventory.yaml` says of the attic that an absent value "lets the typology's attic stand in", and
 of the basement that it is treated alike. The first row of the table changes nothing about that. For the other two the contract's

@@ -36,7 +36,8 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from enum import Enum
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union, assert_never
 
 from hisim import log
 from hisim.config import sizing
@@ -49,16 +50,38 @@ from hisim.config.report import ContributionRecord, FactLookupRecord, LookupMode
 SourceReference = Union[str, Sequence[str]]
 
 
+class _NodePhase(Enum):
+    """The three linear lifecycle phases of one configuration node in the fixed-point sizing loop.
+
+    A node starts :attr:`PENDING` at registration, moves to :attr:`RESOLVED` once every fact its
+    sized fields read is bound and its resolved configuration has been built, and moves to
+    :attr:`CONTRIBUTED` once its fact contributions have been computed and folded into the
+    provider pool. Using a single 3-member ``Enum`` instead of two coupled booleans makes the
+    invalid state of contributing before resolving unrepresentable.
+    """
+
+    #: Registered; waiting for the facts its sized fields read before resolving.
+    PENDING = "pending"
+
+    #: Sized fields resolved; waiting to compute and fold its declared fact contributions.
+    RESOLVED = "resolved"
+
+    #: Contributions computed and folded into the provider pool; finished for the rest of the run.
+    CONTRIBUTED = "contributed"
+
+
 @dataclass
 class _Node:
-    """The engine's per-config bookkeeping: identity, needs, offers, and progress state.
+    """The engine's per-config bookkeeping: identity, needs, offers, and lifecycle phase.
 
     ``needed_facts`` pairs every fact the config's pending laws read with the cardinality
     they read it at, because the binding rule treats a one-read and a many-read
     differently. ``nullable_facts`` are those of them that only optional fields read, for
     which a provider's ``None`` is an answer rather than a refusal. ``contribution_reads``
     are the facts the config needs to *compute* its own contributions, a readiness
-    condition separate from being sizable.
+    condition separate from being sizable. ``phase`` tracks the node's linear progress
+    (``PENDING -> RESOLVED -> CONTRIBUTED``), advancing only through :meth:`mark_resolved`
+    and :meth:`mark_contributed`.
     """
 
     name: str
@@ -67,8 +90,37 @@ class _Node:
     nullable_facts: FrozenSet[str]
     contribution_reads: Tuple[str, ...]
     contributions: Tuple[FactContribution, ...]
-    resolved: bool = False
-    contributed: bool = False
+    phase: _NodePhase = _NodePhase.PENDING
+
+    def mark_resolved(self, resolved_config: Any) -> None:
+        """Advance this node from ``PENDING`` to ``RESOLVED`` and store its resolved config.
+
+        Args:
+            resolved_config: The resolved configuration instance produced for this node.
+
+        Raises:
+            SizingError: If the node is not currently in :attr:`_NodePhase.PENDING`.
+        """
+        if self.phase is not _NodePhase.PENDING:
+            raise SizingError(
+                f"cannot mark node '{self.name}' resolved from phase {self.phase.value!r}; "
+                f"expected {_NodePhase.PENDING.value!r}."
+            )
+        self.config = resolved_config
+        self.phase = _NodePhase.RESOLVED
+
+    def mark_contributed(self) -> None:
+        """Advance this node from ``RESOLVED`` to ``CONTRIBUTED`` once its contributions enter the pool.
+
+        Raises:
+            SizingError: If the node is not currently in :attr:`_NodePhase.RESOLVED`.
+        """
+        if self.phase is not _NodePhase.RESOLVED:
+            raise SizingError(
+                f"cannot mark node '{self.name}' contributed from phase {self.phase.value!r}; "
+                f"expected {_NodePhase.RESOLVED.value!r}."
+            )
+        self.phase = _NodePhase.CONTRIBUTED
 
 
 @dataclass
@@ -597,6 +649,11 @@ class SizingFactEngine:
         producer and the facts it was computing, chained to the original error, so the failure
         reaches the caller's sizing failure channel with a location rather than as a bare exception.
         """
+        if node.phase is not _NodePhase.RESOLVED:
+            raise SizingError(
+                f"cannot fold contributions for node '{node.name}' in phase {node.phase.value!r}; "
+                f"expected {_NodePhase.RESOLVED.value!r}."
+            )
         read_values: Dict[str, Any] = {}
         read_sources: Dict[str, str] = {}
         for fact in node.contribution_reads:
@@ -644,7 +701,7 @@ class SizingFactEngine:
                     )
                 )
                 log.debug(f"Sizing: '{node.name}' contributed {fact}={value!r}.")
-        node.contributed = True
+        node.mark_contributed()
         return records
 
     def resolve_all(self, configs: Sequence[Any]) -> List[Any]:
@@ -667,28 +724,37 @@ class SizingFactEngine:
             contributed_this_sweep: List[ContributionRecord] = []
             waiting: Dict[str, Tuple[str, ...]] = {}  # config name -> facts still missing
             for node in nodes:
-                if not node.resolved:
-                    context, missing, providers, lookups = self._visible_context(node)
-                    if context is None:
-                        # Not an error yet; retried until no pass makes progress. The
-                        # waits are kept for this sweep's report entry.
-                        waiting[node.name] = tuple(missing)
-                        continue
-                    if sizing.sizable_fields(type(node.config)):
-                        results[node.name] = sizing.resolve_config(node.config, context, providers)
-                    else:
-                        results[node.name] = node.config
-                    node.config = results[node.name]
-                    node.resolved = True
-                    self.resolution_order.append(node.name)
-                    self.report.lookups.extend(lookups)
-                    resolved_this_sweep.append(node.name)
-                    progress = True
-                if node.resolved and not node.contributed:
-                    folded = self._fold_contributions(node)
-                    if folded is not None:
-                        contributed_this_sweep.extend(folded)
+                match node.phase:
+                    case _NodePhase.PENDING:
+                        context, missing, providers, lookups = self._visible_context(node)
+                        if context is None:
+                            # Not an error yet; retried until no pass makes progress. The
+                            # waits are kept for this sweep's report entry.
+                            waiting[node.name] = tuple(missing)
+                            continue
+                        resolved_config = (
+                            sizing.resolve_config(node.config, context, providers)
+                            if sizing.sizable_fields(type(node.config))
+                            else node.config
+                        )
+                        results[node.name] = resolved_config
+                        node.mark_resolved(resolved_config)
+                        self.resolution_order.append(node.name)
+                        self.report.lookups.extend(lookups)
+                        resolved_this_sweep.append(node.name)
                         progress = True
+                        folded = self._fold_contributions(node)
+                        if folded is not None:
+                            contributed_this_sweep.extend(folded)
+                    case _NodePhase.RESOLVED:
+                        folded = self._fold_contributions(node)
+                        if folded is not None:
+                            contributed_this_sweep.extend(folded)
+                            progress = True
+                    case _NodePhase.CONTRIBUTED:
+                        continue
+                    case _:
+                        assert_never(node.phase)
             if progress:
                 self.report.sweeps.append(SweepRecord(
                     number=sweep_number, resolved=tuple(resolved_this_sweep),
@@ -698,7 +764,7 @@ class SizingFactEngine:
                     f"Sizing sweep {sweep_number}: resolved "
                     f"{', '.join(resolved_this_sweep) or '<contributions only>'}."
                 )
-        stuck = [node for node in nodes if not node.resolved]
+        stuck = [node for node in nodes if node.phase is _NodePhase.PENDING]
         if stuck:
             lines = [
                 f"  {type(node.config).__name__} '{node.name}' waits for "

@@ -6,7 +6,8 @@ also through the exempt controllers, or a component that moves energy, else the 
 computes each component's balance and each link between declared components (both sides must book it); ``meters``
 computes per step whether each meter publishes what it reads from the declared ports linked to it, and which
 metered ports pass no meter; ``statistics`` computes each resolved fluid loop's flow-weighted supply and return
-temperatures and its hours above the emitters' design supply; ``sankey`` draws the yearly flows as one connected
+temperatures and its hours above the emitters' design supply, and the statistics of the outputs the components
+tagged (a generator's full-load hours, a battery's cycles, a tank's temperatures); ``sankey`` draws the yearly flows as one connected
 graph with one filter per carrier, and makes each view readable for its HTML (solar losses netted in ``overall``,
 small nodes merged, one-line labels); ``export`` writes the report and the Sankeys into the result directory. The
 balance is computed in every simulation, and the setup rules after the run (``hisim/setup_rules/results.py``,

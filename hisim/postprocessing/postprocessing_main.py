@@ -60,7 +60,7 @@ import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple
 
 import pandas as pd
 

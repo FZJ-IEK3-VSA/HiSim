@@ -72,33 +72,35 @@ class SizingLawFormatter:
             TypeError: If ``sizing_law`` is an unrecognised :class:`SizingLaw` subclass.
         """
         if isinstance(sizing_law, _ManyTerm):
-            return f"every {cls._fact_label(sizing_law)}"
-        if isinstance(sizing_law, _FactTerm):
-            return cls._fact_label(sizing_law)
-        if isinstance(sizing_law, _SelfTerm):
-            return sizing_law.field_name
-        if isinstance(sizing_law, _SumLaw):
-            if isinstance(sizing_law.inner, _ManyTerm):
-                return f"sum of {cls._fact_label(sizing_law.inner)} across providers"
-            return f"sum of {cls.format(sizing_law.inner)}"
-        if isinstance(sizing_law, _MinimumLaw):
-            return f"min({cls.format(sizing_law.first)}, {cls.format(sizing_law.second)})"
-        if isinstance(sizing_law, _ScaledLaw):
-            return f"{cls._format_number(sizing_law.factor)} * {cls._format_factor_operand(sizing_law.inner)}"
-        if isinstance(sizing_law, _ClampedLaw):
-            return cls._format_clamped(sizing_law)
-        if isinstance(sizing_law, _RoundedLaw):
+            text = f"every {cls._fact_label(sizing_law)}"
+        elif isinstance(sizing_law, _FactTerm):
+            text = cls._fact_label(sizing_law)
+        elif isinstance(sizing_law, _SelfTerm):
+            text = sizing_law.field_name
+        elif isinstance(sizing_law, _SumLaw) and isinstance(sizing_law.inner, _ManyTerm):
+            text = f"sum of {cls._fact_label(sizing_law.inner)} across providers"
+        elif isinstance(sizing_law, _SumLaw):
+            text = f"sum of {cls.format(sizing_law.inner)}"
+        elif isinstance(sizing_law, _MinimumLaw):
+            text = f"min({cls.format(sizing_law.first)}, {cls.format(sizing_law.second)})"
+        elif isinstance(sizing_law, _ScaledLaw):
+            text = f"{cls._format_number(sizing_law.factor)} * {cls._format_factor_operand(sizing_law.inner)}"
+        elif isinstance(sizing_law, _ClampedLaw):
+            text = cls._format_clamped(sizing_law)
+        elif isinstance(sizing_law, _RoundedLaw):
             unit = "decimal" if sizing_law.digits == 1 else "decimals"
-            return f"{cls.format(sizing_law.inner)}, rounded to {sizing_law.digits} {unit}"
-        if isinstance(sizing_law, _StepRoundedLaw):
-            return f"{cls.format(sizing_law.inner)}, rounded to nearest {cls._format_number(sizing_law.step)}"
-        if isinstance(sizing_law, _ConstantLaw):
-            return f"constant {cls._format_constant(sizing_law.value)}"
-        if isinstance(sizing_law, _FunctionLaw):
-            return sizing_law.describe()
-        raise TypeError(
-            f"SizingLawFormatter cannot format unknown SizingLaw subclass {type(sizing_law).__name__}"
-        )
+            text = f"{cls.format(sizing_law.inner)}, rounded to {sizing_law.digits} {unit}"
+        elif isinstance(sizing_law, _StepRoundedLaw):
+            text = f"{cls.format(sizing_law.inner)}, rounded to nearest {cls._format_number(sizing_law.step)}"
+        elif isinstance(sizing_law, _ConstantLaw):
+            text = f"constant {cls._format_constant(sizing_law.value)}"
+        elif isinstance(sizing_law, _FunctionLaw):
+            text = sizing_law.describe()
+        else:
+            raise TypeError(
+                f"SizingLawFormatter cannot format unknown SizingLaw subclass {type(sizing_law).__name__}"
+            )
+        return text
 
     @classmethod
     def _fact_label(cls, term: _FactTerm) -> str:

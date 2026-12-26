@@ -192,8 +192,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     Above the part-load threshold (``SimulationParameters.part_load_above_seconds``) a step is longer than the end of a
     charge, so the controller commands the fraction of the step the charge runs (``RequestedPartLoadRatioDhw``), the
     way the boiler's controller commands its hot-water charge: :class:`hisim.part_load.PartLoadControl` sets it from
-    the actual ratio the heat pump reports (``ActualPartLoadRatioDhw``) and the end-of-step temperature of the tank
-    sensor the controller is wired to (``WaterTemperatureAtEndOfStepFromDHWStorageInCelsius``), so that the tank ends
+    the actual ratio the heat pump reports (``ActualPartLoadRatioDhw``), the end-of-step temperature of the tank
+    sensor the controller is wired to (``WaterTemperatureAtEndOfStepFromDHWStorageInCelsius``) and the one the tank would
+    have without the heat pump (``WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius``), so that the tank ends
     the step at the charge end, the supply set temperature less ``charge_end_below_target_in_kelvin``
     (``TargetTemperatureDhwInCelsius``), and the charge ends on the next step as it would at 60 s. The priority limit
     counts that fraction of the step as charge time. At and below the threshold the ratio is exactly 1 for every
@@ -208,8 +209,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     #: The space-heating controller's signal (1 heating), which tells whether space heating asks for the heat pump
     #: while a hot-water charge has priority (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`).
     SpaceHeatingStateFromController = "SpaceHeatingStateFromController"
-    #: The tank sensor's temperature at the end of the step, and without the heat pump, for part-load control.
+    #: The tank sensor's temperature at the end of the step, from which the part-load rule sets the requested ratio.
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
+    #: The temperature the tank would have at the end of the step without the heat pump's circuit.
     WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius"
     #: The actual part-load ratio the heat pump reports its hot-water charge ran with.
     ActualPartLoadRatioDhw = "ActualPartLoadRatioDhw"
@@ -393,7 +395,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     def get_default_connections_from_simple_dhw_storage(
         self,
     ):
-        """Get simple dhw water storage default connections: its start-of-step and its end-of-step temperature."""
+        """Get simple dhw water storage default connections: its start-of-step temperature and its end-of-step ones, with and without the heat pump."""
         connections = []
         dhw_classname = "SimpleDHWStorage"
         connections.append(

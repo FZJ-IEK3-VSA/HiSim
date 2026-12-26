@@ -1,6 +1,5 @@
 """Car Battery implementation built upon the bslib library. It contains a CarBattery Class together with its Configuration and State."""
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, List, NamedTuple, Optional
 
@@ -8,7 +7,6 @@ import pandas as pd
 from bslib import bslib as bsl
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset

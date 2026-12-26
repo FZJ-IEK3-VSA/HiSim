@@ -253,7 +253,7 @@ def test_the_finder_filters_on_the_source_fields_and_never_splits_a_key() -> Non
     finder = KpiFinder(_composed_collection())
 
     assert len(finder.addresses()) == 5
-    assert [address.source.instance for address in finder.addresses(import_key="pv") if address.source is not None] == ["east", "west"]
+    assert [address.source and address.source.instance for address in finder.addresses(import_key="pv")] == ["east", "west"]
     ((address, entry),) = finder.entries(import_key="pv", instance="east")
     assert entry["value"] == 3120.5
     assert address.dotted == "BUI1.PV.Electricity production (pv-east-PVSystem)"
@@ -632,4 +632,3 @@ def test_a_serialized_source_may_leave_out_every_field_but_its_name() -> None:
     assert KpiSource.from_json_object({"name": "Car1", "member": "Car1"}, "here") == KpiSource(
         name="Car1", member="Car1"
     )
-

@@ -142,7 +142,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 
@@ -371,18 +371,6 @@ def capacity_charge_at(provider, stsv, grid_index: int, timestep: int, power_in_
     stsv.values[grid_index] = power_in_watt
     provider.i_simulate(timestep, stsv, False)
     return float(stsv.values[provider.capacity_charge_output.global_index])
-
-
-def _single_time_step_values(provider: TariffProvider):
-    """A value buffer for the provider's outputs, indexed as the simulator would.
-
-    `i_simulate` writes through `output.global_index`, which the real simulator assigns while
-    wiring all components together; this hands out the same indices for one isolated component so
-    the forecast test can call `i_simulate` without building a `Simulator`.
-    """
-    for index, output in enumerate(provider.outputs):
-        output.global_index = index
-    return SingleTimeStepValues(len(provider.outputs))
 
 
 @dataclass_json

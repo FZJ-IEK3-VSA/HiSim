@@ -205,11 +205,13 @@ class TemperatureControl(str, Enum):
     """The heating control the dwelling has, as ``temperature_control.type_of_system`` names it.
 
     ``TRADITIONAL_THERMOSTATS`` is a room thermostat and thermostatic valves;
-    ``SMART_HEATING_CONTROL_SYSTEM`` is a scheduling controller with setback.
+    ``SMART_HEATING_CONTROL_SYSTEM`` is a scheduling controller with setback. ``ENERGY_MANAGEMENT_SYSTEM`` also runs a heat
+    pump on surplus solar power.
     """
 
     TRADITIONAL_THERMOSTATS = "traditional_thermostats"
     SMART_HEATING_CONTROL_SYSTEM = "smart_heating_control_system"
+    ENERGY_MANAGEMENT_SYSTEM = "energy_management_system"
 
 
 class WhiteAppliances(str, Enum):
@@ -315,8 +317,7 @@ class Country(str, Enum):
 
     It selects the weather (``Weather.for_location``) and the TABULA country. ``ES`` is in the
     request schema and HiSim has houses, weather and most prices for it, but does not simulate
-    closed shutters and air conditioning in its summer yet, so a Spanish request is
-    refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
+    closed roller shutters in its summer yet, so a Spanish request is refused with ``location.country.unsupported`` (``SemanticChecks.NOT_SERVED_YET``).
     """
 
     IE = "IE"
@@ -361,7 +362,7 @@ class EnergyEffect(str, Enum):
     ``NONE`` -- the measure changes no energy use, so pricing it without a simulation target is exact: a facade
     render, a consumer unit, an assessment. ``NOT_SIMULATED`` -- it does change energy use, but HiSim has no physics
     for it yet, so its cost is counted and its effect on energy use is left out: hydraulic balancing lowers the use,
-    an air conditioner raises it. Every economics-only measure states one of the two; there is no default, because a
+    a dehumidifier raises it. Every economics-only measure states one of the two; there is no default, because a
     forgotten statement would hide the missing effect.
     """
 

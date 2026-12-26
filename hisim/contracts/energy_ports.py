@@ -335,10 +335,9 @@ class EnergyPort:
             unconverted_sunlight = self.carrier == lt.EnergyBalanceCarrier.SOLAR
             sink = lt.EnvironmentNode.UNCONVERTED_SUNLIGHT if unconverted_sunlight else lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS
             return sink.value
-        if self.role == lt.EnergyRole.CONSUMPTION and self.carrier in self.SUPPLIED_CARRIERS:
-            return self.supply_node_name(self.carrier)
-        if self.role == lt.EnergyRole.CONSUMPTION and self.carrier == lt.EnergyBalanceCarrier.VEHICLE_DIESEL:
-            return self.supply_node_name(lt.EnergyBalanceCarrier.DIESEL)
+        is_vehicle_diesel = self.carrier == lt.EnergyBalanceCarrier.VEHICLE_DIESEL
+        if self.role == lt.EnergyRole.CONSUMPTION and (is_vehicle_diesel or self.carrier in self.SUPPLIED_CARRIERS):
+            return self.supply_node_name(lt.EnergyBalanceCarrier.DIESEL if is_vehicle_diesel else self.carrier)
         if self.carrier == lt.EnergyBalanceCarrier.AMBIENT_HEAT and self.role in self.AMBIENT_HEAT_NODES:
             return self.AMBIENT_HEAT_NODES[self.role].value
         if self.carrier == lt.EnergyBalanceCarrier.SOLAR and self.role == lt.EnergyRole.CONSUMPTION:

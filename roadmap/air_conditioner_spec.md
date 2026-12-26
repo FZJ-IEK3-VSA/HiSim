@@ -412,7 +412,8 @@ quarter of an hour, and with 12 kW the air swings by about 6 K on a hot day, so 
 - (b) 1 % as in the guide. The rule of §4.4 then has to estimate the swing better; Aachen misses 1 % today, and how much work
   this is, is not known.
 
-**Decided: 3 % for now**, with this test, which runs a few days and not a year. Reaching the 1 % of the guide is a todo of its own.
+**Decided: 3 % for now**, with this test (`tests/test_air_conditioner_time_resolution.py`), which runs a few days and not a year.
+Reaching the 1 % of the guide is a todo of its own (hisim-air-conditioner-one-percent-r2m8).
 
 | Days, house | Runs | Largest deviation of the energies | The first design at 900 s | Asserted |
 |---|---|---|---|---|

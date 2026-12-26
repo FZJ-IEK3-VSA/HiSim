@@ -4,11 +4,13 @@ ISO 13790 Eq. 44 gives the solar heat flow of a building element k as F_sh,k · 
 opaque surface the collecting area is A_sol,k = α_k · R_se · U_k · A_k (Eq. 46): the share R_se · U_k of the absorbed
 radiation that reaches the inside. Every element, the windows and the door included, loses
 Φ_r,k = R_se · U_k · A_k · h_r · Δθ_er (Eq. 47) to a sky Δθ_er colder than the air, reduced by its view factor
-F_r = (1 + cos β) / 2 (11.4.6). The building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k is one number for the whole run.
+F_r = (1 + cos β) / 2 (11.4.6) and, for a wall or roof surface, by its sky view reduction factor v. The building's sky term
+Φ_sky = Σ_k v_k · F_r,k · Φ_r,k is one number for the whole run.
 
 Symbols: α the solar absorptance, R_se the external surface resistance, U and A the element's U-value and area, h_r the
 external radiative heat transfer coefficient, Δθ_er the difference between the outdoor air and the apparent sky
-temperature, β the tilt, F_sh the shading reduction factor for external obstacles, I the irradiance on the plane.
+temperature, β the tilt, F_sh the shading reduction factor for external obstacles, v the share of its sky a surface really
+sees (1 for a window and the door), I the irradiance on the plane.
 
 Every function is pure: it reads the surfaces and the parameters and nothing else. The solar-gains producer does not
 import this module, which imports the building description and with it the building package; the building passes each
@@ -115,14 +117,14 @@ def building_sky_radiation_loss_in_watt(
     door: ElementDescription,
     parameters: EnvelopeRadiationParameters,
 ) -> float:
-    """Return the building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k over its sky-facing surfaces, windows and door, in W.
+    """Return the building's sky term Φ_sky = Σ_k v_k · F_r,k · Φ_r,k over its walls, roof, windows and door, in W.
 
     Each surface radiates at its own tilt with its own U-value, reduced by what hides the sky from it. Each solar window radiates with its own area and tilt
     and the window element's U-value: the area per direction, not the window element's area. The door radiates
     vertically with its own area and U-value.
 
     Args:
-        surfaces: The opaque surfaces that face the sky.
+        surfaces: The wall and roof surfaces, also those that see no sky (v_k = 0).
         solar_windows: The windows that receive solar gains, one per direction.
         window: The window element, for its U-value.
         door: The door element.

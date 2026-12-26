@@ -243,7 +243,7 @@ class OracleRun:
             OracleRun: the results.
         """
         # pylint: disable-next=import-outside-toplevel
-        from hisim.energy_system.executor import build_energy_system  # noqa: PLC0415
+        from hisim.energy_system.executor import build_energy_system
 
         simulator = build_energy_system(setup, parameters).simulator
         owners: Dict[str, Tuple[str, type, str]] = {}

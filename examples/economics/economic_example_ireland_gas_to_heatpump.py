@@ -43,15 +43,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 # before anything is imported from it; every import below is in that position on purpose.
 # pylint: disable=wrong-import-position
 
-from hisim.economics import EconomicParameters, ExistingAsset, ExistingAssetRegister  # noqa: E402
-from hisim.economics.__main__ import main as economics_cli  # noqa: E402
-from hisim.economics.bridge import EconomicContext  # noqa: E402
-from hisim.economics.carriers import EnergyCarrier  # noqa: E402
-from hisim.economics.scenarios import ScenarioSet  # noqa: E402
-from hisim.energy_system.executor import simulate_energy_system  # noqa: E402
-from hisim.loadtypes import ComponentType, Units  # noqa: E402
-from hisim.postprocessingoptions import PostProcessingOptions  # noqa: E402
-from hisim.simulationparameters import SimulationParameters  # noqa: E402
+from hisim.economics import EconomicParameters, ExistingAsset, ExistingAssetRegister
+from hisim.economics.__main__ import main as economics_cli
+from hisim.economics.bridge import EconomicContext
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.scenarios import ScenarioSet
+from hisim.energy_system.executor import simulate_energy_system
+from hisim.loadtypes import ComponentType, Units
+from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 
 WEATHER_YEAR = 2021  # simulated physics
 PRICE_BASIS_YEAR = 2026  # economic "today": IE banded data, IE CO2 path

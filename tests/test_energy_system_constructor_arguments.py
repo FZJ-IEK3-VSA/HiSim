@@ -587,7 +587,7 @@ def test_a_constructor_whose_parameter_type_names_nothing_is_refused_at_declarat
 
             @constructor
             @classmethod
-            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821,E501
+            def for_mystery(cls, name: str, x: "Mystery") -> "_TakesAMystery":  # type: ignore[name-defined]  # noqa: F821
                 """A constructor whose parameter type is under test, not its body."""
                 del x
                 return cls(component_id=ComponentID(name=name))

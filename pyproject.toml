@@ -49,6 +49,8 @@ select = [
     "PIE",    # flake8-pie
     "NPY",    # NumPy-specific rules
     "RUF021", # parenthesize chained and/or expressions
+    "RUF100", # unused noqa directive
+    "RUF102", # unknown rule in noqa directive
     "T20",    # no print() in hisim/ (except hisim/log.py)
     "SIM101", # consider-merging-isinstance
     "SIM118", # consider-iterating-dictionary

@@ -116,7 +116,7 @@ class ComponentWrapper:
             all_outputs: Global list of all ComponentOutput objects registered so far.
         """
         # set the global index of the output column
-        output.global_index = len(all_outputs)  # noqa
+        output.global_index = len(all_outputs)
         # add the output column to the global list of outputs
         all_outputs.append(output)
         self.component_outputs.append(output)

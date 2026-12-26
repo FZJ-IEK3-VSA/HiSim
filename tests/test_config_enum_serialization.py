@@ -316,7 +316,7 @@ def test_no_config_field_is_annotated_with_an_int_valued_enum() -> None:
     for config_class in seen:
         try:
             hints = typing.get_type_hints(config_class)
-        except Exception:  # noqa: BLE001  # unresolvable forward refs are not this test's concern
+        except Exception:  # unresolvable forward refs are not this test's concern
             continue
         for field in dataclasses.fields(config_class):
             for enum_class in enums_in(hints.get(field.name, field.type)):

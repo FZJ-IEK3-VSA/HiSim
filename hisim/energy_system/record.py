@@ -425,7 +425,7 @@ def verify_rerun(built: "BuiltEnergySystem", record: EnergySystemFile) -> None:
     Raises:
         EnergySystemRecordError: ``EF-61`` when a field was sized or the two records disagree.
     """
-    from hisim.energy_system.loader import dump_energy_system  # noqa: PLC0415
+    from hisim.energy_system.loader import dump_energy_system
 
     for name, config in built.configured.configs:
         sized = getattr(config, "sizing_record", ()) or ()

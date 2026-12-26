@@ -771,7 +771,7 @@ def read_inverter(inputs: PvSeriesInputs) -> Any:
         ):
             # get inverter data (for both sandia and cec inverters the same
             # database is taken):
-            # see docs: https://pvlib-python.readthedocs.io/en/v0.9.0/generated/pvlib.pvsystem.retrieve_sam.html  # noqa: E501
+            # see docs: https://pvlib-python.readthedocs.io/en/v0.9.0/generated/pvlib.pvsystem.retrieve_sam.html
             inverters = pvlib.pvsystem.retrieve_sam("CECInverter")
             inverter = inverters[inverter_name]
         elif inverter_database == PVLibModuleAndInverterEnum.ANTON_DRIESSE_INVERTER_DATABASE:

@@ -332,7 +332,7 @@ class OverviewGenerator:
             row = row + 1
         return row
 
-    def process_one_file(self, filename: str) -> FileInformation:  # noqa
+    def process_one_file(self, filename: str) -> FileInformation:
         """Build the :class:`FileInformation` for a single source file.
 
         Creates a :class:`FileInformation` keyed by ``filename``, counts its
@@ -452,7 +452,7 @@ class OverviewGenerator:
             spec.loader.exec_module(module)
             sys.modules[myfi.module_name] = module
             return module
-        except BaseException as e:  # noqa: BLE001 # pylint: disable=broad-except
+        except BaseException as e:  # pylint: disable=broad-except
             # ``BaseException`` (not just ``Exception``) is intentional: a module
             # may raise non-Exception outcomes while it executes. ``SystemExit``
             # comes from files like setup.py that call setup() at import time;

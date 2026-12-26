@@ -239,7 +239,7 @@ def cross_check_arithmetic(
         raise ValidationError(f"{label}: re-evaluating the formula divides by zero.") from error
     except ValidationError:
         raise  # already names the row and the reason
-    except Exception as error:  # noqa: BLE001 - any failure must be reported against this row
+    except Exception as error:  # any failure must be reported against this row
         raise ValidationError(
             f"{label}: cannot re-evaluate the formula ({type(error).__name__}: {error})."
         ) from error

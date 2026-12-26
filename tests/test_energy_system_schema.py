@@ -830,8 +830,8 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     Built over two classes rather than over the repository, so that the shape of what the
     generator produces is checked without the result depending on how far the conversion has got.
     """
-    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
-    from hisim.components.weather import Weather  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.weather import Weather  # pylint: disable=import-outside-toplevel  # one test only
 
     schema = build_schema([GenericBoiler, Weather])
     entry = schema["$defs"]["entry"]

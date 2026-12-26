@@ -22,7 +22,7 @@ from typing import Any, List, Optional, Sequence
 # ``scripts.compare_lpg_profiles``.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hisim.lpg.store import LpgProfileStore  # noqa: E402  pylint: disable=wrong-import-position
+from hisim.lpg.store import LpgProfileStore  # pylint: disable=wrong-import-position
 
 
 class ProfileComparison:

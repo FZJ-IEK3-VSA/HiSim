@@ -37,29 +37,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 # before anything is imported from it; every import below is in that position on purpose.
 # pylint: disable=wrong-import-position
 
-from hisim.economics import (  # noqa: E402
+from hisim.economics import (
     ComponentCostFacts,
     EconomicParameters,
     ExistingAsset,
     ExistingAssetRegister,
 )
-from hisim.economics.bridge import EconomicContext  # noqa: E402
-from hisim.economics.carriers import EnergyCarrier  # noqa: E402
-from hisim.economics.evaluator import SubjectCostFacts  # noqa: E402
-from hisim.economics.scenarios import ScenarioSet  # noqa: E402
-from hisim.economics.subsidies import (  # noqa: E402
+from hisim.economics.bridge import EconomicContext
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.evaluator import SubjectCostFacts
+from hisim.economics.scenarios import ScenarioSet
+from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
     SubsidyBuildingContext,
     SubsidyCatalog,
     SubsidyContext,
 )
-from hisim.components.electricity_meter import ElectricityMeter  # noqa: E402
-from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig  # noqa: E402
-from hisim.energy_system.executor import build_energy_system  # noqa: E402
-from hisim.loadtypes import ComponentType, Units  # noqa: E402
-from hisim.postprocessingoptions import PostProcessingOptions  # noqa: E402
-from hisim.simulationparameters import SimulationParameters  # noqa: E402
+from hisim.components.electricity_meter import ElectricityMeter
+from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.energy_system.executor import build_energy_system
+from hisim.loadtypes import ComponentType, Units
+from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 
 #: The simulated physics: weather/profiles of this year.
 WEATHER_YEAR = 2021

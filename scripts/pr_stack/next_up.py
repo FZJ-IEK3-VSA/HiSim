@@ -14,7 +14,14 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict
 from scripts.pr_stack.checks import (
-    CI_WORKFLOWS, PANTS_WORKFLOWS, TESTS_WORKFLOW, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success,
+    CI_WORKFLOWS,
+    PANTS_WORKFLOWS,
+    TESTS_WORKFLOW,
+    PullRequestSnapshot,
+    classify_pr,
+    newest_checks,
+    parse_pr_snapshot,
+    workflows_without_success,
 )
 from scripts.pr_stack.client import StackClient
 from scripts.pr_stack.panel import PanelClient, PanelRule

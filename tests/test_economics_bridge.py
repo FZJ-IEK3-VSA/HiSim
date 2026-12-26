@@ -1,7 +1,7 @@
 """End-to-end test: a real simulation with COMPUTE_LIFECYCLE_COSTS on (roadmap/cost_spec.md §10).
 
-Modeled on tests/test_electricity_meter.py. Verifies the parallel engine runs in shadow mode
-next to the legacy COMPUTE_OPEX/COMPUTE_CAPEX path and writes only new files.
+Modeled on tests/test_electricity_meter.py. Verifies that the engine runs after a simulation
+and writes its files.
 
 **Surface.** `hisim/economics/bridge.py` — the postprocessing entry point that turns a *finished*
 simulation into `EvaluationInputs` and writes the export set. It is the upstream half of seam 1
@@ -12,8 +12,7 @@ carries the "does it survive contact with HiSim" risk alone.
 **How it covers it.** One day at hourly resolution with weather, PV, a building, an occupancy
 profile, an electricity meter and an idealized heater — small enough to run in CI, wired richly
 enough that the adapter has to recognize a meter, a priced device and a carrier. The assertions
-are deliberately structural rather than numeric: the legacy CSVs still exist (§10 rule 1 — the old
-path is untouched), every new export file was written (§10 rule 3), the per-subject NPVs
+are deliberately structural rather than numeric: every export file was written (§10 rule 3), the per-subject NPVs
 reconcile to the perspective total (§7.4), the PV system and the ELECTRICITY carrier both show up
 as subjects, and the KPI file carries namespaced names with bands (§7.3). Exact euro figures are
 the job of `test_economics_engine.py`; pinning them here would only make this test break whenever
@@ -47,7 +46,7 @@ from hisim.components import building, electricity_meter, generic_pv_system, ide
 from hisim.config import SizingContext
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics import bridge, serialization
-from hisim.economics.bridge import EconomicContext
+from hisim.economics.bridge import EconomicContext, SubjectCostOverride
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -55,6 +54,7 @@ from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import CheckIds, CheckStatus, run_plausibility_checks
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.uncertainty import UncertainValue
@@ -81,7 +81,7 @@ def test_the_bridge_setup_path_is_absolute() -> None:
 
 @utils.measure_execution_time
 @pytest.mark.extendedbase
-def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
+def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     """One-day simulation; the lifecycle engine writes its complete export set."""
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
@@ -724,6 +724,29 @@ class TestContextMerge:
         logged = capsys.readouterr().out
         assert "BatteryControllr" in logged and "PVSystem" in logged and "not zeroed" in logged
         assert inputs.cost_facts[0].facts.investment_cost_override_in_euro is None
+
+    def test_a_component_is_filed_under_the_subject_its_caller_names(self):
+        """Its class and size stay those of the component; only the name, the register rule and the size's origin are the caller's."""
+        inputs = self._inputs()
+        before = inputs.cost_facts[0].facts
+        origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="the calculation request", request_pointer="/size")
+        override = SubjectCostOverride(own_register_entry=True, subject="solar_roof", size_origin=origin)
+
+        bridge._merge_context(inputs, EconomicContext(subject_cost_overrides={"PVSystem": override}))  # pylint: disable=protected-access
+
+        assert [item.subject for item in inputs.cost_facts] == ["solar_roof"]
+        facts = inputs.cost_facts[0].facts
+        assert (facts.asset_class, facts.size, facts.own_register_entry) == (before.asset_class, before.size, True)
+        assert facts.stated_provenance["size"] == origin
+
+    def test_a_subject_that_exists_already_is_refused(self):
+        """Two rows of one name could not be told apart in the result."""
+        inputs = self._inputs()
+        other = bridge.SubjectCostFacts("solar_roof", inputs.cost_facts[0].facts)
+        context = EconomicContext(extra_cost_facts=[other], subject_cost_overrides={"PVSystem": SubjectCostOverride(subject="solar_roof")})
+
+        with pytest.raises(ValueError, match="files a component under solar_roof"):
+            bridge._merge_context(inputs, context)  # pylint: disable=protected-access
 
     def test_a_costless_subject_keeps_its_facts_but_costs_nothing(self):
         """Part of another purchase (renovisorissues #77), so every amount of its own is zero.

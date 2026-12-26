@@ -27,7 +27,7 @@ import pytest
 from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building, weather
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.lpg_household import LpgHousehold
@@ -40,6 +40,7 @@ from hisim.energy_system.executor import build_energy_system, simulate_energy_sy
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests.functions_for_testing import LocalLpgStandIn, add_global_index_of_components, get_number_of_outputs, prepare_together
 
 # Path to the canonical composed energy-system file, resolved relative to the

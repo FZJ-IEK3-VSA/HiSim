@@ -579,6 +579,9 @@
                         },
                         "efficiency": {
                           "type": "number"
+                        },
+                        "power_share": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -589,6 +592,26 @@
                     }
                   },
                   "minimum_power_share": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "cooling_efficiency_ratio_at_minimum_power": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heating_efficiency_ratio_at_minimum_power": {
                     "anyOf": [
                       {
                         "type": "number"
@@ -611,6 +634,9 @@
                           "type": "number"
                         },
                         "efficiency": {
+                          "type": "number"
+                        },
+                        "power_share": {
                           "type": "number"
                         }
                       },

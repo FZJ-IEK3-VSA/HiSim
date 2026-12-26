@@ -26,11 +26,8 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.solar_thermal_system import SolarThermalSystem
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemState
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.loadtypes import HeatDistributionSystemType, HeatingMode
@@ -40,7 +37,6 @@ from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig, Parameters, Rig
 from tests.test_generic_boiler import BoilerStep
 from tests.test_heat_pump_flow_booking import SingleStep
-from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemState
 
 pytestmark = pytest.mark.base
 
@@ -193,8 +189,14 @@ class TestPartLoadRunTimeEstimator:
             ({"part_load_ratio": -0.1, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False}, "fraction from 0 to 1"),
             ({"part_load_ratio": 1.1, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False}, "fraction from 0 to 1"),
             ({"part_load_ratio": 0.5, "seconds_per_timestep": 0.0, "runs_part_load": True, "was_running": False}, "seconds_per_timestep"),
-            ({"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_running_time_in_seconds": -1.0}, "minimum_running_time_in_seconds"),
-            ({"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_idle_time_in_seconds": -1.0}, "minimum_idle_time_in_seconds"),
+            (
+                {"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_running_time_in_seconds": -1.0},
+                "minimum_running_time_in_seconds",
+            ),
+            (
+                {"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_idle_time_in_seconds": -1.0},
+                "minimum_idle_time_in_seconds",
+            ),
         ],
     )
     def test_invalid_inputs_are_refused(self, kwargs: Dict[str, object], match: str) -> None:

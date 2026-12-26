@@ -18,12 +18,15 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim import log
-from hisim.economics.carriers import EnergyCarrier
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.evidence_vocabulary import PriceScope
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import (
     Co2PricePath,
     Co2PriceSegment,
-    CostDataError,
     DeviceEntry,
     EnergyContent,
     EnergyPriceEntry,
@@ -32,11 +35,8 @@ from hisim.economics.catalog_entries import (
     ResolvedPriceEntry,
     _uncertainty_band,
 )
-from hisim.contracts.evidence_vocabulary import PriceScope
-from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
 from hisim.physics_constants import PhysicsConfig
 

@@ -12,7 +12,8 @@ from typing import ClassVar, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.building import BuildingConfig, BuildingInformation, CellarCondition
+from hisim.components.building import BuildingConfig, BuildingModelParameters, CellarCondition
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import AUTO, Size, SizingContext
 
 HEATED_ZONE = lt.InstallationLocation.HEATED_ZONE
@@ -59,7 +60,7 @@ class GermanClasses:
     @staticmethod
     def first_code(prefix: str) -> str:
         """Return the first building code of the TABULA file that starts with ``prefix``."""
-        codes = BuildingInformation.read_housing_reference_dataframe()["Code_BuildingVariant"].dropna()
+        codes = TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].dropna()
         return str(codes[codes.str.startswith(prefix)].iloc[0])
 
 
@@ -79,7 +80,7 @@ def test_each_cellar_code_gives_its_technical_room(cellar_code: str, expected: l
     Catches: a code mapped to the wrong place, which would move every device of such a house to the other side of its
     envelope.
     """
-    assert BuildingInformation.technical_room_location_of_cellar_code(cellar_code) is expected
+    assert BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code) is expected
 
 
 @pytest.mark.base
@@ -90,7 +91,7 @@ def test_a_cellar_code_the_table_does_not_know_is_refused(cellar_code: str) -> N
     Catches: a new TABULA export whose code would otherwise be given a meaning nobody decided.
     """
     with pytest.raises(ValueError, match="cellar code .* is unknown"):
-        BuildingInformation.technical_room_location_of_cellar_code(cellar_code)
+        BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
 
 
 @pytest.mark.base
@@ -99,7 +100,7 @@ def test_the_table_maps_every_cellar_condition_and_never_outdoors() -> None:
 
     Catches: a condition added to the enum without a decision in the table, and a technical room outside the house.
     """
-    table = BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION
+    table = BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION
     assert set(table) == set(CellarCondition)
     assert lt.InstallationLocation.OUTDOORS not in table.values()
 
@@ -115,7 +116,7 @@ def test_each_german_class_gives_the_technical_room_of_its_cellar(
     German classes going wrong for one class.
     """
     building_code = GermanClasses.first_code(code_or_prefix)
-    assert BuildingInformation.cellar_code_of(building_code) == cellar_code
+    assert BuildingModelParameters.cellar_code_of(building_code) == cellar_code
     config = BuildingConfig.for_tabula_code("Building", building_code=building_code)
     assert resolved(config).technical_room_location is expected
 
@@ -127,7 +128,7 @@ def test_a_building_code_no_row_has_is_refused() -> None:
     Catches: a missing row read as an unknown or an empty cellar code.
     """
     with pytest.raises(ValueError, match="No TABULA row has the building code 'DE.N.SFH.99.Gen.ReEx.001.001'"):
-        BuildingInformation.cellar_code_of("DE.N.SFH.99.Gen.ReEx.001.001")
+        BuildingModelParameters.cellar_code_of("DE.N.SFH.99.Gen.ReEx.001.001")
 
 
 @pytest.mark.base

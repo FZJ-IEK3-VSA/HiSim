@@ -13,10 +13,11 @@ from typing import Any, Dict, List
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import actors, plausibility, presentation_style, staged, staged_document, staged_figures, timeline, views
 from hisim.economics.actors import AllocationContext, Co2CostSplitTier, DE2024Ruleset, allocation_entries_for_target
 from hisim.economics.calculators.categories import EngineCategoryRules
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.timeline import (
     Actor,
     AllocationTarget,
@@ -29,7 +30,6 @@ from hisim.economics.timeline import (
     CostGroup,
     SignExpectation,
 )
-from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

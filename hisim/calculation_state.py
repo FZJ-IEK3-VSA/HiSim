@@ -100,7 +100,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- leaves -----------------------------------------------------------------------------------
     SurveyEntry("hisim.config.sizing:AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
     SurveyEntry("hisim.economics.report_plots:matplotlib.use()", "the headless Agg backend", "the import-time call", StateKind.PURE),
-    SurveyEntry("hisim.energy_port:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
+    SurveyEntry("hisim.contracts.energy_ports:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
     SurveyEntry("hisim.hisim_commit:HiSimCommit._git_at", "the checkout's commit per repository root", "the root path", StateKind.PURE),
     SurveyEntry(
         "hisim.hisim_main:warnings.filterwarnings()",
@@ -187,7 +187,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- components -------------------------------------------------------------------------------
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._housing_reference_dataframe",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._housing_reference_dataframe",
         "the parsed TABULA housing CSV with its corrections",
         "nothing, two bundled read-only files",
         StateKind.PURE,
@@ -199,15 +199,9 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._national_mean_door_u_values",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._national_mean_door_u_values",
         "mean door U-values per country and variant",
         "the (country, variant) pair",
-        StateKind.PURE,
-    ),
-    SurveyEntry(
-        "hisim.components.building.window:_plane_of_array_global_irradiance_in_watt_per_m2",
-        "global plane-of-array irradiance on a window; moved off the instance method so no Window instances are retained",
-        "all nine weather, geometry and albedo arguments",
         StateKind.PURE,
     ),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
@@ -225,7 +219,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- economics --------------------------------------------------------------------------------
     SurveyEntry("hisim.economics.carriers:_REVENUE_SUBJECT_BY_CARRIER", "the revenue subject per energy carrier", "the carrier", StateKind.PURE),
     SurveyEntry("hisim.economics.reporting.summary:_ASSUMPTION_VALUE_FORMATS", "the display format per assumption kind", "the assumption kind", StateKind.PURE),
-    SurveyEntry("hisim.economics.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
+    SurveyEntry("hisim.contracts.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
     # -- energy system ----------------------------------------------------------------------------
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------

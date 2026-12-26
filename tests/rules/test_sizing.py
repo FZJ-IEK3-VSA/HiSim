@@ -16,14 +16,11 @@ import pytest
 
 from hisim.config.laws import ConfigSizingError
 from hisim.config.report import ResolutionReport
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.configure import ConfigurationOutcome, configure_energy_system
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemSizingError
 from hisim.energy_system.model import EnergySystemFile
-from hisim.energy_system.sizing_bridge import SizingOutcome
-from hisim.contracts.setup_kind import SetupKind
-from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage
 from hisim.energy_system.rules import DOCUMENT_RULES
 from hisim.energy_system.rules.sizing import (
     ConsumerPhrasing,
@@ -42,6 +39,9 @@ from hisim.energy_system.rules.sizing import (
     UniqueInstance,
 )
 from hisim.energy_system.rules.subjects import ConfiguredDocument
+from hisim.energy_system.sizing_bridge import SizingOutcome
+from hisim.setup_rules.registry import SetupRuleRegistry
+from hisim.setup_rules.rule import RuleStage
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base

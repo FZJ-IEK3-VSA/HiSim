@@ -43,6 +43,7 @@ from typing import Any, ClassVar, Dict, Sequence
 from hisim import loadtypes as lt
 from hisim.config.introspection import ConfigDescription, PresetInfo, describe_config
 from hisim.config.presets import constructors_of
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.model import AssemblyFile
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
@@ -50,7 +51,6 @@ from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, V
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.repository import RepositoryLayout
 from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
-from hisim.contracts.setup_kind import SetupKind
 
 
 class SchemaBuilder:

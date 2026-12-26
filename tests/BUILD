@@ -271,7 +271,6 @@ python_tests(
         "test_runner.py": {"dependencies": [".github/workflows:files", "energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "scripts/golden_check.py", "scripts/golden_config.json:data", "scripts/golden_matrix.py", "scripts/runner.py", "simulation_parameters:files"]},
         "test_sankey_figure_renderer.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simple_air_conditioner.py": {"dependencies": ["simulation_parameters:files"]},
-
         "test_simple_heat_source.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simple_hot_water_storage.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simulation_parameters_library.py": {"dependencies": ["energy_systems/parameters:files", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},

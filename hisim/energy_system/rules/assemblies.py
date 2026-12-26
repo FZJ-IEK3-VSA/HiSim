@@ -40,7 +40,7 @@ from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, M
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemImportsError, ImportRefusal
-from hisim.energy_system.imports_model import ImportEntry, ParameterReference, Port, PortKind
+from hisim.energy_system.imports_model import DerivedPlaceholder, DerivedReference, ImportEntry, ParameterReference, Port, PortKind
 from hisim.energy_system.rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies
 from hisim.energy_system.rules.wiring import WiringRule
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
@@ -296,6 +296,7 @@ class LibraryChecker:
                 "config": dict(entry.config),
                 "constructor": dict(entry.constructor.arguments) if entry.constructor else {},
             }
+            valid_derived = tuple(member.value for member in DerivedPlaceholder)
             for root, tree in trees.items():
                 for parameter, value_path in ParameterReference.walk(tree):
                     if parameter not in self.model.parameters:
@@ -307,6 +308,18 @@ class LibraryChecker:
                     self.uses[parameter].add("value")
                     if self.model.parameters[parameter].type.is_numeric:
                         self._unit(member, parameter, root, value_path)
+                for derived_name, value_path in DerivedReference.walk(tree):
+                    if derived_name is None:
+                        self.add(
+                            path + (root,) + value_path,
+                            f"'{member.name}' writes a malformed $derived placeholder; write {{$derived: <name>}}.",
+                        )
+                    elif derived_name not in valid_derived:
+                        self.add(
+                            path + (root,) + value_path,
+                            f"'{member.name}' refers to '{derived_name}', which is not a derived placeholder "
+                            f"({', '.join(valid_derived)}).",
+                        )
             if member.preset_parameter is not None:
                 declaration = self.model.parameters.get(member.preset_parameter)
                 if declaration is None or declaration.type not in (ParameterType.ENUM, ParameterType.STRING):

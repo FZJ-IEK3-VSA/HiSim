@@ -477,7 +477,7 @@ circuit end, carrier provider or consumer, fact provider, observed component and
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`
 ports), `order:` paths and `order:` on an instance or an assembly member, presets inside
-assemblies, `$switch`/`$fact`/`$derived` (`$param` is the one value placeholder),
+assemblies, `$switch`/`$fact` (`$param` and `$derived` are the value placeholders; `$derived` supports `instance_index` and `instance_key`),
 `at_most_one_of`/`requires`, fact exports and the scoped-provider rule, `priorities`, `actuates` and
 `feed:`/`required:` on selectors. Each is refused by name (`EF-73`): assemblies are flat, which the
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs

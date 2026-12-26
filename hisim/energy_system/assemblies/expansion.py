@@ -102,7 +102,7 @@ class ImportExpander:
             instances: Sequence[Tuple[Optional[str], Optional[InstanceEntry]]] = (
                 tuple(entry.instances.items()) if entry.instances is not None else ((None, None),)
             )
-            for instance_key, instance in instances:
+            for instance_index, (instance_key, instance) in enumerate(instances, start=1):
                 given = instance.parameters if instance is not None else entry.parameters
                 written = instance if instance is not None else entry
                 reserved = written.model_dump(include={"installation_year", "quote"}, exclude_none=True)
@@ -132,6 +132,7 @@ class ImportExpander:
                     AddressStep(key, instance_key),
                     origin,
                     installation_year=written.installation_year,
+                    instance_index=instance_index,
                 )
                 self.refusals.extend(dataclasses.replace(refusal, key_path=block) for refusal in refused)
                 members.units.extend(units)

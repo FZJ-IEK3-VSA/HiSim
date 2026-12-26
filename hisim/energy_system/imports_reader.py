@@ -20,6 +20,8 @@ from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 from hisim.energy_system.imports_model import (
     BindingVerbs,
+    DerivedPlaceholder,
+    DerivedReference,
     ImportEntry,
     InstallationYearBounds,
     InstanceEntry,
@@ -46,9 +48,8 @@ class CutConstructs:
         "assembly member or a group's or variant's component (revised 2026-10-07)",
         "presets": "presets inside assemblies are not in v1: parameters have defaults and importers set values",
         "preset": "assembly presets are not in v1: an import sets parameter values; the defaults are the preset",
-        "$switch": "$switch is not in v1: $param is the only placeholder; per-variant values live in the options",
-        "$fact": "$fact is not in v1: $param is the only placeholder; a field following a fact has a law",
-        "$derived": "$derived is not in v1: $param is the only placeholder",
+        "$switch": "$switch is not in v1: per-variant values live in the options",
+        "$fact": "$fact is not in v1: a field following a fact has a law",
         "export": "fact exports are not in v1: a fact read from two providers is ambiguous; write sizing_sources",
         "at_most_one_of": "at_most_one_of is not in v1: express it as an enum parameter selecting a variant",
         "requires": "requires is not in v1: express it as an enum parameter selecting a variant",
@@ -76,13 +77,26 @@ class CutConstructs:
 
     @classmethod
     def refuse_values(cls, value: Any, location: str) -> None:
-        """Refuses a ``$switch``/``$fact``/``$derived`` anywhere in a value tree, and a malformed ``$param``."""
+        """Refuses a ``$switch``/``$fact`` anywhere in a value tree, a malformed ``$param``/``$derived``, and an unknown ``$derived`` name."""
         for key, path in ParameterReference.walk(value):
             where = ".".join((location,) + path)
             if key in ParameterReference.CUT_KEYS:
                 raise cls.error(where, key)
             if key == ParameterReference.KEY:
                 raise ImportsReader.shape_error(where, "a parameter reference is written {$param: <name>}, alone.")
+        valid_derived = tuple(member.value for member in DerivedPlaceholder)
+        for name, path in DerivedReference.walk(value):
+            where = ".".join((location,) + path)
+            if name is None:
+                raise ImportsReader.shape_error(where, "a derived reference is written {$derived: <name>}, alone.")
+            if name not in valid_derived:
+                raise ImportsReader.shape_error(
+                    where,
+                    f"'{name}' is not a derived placeholder.",
+                    allowed=valid_derived,
+                    alternatives_label="derived placeholders",
+                    offending=name,
+                )
 
 
 class ImportsReader:
@@ -125,7 +139,13 @@ class ImportsReader:
 
     @classmethod
     def shape_error(
-        cls, location: str, problem: str, *, allowed: Optional[Sequence[str]] = None, offending: Optional[str] = None
+        cls,
+        location: str,
+        problem: str,
+        *,
+        allowed: Optional[Sequence[str]] = None,
+        alternatives_label: str = "keys",
+        offending: Optional[str] = None,
     ) -> EnergySystemFormatError:
         """The one rejection of a block this module reads (``EF-70``)."""
         return EnergySystemFormatError(
@@ -133,7 +153,7 @@ class ImportsReader:
             location,
             problem,
             alternatives=allowed,
-            alternatives_label="keys",
+            alternatives_label=alternatives_label,
             offending_value=offending,
         )
 
@@ -203,6 +223,8 @@ class ImportsReader:
             CutConstructs.refuse_values(block, location)
             if ParameterReference.walk(block):
                 raise cls.shape_error(location, f"a site entry has no parameters; the port '{name}' writes {{$param}}.")
+            if DerivedReference.walk(block):
+                raise cls.shape_error(location, f"a site entry has no derived values; the port '{name}' writes {{$derived}}.")
         optional = block.get("optional", False)
         if not isinstance(optional, bool):
             raise RawDocument.malformed(f"{location}.optional", optional, "true or false")
@@ -468,6 +490,10 @@ class ImportsReader:
         CutConstructs.refuse_values(parameters, f"{location}.parameters")
         if ParameterReference.walk(parameters):
             raise cls.shape_error(f"{location}.parameters", "an energy-system file has no parameters to refer to.")
+        if DerivedReference.walk(parameters):
+            raise cls.shape_error(
+                f"{location}.parameters", "an energy-system file has no assembly members to derive values for."
+            )
         instances: Optional[Dict[str, InstanceEntry]] = None
         if "instances" in block:
             if "parameters" in block:
@@ -509,6 +535,8 @@ class ImportsReader:
         CutConstructs.refuse_values(parameters, location)
         if ParameterReference.walk(parameters):
             raise cls.shape_error(location, "an energy-system file has no parameters to refer to.")
+        if DerivedReference.walk(parameters):
+            raise cls.shape_error(location, "an energy-system file has no assembly members to derive values for.")
         return InstanceEntry(name=name, parameters=parameters, **reserved)
 
     @classmethod

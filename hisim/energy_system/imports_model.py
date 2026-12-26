@@ -5,8 +5,8 @@ The format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
 ``imports``, and gives every top-level component entry a ``ports`` block (what a site component
 needs from an import, §3) and the three binding verbs ``bind:``, ``optional-bind:`` and ``none:``
 (§3.1). Inside an entry's ``inputs`` a placeholder ``{$port: <port>}`` marks where the items a bound
-port lowers to land (dry run gap G3); inside a ``config`` block ``{$param: <name>}`` is the one value
-placeholder an assembly member may write.
+port lowers to land (dry run gap G3); inside a ``config`` or ``constructor`` block ``{$param: <name>}``
+and ``{$derived: <name>}`` are the value placeholders an assembly member may write.
 
 The models are the faithful in-memory form of those blocks and are shared by the two files that
 write them: the energy-system file and the assembly file (:mod:`hisim.energy_system.assemblies.model`).
@@ -35,7 +35,7 @@ class ParameterReference:
 
     #: The other ``$`` spellings of the design, which v1 does not have (D26): per-variant values live
     #: in the variant options, and a field that follows a fact gets a law in its class.
-    CUT_KEYS: ClassVar[Tuple[str, ...]] = ("$switch", "$fact", "$derived")
+    CUT_KEYS: ClassVar[Tuple[str, ...]] = ("$switch", "$fact")
 
     @classmethod
     def name_of(cls, value: Any) -> Optional[str]:
@@ -77,6 +77,126 @@ class ParameterReference:
         name = cls.name_of(value)
         if name is not None:
             return values[name]
+        if isinstance(value, Mapping):
+            return {key: cls.substitute(item, values) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return type(value)(cls.substitute(item, values) for item in value)
+        return value
+
+
+class DerivedPlaceholder(str, enum.Enum):
+    """The closed vocabulary of instance-derived values a ``{$derived: <name>}`` placeholder may ask for.
+
+    Each value is computed during import expansion from the import instance being expanded rather than
+    passed as an assembly parameter. ``instance_index`` is the 1-based ordinal of the instance in its
+    import's declaration order (1 for a single-instance import without ``instances:``, and 1, 2, ...
+    for named instances). ``instance_key`` is the instance's string key (the named instance key under
+    ``instances:``, or the import's own key when ``instances:`` is omitted).
+    """
+
+    #: 1-based ordinal of the instance in its import's declaration order (1, 2, ...).
+    INSTANCE_INDEX = "instance_index"
+
+    #: String key identifying the instance (named instance key, or import key when ``instances:`` is omitted).
+    INSTANCE_KEY = "instance_key"
+
+
+class DerivedReference:
+    """The ``{$derived: <name>}`` spelling of a value derived from the import instance being expanded.
+
+    Like :class:`ParameterReference`, ``$`` is outside the identifier grammar so no configuration field
+    can collide with the key. The closed set of valid names is :class:`DerivedPlaceholder`.
+    """
+
+    #: The one key of a derived placeholder reference.
+    KEY: ClassVar[str] = "$derived"
+
+    @classmethod
+    def name_of(cls, value: Any) -> Optional[str]:
+        """Return the derived placeholder name a value refers to, or ``None`` for any other value."""
+        if isinstance(value, Mapping) and len(value) == 1 and cls.KEY in value:
+            name = value[cls.KEY]
+            return name if isinstance(name, str) else None
+        return None
+
+    @classmethod
+    def walk(cls, value: Any, path: Tuple[str, ...] = ()) -> Tuple[Tuple[Optional[str], Tuple[str, ...]], ...]:
+        """Return every ``$derived`` occurrence in a value tree with its key path.
+
+        A well-formed ``{$derived: <name>}`` yields ``(<name>, path)``; a malformed mapping carrying
+        ``$derived`` (with extra keys or a non-string value) yields ``(None, path)``.
+
+        Args:
+            value: A config block, a constructor's arguments, or an import's parameters.
+            path: The key path of ``value``.
+
+        Returns:
+            ``(derived placeholder name or None, path)`` in document order.
+        """
+        name = cls.name_of(value)
+        if name is not None:
+            return ((name, path),)
+        found: Tuple[Tuple[Optional[str], Tuple[str, ...]], ...] = ()
+        if isinstance(value, Mapping):
+            if cls.KEY in value:
+                return ((None, path),)
+            for key, item in value.items():
+                found += cls.walk(item, path + (str(key),))
+        elif isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                found += cls.walk(item, path + (str(index),))
+        return found
+
+    @classmethod
+    def values_for(cls, import_key: str, instance_key: Optional[str], instance_index: int) -> Dict[DerivedPlaceholder, Any]:
+        """Return the resolved derived placeholder values for one import instance.
+
+        For example, import ``car`` with named instance ``car_b`` at position 2 yields
+        ``{DerivedPlaceholder.INSTANCE_INDEX: 2, DerivedPlaceholder.INSTANCE_KEY: "car_b"}``, and a
+        single-instance import ``car`` (``instance_key=None``) at position 1 yields
+        ``{DerivedPlaceholder.INSTANCE_INDEX: 1, DerivedPlaceholder.INSTANCE_KEY: "car"}``.
+
+        Args:
+            import_key: The import's key in the energy-system file.
+            instance_key: The named instance's key under ``instances:``, or ``None`` for a single-instance import.
+            instance_index: The 1-based declaration index of the instance within its import.
+
+        Returns:
+            Mapping from each :class:`DerivedPlaceholder` to its resolved value.
+
+        Raises:
+            ValueError: If ``instance_index`` is not an integer >= 1.
+        """
+        if isinstance(instance_index, bool) or instance_index < 1:
+            raise ValueError(f"instance_index must be a 1-based integer >= 1, got {instance_index!r}.")
+        return {
+            DerivedPlaceholder.INSTANCE_INDEX: instance_index,
+            DerivedPlaceholder.INSTANCE_KEY: instance_key if instance_key is not None else import_key,
+        }
+
+    @classmethod
+    def substitute(cls, value: Any, values: Mapping[DerivedPlaceholder, Any]) -> Any:
+        """Return the value tree with every ``{$derived: …}`` replaced by its derived value; the input is untouched.
+
+        Args:
+            value: A config or constructor value tree (scalars, mappings, lists, tuples).
+            values: Resolved mapping of :class:`DerivedPlaceholder` to value for the current instance.
+
+        Returns:
+            The substituted value tree.
+
+        Raises:
+            ValueError: If a ``{$derived: …}`` names a key outside :class:`DerivedPlaceholder`.
+            KeyError: If a valid placeholder is missing from ``values``.
+        """
+        name = cls.name_of(value)
+        if name is not None:
+            try:
+                placeholder = DerivedPlaceholder(name)
+            except ValueError as error:
+                valid = ", ".join(member.value for member in DerivedPlaceholder)
+                raise ValueError(f"unknown $derived placeholder {name!r}; valid placeholders: {valid}.") from error
+            return values[placeholder]
         if isinstance(value, Mapping):
             return {key: cls.substitute(item, values) for key, item in value.items()}
         if isinstance(value, (list, tuple)):

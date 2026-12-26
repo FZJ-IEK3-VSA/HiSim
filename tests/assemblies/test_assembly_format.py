@@ -112,7 +112,6 @@ def test_an_authored_hyphenated_name_is_refused() -> None:
         ("order", MINIMAL.replace("preset: standard}", "preset: standard, order: 1}")),
         ("$switch", MINIMAL.replace("preset: standard}", "preset: standard, config: {a: {$switch: x, y: 1}}}")),
         ("$fact", MINIMAL.replace("preset: standard}", "preset: standard, config: {a: {$fact: area}}}")),
-        ("$derived", MINIMAL.replace("preset: standard}", "preset: standard, config: {a: {$derived: x}}}")),
         ("at_most_one_of", MINIMAL + "constraints: [{at_most_one_of: [a, b]}]\n"),
         ("requires", MINIMAL + "constraints: [{requires: {a: [b]}}]\n"),
         ("priorities", MINIMAL + "parameters: {priorities: {type: string, default: x, description: d}}\n"),

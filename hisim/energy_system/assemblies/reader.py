@@ -4,7 +4,7 @@ The reader decides what the document alone decides: the version, ``kind`` and ``
 of every block, the kind of every port, and the shape of the test contract. It raises the first
 shape problem it meets (``EF-70``, or the format's own codes for a component entry), and refuses a
 construct lean v1 does not have by name (``EF-73``): inner ``imports``, ``presets``, ``from:``,
-``internal:``, ``order:``, ``$switch``/``$fact``/``$derived``, ``at_most_one_of``/``requires``,
+``internal:``, ``order:``, ``$switch``/``$fact``, ``at_most_one_of``/``requires``,
 ``export``, ``priorities`` and ``actuates``. Whether the members' classes exist, whether ports name
 real members and whether the variants partition their selector is the library check's
 (:class:`hisim.energy_system.rules.assemblies.LibraryChecker`, the assembly rule ``EF-75``), which lists every

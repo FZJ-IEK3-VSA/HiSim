@@ -1,8 +1,9 @@
 """Every member's structured address and its entry, substituted, rewritten and lowered (§2.4, §9.2).
 
-One import instance's members become **units**: entries with the parameters substituted (``{$param:
-…}`` in config values and constructor arguments, the preset a ``{$param}`` names; a config field
-fed by a parameter is written only as an override, :func:`config_overrides`), the structured
+One import instance's members become **units**: entries with the parameters and derived values
+substituted (``{$param: …}`` and ``{$derived: …}`` in config values and constructor arguments, the
+preset a ``{$param}`` names; a config field fed by a parameter is written only as an override,
+:func:`config_overrides`), the structured
 address ``ComponentID(name, path=(AddressStep(import, instance),), assembly, display_name)`` whose
 serialization ``pv-east-PVSystem`` is the component's name in the flat file, and their place in the
 file's sequence (:func:`sequence`): members in their assembly's written order, an import one block
@@ -30,7 +31,7 @@ from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
-from hisim.energy_system.imports_model import BindingVerbs, ParameterReference, PortPlaceholder
+from hisim.energy_system.imports_model import BindingVerbs, DerivedPlaceholder, DerivedReference, ParameterReference, PortPlaceholder
 from hisim.energy_system.model import AggregatorFeed, AnyInputItem, ComponentEntry, SourceReference
 from hisim.energy_system.source_lines import LineIndex, SourceLocation
 
@@ -143,6 +144,7 @@ def member_units(
     step: AddressStep,
     origin: SourceLocation,
     installation_year: Optional[int] = None,
+    instance_index: int = 1,
 ) -> Tuple[List[Unit], Tuple[ImportRefusal, ...]]:
     """The members of one import instance, in their assembly's written order.
 
@@ -156,11 +158,13 @@ def member_units(
         origin: Where the import (or instance) is written in the energy-system file.
         installation_year: The import's or instance's reserved installation year, passed to a member whose config
             declares a field of that name (D18).
+        instance_index: The 1-based declaration index of the instance within its import, feeding ``{$derived: instance_index}``.
 
     Returns:
         One unit per selected member, and what was refused.
     """
     local_names = {name: ComponentID(name=name, path=(step,)).address for name in selection.members}
+    derived = DerivedReference.values_for(step.import_key, step.instance, instance_index)
     units: List[Unit] = []
     refusals: List[ImportRefusal] = []
     reference = step.import_key if step.instance is None else f"{step.import_key}.{step.instance}"
@@ -196,7 +200,10 @@ def member_units(
                 continue
         constructor = entry.constructor
         if constructor is not None:
-            arguments = ParameterReference.substitute(dict(constructor.arguments), selection.resolved)
+            arguments = ParameterReference.substitute(
+                DerivedReference.substitute(dict(constructor.arguments), derived),
+                selection.resolved,
+            )
             constructor = constructor.model_copy(update={"arguments": arguments})
         identity = ComponentID(name=name, path=(step,), assembly=assembly.path, display_name=display)
         substituted = entry.model_copy(
@@ -207,6 +214,7 @@ def member_units(
                     selection.resolved,
                     location,
                     installation_year=installation_year,
+                    derived=derived,
                 ),
                 "constructor": constructor,
                 "preset": preset,
@@ -233,15 +241,17 @@ def config_overrides(
     resolved: Mapping[str, Any],
     location: str,
     installation_year: Optional[int] = None,
+    derived: Optional[Mapping[DerivedPlaceholder, Any]] = None,
 ) -> Dict[str, Any]:
-    """A member's config block with its parameters substituted, every fed field written only as an override.
+    """A member's config block with its parameters and derived placeholders substituted, every param-fed field written only as an override.
 
     G9 (owner, 2026-10-07, D28): a top-level field written ``{$param: …}`` gets no line when the
     parameter resolves to ``AUTO`` or ``none`` — the field stays with the preset or its law — or to
     the value the member's preset already gives the field (a member without a preset or constructor:
     the field's default). The expansion writes only overrides. A
     member configured by a named constructor has no origin before its arguments are decoded, so its
-    fed fields are written whenever they carry a value. Every other value is substituted as written.
+    fed fields are written whenever they carry a value. Every other value — including ``{$derived: …}``
+    and nested structures carrying ``{$param: …}`` or ``{$derived: …}`` — is substituted as written.
     When the import states an ``installation_year`` (D18), it is the one source of the year: it is
     written under the same G9 rule to a member whose config class declares an ``installation_year``
     field, and it is authoritative over an ``installation_year`` the member states itself in its
@@ -255,16 +265,21 @@ def config_overrides(
         resolved: The instance's resolved parameters.
         location: The member in its assembly file, for messages.
         installation_year: The import's or instance's reserved installation year, if stated.
+        derived: The instance's resolved :class:`DerivedPlaceholder` values, if any.
 
     Returns:
         The config block the flat file writes.
     """
+    derived_values: Mapping[DerivedPlaceholder, Any] = derived if derived is not None else {}
     origin: Optional[Tuple[Any, ConfigValueCodec]] = None
     config: Dict[str, Any] = {}
     for key, written in entry.config.items():
         parameter = ParameterReference.name_of(written)
         if parameter is None:
-            config[key] = ParameterReference.substitute(written, resolved)
+            config[key] = ParameterReference.substitute(
+                DerivedReference.substitute(written, derived_values),
+                resolved,
+            )
             continue
         value = resolved[parameter]
         if not ParameterChecks.carries_value(value):

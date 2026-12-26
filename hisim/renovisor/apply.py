@@ -916,7 +916,8 @@ class MeasureRegistry:
         The economics-only handler reports the measure. For an energy management system
         :meth:`EnergyManagement.credit_the_heating_control` corrects that line once the whole package is applied.
         """
-        context.effects.set(EnergyManagement.CONTROLS_PATH, context.option("type_of_system"))
+        if context.option("type_of_system") is not None:
+            context.effects.set(EnergyManagement.CONTROLS_PATH, context.option("type_of_system"))
 
     # ------------------------------------------------------------------ appliances and renewables
 
@@ -1520,8 +1521,7 @@ def apply(
                 effects = Effects(working, archetype)
                 acted_on = []
                 break
-    for index, measure in acted_on:
-        EnergyManagement.credit_the_heating_control(measure, lines[index], effects.house)
+    EnergyManagement.credit_the_heating_control([lines[index] for index, _measure in acted_on], effects.house)
     notes = {
         element: effects.note_for(element)
         for element in {layer.element for layer in effects.layers()}

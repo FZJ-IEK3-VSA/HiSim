@@ -190,6 +190,8 @@ class TestValveState:
         cool_ctrl, cool_stsv, cool_fakes = self.controller_with_inputs(cooling_enabled=True)
         cool_state, cool_opening = self.step(cool_ctrl, cool_stsv, cool_fakes, room_temp=26.0, is_heating_season=False)
         assert cool_state == -1.0 and cool_opening > 0.0
+        in_season = self.step(cool_ctrl, cool_stsv, cool_fakes, room_temp=27.0, is_heating_season=True, timestep=1)
+        assert in_season == (0.0, 0.0)
 
     @pytest.mark.base
     def test_the_controllers_integral_goes_on_from_step_to_step_and_not_from_pass_to_pass(self) -> None:

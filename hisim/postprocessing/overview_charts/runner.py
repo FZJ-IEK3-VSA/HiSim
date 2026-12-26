@@ -15,15 +15,7 @@ from typing import Callable, Final, List, Mapping, Optional, Sequence, Tuple
 import pandas as pd
 
 from hisim import log
-from hisim.postprocessing.overview_charts import (
-    butterfly_spf,
-    calendar_heatmap,
-    duration_duck,
-    hp_operating_map,
-    monthly_ridgeline,
-    sync_carpets,
-    worst_case_zooms,
-)
+from hisim.postprocessing.overview_charts import butterfly_spf, calendar_heatmap, duration_duck, hp_operating_map, monthly_ridgeline, sync_carpets, worst_case_zooms
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
     DEFAULT_FORMATS,

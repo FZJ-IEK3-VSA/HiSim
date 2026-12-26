@@ -8,7 +8,8 @@ from typing import Any, Dict
 
 import pytest
 
-from hisim.economics.catalog_entries import CostDataError, DeviceEntry
+from hisim.contracts.cost_errors import CostDataError
+from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType

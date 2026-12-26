@@ -216,7 +216,7 @@ class AirSourceDefrost(Subcomponent):
     #: Relative humidity of the EN 14511-2 A2 wet-bulb rating condition (2 °C dry bulb, 1 °C wet bulb -> 84 % RH),
     #: in %, which is also the calibration point of :attr:`DEFROST_TIME_FRACTION_SCALE` and
     #: :attr:`ICE_GROWTH_COEFFICIENT_IN_KILOGRAM_PER_JOULE` (``scripts/fit_heat_pump_defrost.py``). Used as the
-    #: design-point frosting humidity in :meth:`integrated_capacity_factor` (bead hisim-heat-pump-model-rework-fpqz.12).
+    #: design-point frosting humidity in :meth:`integrated_capacity_factor`.
     DESIGN_RELATIVE_HUMIDITY_IN_PERCENT: ClassVar[float] = 84.0
 
     #: Standard sea-level atmospheric pressure, in Pa (ISO 2533 / DIN EN 14511-2 standard atmosphere), used to
@@ -916,8 +916,7 @@ class AirSourceDefrost(Subcomponent):
     THERMAL_OUTPUT_POWER_LAW_NOTE: ClassVar[str] = (
         "building heating load divided by the air/water design-point defrost capacity-retention factor "
         "(AirSourceDefrost.integrated_capacity_factor at EN 14511-2 A2 humidity 84 % RH and 101325 Pa); "
-        "1.0 for brine/water and water/water heat pumps or design temperatures >= 5 °C; "
-        "bead hisim-heat-pump-model-rework-fpqz.12"
+        "1.0 for brine/water and water/water heat pumps or design temperatures >= 5 °C"
     )
 
     #: Sizing law of ``MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt``: building heating load

@@ -55,7 +55,19 @@ class ComponentWrapper:
 
     @staticmethod
     def _freeze_config_scalars(config: Any) -> Tuple[Tuple[str, Any], ...]:
-        """Freeze resolved scalar/enum config fields without retaining any ``ConfigBase`` instance."""
+        """Return the plain values of a resolved configuration as ``(name, value)`` pairs, without keeping the configuration.
+
+        Its fields and its public properties count where their value is a number, a text, a truth value, an enum member or
+        ``None``; a quantity gives its number. A property counts because it can hold what a unit is priced by. For example,
+        an air conditioner states its rating points, and the size it is sold by is the property
+        ``nominal_cooling_power_in_watt``.
+
+        Args:
+            config: The configuration of a component, or ``None``.
+
+        Returns:
+            The pairs, the fields in their order and then the properties by name.
+        """
         if config is None:
             return ()
         raw_items = (
@@ -65,8 +77,11 @@ class ComponentWrapper:
             if hasattr(config, "__dict__")
             else ()
         )
+        properties = sorted(
+            {name for cls in type(config).__mro__ for name, attribute in vars(cls).items() if isinstance(attribute, property)}
+        )
         frozen: List[Tuple[str, Any]] = []
-        for name, value in raw_items:
+        for name, value in (*raw_items, *((name, getattr(config, name)) for name in properties if not name.startswith("_"))):
             if name.startswith("_"):
                 continue
             if isinstance(value, (bool, int, float, str, type(None), enum.Enum)):
@@ -335,6 +350,7 @@ class ComponentWrapper:
                         )
                     # Connect, i.e, save ComponentOutput in ComponentInput
                     component_input.source_output = global_output
+                    global_output.is_read = True
                     log.debug(f"Connected input '{component_input.fullname}' to '{global_output.full_name}'")
 
             # A mandatory input that stays unconnected is refused by the setup rule CB-06, unless it may stay so

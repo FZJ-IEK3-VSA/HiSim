@@ -9,7 +9,8 @@ It applies to people and agents alike.
    `reviewed: opus`. Why: the panel takes one to two hours per round and should not spend them on faults a quick
    review finds.
 2. **The review panel**, only for a pull request that needs it: more than 100 changed lines of Python in `hisim/`, not
-   counting deleted files, or changed golden references. `python -m scripts.pr_stack panel --all-open` sets the label `review: panel`; a person
+   counting deleted files, or changed golden references. `python -m scripts.pr_stack follow --wait` sets the label `review: panel` within half a minute after
+   the first review, a workflow does it now and then while no `follow` runs, and `panel --all-open` at once. A person
    can set it on any other pull request, for example on one that changes what CI tests.
 3. **The CI.** The pull request that targets `main` gets it from GitHub. The others get it from
    `python -m scripts.pr_stack ci`, which starts the lowest pull request that is reviewed, is through with the panel and
@@ -34,12 +35,15 @@ It applies to people and agents alike.
    - One whose CI failed is tested once more when the one below it changed the program and succeeded: that may have been the
      correction.
    - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
+   - A conflict only in the generated `roadmap/renovisor/translation_map.html` needs nobody: the script writes the page anew from the
+     merged files, which takes about a minute, and the CI runs on it. With a second file in conflict a person settles both.
    - Nothing is ever pushed to `main` or to a fork.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
      get no CI.
 
-   `follow --wait` looks for free runners every minute and renews the label `ready to merge` every 30 seconds. A failed CI, a conflict, a run that
-   did not start or was cancelled twice, and a finished report of the panel are printed with `needs_a_person`; an agent that watches the output is woken by it. After each merge it prepares the next pull request, and before the push
+   `follow --wait` looks at the labels every 30 seconds and for room in the CI every minute; writing the page or testing a merge delays a look by some minutes. A failed CI, a conflict, a run that
+   did not start or was cancelled twice, and a finished report of the panel are printed with `needs_a_person`; an agent that watches the output is woken by it. It looks only while
+   there is room for another CI run, so a failure may be named some minutes late. After each merge it prepares the next pull request, and before the push
    it runs the test files both sides changed.
 4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
    the label `review: panel` off and sets `reviewed: panel`. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.
@@ -95,7 +99,8 @@ python -m scripts.pr_stack findings --wait   # returns when there is a report no
 - Fixes land as new commits on the branch (AGENTS.md, "Pull requests and merging"). The panel gets a second
   round only after large new changes: `settle` marks the version it saw, and `panel` sets `review: panel` again when the
   branch's own commits since then change more than 100 lines of Python in `hisim/`, or more than 30 and golden references
-  too. Small fixes, tests, texts, merges and a golden update alone need none. Until then `next` does not call the pull
+  too. Small fixes, tests, texts, merges and a golden update alone need none. After two rounds the script asks for no other, since
+  each round's fixes would ask for the next; a person can still set the label. Until the panel is done `next` does not call the pull
   request ready.
 
 ## 5. Which lenses are worth their time
@@ -109,5 +114,5 @@ python -m scripts.pr_stack lenses                         # per lens: findings, 
 ```
 
 `settle` refuses while a finding has no verdict. Why: the label comes off only through the table, so no round is
-forgotten. The label is never taken off by hand. A lens is dropped on the numbers of this table, not on one bad round,
+forgotten. The label is not taken off by hand to skip a first round. A lens is dropped on the numbers of this table, not on one bad round,
 and only by the owner.

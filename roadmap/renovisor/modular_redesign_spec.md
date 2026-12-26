@@ -1,6 +1,6 @@
 # Spec: Modularize `hisim/renovisor/` into a 7-package DAG with typed `DwellingState` IR and single-pass `AssemblyBuilder`
 
-Status: decided (owner, 2026-12-26) for Waves 1–3; Waves 4–5 open for follow-up bead filing after Waves 1–3 land.
+Status: decided (owner, 2026-12-26) for Waves 1–3 and the Wave 5 economics JSON seam (`.12`); Wave 4 and plugin-driven introspection open for follow-up bead filing.
 Owner: Noah Pflugradt. Epic: `hisim-renovisor-modular-redesign-r7m1`.
 Builds on: PR `#1751`/`#1753` (`composer.py` + `hisim/renovisor/sites/*.site.yaml`), PR `#1969` (`2757f47c`, `TRANSLATOR_VERSION = 7.16.0`), `roadmap/renovisor/one_plan_request_spec.md` (`hisim-one-plan-request-p7k2`), and `roadmap/rust_ideas/renovisor_rust_engine_spec.md` (`hisim-renovisor-rust-engine-4fhq`).
 
@@ -29,6 +29,8 @@ Measured at PR `#1969` (`2757f47c`, `TRANSLATOR_VERSION = 7.16.0`), `hisim/renov
 **D4 — Collapse two-pass `composer.py` + `SystemEditor` + `ComposedRoleTable` into single-pass `AssemblyBuilder`** (owner, 2026-12-26). Composing default imports (`pv`, `battery`, `control`, default boiler) only to swap or delete them via `WriteRole` indirection and diff-check with `ImportRule.check` is historical carry-over from the deleted pre-wired twin files. Consequence: Wave 3 evolves `composer.py` into `compose/builder.py` (`AssemblyBuilder`), keeps the 3 `sites/*.site.yaml` templates and `GeneratorBlueprints`, and deletes `translate_editor.py` (`569L`) and the `WriteRole`/`ComposedRoleTable`/`RoleWriter` indirection in `roles.py` (`~680L`). Unlocks upcoming multi-assembly DHW selection (`hisim-dhw-cleanup-m4k8`) cleanly.
 
 **D5 — Preserve 100% of write provenance (`mapping_report.json`'s `writes[]`) using Option A (`Provenanced[T]` on `DwellingState` forwarded through `AssemblyBuilder`)** (owner, 2026-12-26). Write provenance (`WriteOrigin`, `ProvenanceSpec`, `WriteProvenance` with `field`, `value`, `origin`, `sources`, `rule`) is an essential contract requirement and must never be removed or weakened. Instead of maintaining a separate 601-line shadow module (`write_provenance.py`) that re-reads raw request paths (`_sent_options`, `_with_planned`, `_overriding`) to reconstruct which source won after `apply` discarded it, each competing-source field on `DwellingState` carries `Provenanced[T](value, provenance)` built once at the exact moment `apply` resolves the winner. `AssemblyBuilder` structurally requires a `ProvenanceSpec` on every `set_config`, `set_constructor`, `add_import`, and `omit_import` call. Consequence: `mapping_report.json`'s `writes[]` schema and audit coverage remain 100% intact (including absent-import entries such as PV/battery absence), provenance can never drift from `apply`'s resolution rules, and `write_provenance.py`'s duplicate request-path re-derivation (`601L`) is retired.
+
+**D6 — Enforce a strict versioned JSON-only seam between `hisim/renovisor/economics_bridge/` and `hisim.economics`** (owner, 2026-12-26). At PR `#1969`, **18 separate files** under `hisim/renovisor/` import 20+ internal `hisim.economics.*` modules directly (`database`, `calculators.context_resolution`, `evaluator`, `adapter`, `catalog_entries`, `service_life`, `sources`, `staged_inputs`, `staged_record`, `staged_kept_layers`, `tariffs`, `subsidies`, `provenance`, `estimate_rulings`, `input_labels`, `parameters`, `facts`, `bridge`, `carriers`), blocking both full economics decoupling (`hisim-decouple-economics-from-components-3c01`) and the Rust lifecycle cost engine (`hisim-renovisor-rust-engine-4fhq.43`). Consequence: `hisim/renovisor/economics_bridge/` emits only a versioned `EconomicsInput` JSON payload (and consumes a versioned `EconomicsResult` JSON payload) across one narrow boundary; `scripts/module_graph.py` forbids every direct `hisim.economics.*` internal import across `hisim/renovisor/` (tracked in `.12`, blocked by Wave 2 `.8`).
 
 ## 3. Terms
 
@@ -116,7 +118,7 @@ Replaces two-pass compose-then-patch/delete with direct single-pass composition 
 ### 4.5 Future Waves (Not Yet Filed — After Waves 1–3)
 
 - **Wave 4:** Consolidate vertical `domain/subsystems/*.py` plugins (`MeasureHandler` protocol + `SubsystemRegistry.assert_complete`) and move declarative rule tables (`request_bounds`, `house_needs`, `economics_only_costs`) into validated YAML tables.
-- **Wave 5:** Cut `economics_bridge/` down to a strict JSON-only seam to `hisim.economics` (retiring 16 direct internal imports) and shrink `introspection/` (`capabilities.py`) via plugin-provided `probes()`.
+- **Wave 5 (`.12` filed; introspection follow-up open):** Cut `economics_bridge/` down to a strict versioned JSON-only seam to `hisim.economics` (`.12`, retiring direct `hisim.economics.*` internal imports across 18 files in `hisim/renovisor/`), and shrink `introspection/` (`capabilities.py`) via plugin-provided `probes()`.
 
 ## 5. What changes and what does not
 
@@ -149,7 +151,7 @@ Baseline measured on PR `#1969` (`2757f47c`, `TRANSLATOR_VERSION = 7.16.0`, 2026
 ## 8. Open questions
 
 - **Q1 (Wave 4 scope):** Whether to migrate `request_bounds`, `house_needs`, and `economics_only_costs` into declarative YAML tables alongside vertical `MeasureHandler` plugins, or keep them as typed Python tables in `domain/subsystems/`. To be decided before filing Wave 4 beads.
-- **Q2 (Wave 5 economics seam):** Exact timing of cutting `economics_bridge/` to JSON-only invocation relative to `hisim-renovisor-rust-engine-4fhq` and `hisim-one-plan-request-p7k2`. To be decided before filing Wave 5 beads.
+- **Q2 (Wave 5 introspection plugins):** Exact interface for plugin-provided `probes()` to shrink `capabilities.py` (`3,071L`) once Wave 4 vertical plugins land. To be decided before filing the introspection bead.
 
 ## 9. Beads
 
@@ -168,3 +170,4 @@ Epic `hisim-renovisor-modular-redesign-r7m1` (P2).
 | `hisim-renovisor-modular-redesign-r7m1.9` (P2) | Wave 3 | Build single-pass `AssemblyBuilder` (`compose/builder.py`) with mandatory inline `WriteProvenance` | `.8` | – |
 | `hisim-renovisor-modular-redesign-r7m1.10` (P2) | Wave 3 | Populate & forward `Provenanced[T]` on `DwellingState` (Option A, D5), preserving 100% of `writes[]` | `.9` | – |
 | `hisim-renovisor-modular-redesign-r7m1.11` (P2) | Wave 3 | Cut over to `AssemblyBuilder`, delete `translate_editor.py`, `roles.py` indirection & `write_provenance.py`, prove full parity | `.10` | – |
+| `hisim-renovisor-modular-redesign-r7m1.12` (P2) | Wave 5 | Enforce strict versioned JSON-only seam between `economics_bridge/` and `hisim.economics` (retire 18-file internal imports) | `.8` | – |

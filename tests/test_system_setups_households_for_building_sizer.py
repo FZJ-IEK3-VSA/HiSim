@@ -22,13 +22,11 @@ import math
 import re
 import os
 import shutil
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from hisim import hisim_main
 from hisim import log
 from hisim import utils
 from hisim.calculation_scope import CalculationScope
@@ -323,43 +321,18 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
 
 @pytest.mark.base
 def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    """Test that a setup handed a module-config path that does not exist refuses the run.
+    """Test that ``read_in_configs`` refuses a module-config path that does not exist."""
+    from hisim.building_sizer_utils.interface_configs.modular_household_config import (  # pylint: disable=import-outside-toplevel
+        read_in_configs,
+    )
 
-    This is the headline behaviour of the fail-loud reader seen from where it matters: a run
-    driven through ``initialize_from_python`` with a typo'd module-config path used to simulate
-    the setup's shipped default household with only a warning, so the caller got a complete,
-    plausible result for a configuration that had never been read. The refusal happens on the
-    first statement of the setup, before any component is built, so no simulation runs here.
-
-    A minimal synthetic setup exercises ``read_in_configs`` through ``initialize_from_python``
-    directly, and the per-reason messages are covered in
-    ``tests/building_sizer_utils/test_modular_household_config.py``.
-    """
     missing_config_path = tmp_path / "typo_in_the_path.json"
     assert not missing_config_path.exists()
 
-    module_name = "synthetic_module_config_setup"
-    setup_path = tmp_path / f"{module_name}.py"
-    setup_path.write_text(
-        '"""Synthetic setup reading my_module_config."""\n'
-        "from hisim.building_sizer_utils.interface_configs.modular_household_config import read_in_configs\n"
-        "def setup_function(my_sim, my_simulation_parameters=None):\n"
-        "    del my_simulation_parameters\n"
-        "    read_in_configs(my_sim.my_module_config)\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    try:
-        with pytest.raises(ValueError) as refusal:
-            hisim_main.initialize_from_python(
-                str(setup_path),
-                my_simulation_parameters=SimulationParameters.one_day_only(2021, 60 * 15),
-                my_module_config=str(missing_config_path),
-            )
-    finally:
-        sys.modules.pop(module_name, None)
+    with pytest.raises(ValueError) as refusal:
+        read_in_configs(str(missing_config_path))
     message = str(refusal.value)
     assert str(missing_config_path) in message
     assert "Could not open" in message

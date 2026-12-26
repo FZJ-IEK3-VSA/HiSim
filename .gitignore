@@ -190,9 +190,5 @@ component_connections.json
 *.bak
 results/
 
-# throwaway directory of "record_all_setups.py --check"; removed by the script itself,
-# ignored here so an interrupted run cannot leave the working tree looking dirty
-.record-check-*/
-
 # Claude Code local settings
 .claude/settings.local.json

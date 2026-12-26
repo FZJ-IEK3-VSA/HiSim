@@ -18,7 +18,7 @@ Note on the package layout:
 
 Note on ``SimpleCHP.__module__`` and ``L1CHPController.__module__``:
     Both are pinned to this package below. ``get_full_classname`` derives a component's class path
-    from ``__module__`` (while the energy-system recorder now selects the shortest exporting
+    from ``__module__`` (while the JSON schema names the shortest exporting
     package via ``recorded_class_path``), so without the pin ``get_full_classname`` would move the
     two component classes to ``hisim.components.generic_chp.chp.SimpleCHP`` and
     ``hisim.components.generic_chp.controller.L1CHPController``. The pin keeps consistency with

@@ -10,49 +10,7 @@ pytestmark = pytest.mark.hpcharness
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
-# ------------------------------------------------- system-setup runner & submit scripts
-
-
-def test_setup_runner_builds_one_week_parameters():
-    """The setup runner builds one-week SimulationParameters and rejects unknown durations."""
-    from hpc_harness.runners.hisim_setup_runner import _build_parameters
-
-    params = _build_parameters({"duration": "one_week", "year": 2021, "seconds_per_timestep": 60})
-    assert (params.end_date - params.start_date).days == 7
-    assert params.seconds_per_timestep == 60
-    with pytest.raises(ValueError, match="Unknown duration"):
-        _build_parameters({"duration": "two_fortnights"})
-
-
-def test_setup_runner_applies_post_processing_options():
-    """Payload post_processing_options are appended (deduped); unknown names are rejected."""
-    from hisim.postprocessingoptions import PostProcessingOptions
-    from hpc_harness.runners.hisim_setup_runner import _build_parameters
-
-    params = _build_parameters({"duration": "one_day", "post_processing_options": ["PLOT_LINE", "COMPUTE_KPIS"]})
-    assert PostProcessingOptions.PLOT_LINE in params.post_processing_options
-    assert PostProcessingOptions.COMPUTE_KPIS in params.post_processing_options
-    assert params.post_processing_options.count(PostProcessingOptions.PLOT_LINE) == 1  # no dupes
-    with pytest.raises(ValueError, match="Unknown PostProcessingOptions"):
-        _build_parameters({"duration": "one_day", "post_processing_options": ["NOT_A_REAL_OPTION"]})
-
-
-def test_setup_runner_is_registered():
-    """The hisim_setup runner is discoverable through the runner registry."""
-    from hpc_harness.runners import get_runner
-
-    assert get_runner("hisim_setup").name == "hisim_setup"
-
-
-def test_find_setups_skips_init_and_excludes(tmp_path):
-    """find_setups returns *_setup.py files, skipping __init__.py, non-py, and excludes."""
-    sys.path.insert(0, str(SCRIPTS / "hpc_harness"))
-    from submit_system_setups import find_setups  # pylint: disable=import-error
-
-    for name in ("__init__.py", "a_setup.py", "b_setup.py", "notes.txt"):
-        (tmp_path / name).write_text("", encoding="utf-8")
-    found = find_setups(tmp_path, exclude=["b_setup"])
-    assert [p.name for p in found] == ["a_setup.py"]
+# ------------------------------------------------- energy-system submit script
 
 
 def test_find_energy_systems_filters_by_name_and_prefers_composed(tmp_path):

@@ -1,117 +1,15 @@
-"""The wiring of an assembled system as plain data, and the comparison of the results of two runs.
+"""The comparison of the results of two runs: whether they computed the same numbers, and where they differ most.
 
-:class:`WiringSnapshot` holds which output feeds which input, sorted, so that two readings of one system are equal. It
-reads the ``src_object_name`` and ``src_field_name`` that :meth:`hisim.component.Component.connect_input` writes onto
-every connected input, the same source as ``component_connections.json``. The recorder reads a Python setup through it.
-Take a snapshot before ``run_all_timesteps`` finishes, because the simulator drops its components at the end of a run.
-
-:class:`ResultComparison` says whether two runs computed the same numbers, and where they differ most.
 ``scripts/midyear_oracle.py`` compares a run that starts in mid-year with the same dates of a run from 1 January.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import ClassVar, List, Optional, Sequence, Tuple
+from typing import ClassVar, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
-
-from hisim.component import Component
-from hisim.simulator import Simulator
-
-
-@dataclass(frozen=True, order=True)
-class ResolvedWire:
-    """One resolved connection: which output of which component feeds which input of which.
-
-    All four members are runtime component and port *names*, not file keys, because that is the
-    level at which the simulator actually matches inputs to outputs and at which the audit artifact
-    records them. Comparing names rather than object identity is what makes the same wire
-    comparable between two independently built systems. The class is ordered so that a list of
-    wires has a canonical sort, turning "the same wiring in a different order" into equality
-    rather than into a spurious diff.
-    """
-
-    target_component: str
-    target_input: str
-    source_component: str
-    source_output: str
-
-    def describe(self) -> str:
-        """Renders the wire in the ``Source.Output -> Target.Input`` spelling used in messages.
-
-        Returns:
-            A single-line description of the wire.
-        """
-        return f"{self.source_component}.{self.source_output} -> {self.target_component}.{self.target_input}"
-
-
-@dataclass(frozen=True)
-class WiringSnapshot:
-    """The complete resolved wiring of one assembled system, in canonical order.
-
-    A snapshot holds three things: the component names in registration order (which also fixes the
-    result-frame column order), every resolved wire sorted canonically, and the inputs that ended
-    up with no source. The unconnected set is part of the comparison on purpose — a migration that
-    silently drops a wire into an optional input would otherwise compare equal on the wires alone.
-    Snapshots are plain data and compare by value, so one can be stored as a recorded expectation
-    in a test fixture and compared against a freshly built system later.
-    """
-
-    components: Tuple[str, ...]
-    wires: Tuple[ResolvedWire, ...]
-    unconnected_inputs: Tuple[Tuple[str, str], ...]
-
-    @classmethod
-    def from_simulator(cls, simulator: Simulator) -> "WiringSnapshot":
-        """Extracts the resolved wiring of every component registered with a simulator.
-
-        The snapshot must be taken while the simulator still holds its components, i.e. before
-        ``run_all_timesteps`` returns, since that method clears every wrapper to free memory.
-
-        Args:
-            simulator: A simulator whose components have been added and wired.
-
-        Returns:
-            The canonical wiring snapshot of that simulator.
-        """
-        return cls.from_components([wrapper.my_component for wrapper in simulator.wrapped_components])
-
-    @classmethod
-    def from_components(cls, components: Sequence[Component]) -> "WiringSnapshot":
-        """Extracts the resolved wiring from a bare component list, in registration order.
-
-        Taking components rather than a simulator lets the harness snapshot a system that has been
-        assembled but not yet registered anywhere, which is what the executor's own tests and the
-        recorder need.
-
-        Args:
-            components: The components of the system, in registration order.
-
-        Returns:
-            The canonical wiring snapshot.
-        """
-        wires: List[ResolvedWire] = []
-        unconnected: List[Tuple[str, str]] = []
-        for component in components:
-            for component_input in component.inputs:
-                if component_input.src_object_name is None or component_input.src_field_name is None:
-                    unconnected.append((component.component_name, component_input.field_name))
-                    continue
-                wires.append(
-                    ResolvedWire(
-                        target_component=component.component_name,
-                        target_input=component_input.field_name,
-                        source_component=component_input.src_object_name,
-                        source_output=component_input.src_field_name,
-                    )
-                )
-        return cls(
-            components=tuple(component.component_name for component in components),
-            wires=tuple(sorted(wires)),
-            unconnected_inputs=tuple(sorted(unconnected)),
-        )
 
 
 @dataclass

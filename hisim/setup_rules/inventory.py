@@ -1,8 +1,8 @@
 """The inventory of every check HiSim applies to a setup: where each lives today, what it is, and where it moves.
 
-The inventory is the one list of the checks, the 114 that move into the rules package and the 84 that stay where
+The inventory is the one list of the checks, the 114 that move into the rules package and the 72 that stay where
 they are: a parse fault of the reader, a check the reader makes while it builds the model, a device's own physics
-guard, a call of the component API refused when it is made, a recorder check, a CI gate, a policy of the run, and
+guard, a call of the component API refused when it is made, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
 the check, its nature, when it runs, whether it refuses or logs, where it lives today and, for a check that moves,
 the module of ``hisim/setup_rules/`` it moves to and its stage. When a family moves, its
@@ -48,7 +48,7 @@ class RuleRecord:
 
     ``rule_id`` is ``<family>.<snake_name>``: for a check that moves, the family is its target module and the
     snake name is its rule's ``NAME`` with underscores (``energy_ports.room_heat_needs_receiver`` for
-    ``room-heat-needs-receiver``); a check that stays is filed under ``reader``, ``run``, ``costs``, ``recorder``,
+    ``room-heat-needs-receiver``); a check that stays is filed under ``reader``, ``run``, ``costs``,
     ``house`` or ``gate``. ``codes`` are the error codes the check carries today, empty where it has none yet.
     ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; ``hisim/setup_rules/...``
     once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
@@ -88,7 +88,7 @@ class RuleRecord:
 
 
 class Inventory:
-    """Every check of a setup HiSim applies, in the order of the reader, the build, the run, the recorder, the house and CI.
+    """Every check of a setup HiSim applies, in the order of the reader, the build, the run, the house and CI.
 
     The records of the spec of the setup kinds, section 6, kept here as the one list; the spec cites this file as
     its source.
@@ -123,10 +123,9 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="document.no_absolute_path", codes=("EF-05",), nature=RuleNature.LAW, target="document", stage=RuleStage.LOAD,
-            when="load; in a run on the file after its imports and groups were expanded, again when recorded",
+            when="load; in a run on the file after its imports and groups were expanded",
             enforcement="E", checks="no absolute filesystem path in a value",
             lives="hisim/setup_rules/document.py:NoAbsolutePath",
-            note="the recorder runs the same walk, NoAbsolutePath.absolute_paths, in hisim/energy_system/recording/builder.py:PortablePathGuard",
         ),
         RuleRecord(
             rule_id="document.reference_syntax", codes=("EF-06",), nature=RuleNature.LAW, when="load", enforcement="E",
@@ -1088,53 +1087,6 @@ class Inventory:
             note="the cost engine is a household's; scoped when the engine runs for a commercial case",
         ),
         RuleRecord(
-            rule_id="recorder.recorded_name_invalid", codes=("EF-R1",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a component's runtime name is an identifier", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_qualified_identity", codes=("EF-R2",), nature=RuleNature.RESIDENTIAL, when="recording", enforcement="E",
-            checks="no component carries a building or a unit in its identity (blocks a district twin)", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_absolute_path", codes=("EF-R3",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="no absolute path survives re-symbolisation", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_preset_gone", codes=("EF-R4",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a preset provenance names a builder the class still has", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_file_rejected", codes=("EF-R5",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="the written file loads and builds again", lives="hisim/energy_system/recording/", note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.equal_parameter_files", codes=("EF-R8",), nature=RuleNature.LAW, when="recording", enforcement="L",
-            checks="no two simulation-parameter files normalise equal (the fleet driver checks it without raising)", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_dispatch_ambiguous", codes=("EF-R11",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="an aggregator's control outputs for one participant can be told apart", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_would_overwrite", codes=("EF-R12",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a recording never overwrites a file the recorder did not produce", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_auto_differs", codes=("EF-R13",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="a field left to its preset re-resolves to the number the run produced", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
-            rule_id="recorder.recorded_field_missing", codes=("EF-R14",), nature=RuleNature.LAW, when="recording", enforcement="E",
-            checks="the rebuilt file holds every component and field the run had", lives="hisim/energy_system/recording/",
-            note="checks a recording against its run, not a system",
-        ),
-        RuleRecord(
             rule_id="house.heat_distribution_system_needs_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks="a heat distribution system needs a building: mandatory inputs TheoreticalThermalBuildingDemand, ResidenceTemperatureIndoorAir only a Building feeds",
             lives="hisim/components/heat_distribution_system.py:HeatDistribution.__init__, HeatDistributionController.__init__", note="right for any heated building",
@@ -1260,12 +1212,6 @@ class Inventory:
                 " setup is in the config)"
             ),
             note="every kind (D8)",
-        ),
-        RuleRecord(
-            rule_id="gate.twin_freshness", nature=RuleNature.GATE, when="CI", enforcement="E",
-            checks="every setup re-records byte-identically; no skip list; no two parameter files describe one run",
-            lives="scripts/record_all_setups.py --check; .github/workflows/energy-system-freshness.yml; tests/test_energy_system_recording_fleet.py",
-            note="every kind; checks the setup_kind key",
         ),
         RuleRecord(
             rule_id="gate.schema", nature=RuleNature.GATE, when="CI", enforcement="E", checks="the committed schema equals a fresh export; every twin validates",

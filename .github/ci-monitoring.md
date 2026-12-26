@@ -89,8 +89,7 @@ request. Since CI moved to the self-hosted runners the full years wait for nothi
 request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
-four pairs at once, every pair's Python setup, its recorded YAML twin and, where it has one, its
-composed file side by side in one pool (`golden_check.py --mode all`). A shard is expected to use
+four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use
 all four cores, so "holding a runner idle" on one of them means a pair ran far past its weight
 (`"seconds"` in `scripts/golden_config.json`), and a shard near the memory limit means a pair
 outgrew its horizon's `PAIRS_AT_ONCE`. The full-year gate runs one job per run instead

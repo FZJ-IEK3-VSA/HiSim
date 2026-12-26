@@ -23,14 +23,11 @@ import numpy as np
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.caching import CacheSettings
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
 from hisim.energy_port import EnergyPort
-from hisim.energy_system.recording.observe import SystemObserver
 from tests.part_load_rigs import AllInputsRig, Parameters
-from tests.test_building_one_day_snapshot import OneDaySnapshot
 from tests.test_water_storage_installation_location import PinnedTwin
 
 
@@ -149,29 +146,6 @@ def test_an_auto_location_follows_the_technical_room_and_a_pinned_one_stays() ->
     assert config.resolve(heated_zone).installation_location is lt.InstallationLocation.HEATED_ZONE
     config.installation_location = lt.InstallationLocation.OUTDOORS
     assert config.resolve(heated_zone).installation_location is lt.InstallationLocation.OUTDOORS
-
-
-@pytest.mark.base
-def test_the_recorder_sees_the_building_read_the_battery_s_heat_into_the_heated_zone_in_every_location(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The building reads ``HeatToHeatedZoneInWatt`` of a battery in an unheated cellar too, so a twin lists it.
-
-    Catches a transfer the recorder would only see in the heated zone, which would make a file recorded on one house
-    wrong for another (D-h).
-    """
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    building = Building(
-        config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-        my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
-    )
-    for location in lt.InstallationLocation:
-        battery = Batteries.build(location)
-        components = (building, battery)
-        assert SystemObserver._transfer_defaults(building, components) == {  # pylint: disable=protected-access
-            battery.component_name: (Battery.HeatToHeatedZoneInWatt,),
-        }
-        assert not SystemObserver._transfer_defaults(battery, components)  # pylint: disable=protected-access
 
 
 class PinnedBattery(PinnedTwin):

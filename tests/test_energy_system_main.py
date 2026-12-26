@@ -1,10 +1,6 @@
-"""Tests for HiSim's third execution mode and for the files this repository ships to run in it.
+"""Tests for the command line that runs an energy-system file, and for the files this repository ships to run with it.
 
-``hisim_main.py`` grew a third mode: hand it a ``*.energy_system.yaml`` and it runs the declarative
-executor instead of a Python setup or a v1 scenario. The mode is selected by the first argument's
-suffix and by nothing else, which makes two things worth pinning: that an energy-system file
-reaches the new path, and that the two older paths still claim exactly what they claimed before —
-a dispatch rule is the one kind of change that can break a mode without anybody touching it.
+``hisim_main.py`` takes a ``*.energy_system.yaml`` and a simulation-parameters file and refuses everything else.
 
 The second half of the module is about the shipped directory. ``energy_systems/`` holds the first
 runnable pair, and its energy-system file is the canonically written twin of the format's normative
@@ -84,17 +80,13 @@ def test_the_new_mode_accepts_both_simulation_parameter_spellings() -> None:
 
 
 @pytest.mark.base
-def test_the_python_mode_still_claims_what_it_claimed(tmp_path: Path) -> None:
-    """Catches the energy-system dispatch stealing an argument from the Python mode.
-
-    A ``.py`` first argument is still a Python setup, whatever the second argument happens to be.
-    """
+def test_a_python_first_argument_belongs_to_no_mode(tmp_path: Path) -> None:
+    """Catches a ``.py`` first argument being accepted: a Python setup is not run any more."""
     setup = tmp_path / "synthetic_setup.py"
     setup.write_text("", encoding="utf-8")
 
-    python_mode = validate_args(parsed(str(setup)))
-
-    assert python_mode["mode"] == "python" and python_mode["module_file"] == str(setup)
+    with pytest.raises(ValueError, match="First argument must be"):
+        validate_args(parsed(str(setup)))
 
 
 @pytest.mark.base

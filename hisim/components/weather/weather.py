@@ -368,9 +368,9 @@ class Weather(DataSourceComponent):
         return capex_cost_data_class
 
 
-# The public name of this class is the package, not the submodule. ``get_full_classname`` and the
-# energy-system recorder derive a component's class path from ``__module__``, and 33 recorded twins plus
-# the generated JSON schema spell the weather ``hisim.components.weather.Weather``. The pin lives here,
+# The public name of this class is the package, not the submodule. ``get_full_classname`` derives a
+# component's class path from ``__module__``, and the energy-system files and the generated JSON schema
+# spell the weather ``hisim.components.weather.Weather``. The pin lives here,
 # beside the class, rather than in the package ``__init__``: the facade is lazy, so it has not
 # necessarily run when someone imports this module directly, and the class must carry its public name
 # however it was reached. Its one cost is that ``inspect.getsourcelines(Weather)`` no longer finds the

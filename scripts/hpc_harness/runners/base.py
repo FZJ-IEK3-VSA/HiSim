@@ -50,10 +50,9 @@ def get_runner(name: str) -> Runner:
 
 def _register_builtins() -> None:
     from hpc_harness.runners.hisim_runner import HiSimRunner  # pylint: disable=import-outside-toplevel
-    from hpc_harness.runners.hisim_setup_runner import HiSimSetupRunner  # pylint: disable=import-outside-toplevel
     from hpc_harness.runners.subprocess_runner import SubprocessRunner  # pylint: disable=import-outside-toplevel
 
-    for runner in (HiSimRunner(), HiSimSetupRunner(), SubprocessRunner()):
+    for runner in (HiSimRunner(), SubprocessRunner()):
         _REGISTRY.setdefault(runner.name, runner)
 
 

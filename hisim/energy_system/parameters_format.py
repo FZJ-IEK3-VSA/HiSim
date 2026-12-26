@@ -1,12 +1,7 @@
 """How a simulation-parameters file is compared, named and written.
 
-Two parts of HiSim write these files and must agree to the byte on what one says. The fleet
-recorder writes a *library* file, shared by every recording whose parameters mean the same thing
-(:mod:`hisim.energy_system.recording.parameters`), and a run writes the parameter set it actually
-used beside its realized record (:func:`hisim.energy_system.executor.write_records`). One
-implementation of the comparison, the naming and the rendering serves both, and it lives here --
-below both of them -- so that the run path does not have to import the recorder to describe
-itself.
+A run writes the parameter set it used beside its realized record (:func:`hisim.energy_system.executor.write_records`),
+and the files of ``simulation_parameters/`` have the same form.
 
 Nothing here has state or touches the filesystem: a parameter set reduces to a small mapping of
 plain values, that mapping names itself, and it renders as the file that reproduces it.
@@ -31,8 +26,7 @@ class ParameterNormalisation:
     the machine rather than the run.
 
     Every method is a classmethod over explicit arguments; the class holds no state and is never
-    instantiated. It exists so that the recorder, the file writer and the freshness check all
-    reduce a parameter set through one implementation instead of three agreeing ones.
+    instantiated.
     """
 
     #: Fields of :class:`~hisim.simulationparameters.SimulationParameters` the comparison keeps,
@@ -131,11 +125,8 @@ class ParameterNormalisation:
 class ParameterFileName:
     """The name a newly written parameter file gets, derived from what is inside it.
 
-    R8.5 forbids naming such a file after the setup that first needed it, because it is shared the
-    moment a second setup matches it, so the name has to come from the content: how long the run
-    is, how finely it is resolved, and what its option set is for. Deriving it also makes it
-    reproducible, which the freshness check needs — two runs of the recorder over the same fleet
-    have to produce the same file names or every run would look like a change.
+    The name says how long the run is, how finely it is resolved and what its options are for, never which house needed
+    it first, because every house may use the file. Example: ``one_day_15min_export.simulation.yaml``.
 
     The three vocabularies are class-level tables rather than branches so that adding a horizon or
     a purpose word is a line of data. Anything the tables do not cover falls back to a literal
@@ -337,14 +328,10 @@ class ParameterFileWriter:
     #: Keys written as single scalars, in this order, ahead of the option list.
     SCALAR_KEYS: ClassVar[Tuple[str, ...]] = ("seconds_per_timestep", "country", "logging_level")
 
-    #: The comment lines a library file opens with. It says what the file is for in the same
-    #: words its name is built from, and it is the same text whether a person wrote the file into
-    #: ``simulation_parameters/`` or the recorder added it there because nothing beside it said
-    #: the same thing -- the two are the same kind of file and are used interchangeably.
+    #: The comment lines a file of ``simulation_parameters/`` opens with, in the words its name is built from.
     HEADER: ClassVar[str] = (
         "# {horizon} at {resolution} resolution, post-processing for {purpose}. One of this\n"
-        "# repository's shared simulation-parameters files: any run may be started from it, and\n"
-        "# every recording whose parameters normalise to this content references it.\n"
+        "# repository's shared simulation-parameters files: any run may be started from it.\n"
     )
 
     #: The comment lines the parameter set of a finished run opens with. A run record is not a
@@ -364,9 +351,8 @@ class ParameterFileWriter:
 
         A string is quoted and every other value is written as it prints. Quoting matters because
         YAML's untyped scalars are resolved by their spelling: a ``country`` of ``"2022"`` written
-        bare comes back as the integer 2022 and a ``country`` of ``"none"`` as ``None``, and the
-        normalisation comparison that decides whether a recording may share a parameter file would
-        then never match the file it just wrote. The quoting is JSON's, which is a subset of YAML's
+        bare comes back as the integer 2022 and a ``country`` of ``"none"`` as ``None``, so the file
+        would not read back as the parameters it was written from. The quoting is JSON's, which is a subset of YAML's
         double-quoted style, so a value containing a quote or a backslash survives too.
 
         Args:

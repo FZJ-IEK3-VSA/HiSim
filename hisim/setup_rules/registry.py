@@ -307,8 +307,8 @@ class SetupRuleRegistry:
 
         Each hook calls this on its subject: the loader and the declarative build on the loaded document
         (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
-        declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator and the
-        recorder on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
+        declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
+        on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
         first step; and the post-processing on the run's results (``RunResults``).
 
         Args:

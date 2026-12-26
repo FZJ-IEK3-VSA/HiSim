@@ -149,7 +149,7 @@ class UndeclaredSetupKindError(ValueError):
 
     Every setup declares its kind, and nothing supplies a default: a default would let a demonstration run as a
     house by omission. The refusal is the registry's precondition, not a rule, since the kind decides which rules
-    run. The recorder refuses an undeclared setup with the same message.
+    run.
     """
 
     #: The one message of the refusal: what to write, and where.

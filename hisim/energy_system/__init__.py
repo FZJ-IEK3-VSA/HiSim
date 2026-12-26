@@ -69,10 +69,7 @@ The stages that need the component classes live in their own modules and are del
       and what JSON Schema accepts the values one configuration field holds.
     - :mod:`hisim.energy_system.schema_export` — the generated JSON Schema of the format, which an
       editor binds to through the ``# yaml-language-server:`` line at the top of a file.
-    - :mod:`hisim.energy_system.parity` — the resolved wiring of an assembled system as plain,
-      comparable data, and the comparison of the results of two runs.
-    - :mod:`hisim.energy_system.recording` — the only part of this package that runs the other way:
-      it observes a system a Python ``setup_function`` built and writes the file describing it.
+    - :mod:`hisim.energy_system.parity` — the comparison of the results of two runs.
     - :mod:`hisim.energy_system.imports_model` and :mod:`hisim.energy_system.imports_reader` — the
       blocks assemblies add (imports, the binding verbs, ports, the placeholders), shared by
       the energy-system file and the assembly file, with :mod:`hisim.energy_system.source_lines` and
@@ -112,7 +109,6 @@ from hisim.energy_system.errors import (
     EnergySystemErrorId,
     EnergySystemFormatError,
     EnergySystemRecordError,
-    EnergySystemRecordingError,
     EnergySystemSizingError,
     EnergySystemWiringError,
 )
@@ -166,7 +162,6 @@ __all__ = [
     "EnergySystemFormatError",
     "EnergySystemReader",
     "EnergySystemRecordError",
-    "EnergySystemRecordingError",
     "EnergySystemSizingError",
     "EnergySystemWiringError",
     "ExpansionRecord",

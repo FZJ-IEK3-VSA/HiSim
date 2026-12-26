@@ -414,7 +414,7 @@ def _describe_facts_provided(config_class: type) -> Tuple[str, ...]:
     """Lists the sizing facts the class declares it computes, in declaration order.
 
     Deduplication and ordering live in :func:`~hisim.config.contributions.declared_facts_of`, which
-    the engine's provider table and the recorder's provider lookup read too, so a description can
+    the engine's provider table reads too, so a description can
     never disagree with the table a run is bound against.
     """
     return declared_facts_of(config_class)

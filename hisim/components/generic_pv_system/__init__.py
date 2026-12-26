@@ -26,8 +26,8 @@ Note on the package layout:
     fully-qualified class-name strings in the recorded energy-system files.
 
 Note on ``PVSystem.__module__``:
-    It is pinned to this package beside the class in ``pv_system.py``. ``get_full_classname`` and the energy-system recorder derive a
-    component's class path from ``__module__``, and 27 recorded twins plus the generated JSON schema
+    It is pinned to this package beside the class in ``pv_system.py``. ``get_full_classname`` derives a
+    component's class path from ``__module__``, and the energy-system files and the generated JSON schema
     spell the PV system ``hisim.components.generic_pv_system.PVSystem``. Without the pin the split
     would rewrite all of them to ``hisim.components.generic_pv_system.pv_system.PVSystem`` -- a change
     of the public wire format for no gain, in a commit whose whole point is that nothing changes. The

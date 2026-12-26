@@ -255,7 +255,7 @@ class Autoscaler:
         """One control period: refresh Slurm states, then size every fleet independently.
 
         Each configured fleet (profile) is sized from *its own* runner's pending work against
-        a shared idle-core budget, so a `hisim` fleet never scales up on `hisim_setup` work.
+        a shared idle-core budget, so a `hisim` fleet never scales up on the work of another runner.
         Pending work whose runner no fleet serves is surfaced on the error page. Every exit
         path records a full :attr:`snapshot` so the dashboard can explain what the loop did.
         """

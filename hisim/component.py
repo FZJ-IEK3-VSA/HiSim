@@ -75,9 +75,8 @@ class ComponentOutput:  # noqa: too-few-public-methods
         The field name is held to the same identifier rule as the component name, and for the
         same reason: a declarative energy-system file addresses a producing port as the dotted
         half of ``from: <component>.<port>``, and that grammar accepts an identifier and nothing
-        else. Checking it here rather than in the recorder means a port nobody could reference
-        fails the moment the class declaring it is built, instead of years later when something
-        first tries to write that system down.
+        else. Checking it here means a port nobody could reference fails the moment the class declaring
+        it is built.
 
         An output that carries energy states its role and carrier in the component's energy
         balance with ``energy_port`` (:mod:`hisim.energy_port`); the balance check and the

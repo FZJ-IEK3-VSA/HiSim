@@ -301,7 +301,7 @@ def test_the_binder_records_an_unresolved_class_and_leaves_an_undeclared_preset_
 
 
 def test_config_class_of_raises_the_binding_error_of_an_unresolved_class() -> None:
-    """Catches the one-entry lookup of the assemblies and the recorder no longer refusing a bad class path."""
+    """Catches the one-entry lookup of the assemblies no longer refusing a bad class path."""
     model = fft.BindingRules.file("  ghost:\n    class: hisim.components.no_such_module.Ghost\n    preset: x\n" + Entries.BOILER)
 
     with pytest.raises(EnergySystemBindingError) as raised:

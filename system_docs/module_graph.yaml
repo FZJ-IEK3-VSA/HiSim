@@ -112,9 +112,6 @@ registries:
   hisim.cli:
     may_load: [components]
     reason: "`hisim energy-system describe <class>` imports the class it is asked about"
-  hisim.hisim_main:
-    may_load: []
-    reason: the imperative mode imports the setup file given on the command line, which lies outside hisim
   hisim.config.base:
     may_load: [components]
     reason: a configuration resolves its component class from MAIN_CLASS, a dotted path

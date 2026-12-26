@@ -12,11 +12,9 @@ named constructors and their parameters, how each sizable field is computed and 
 and which facts it contributes to the rest of a system. ``hisim energy-system facts`` takes a
 whole file and prints the resolution table — every fact somebody provides, every fact somebody
 reads, and which provider each read resolved to — without running a single timestep.
-``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system
-record`` goes the other way and writes a Python setup out as such a file, which is how the setups
-this repository already has become declarative twins without anybody retyping them. And ``hisim
-energy-system run`` runs a file, which is the same thing ``hisim_main.py`` does when handed one, and ``hisim
-energy-system sankey`` redraws the matplotlib Sankey figure of a finished run from its result directory.
+``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system run`` runs a file, which
+is the same thing ``hisim_main.py`` does when handed one, and ``hisim energy-system sankey`` redraws the matplotlib
+Sankey figure of a finished run from its result directory.
 A second noun reads what a run wrote: ``hisim kpis list`` prints the address, value and unit of
 every KPI of one ``all_kpis.json``, filtered by building, tag, name, source, import or instance.
 A third, ``hisim setup-rules``, lists the rules every setup obeys and the kinds that waive them,
@@ -97,7 +95,7 @@ class ClassLookup:
 
 
 class EnergySystemCommands:
-    """The six verbs of the ``energy-system`` noun, one method each.
+    """The five verbs of the ``energy-system`` noun, one method each.
 
     Each method takes the parsed arguments and the two streams, does one thing and returns an
     exit code. Keeping them free of argument parsing is what lets a test drive them the way a
@@ -148,31 +146,6 @@ class EnergySystemCommands:
         log.console(
             f"Wrote the schema of the energy-system format to {written}, and the schema of the assembly file "
             f"beside it, {export_assembly_schema(written.parent)}.",
-            stream=out,
-        )
-        return ExitCodes.OK
-
-    @classmethod
-    def record(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Records one Python setup as an energy-system file and proves the file builds again.
-
-        The verb that turns the existing Python setups into declarative twins: it runs the setup,
-        observes what it built and writes the file that describes it, then loads that file back
-        through the executor. A recorded file that does not build is reported as a failure of the
-        recording rather than written and left for somebody to discover.
-        """
-        from hisim.energy_system.executor import SimulationParametersReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-        from hisim.energy_system.recording.session import RecordingSession, record_setup  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-
-        del error_stream  # every command shares one signature; a refusal propagates to main()
-        module = Path(arguments.setup)
-        directory = Path(arguments.out) if arguments.out else RecordingSession.default_output_directory(module)
-        parameters = SimulationParametersReader.read(Path(arguments.simulation_parameters))
-        result = record_setup(module, parameters, directory)
-        origin = "wrote" if result.parameters.written else "referenced"
-        log.console(
-            f"Recorded {result.setup} as {result.path} "
-            f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
             stream=out,
         )
         return ExitCodes.OK
@@ -325,19 +298,6 @@ def build_parser() -> argparse.ArgumentParser:
         f"schema, {RepositoryLayout.ASSEMBLY_SCHEMA_FILENAME}, goes beside it",
     )
 
-    record = verbs.add_parser("record", help="write a Python setup out as an energy-system file")
-    record.add_argument("setup", metavar="SETUP", help="the system_setups/*.py module to record")
-    record.add_argument(
-        "simulation_parameters",
-        metavar="SIMULATION",
-        help="the *.simulation.yaml or *.simulation.json file the setup is run with",
-    )
-    record.add_argument(
-        "--out",
-        default=None,
-        help=f"where the recorded file goes (default: the repository's {RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY}/)",
-    )
-
     run = verbs.add_parser("run", help="run a file over a simulation period")
     run.add_argument("energy_system", metavar="ENERGY_SYSTEM", help="the *.energy_system.yaml file")
     run.add_argument(
@@ -404,7 +364,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "energy-system": {
             "describe": EnergySystemCommands.describe,
             "facts": EnergySystemCommands.facts,
-            "record": EnergySystemCommands.record,
             "schema": EnergySystemCommands.schema,
             "run": EnergySystemCommands.run,
             "sankey": SankeyCommand.sankey,

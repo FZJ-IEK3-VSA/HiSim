@@ -49,7 +49,6 @@ on:
       - assemblies nightly
       - nightly main
       - weekly cold cache
-      - energy-system-freshness
       - worked-examples
     types: [completed]
 

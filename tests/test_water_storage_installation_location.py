@@ -34,11 +34,8 @@ from hisim.components.simple_water_storage import (
 )
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
-from hisim.caching import CacheSettings
 from hisim.energy_port import EnergyPort
-from hisim.energy_system.recording.observe import SystemObserver
 from tests.part_load_rigs import AllInputsRig, Parameters
-from tests.test_building_one_day_snapshot import OneDaySnapshot
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
 #: Either tank class.
@@ -271,31 +268,6 @@ def test_the_standby_loss_kpi_sums_both_channels_and_counts_only_the_steps_that_
     heat_loss_in_watt = pd.Series([0.0, 0.0, 100.0, 100.0, -50.0])
     assert SimpleHotWaterStorage.standby_heat_loss_in_kilowatt_hour(heat_to_heated_zone_in_watt, heat_loss_in_watt, 900) == 0.1
     assert SimpleHotWaterStorage.standby_heat_loss_in_kilowatt_hour(pd.Series([-1.0]), pd.Series([0.0]), 900) == 0.0
-
-
-@pytest.mark.base
-def test_the_recorder_sees_the_building_read_each_tank_s_heat_into_the_heated_zone_in_every_location(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The building reads ``HeatToHeatedZoneInWatt`` of a tank in an unheated cellar too, so a twin lists every tank.
-
-    Catches a transfer the recorder would only see in the heated zone, which would make a file recorded on one house
-    wrong for another (D-h); a tank grows no inputs and declares none.
-    """
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    building = Building(
-        config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-        my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
-    )
-    for location in lt.InstallationLocation:
-        buffer = Tanks.build(SimpleHotWaterStorage, location)
-        tank = Tanks.build(SimpleDHWStorage, location)
-        components = (building, buffer, tank)
-        assert SystemObserver._transfer_defaults(building, components) == {  # pylint: disable=protected-access
-            buffer.component_name: (SimpleHotWaterStorage.HeatToHeatedZoneInWatt,),
-            tank.component_name: (SimpleDHWStorage.HeatToHeatedZoneInWatt,),
-        }
-        assert not SystemObserver._transfer_defaults(buffer, components)  # pylint: disable=protected-access
 
 
 @pytest.mark.base

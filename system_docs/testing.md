@@ -119,7 +119,7 @@ pylpg service. `tests/lpg_session.py` sets this for the whole session
   computed it.
 - **In CI** the key is a repository secret, and `--lpg-key-required` turns the skip into a failure. GitHub gives no
   secrets to a pull request from a fork or from Dependabot. There a warning says so, such tests are skipped, and a
-  golden or freshness job whose household is not cached fails and names the missing key.
+  golden job whose household is not cached fails and names the missing key.
 - **When the service cannot be reached**, a test whose household is not cached fails after the client's repeats. It is
   neither skipped nor computed locally.
 - **A workflow run fails when more than 5 households were computed anew for it**, 10 in the nightly ones. The job
@@ -188,8 +188,7 @@ runs many times a day.
   instead of patching the time range. A test that must set an environment variable uses `monkeypatch.setenv`,
   which pytest undoes after the test.
 - **Shared helpers live in `tests/`**: `tests/functions_for_testing.py` (configs, sizing contexts),
-  `tests/_helpers.py` (the system-setup smoke contract), the rigs `tests/part_load_rigs.py` and
-  `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
+  the rigs `tests/part_load_rigs.py` and `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by

@@ -1,7 +1,7 @@
-"""Tests of the declaration of a setup's kind: every energy-system file declares one, and nothing runs, records or reads without it.
+"""Tests of the declaration of a setup's kind: every energy-system file declares one, and nothing runs or reads without it.
 
 An energy-system file declares its kind in its top-level key ``setup_kind``. The reader refuses a file without it,
-the simulator a run, the recorder a setup and the post-processing a result, each before anything else happens.
+the simulator a run and the post-processing a result, each before anything else happens.
 There is no default kind.
 """
 
@@ -17,7 +17,6 @@ from hisim.config import ComponentID
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.loader import load_energy_system
-from hisim.energy_system.recording.observe import SystemObserver
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.setup_rules.kinds import SetupKind
@@ -112,13 +111,6 @@ class TestTheSimulator:
             simulator.declare_setup_kind(SetupKind.PLANT)
         with pytest.raises(TypeError, match="takes a SetupKind, not 'demo'"):
             simulator.declare_setup_kind("demo")  # type: ignore[arg-type]
-
-    def test_the_recorder_refuses_a_setup_that_declares_no_kind(self, tmp_path: Path) -> None:
-        """Catches a twin written without the key its reader requires."""
-        simulator = Rig.simulator(tmp_path)
-
-        with pytest.raises(UndeclaredSetupKindError):
-            SystemObserver.observe(simulator, "undeclared.py")
 
 
 def test_the_post_processing_refuses_results_without_a_kind(tmp_path: Path) -> None:

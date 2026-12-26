@@ -341,12 +341,10 @@ def test_an_energy_system_file_is_its_own_yaml_twin() -> None:
 def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In python mode an energy-system entry goes to ``run_energy_system_file``, a ``.py`` setup to ``hisim_main``.
+    """An energy-system entry goes to ``run_energy_system_file``, and a legacy ``.py`` path is refused.
 
-    No simulation runs: both entry points are replaced by recorders that raise, and ``run_one``
-    files the raise as the pair's ``run_error``. Catches an energy-system file handed to
-    ``hisim_main.main`` (which imports it as a Python module), and a Python setup that would no
-    longer reach ``hisim_main.main``.
+    No simulation runs: ``run_energy_system_file`` is replaced by a recorder that raises, and ``run_one``
+    files the raise as the pair's ``run_error``.
     """
     called: list[tuple[str, str]] = []
 
@@ -354,12 +352,7 @@ def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor
         called.append(("run_energy_system_file", Path(path).name))
         raise RuntimeError("recorded")
 
-    def fake_hisim_main(path_to_module: str, _params: Any = None) -> str:
-        called.append(("hisim_main.main", Path(path_to_module).name))
-        raise RuntimeError("recorded")
-
     monkeypatch.setattr("scripts.runner.run_energy_system_file", fake_run_energy_system_file)
-    monkeypatch.setattr("hisim.hisim_main.main", fake_hisim_main)
     week = ParameterSetConfig("p", "one_week_only", 2021, 60, ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"])
     synthetic_py = tmp_path / "synthetic_setup.py"
     synthetic_py.write_text("", encoding="utf-8")
@@ -368,11 +361,10 @@ def test_python_mode_runs_an_energy_system_file_through_the_declarative_executor
     result_yaml = run_one(GAS_BOILER_HOUSEHOLD, week, str(tmp_path / GAS_BOILER_HOUSEHOLD.id), REPO_ROOT)
     assert result_yaml.error is not None and "recorded" in result_yaml.error
     result_py = run_one(python_setup, week, str(tmp_path / python_setup.id), tmp_path)
-    assert result_py.error is not None and "recorded" in result_py.error
+    assert result_py.error is not None and "energy-system file" in result_py.error
 
     assert called == [
         ("run_energy_system_file", "gas_boiler_household.energy_system.yaml"),
-        ("hisim_main.main", "synthetic_setup.py"),
     ]
 
 
@@ -384,9 +376,9 @@ def test_all_golden_setups_have_recorded_twins() -> None:
         resolve_twin_path(setup, REPO_ROOT)
 
 
-def test_resolve_twin_path_names_the_recording_command_when_missing() -> None:
-    """A missing twin fails with the command that produces it, not a bare path."""
-    with pytest.raises(FileNotFoundError, match="hisim energy-system record"):
+def test_resolve_twin_path_says_where_the_file_belongs_when_it_is_missing() -> None:
+    """A missing file fails with the reason, not a bare path."""
+    with pytest.raises(FileNotFoundError, match="names its energy-system file itself"):
         resolve_twin_path(SetupConfig("ghost", "system_setups/nope.py"), REPO_ROOT)
 
 

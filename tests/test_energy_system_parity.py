@@ -1,18 +1,7 @@
-"""Tests for the parity harness's result comparison: what counts as identical and what does not.
+"""Tests of the comparison of two runs' results: what counts as identical and what does not.
 
-The harness compares two ways of building the same system — the Python setup and its recorded twin
-— on two questions: are they wired the same way, and do they compute the same numbers. Its
-consumers, the rig that runs both halves of such a pair and asserts the answers, arrive in a later
-change. What these tests pin is the promise those consumers will rely on: that the comparison says
-"identical" only where the two runs really agree, and that everything it cannot compare is reported
-as a structural problem rather than absorbed into a number.
-
-That distinction is the whole risk. A comparison that quietly answers "no deviation" for two frames
-it never actually compared — because a column was NaN on one side, because the rows are a different
-hour of the year, because two renamed columns collapsed into one — passes every migration change
-that breaks the results, which is the one thing the harness exists to prevent.
-
-Each test states the failure mode it catches.
+A comparison may say "identical" only where the two runs agree. It must report what it cannot compare: a value missing
+on one side, rows of another hour, a column only one side has. Otherwise a change that breaks the results passes.
 """
 
 from __future__ import annotations
@@ -23,15 +12,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim.energy_system.parity import PortRenaming, ResolvedWire, ResultComparison, WiringSnapshot
+from hisim.energy_system.parity import ResultComparison
 
 
 class Frames:
     """The two-column result frames these tests compare, and the names their columns carry.
 
-    A result column is spelled ``"<component> - <port> [<load type> - <unit>]"``, and the renaming
-    tests depend on that shape, so the names are built here from one template rather than typed out
-    per test and drifting apart.
+    A result column is spelled ``"<component> - <port> [<load type> - <unit>]"``.
     """
 
     #: The component every synthetic result column belongs to.
@@ -105,55 +92,6 @@ def test_a_value_missing_on_both_sides_is_the_same_value_and_leaves_the_runs_ide
     assert comparison.is_identical()
     assert comparison.structural_problems == []
     assert comparison.max_absolute_deviation == 0.0
-
-
-@pytest.mark.base
-def test_two_result_columns_renamed_onto_one_name_are_refused_rather_than_collapsed() -> None:
-    """Catches a renaming table silently dropping one of two columns it maps together.
-
-    ``DataFrame.rename`` is happy to produce two columns of the same name, and the comparison that
-    follows matches columns by name: one of the two would simply stop being compared. A table
-    claiming two legacy ports mean one declarative port is a mistake in the table, so it is
-    reported as one.
-    """
-    frame = Frames.frame({"First": (1.0, 2.0, 3.0), "Second": (4.0, 5.0, 6.0)})
-    renaming = PortRenaming(
-        renamings={
-            (Frames.COMPONENT, "First"): "Merged",
-            (Frames.COMPONENT, "Second"): "Merged",
-        }
-    )
-
-    with pytest.raises(ValueError) as failure:
-        renaming.apply_to_results(frame)
-
-    assert "Merged" in str(failure.value)
-
-
-@pytest.mark.base
-def test_two_inputs_of_one_component_renamed_onto_one_name_are_refused() -> None:
-    """Catches a renaming table making one wire of a snapshot disappear before the diff runs.
-
-    A snapshot is compared through its wires indexed by the input they feed, so two inputs renamed
-    onto one name leave one wire in the index and the other nowhere. The diff would then report the
-    two systems as agreeing about an input that one of them wires differently.
-    """
-    snapshot = WiringSnapshot(
-        components=("Battery", "Controller"),
-        wires=(
-            ResolvedWire("Battery", "First", "Controller", "OutA"),
-            ResolvedWire("Battery", "Second", "Controller", "OutB"),
-        ),
-        unconnected_inputs=(),
-    )
-    renaming = PortRenaming(
-        renamings={("Battery", "First"): "Merged", ("Battery", "Second"): "Merged"}
-    )
-
-    with pytest.raises(ValueError) as failure:
-        renaming.apply_to(snapshot)
-
-    assert "Merged" in str(failure.value)
 
 
 @pytest.mark.base

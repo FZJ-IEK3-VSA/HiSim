@@ -30,12 +30,11 @@
 # what keeps a shard near five minutes: its wall time is its longest pair, not twice that. That proves the declarative path reproduces the setups it
 # was recorded from; together with the energy-system freshness gate (the twins are what
 # recording produces) it is what lets the golden suites run on files. The oracle is the
-# KPI set, deliberately: the legacy and declarative paths name aggregator result columns
-# differently (C-P3.2 of the P3 requirements), so comparing result columns by name would
-# need the parity rig's renaming table. Do not "fix" this by comparing CSVs. One KPI
+# KPI set, deliberately: a Python setup and its file name the columns of an energy manager or a
+# meter differently (C-P3.2 of the P3 requirements). Do not "fix" this by comparing CSVs. One KPI
 # family carries a port name itself — the energy-management system's "Priority for
 # Input_..." — and is excluded from both sides in YAML mode (PORT_NAMED_KPIS in
-# golden_check.py, printed per pair); the parity rig compares that family exactly.
+# golden_check.py, printed per pair).
 #
 # THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer are
 # composed files, energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of

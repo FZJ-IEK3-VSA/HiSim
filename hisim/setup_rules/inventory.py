@@ -1268,10 +1268,6 @@ class Inventory:
             note="every kind; checks the setup_kind key",
         ),
         RuleRecord(
-            rule_id="gate.parity", nature=RuleNature.GATE, when="CI", enforcement="E", checks="a Python setup equals its twin, wiring and results",
-            lives="scripts/p3_parity_check.py; tests/test_p3_parity.py", note="every kind",
-        ),
-        RuleRecord(
             rule_id="gate.schema", nature=RuleNature.GATE, when="CI", enforcement="E", checks="the committed schema equals a fresh export; every twin validates",
             lives="tests/test_energy_system_schema.py", note="every kind",
         ),

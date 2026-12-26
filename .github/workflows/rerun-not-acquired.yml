@@ -51,7 +51,6 @@ on:
       - weekly cold cache
       - energy-system-freshness
       - worked-examples
-      - p3-parity
     types: [completed]
 
 permissions: {}

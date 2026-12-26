@@ -8,7 +8,7 @@ exactly one of the ``n`` jobs. Example::
     pytest -m extendedbase -n 2 --dist loadgroup --no-loadscope-reorder --ci-group 2/3
 
 **Units.** The groups are made of units, never of single tests: a test's unit is its ``xdist_group``
-if it has one, else its module (``tests/test_p3_parity.py``). A module's tests therefore stay in one
+if it has one, else its module (``tests/test_heat_pump_flow_booking.py``). A module's tests therefore stay in one
 job, so its module-scoped fixtures and its stray-file guard window stay whole; a module whose tests
 are independent enough to run apart declares that by putting them in ``xdist_group``s of their own
 (``tests/test_dhw_chain_time_resolution.py`` does, one group per twin, the two resolutions of a twin
@@ -107,7 +107,7 @@ class CiSplit:
 
     @staticmethod
     def module_of(item: pytest.Item) -> str:
-        """The test's module as a path relative to the root directory, such as ``tests/test_p3_parity.py``."""
+        """The test's module as a path relative to the root directory, such as ``tests/test_heat_pump_flow_booking.py``."""
         return Path(str(item.path)).resolve().relative_to(item.config.rootpath.resolve()).as_posix()
 
     @classmethod

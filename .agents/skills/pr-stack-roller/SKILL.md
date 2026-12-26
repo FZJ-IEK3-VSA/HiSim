@@ -94,7 +94,7 @@ React to its exit code:
 — are already auto-retried once by the script before exiting.)*
 1. Inspect `failures[*].log_tail` and reproduce locally in the worker worktree.
 2. Classify the failure:
-   - **Mechanical / clearly scoped** (e.g. `scripts/p3_parity_renamings.py` port index, lint/type
+   - **Mechanical / clearly scoped** (e.g. a stale generated file, lint/type
      issue, file-size ratchet, obvious test-floor update tied to an intentional parameter change):
      fix locally, verify `pylint` + `mypy` + `check_file_size.py` + failing `pytest`, commit,
      propagate cleanly up downstream branches, push (auto-retriggers CI on `run-ci`), and re-launch

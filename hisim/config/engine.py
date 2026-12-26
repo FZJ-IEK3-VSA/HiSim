@@ -598,11 +598,13 @@ class SizingFactEngine:
         reaches the caller's sizing failure channel with a location rather than as a bare exception.
         """
         read_values: Dict[str, Any] = {}
+        read_sources: Dict[str, str] = {}
         for fact in node.contribution_reads:
             binding = self._bind(node.name, fact, Cardinality.ONE)
             if binding.pending:
                 return None
             read_values[fact] = binding.value
+            read_sources[fact] = binding.provider
         view = ContributionContext(**read_values, prepared_series=self._prepared_series)
         records: List[ContributionRecord] = []
         for contribution in node.contributions:
@@ -622,9 +624,25 @@ class SizingFactEngine:
                     f"{sorted(computed)} but declared {sorted(contribution.facts)}; output "
                     "names are static per class, so the dependency graph stays checkable up front."
                 )
+            try:
+                provenance = contribution.resolve_provenance(node.name, node.config, view, read_sources)
+            except SizingError:
+                raise
+            except Exception as error:  # pylint: disable=broad-except
+                raise ConfigSizingError(
+                    f"the contribution of '{node.name}' ({type(node.config).__name__}) failed to compute "
+                    f"provenance for {', '.join(contribution.facts)}: {type(error).__name__}: {error}"
+                ) from error
             for fact, value in computed.items():
                 self._pool.setdefault(node.name, {})[fact] = value
-                records.append(ContributionRecord(producer=node.name, fact=fact, value=value))
+                records.append(
+                    ContributionRecord(
+                        producer=node.name,
+                        fact=fact,
+                        value=value,
+                        inputs=provenance[fact] if provenance is not None else None,
+                    )
+                )
                 log.debug(f"Sizing: '{node.name}' contributed {fact}={value!r}.")
         node.contributed = True
         return records

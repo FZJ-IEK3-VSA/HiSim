@@ -12,14 +12,14 @@ preparation step, whose functions are in ``preparation.py``.
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar, Optional, Tuple
+from typing import Any, ClassVar, Dict, Optional, Tuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
 from hisim.components.building.preparation import SolarGainsStep
-from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
+from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, concrete, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
 
@@ -203,6 +203,73 @@ class BuildingConfig(ConfigBase):
             "technical_room_location": config.technical_room_location,
         }
 
+    #: BuildingConfig fields consulted when computing ``heating_load_in_watt`` from the envelope
+    #: (whenever ``max_thermal_building_demand_in_watt`` is not explicitly pinned). Fields left
+    #: ``None`` fell back to the TABULA row selected by ``building_code``.
+    HEATING_LOAD_ENVELOPE_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "building_code",
+        "absolute_conditioned_floor_area_in_m2",
+        "total_base_area_in_m2",
+        "floor_u_value_in_watt_per_m2_per_kelvin",
+        "floor_area_in_m2",
+        "facade_u_value_in_watt_per_m2_per_kelvin",
+        "facade_area_in_m2",
+        "roof_u_value_in_watt_per_m2_per_kelvin",
+        "roof_area_in_m2",
+        "window_u_value_in_watt_per_m2_per_kelvin",
+        "window_area_in_m2",
+        "door_u_value_in_watt_per_m2_per_kelvin",
+        "door_area_in_m2",
+        "heating_reference_temperature_in_celsius",
+    )
+
+    @staticmethod
+    def sizing_provenance(config: "BuildingConfig", ctx: SizingContext) -> Dict[str, Tuple[Tuple[str, Any], ...]]:
+        """Returns 1-step config-field provenance for every fact in :attr:`SIZING_CONTRIBUTIONS`.
+
+        For ``heating_load_in_watt``: a pinned ``max_thermal_building_demand_in_watt`` is the
+        sole input; otherwise every envelope U-value/area field, floor/base area, ``building_code``
+        and the resolved ``heating_reference_temperature_in_celsius`` are reported (with ``None``
+        where the TABULA row supplied the default). ``technical_room_location`` is a verbatim
+        pass-through of the config field of the same name.
+        """
+        del ctx
+        if config.max_thermal_building_demand_in_watt is not None:
+            heating_load_inputs: Tuple[Tuple[str, Any], ...] = (
+                ("max_thermal_building_demand_in_watt", config.max_thermal_building_demand_in_watt),
+            )
+        else:
+            heating_load_inputs = tuple(
+                (
+                    field_name,
+                    concrete(getattr(config, field_name))
+                    if field_name == "heating_reference_temperature_in_celsius"
+                    else getattr(config, field_name),
+                )
+                for field_name in BuildingConfig.HEATING_LOAD_ENVELOPE_FIELDS
+            )
+        return {
+            "heating_load_in_watt": heating_load_inputs,
+            "number_of_apartments": (
+                ("building_code", config.building_code),
+                ("number_of_apartments", config.number_of_apartments),
+                ("absolute_conditioned_floor_area_in_m2", config.absolute_conditioned_floor_area_in_m2),
+                ("total_base_area_in_m2", config.total_base_area_in_m2),
+            ),
+            "conditioned_floor_area_in_m2": (
+                ("building_code", config.building_code),
+                ("absolute_conditioned_floor_area_in_m2", config.absolute_conditioned_floor_area_in_m2),
+                ("total_base_area_in_m2", config.total_base_area_in_m2),
+            ),
+            "roof_area_in_m2": (
+                ("building_code", config.building_code),
+                ("roof_area_in_m2", config.roof_area_in_m2),
+                ("absolute_conditioned_floor_area_in_m2", config.absolute_conditioned_floor_area_in_m2),
+                ("total_base_area_in_m2", config.total_base_area_in_m2),
+            ),
+            "technical_room_location": (("technical_room_location", config.technical_room_location),),
+        }
+
     #: Sizing facts this config contributes to the scenario-wide fact pool: the building is the
     #: root of the envelope fact graph, and these five are what the heaters and meters size against.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
@@ -215,6 +282,7 @@ class BuildingConfig(ConfigBase):
                 "technical_room_location",
             ),
             compute=sizing_facts,
+            provenance=sizing_provenance,
         ),
     )
 

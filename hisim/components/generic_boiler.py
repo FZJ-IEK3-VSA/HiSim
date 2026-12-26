@@ -315,15 +315,15 @@ class GenericBoilerConfig(ConfigBase):
     #: scenario each is addressable as "<its name>.maximal_thermal_power_in_watt" and a consumer
     #: must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=(
-                "maximal_thermal_power_in_watt",
-                "minimal_thermal_power_in_watt",
-                "energy_carrier",
-                "heating_value_of_fuel_in_kwh_per_liter",
-                "fuel_density_in_kg_per_m3",
-                "generator_design_supply_class",
-            ),
+        FactContribution.with_provenance(
+            {
+                "maximal_thermal_power_in_watt": ("maximal_thermal_power_in_watt",),
+                "minimal_thermal_power_in_watt": ("minimal_thermal_power_in_watt",),
+                "energy_carrier": ("energy_carrier",),
+                "heating_value_of_fuel_in_kwh_per_liter": ("energy_carrier",),
+                "fuel_density_in_kg_per_m3": ("energy_carrier",),
+                "generator_design_supply_class": (),
+            },
             compute=sizing_facts,
         ),
     )

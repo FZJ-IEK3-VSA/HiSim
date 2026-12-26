@@ -225,6 +225,7 @@ class AuditRecord:
     resolved_feeds: Tuple[Tuple[str, Tuple[FeedAudit, ...]], ...]
     warnings: Tuple[str, ...]
     resolution: Dict[str, Any]
+    computed_facts: Tuple[Tuple[str, Tuple[Tuple[str, Any], ...]], ...] = ()
 
     def component(self, name: str) -> Optional[ComponentAudit]:
         """Returns the audit of one component, or ``None`` when the run had none of that name.
@@ -244,12 +245,17 @@ class AuditRecord:
         """Renders the whole audit as the nested mapping the file carries.
 
         Returns:
-            The document, with the components keyed by name and everything else in the order
-            the audit is read in.
+            The document, with the components keyed by name, the one-step provenance of every
+            computed fact read by a sized field under ``computed_facts``, and everything else in
+            the order the audit is read in.
         """
         return {
             "system": self.system,
             "components": {entry.name: entry.to_document() for entry in self.components},
+            "computed_facts": {
+                fact: [[source, value] for source, value in inputs]
+                for fact, inputs in self.computed_facts
+            },
             "expansion": {
                 "disabled_groups": list(self.disabled_groups),
                 "variant_selections": [dict(selection) for selection in self.variant_selections],

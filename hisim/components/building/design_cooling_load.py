@@ -109,8 +109,7 @@ class DesignCoolingLoad(BuildingRcNetwork):
             set_point_in_celsius: The room temperature the house is cooled to.
         """
         ventilation_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        # The air temperature is linear in the heat, so in a house at 0 °C all over, 1 W gives its rise per watt.
-        rise_in_kelvin_per_watt = self.calc_crank_nicolson(0.0, 0.0, 0.0, 0.0, 1.0, ventilation_in_watt_per_kelvin)[self.AIR]
+        rise_in_kelvin_per_watt = self.indoor_air_response_in_kelvin_per_watt(ventilation_in_watt_per_kelvin)
         mass_temperature_in_celsius = set_point_in_celsius
         load_in_watt = np.zeros(len(year.temperature_outside_in_celsius))
         hours = zip(year.temperature_outside_in_celsius.tolist(), year.solar_gains_in_watt.tolist())

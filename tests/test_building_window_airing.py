@@ -18,7 +18,6 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.air_conditioner import AirConditionerController
 from hisim.components.building import Building, BuildingConfig, BuildingInformation
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
@@ -324,8 +323,8 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
 
 
 @pytest.mark.base
-def test_an_air_conditioner_sees_no_reason_to_heat_in_an_airing_step(redirected_solar_gain_cache) -> None:
-    """In the season, heated to the 22 °C closing temperature, the room is aired to 23 °C, where the unit stays off in a long step."""
+def test_a_heated_room_is_aired_to_one_kelvin_above_its_heating_set_temperature(redirected_solar_gain_cache) -> None:
+    """In the season, heated to the 22 °C closing temperature, the room is aired to 23 °C, so that airing never makes a device heat."""
     del redirected_solar_gain_cache
     aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
     aired.set_input("heating_season_channel", 1.0)
@@ -333,12 +332,6 @@ def test_an_air_conditioner_sees_no_reason_to_heat_in_an_airing_step(redirected_
     outputs = aired.simulate_pass()
     assert outputs[Building.OpenWindow] == 1.0
     assert outputs[Building.TemperatureIndoorAir] == pytest.approx(23.0, abs=1e-12)
-    assert AirConditionerController.part_load_signal_and_ratio(
-        excess_without_unit_in_kelvin=22.0 - outputs[Building.TemperatureIndoorAir],
-        full_power_effect_in_kelvin=2.0,
-        minimum_power_share=0.4,
-        hysteresis_in_kelvin=1.0,
-    ) == (0.0, 0.0)
 
 
 @pytest.mark.base

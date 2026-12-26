@@ -1,6 +1,6 @@
 """The inventory of every check HiSim applies to a setup: where each lives today, what it is, and where it moves.
 
-The inventory is the one list of the checks, the 114 that move into the rules package and the 72 that stay where
+The inventory is the one list of the checks, the 114 that move into the rules package and the 71 that stay where
 they are: a parse fault of the reader, a check the reader makes while it builds the model, a device's own physics
 guard, a call of the component API refused when it is made, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
@@ -1067,10 +1067,6 @@ class Inventory:
             ),
             lives="hisim/postprocessing/kpi_computation/kpi_preparation.py, kpi_structure.py, kpi_address.py",
             note="the HTW Berlin definitions are a prosumer household's, noted",
-        ),
-        RuleRecord(
-            rule_id="run.building_sizer_kpi_json", nature=RuleNature.BUILDING, when="post-processing", enforcement="E",
-            checks="a building object has a positive conditioned floor area", lives="PostProcessor.write_kpis_to_json_for_building_sizer",
         ),
         RuleRecord(
             rule_id="run.scenario_kpis_read_bui1", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E (KeyError)",

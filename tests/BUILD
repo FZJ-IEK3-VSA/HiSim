@@ -57,7 +57,6 @@ python_tests(
         "test_building_one_day_snapshot.py": {"dependencies": ["simulation_parameters:files", "tests/goldens:files"]},
         "test_building_preparation.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_scalability_with_factor.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_building_sizer_kpi_writer.py": {"dependencies": ["hisim/postprocessing", "simulation_parameters:files"]},
         "test_building_start_of_step_indoor_temperature.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_theoretical_thermal_demand.py": {"dependencies": ["hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_building_thermal_mass_energy_balance.py": {"dependencies": ["simulation_parameters:files"]},

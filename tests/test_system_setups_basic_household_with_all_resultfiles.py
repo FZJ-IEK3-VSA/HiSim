@@ -45,7 +45,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
             PostProcessingOptions.COMPUTE_CAPEX,
             PostProcessingOptions.COMPUTE_KPIS,
             PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION,
-            PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
             PostProcessingOptions.WRITE_KPIS_TO_JSON,
         ]
     )
@@ -86,16 +85,11 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     )
 
     # --- JSON outputs -------------------------------------------------------
-    # WRITE_KPIS_TO_JSON                 -> all_kpis.json
-    # WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER -> <building>_kpi_config_for_building_sizer.json
+    # WRITE_KPIS_TO_JSON -> all_kpis.json
     assert any(results_dir.rglob("*.json")), "no JSON result files produced"
 
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json not found in result directory: {results_dir}"
-    )
-    # The building-sizer KPI config filename includes the building name, so use a glob.
-    assert any(results_dir.glob("*_kpi_config_for_building_sizer.json")), (
-        f"no *_kpi_config_for_building_sizer.json found in result directory: {results_dir}"
     )
 
     # --- Scenario-evaluation output -----------------------------------------

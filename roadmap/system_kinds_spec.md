@@ -766,7 +766,7 @@ by the declaration; it is noted for the commercial use, not scoped.
 | convergence | a step converges within max(100, 100·s/60) passes; after 10 it is forced | `Simulator.process_one_timestep` | per step | E | L | stays (the loop) |
 | post-processing options | report writers need `GENERATE_PDF_REPORT`; KPI JSON needs `COMPUTE_KPIS`; network charts need `MAKE_NETWORK_CHARTS` and `dot` | `PostProcessor.run` and siblings | post-processing | E | L | stays |
 | KPI consistency | self-sufficiency, relative demand, self-consumption ≤ 100 %; batteries publish their stored-energy increase; KPI entries have a source, a tag, a unique address | `hisim/postprocessing/kpi_computation/kpi_preparation.py`, `kpi_structure.py`, `kpi_address.py` | post-processing | E | L (the HTW Berlin definitions are a prosumer household's, noted) | stays |
-| building-sizer KPI JSON | a building object has a positive conditioned floor area | `PostProcessor.write_kpis_to_json_for_building_sizer` | post-processing | E | B | stays |
+| building-sizer KPI JSON | a building object has a positive conditioned floor area | was `PostProcessor.write_kpis_to_json_for_building_sizer` | post-processing | E | B | gone with the file, which HiSim no longer writes |
 | scenario KPIs read `BUI1` | `write_kpis_in_dict` reads the default building label | `PostProcessor.write_kpis_in_dict` | post-processing | E (KeyError) | R-shaped (one house) | stays; a district bead |
 | economics | `DeviceEnergySpecs` rows for every electricity publisher; useful-heat sources are `Building.TheoreticalHeatingEnergyDemand` and `SimpleDHWStorage.ThermalEnergyConsumptionDHW`; `EconomicContext` (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size) | `hisim/economics/bridge.py`, `adapter.py`, `perspectives.py`, `subsidies/context.py` | post-processing | E | **R** (the cost engine is a household's) | stays; scoped when the engine runs for a commercial case |
 
@@ -870,7 +870,7 @@ Rows of the tables above (one row is one rule; the §6.4 library check is one ro
 The residential assumptions: eight rules hold only for a household (the five R rows of §6.8, EF-R2, the cost
 engine's household framing with `write_kpis_in_dict`'s `BUI1`, and `ComponentSweep.REFERENCE_HOUSE` with
 `AUTO_SUBSTITUTES`), thirteen hold for any heated building (the ten B rows of §6.8, `check_room_heated`,
-`check_heat_delivered`, the building-sizer KPI JSON), and two are device limits shaped by a house (the tank's
+`check_heat_delivered`, the building-sizer KPI JSON; twelve since that file is gone), and two are device limits shaped by a house (the tank's
 90 °C, the loop carriers). None of them moves (D10) and none is waived on day one: a plant has no building for the
 B rows to fire on, a demo with a building is checked like a house, and a commercial setup runs a TABULA house (§4.3).
 

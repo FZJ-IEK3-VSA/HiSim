@@ -292,8 +292,8 @@ Epic hisim-component-physics-4g9.
 | hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | the third |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
 
-The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two
-beads stay open:
+The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Besides
+the bead of Q1, two older ones stay open:
 
 - hisim-2pwg asks for more than the controller has. Its memory is one declared state, its next power share is a pure function
   and the tests cover the rows and boundaries of §4.3. The declared transition table, the check that every transition is taken

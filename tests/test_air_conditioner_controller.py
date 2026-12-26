@@ -152,13 +152,10 @@ class Decision:
     """
 
     @staticmethod
-    def controller(seconds_per_timestep: int = 60) -> OneStep:
-        """Return the controller with its standard configuration and a fake source on every input."""
-        return OneStep(
-            AirConditionerController(
-                SimulationParameters.one_day_only(2021, seconds_per_timestep), AirConditionerControllerConfig.preset_standard("Controller")
-            )
-        )
+    def controller(seconds_per_timestep: int = 60, **fields: float) -> OneStep:
+        """Return the controller with its standard configuration, the given fields replaced, and a fake source on every input."""
+        config = AirConditionerControllerConfig(component_id=ComponentID(name="Controller"), **fields)
+        return OneStep(AirConditionerController(SimulationParameters.one_day_only(2021, seconds_per_timestep), config))
 
     @staticmethod
     def inputs(air_without_unit_in_celsius: float, is_heating_season: bool, **replaced: float) -> Dict[str, float]:
@@ -176,9 +173,9 @@ class Decision:
         }
 
     @classmethod
-    def signal(cls, inputs: Dict[str, float], state: AirConditionerControllerState, seconds_per_timestep: int = 60) -> float:
-        """Return the signal of one pass that starts from ``state``."""
-        step = cls.controller(seconds_per_timestep)
+    def signal(cls, inputs: Dict[str, float], state: AirConditionerControllerState, seconds_per_timestep: int = 60, **fields: float) -> float:
+        """Return the signal of one pass that starts from ``state``, by a controller with the given fields of its configuration replaced."""
+        step = cls.controller(seconds_per_timestep, **fields)
         assert isinstance(step.component, AirConditionerController)
         step.component.state_at_step_start = state
         return step.run(inputs)[AirConditionerController.ModulatingPowerSignal]
@@ -230,7 +227,6 @@ def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
 
     The unit at its minimum takes 0.8 K off. Catches a controller that works with the default values whatever it is given.
     """
-    config = AirConditionerControllerConfig(component_id=ComponentID(name="Controller"), hysteresis_in_kelvin=hysteresis_in_kelvin)
     rested = AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 900.0)
     running = AirConditionerControllerState(Mode.COOLING, 0.4, 1.0, 1800.0)
     lowest_in_celsius = set_temperature_in_celsius - hysteresis_in_kelvin + 0.8
@@ -241,11 +237,8 @@ def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
         (lowest_in_celsius + 0.01, running),
         (lowest_in_celsius - 0.01, running),
     ):
-        step = OneStep(AirConditionerController(SimulationParameters.one_day_only(2021, 60), config))
-        assert isinstance(step.component, AirConditionerController)
-        step.component.state_at_step_start = state
         inputs = Decision.inputs(air_in_celsius, False, EffectiveSetCoolingTemperatureInCelsius=set_temperature_in_celsius)
-        signals.append(step.run(inputs)[AirConditionerController.ModulatingPowerSignal])
+        signals.append(Decision.signal(inputs, state, hysteresis_in_kelvin=hysteresis_in_kelvin))
     assert signals == [0.0, -0.4, -0.4, 0.0]
 
 

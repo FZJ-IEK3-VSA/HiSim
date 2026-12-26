@@ -183,9 +183,10 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 
 
 @pytest.mark.base
-def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """It publishes 0 W as its greatest heating power, and its cooling power and minimum share also at rest; every other output is then 0."""
-    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
+@pytest.mark.parametrize("signal", [0.0, 1.0], ids=["at rest", "asked to heat"])
+def test_a_unit_without_heating_points_cannot_heat(signal: float) -> None:
+    """Its greatest heating power is 0 W; it publishes its cooling power and minimum share, and every other output is 0."""
+    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=signal)
     assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
     assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
     assert values[AirConditioner.MinimumPowerShare] == 0.4

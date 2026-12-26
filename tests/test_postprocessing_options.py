@@ -22,10 +22,10 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt, log
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
-from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case

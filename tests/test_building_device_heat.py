@@ -24,6 +24,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt, simulator as sim
 from hisim.caching import CacheSettings
+from hisim.component_system import BuiltSystem
 from hisim.components.building import Building
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
@@ -32,7 +33,6 @@ from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind
 from hisim.setup_rules.energy_ports import RoomHeatNeedsReceiver
-from hisim.component_system import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles

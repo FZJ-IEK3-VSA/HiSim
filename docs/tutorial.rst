@@ -4,8 +4,8 @@ Executing a Building Simulation
 -------------------------------
 In ``ETHOS.HiSim`` a simulated house is described in an energy-system file, ``*.energy_system.yaml``. It names the building,
 the technical equipment and everything else the simulation needs, such as the weather and the residents. The files that come
-with HiSim are in the directory ``energy_systems``. A second file, ``*.simulation.yaml`` in ``simulation_parameters``, names
-the period, the time step and the results to write.
+with HiSim are in the directory ``energy_systems``. A second file names the period, the time step and the results to write:
+a ``*.simulation.yaml`` in ``simulation_parameters`` or a ``*.simulation.json`` in ``energy_systems/parameters``.
 
 
 Run Simple Examples

@@ -342,7 +342,7 @@ def humanize_component_name(raw_name: str, entry: Optional[Mapping[str, Any]] = 
             mapped = _HUMAN_LABEL_MAP.get(asset_class.strip().lower())
             if mapped:
                 return mapped
-    tail = raw_name.split("-")[-1]
+    tail = raw_name.rsplit("-", maxsplit=1)[-1]
     mapped_tail = _HUMAN_LABEL_MAP.get(tail.lower())
     if mapped_tail:
         return mapped_tail

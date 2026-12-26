@@ -10,7 +10,7 @@ from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply_types import SelectsNothing
 from hisim.renovisor.economics import EconomicsStageRecords, MainSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import TwinEquipment
-from tests.renovisor.test_economics_context import _mockup, _oil_house, _registered, _translated
+from tests.renovisor.test_economics_context import _mockup, _registered, _translated
 
 pytestmark = pytest.mark.base
 
@@ -52,9 +52,9 @@ def _solar_house(generator: str = "condensing_gas_heating", *, existing: bool = 
 class TestSolarHousesUseStratifiedCylinder:
     """D12: houses with solar thermal get ``StratifiedDHWStorage``; non-solar houses keep ``SimpleDHWStorage``."""
 
-    @pytest.mark.parametrize("generator", ["condensing_gas_heating", "air_source_heat_pump"])
+    @pytest.mark.parametrize("generator", ["condensing_gas_heating", "air_source_heat_pump", "conventional_oil_heating"])
     def test_solar_house_emits_stratified_dhw_storage_and_nonsolar_keeps_mixed(self, generator: str) -> None:
-        """Both gas and heat-pump houses switch to ``dhw/stratified_cylinder`` only with solar thermal."""
+        """Houses with any generator switch to ``dhw/stratified_cylinder`` only with solar thermal."""
         non_solar = _translated(_solar_house(generator, existing=False, planned=False))
         existing_solar = _translated(_solar_house(generator, existing=True, planned=False))
         planned_solar = _translated(_solar_house(generator, existing=False, planned=True))
@@ -65,21 +65,6 @@ class TestSolarHousesUseStratifiedCylinder:
         for solar_run in (existing_solar, planned_solar):
             assert solar_run.model.imports["dhw"].assembly == "dhw/stratified_cylinder"
             assert _dhw_component(solar_run) == ("dhw-DHWStorage", "StratifiedDHWStorage")
-
-    def test_oil_house_with_listed_solar_measure_stays_on_mixed_cylinder(self) -> None:
-        """An oil twin has no solar wiring: the measure is listed and leaves ``SimpleDHWStorage`` untouched."""
-        document = _oil_house()
-        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
-        translated = _translated(document)
-        report = translated.report.to_json()
-
-        assert translated.model.imports["dhw"].assembly == "dhw/indirect_cylinder"
-        assert _dhw_component(translated) == ("dhw-DHWStorage", "SimpleDHWStorage")
-        assert _registered(translated, ComponentType.DOMESTIC_HOT_WATER_STORAGE).replaced_by_asset_classes == []
-        assert report["subjects"].get("dhw-DHWStorage") is None
-        measure = next(row for row in report["measures"] if row["id"] == "solar_thermal_system")
-        assert measure["status"] == "not_implemented_yet"
-        assert "bivalent stratified" not in (measure.get("note") or "")
 
 
 class TestSolarThermalMeasureBuysBivalentCylinder:

@@ -11,12 +11,12 @@ from dataclasses_json import dataclass_json
 from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, TransportationDeviceSets, TravelRouteSets
 from pylpg.lpgpythonbindings import JsonReference
 
-# Owned
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
@@ -26,7 +26,6 @@ from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, 
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
-from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
@@ -771,4 +770,3 @@ class LpgHousehold(cp.DataSourceComponent):
             occupancy_total_water_consumption_energy_entry,
         ]
         return list_of_kpi_entries
-

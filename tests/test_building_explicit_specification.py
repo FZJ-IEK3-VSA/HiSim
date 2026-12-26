@@ -394,7 +394,8 @@ class TestTheRecordView:
         overrides.update({name: 0.2 for name in overrides if "u_value" in name})
         overrides.update({"absolute_conditioned_floor_area_in_m2": 150.0, "total_base_area_in_m2": 80.0, "facade_area_in_m2": 160.0})
         for the_other_area in ("absolute_conditioned_floor_area_in_m2", "total_base_area_in_m2"):
-            config = replace(_tabula(), **{**overrides, the_other_area: None})
+            stated: Dict[str, Any] = {**overrides, the_other_area: None}
+            config = replace(_tabula(), **stated)
 
             view = config.record_view()
 

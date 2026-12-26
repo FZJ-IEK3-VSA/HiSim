@@ -2,8 +2,8 @@
 
 A house with a battery always has one: it comes with the battery. A house without a battery that has photovoltaics and a heat
 pump gets one from the measure ``optimize_behaviour_for_self_consumption_of_pv`` or from a heating control that is an energy
-management system (``temperature_control_system``), planned or in place. In the houses the translator writes, a heat pump is all the energy manager can shift, so
-``not_implemented_yet.yaml`` lists the measure for every house without one.
+management system (``temperature_control_system``), planned or in place. In the houses the translator writes, a heat pump is
+all the energy manager can shift, so ``not_implemented_yet.yaml`` lists the measure for every house without one.
 """
 
 from dataclasses import dataclass
@@ -75,7 +75,19 @@ class EnergyManagement:
     )
     #: The note of an energy management system as heating control, where it has a heat pump to run on solar power.
     CONTROLS_NOTE: ClassVar[str] = (
-        "simulated as the energy manager that runs the heat pump on surplus solar power; what else such a system controls is not simulated"
+        "simulated as the energy manager that runs the heat pump on surplus solar power, the battery's own where the house has a "
+        "battery; what else such a system controls is not simulated"
+    )
+    #: The note of its type in a plan, in every house. The capability document publishes it, because no condition of that document
+    #: can say that the house has photovoltaics.
+    CONTROLS_TYPE_NOTE: ClassVar[str] = (
+        "simulated only in a house with a heat pump and photovoltaics, where it runs the heat pump on surplus solar power; the lifecycle "
+        "economics read the type in every house to choose the measure's price"
+    )
+    #: The note of the building's own energy management system, where a planned heating control takes its place.
+    REPLACED_CONTROLS_NOTE: ClassVar[str] = (
+        "the measure temperature_control_system takes its place; the house before the plan is simulated with it as the energy manager "
+        "that runs the heat pump on surplus solar power"
     )
     #: The notes of the written energy manager.
     WITHOUT_BATTERY_NOTE: ClassVar[str] = (
@@ -134,21 +146,27 @@ class EnergyManagement:
         return (house.get(HousePaths.TEMPERATURE_CONTROL) or {}).get("type_of_system") == cls.MANAGING_CONTROLS
 
     @classmethod
-    def credit_the_heating_control(cls, measure: Measure, line: MeasureLine, house: Mapping[str, Any]) -> None:
-        """Say on the line of a heating control that its effect is simulated, where the house has the energy manager it stands for.
+    def credit_the_heating_control(cls, lines: Sequence[MeasureLine], house: Mapping[str, Any]) -> None:
+        """Say on the line of a planned energy management system that it is simulated, where the house has the energy manager it stands for.
 
         The control's own handler cannot know it: whether there is a heat pump and an array is settled by the whole package.
-        Example: an energy management system planned with a heat pump and an array is simulated. In a house with a gas boiler, and
-        for a smart thermostat, the line stays as it is: priced, its effect not simulated.
+        Example: an energy management system planned with a heat pump and an array is simulated, also where a battery brings the
+        energy manager already. In a house with a gas boiler or without an array only the note of its type changes, which names
+        the houses where it is simulated. The line of a smart thermostat stays as it is: priced, its effect not simulated.
 
         Args:
-            measure: One acted-on measure of the package.
-            line: Its line in the report; the note, the target and whether the effect is missing are changed.
+            lines: The lines of the acted-on measures. On the control's, the note, the note of its type, the target and whether
+                the effect is missing are changed.
             house: The house model with the whole package applied.
         """
-        if measure.id == cls.CONTROLS_MEASURE and cls.has_managing_control(house) and cls.has_work(house):
-            line.note, line.energy_effect_not_simulated = cls.CONTROLS_NOTE, False
-            line.targets.append(ComposedRoleTable.composed_report_target(WriteRole.ENERGY_MANAGER_PRESENT))
+        for line in lines:
+            if line.id != cls.CONTROLS_MEASURE or not cls.has_managing_control(house):
+                continue
+            for option in line.options:
+                option.note = cls.CONTROLS_TYPE_NOTE
+            if cls.has_work(house):
+                line.note, line.energy_effect_not_simulated = cls.CONTROLS_NOTE, False
+                line.targets.append(ComposedRoleTable.composed_report_target(WriteRole.ENERGY_MANAGER_PRESENT))
 
     @classmethod
     def owner(cls, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Optional[EnergyManagerOwner]:
@@ -202,7 +220,7 @@ class EnergyManagement:
 
     @classmethod
     def translate(cls, state: Any) -> None:
-        """Keep the energy manager or leave it out, and report what the building states of the measure.
+        """Keep the energy manager or leave it out, and report what the building states of the measure and of its heating control.
 
         Args:
             state: The translation; its house model, its writer and its report are used.
@@ -220,6 +238,25 @@ class EnergyManagement:
             state.report.used(path, target, value=InventorySchema.NOT_PERFORMED, note="the building has none")
         elif isinstance(stated, Mapping) and cls.has_shifted_generator(state.raw):
             state.report.approximated(path, cls.NOTE, target=target, value=stated)
-        if state.planned_options(cls.CONTROLS_MEASURE) is None and cls.has_managing_control(state.raw) and cls.has_work(state.raw):
-            control = InventoryPaths.occurrence_option(cls.CONTROLS_MEASURE, "type_of_system")
-            state.report.approximated(control, cls.CONTROLS_NOTE, target=target, value=state.stated(control))
+        cls._report_the_buildings_control(state, target)
+
+    @classmethod
+    def _report_the_buildings_control(cls, state: Any, target: str) -> None:
+        """Report the building's own heating control where it is simulated, in this house or in the one before the plan.
+
+        Example: an energy management system in a house with a heat pump and photovoltaics is ``approximated``. Where a planned
+        heating control takes its place, it runs the heat pump only in the house before the plan, and the line says so. Every
+        other control in place is left to ``not_implemented_yet.yaml``.
+
+        Args:
+            state: The translation; its report is written.
+            target: The report target of the energy manager.
+        """
+        control = InventoryPaths.occurrence_option(cls.CONTROLS_MEASURE, "type_of_system")
+        if state.planned_options(cls.CONTROLS_MEASURE) is None:
+            if cls.has_managing_control(state.raw) and cls.has_work(state.raw):
+                state.report.approximated(control, cls.CONTROLS_NOTE, target=target, value=state.stated(control))
+            return
+        before = state.base_case.report.line(control)
+        if before is not None and before.status is ReportStatus.APPROXIMATED:
+            state.report.approximated(control, cls.REPLACED_CONTROLS_NOTE, value=state.stated(control))

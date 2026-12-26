@@ -40,10 +40,10 @@ How the run is driven:
   re-simulate step is performed a second time and the outputs are required to be bit-for-bit
   identical, which is the property the simulator's convergence loop relies on and which any
   state-handling refactor must preserve.
-* Two variants are snapshotted: the default German single-family home, and a scaled variant
-  (a larger absolute conditioned floor area, plus window opening enabled and lowered set
-  temperatures) that reaches the scaling branches and the window-opening branch the default
-  configuration never takes. Between them the day covers heating, free float, overheating
+* Three variants are snapshotted: the default German single-family home, the same house without the
+  radiation terms of its walls and roof, and a scaled variant (a larger absolute conditioned floor
+  area, plus window opening enabled and lowered set temperatures) that reaches the scaling branches
+  and the window-opening branch the default configuration never takes. Between them the day covers heating, free float, overheating
   with a cooling demand, and airing through open windows.
 
 The solar-gain cache is redirected into a temporary directory for this module

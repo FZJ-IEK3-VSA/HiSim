@@ -343,3 +343,16 @@ def test_the_producer_gets_each_surface_as_its_plane_and_shaded_collecting_area(
     assert doubled[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 * 2)
     renamed = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, component_id=ComponentID(name="AnotherHouse"))
     assert renamed.opaque_surface_geometries() == geometries
+
+
+@pytest.mark.base
+def test_a_surface_that_states_its_own_absorptance_keeps_it_in_the_collecting_areas() -> None:
+    """A dark roof beside walls of the building's value: only the roof's area is computed with its own 0.9."""
+    description = _model_parameters(GERMAN_SINGLE_FAMILY_HOME).description
+    wall, roof = description.sky_facing_surfaces[0], description.sky_facing_surfaces[4]
+    described = dataclasses.replace(description, sky_facing_surfaces=(wall, dataclasses.replace(roof, solar_absorptance=0.9)))
+
+    of_the_wall, of_the_roof = BuildingModelParameters.opaque_surface_geometries_of_description(described, EnvelopeRadiationParameters())
+
+    assert of_the_wall.shaded_collecting_area_in_m2 == pytest.approx(0.6 * 0.6 * 0.04 * 0.234 * 35.3)
+    assert of_the_roof.shaded_collecting_area_in_m2 == pytest.approx(0.8 * 0.9 * 0.04 * 0.41 * 168.9 / 4)

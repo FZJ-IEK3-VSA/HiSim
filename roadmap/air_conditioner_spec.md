@@ -47,8 +47,9 @@ the same component and the same controller.
 
 **D2 — The controller decides on the room of the current step** (owner, 2026-12-25). The iterations exist so that components
 react to each other within the step. `force_convergence` is the safety net: a forced pass repeats the last decision and
-stores it, and the unit, which is physics, always calculates. Consequence: neither the controller nor the unit reads a value
-of the step before, except the state the controller itself keeps.
+stores it, and the unit, which is physics, always calculates. Consequence: neither the controller nor the unit decides on a value
+of the step before, except the state the controller itself keeps. Only the first pass of a step reads such values, and the next ones
+correct it.
 
 **D3 — At steps of up to 600 s the unit runs like a real one** (owner, 2026-12-25): with a minimum power, a ramp, a minimum
 run time and a minimum idle time. The 60 s run is the reference.
@@ -94,21 +95,24 @@ unit is then the temperature read plus the response times the heat taken from th
 - The first pass of a step reads the values of the step before, so nothing is learned from it.
 - Two passes whose heat differs by less than 0.2 % of the greatest power teach nothing, because the other changes from pass to pass
   then decide the temperature. The same holds where the room warmed although more heat was taken from it.
+- Where the air stayed the same but for rounding (1e-6 K), the unit has no effect, and the response is 1e-9 K/W, as good as none.
 - The controller reads the heat the unit published and does not work it out from its own signal: the greatest power follows the
   outdoor air, so in the first passes of a step such a value belongs to another temperature, and the response came out wrong.
 
-Compared with a building that publishes both quantities, as the first build did, every energy, every start and the number of
-passes are the same: from May to September in Aachen and over a year in Seville at 900 s and 3600 s, and over one to two weeks
-at 60 s. No step had to be forced.
+Compared with a building that publishes both quantities, as the first build did, every energy and every start are the same
+(measured on 2026-12-26 with an air-conditioned house: from May to September in Aachen and over a year in Seville at 900 s and 3600 s,
+and over one to two weeks at 60 s). Single steps need one pass more. No step had to be forced.
 
-Where the occupants open the windows of a heated room, its air stays at one temperature whatever the unit does. The unit then
-learns nothing, and from the temperature alone it cannot see that the room needs no heat. In the heating season they air down to
+Where the occupants open the windows of a heated room, its air stays at one temperature whatever the unit does. The controller then
+learns that the unit has no effect, and takes the temperature it reads for the one without the unit. As soon as the unit moves the air
+again, it learns the response anew. In the heating season they air down to
 1 K above the set temperature or higher, and there the unit stops, because it stops as soon as it reaches the hysteresis (§4.3).
-A hysteresis above 1 K for heating would let it run on against the open windows.
+With a hysteresis above 1 K it could run on against the open windows, so the controller refuses one.
 
 ### 4.3 The controller up to 600 s
 
-It is an `ExplicitStateController` with the mode, the power share, the time since the last change and the response as its state. For
+It is an `ExplicitStateController` with the mode, the power share, the part of the step it runs, the time since the last change and what it knows of the room as its state:
+the response, and the last pass's step, air temperature and heat. For
 cooling, with `T_wo` the air without the unit, `F` the response times the greatest cooling power, `T_set` the set
 temperature, `m` the minimum share, `s_0` the share of the step before and `g` the step length over the ramp time per kelvin:
 

@@ -40,6 +40,7 @@ class DhwTwins:
         "household_heatpump_building_sizer.composed",
         "household_heatpump_car_building_sizer.composed",
         "household_heatpump_solar_thermal_building_sizer.composed",
+        "household_heatpump_without_energy_manager.composed",
         "household_hydrogen_boiler_building_sizer.composed",
         "household_oil_building_sizer.composed",
         "household_pellets_building_sizer.composed",
@@ -58,6 +59,7 @@ class DhwTwins:
         "heatpump": (
             "automatic_default_connections",
             "household_heatpump_building_sizer.composed",
+            "household_heatpump_without_energy_manager.composed",
         ),
         "heatpump_car": (
             "household_heatpump_car_building_sizer.composed",

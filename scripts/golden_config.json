@@ -23,7 +23,8 @@
     {"id": "simple_system_setup_two",                       "path": "energy_systems/simple_system_setup_two.energy_system.yaml", "seconds": {"one_week_60s": 6, "july_week_60s": 6, "october_week_60s": 6, "full_year_60s": 9, "one_week_900s": 6, "october_week_900s": 6, "full_year_900s": 6}},
     {"id": "dynamic_components",                            "path": "energy_systems/dynamic_components.energy_system.yaml", "seconds": {"one_week_60s": 12, "july_week_60s": 12, "october_week_60s": 12, "full_year_60s": 117, "one_week_900s": 6, "october_week_900s": 6, "full_year_900s": 11}},
     {"id": "electrolyzer_with_renewables",                  "path": "energy_systems/electrolyzer_with_renewables.energy_system.yaml", "seconds": {"one_week_60s": 19, "july_week_60s": 19, "october_week_60s": 19, "full_year_60s": 364, "one_week_900s": 4, "october_week_900s": 4, "full_year_900s": 25}},
-    {"id": "gas_boiler_household",                          "path": "energy_systems/gas_boiler_household.energy_system.yaml", "seconds": {"one_week_60s": 14, "july_week_60s": 14, "october_week_60s": 14, "full_year_60s": 110, "one_week_900s": 7, "october_week_900s": 7, "full_year_900s": 12}}
+    {"id": "gas_boiler_household",                          "path": "energy_systems/gas_boiler_household.energy_system.yaml", "seconds": {"one_week_60s": 14, "july_week_60s": 14, "october_week_60s": 14, "full_year_60s": 110, "one_week_900s": 7, "october_week_900s": 7, "full_year_900s": 12}},
+    {"id": "household_heatpump_without_energy_manager",     "path": "energy_systems/household_heatpump_without_energy_manager.composed.energy_system.yaml", "parameter_sets": ["one_week_60s"], "seconds": {"one_week_60s": 86}}
   ],
   "parameter_sets": [
     {"id": "one_week_60s", "factory": "one_week_only", "year": 2021, "seconds_per_timestep": 60,

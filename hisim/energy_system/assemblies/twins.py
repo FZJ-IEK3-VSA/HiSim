@@ -1,19 +1,19 @@
-"""The composed houses whose golden references keep older component names, and the table of those names.
+"""The composed houses whose golden references have plain component names, and the table of those names.
 
-The golden references of twelve houses were written when each house was a Python setup with plain component names, for
-example ``MoreAdvancedHeatPumpHPLib``. Today the house is a composed file,
-``energy_systems/<stem>.composed.energy_system.yaml``: a site plus imports of ``energy_systems/assemblies/``, whose
-members have structured addresses such as ``heating-HeatPump``. :attr:`ComposedTwin.rename` maps every member address to
-the plain name, the site entries have the plain names already, and :data:`COMPOSED_TWINS` is the one table of these
-houses. The golden check (``scripts/golden_check.py``) reads a run's KPIs through it, so a reference keeps its keys and
-its history.
+Twelve houses got their golden references when each was a Python setup with plain component names, for example
+``MoreAdvancedHeatPumpHPLib``. Today a house is a composed file, ``energy_systems/<stem>.composed.energy_system.yaml``: a
+site plus imports of ``energy_systems/assemblies/``, whose members have structured addresses such as
+``heating-HeatPump``. :attr:`ComposedTwin.rename` maps every member address to the plain name, the site entries have the
+plain names already, and :data:`COMPOSED_TWINS` is the one table of these houses. The golden check
+(``scripts/golden_check.py``) reads a run's KPIs through it, so a reference keeps its keys and its history.
 
 The functions apply a rename map to the three things a run names after a member: a component reference (``Name`` or
 ``Name.Output``), a derived port, column or KPI name, which carries the member's port-name part
 (:meth:`~hisim.config.names.NameSyntax.port_name_part`, ``heating_HeatPump``), and a KPI address. A KPI address is
 renamed field by field (:func:`rename_address`), never by splitting its key. :func:`metered_directly_shape` derives the
-same house without battery and energy manager from a composed file, so that no second file is committed for it. The
-tests of that shape build it.
+same house without battery and energy manager from a composed file. The one committed file of that shape is
+``household_heatpump_without_energy_manager``, whose golden week shows a change of the wiring; it has the plain names of the
+heat pump house, so the references of the two can be compared key by key.
 """
 
 from __future__ import annotations
@@ -192,6 +192,18 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
                 {
                     "heating-Controller": "ElectricHeatingController",
                     "heating-Heater": "ElectricHeating",
+                },
+            ),
+            ComposedTwin(
+                "household_heatpump_without_energy_manager",
+                {
+                    "heating-ControllerDHW": "HeatPumpControllerDHW",
+                    "heating-ControllerSH": "MoreAdvancedHeatPumpHPLibControllerSH",
+                    "heating-HeatPump": "MoreAdvancedHeatPumpHPLib",
+                    "heating-Buffer": "SimpleHotWaterStorage",
+                    "dhw-DHWStorage": "DHWStorage",
+                    "pv-pv_system-PVSystem": "PVSystem",
+                    "grid-ElectricityMeter": "ElectricityMeter",
                 },
             ),
             ComposedTwin(

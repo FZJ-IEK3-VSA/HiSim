@@ -2,8 +2,8 @@
 
 The panel takes one to two hours per round, so it gets the changes most likely to hide a fault, and each only after a first
 review whose findings are settled: it need not find again what a quicker review finds. It gets one a second time when much
-was changed after its round. The rule is in :class:`PanelRule`; ``.github/workflows/panel-labels.yml`` applies it every hour
-to all open pull requests.
+was changed after its round. The rule is in :class:`PanelRule`. ``follow --wait`` applies it within half a minute after the first
+review; ``.github/workflows/panel-labels.yml`` applies it to all open pull requests while no ``follow`` runs.
 """
 
 from __future__ import annotations
@@ -41,6 +41,9 @@ class PanelRule:
     DONE_LABEL_DESCRIPTION = "The review panel's round is over and its findings are settled"
     #: More changed lines of ``hisim/**/*.py`` than this ask for the panel.
     MAXIMAL_LINES_WITHOUT_PANEL = 100
+    #: So many rounds the rule asks for. The second looks at the fixes of the first; what is changed after it are the fixes of
+    #: the fixes, and each round would ask for the next. A person can still set the label.
+    MAXIMAL_ROUNDS = 2
     #: After a round, up to so many changed lines are a small fix, also when they move a result.
     MAXIMAL_LINES_OF_A_SMALL_FIX = 30
     #: Branches written by a workflow: golden updates and dependency updates.
@@ -103,7 +106,7 @@ class PanelRule:
 class PanelClient(StackClient):
     """The access to GitHub, with the questions the panel rule asks.
 
-    The version the panel saw carries a commit status named ``STATUS``, so that every computer and the hourly workflow can
+    The version the panel saw carries a commit status named ``STATUS``, so that every computer and the scheduled workflow can
     tell what came after it. The reports themselves are private.
     """
 
@@ -176,30 +179,30 @@ class PanelClient(StackClient):
             commit = details["parents"][0]["sha"]
         return None
 
-    def was_ever_labelled(self, pr_number: int, label: str) -> bool:
-        """Return whether a label was ever put on a pull request, also if it was taken off again."""
-        return any(
-            event["event"] == "labeled" and event["label"]["name"] == label
-            for event in self._pages(f"issues/{pr_number}/events")
-        )
+    def times_labelled(self, pr_number: int, label: str) -> int:
+        """Return how often a label was put on a pull request, also if it was taken off again."""
+        return sum(event["event"] == "labeled" and event["label"]["name"] == label for event in self._pages(f"issues/{pr_number}/events"))
 
     def reason_for_another_round(self, pull_request: PullRequestSnapshot) -> Optional[str]:
         """Return why the panel should look again at a pull request with the label of a finished round, else ``None``."""
-        return PanelRule.reason_for_another_round(self.changed_since_round(pull_request.number, pull_request.head_sha) or [])
+        reason = PanelRule.reason_for_another_round(self.changed_since_round(pull_request.number, pull_request.head_sha) or [])
+        if reason is None or self.times_labelled(pull_request.number, PanelRule.DONE_LABEL) >= PanelRule.MAXIMAL_ROUNDS:
+            return None
+        return reason
 
     def still_to_be_asked(self, pull_request: PullRequestSnapshot) -> Optional[str]:
         """Return why the panel still has to look at a pull request without its label, or ``None`` when it need not."""
         if PanelRule.DONE_LABEL in pull_request.labels:
             return self.reason_for_another_round(pull_request)
         reason = PanelRule.reason_for(pull_request.head_ref, self.changed_files(pull_request.number))
-        return None if reason is None or self.was_ever_labelled(pull_request.number, PanelRule.LABEL) else reason
+        return None if reason is None or self.times_labelled(pull_request.number, PanelRule.LABEL) else reason
 
 
 def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnapshot], dry_run: bool) -> dict[str, Any]:
     """Put the panel's label on the pull requests the rule selects.
 
-    When a person takes the label off without a round, it stays off. After a round a pull request gets it again only if much
-    was changed since, and loses the label of the finished round. Drafts wait until they are ready, and every pull request
+    When a person takes the label off without a round, it stays off. After the first round a pull request gets it once more if
+    much was changed since, and loses the label of the finished round. Drafts wait until they are ready, and every pull request
     until it is reviewed. One that goes to the panel loses the label ``ready to merge``.
 
     Args:
@@ -225,7 +228,7 @@ def label_for_panel(client: PanelClient, pull_requests: Sequence[PullRequestSnap
             reason = PanelRule.reason_for(pull_request.head_ref, client.changed_files(number))
         if reason is None:
             continue
-        if not had_a_round and client.was_ever_labelled(number, PanelRule.LABEL):
+        if not had_a_round and client.times_labelled(number, PanelRule.LABEL):
             had_it_before.append(number)
             continue
         if not pull_request.is_reviewed:

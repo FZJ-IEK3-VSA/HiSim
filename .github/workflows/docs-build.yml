@@ -19,7 +19,7 @@
 # change as docs-relevant alongside docs/**: the always-on `changes` job runs the path
 # gate on every pull request, and only a docs-relevant path starts the Sphinx job below.
 # Across CI that keeps about ten lightweight gate jobs on every pull request; a docs-only
-# pull request runs zero simulation, test, or linter jobs. The gate jobs remain because a
+# pull request runs no simulation and no linter; its tests come from Pants' cache. The gate jobs remain because a
 # workflow-level path filter would leave branch-protection checks stuck in Expected.
 #
 # The build command mirrors what Read the Docs runs -- 'python -m sphinx -b html docs'

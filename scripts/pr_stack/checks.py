@@ -7,11 +7,14 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: The workflows whose success shows that the CI ran on a pull request. Each reports one also when the pull request
-#: changes nothing it tests, so all three must have succeeded before a merge.
-CI_WORKFLOWS = ("tests", "quality", "golden-check")
+#: changes nothing it tests, so both must have succeeded before a merge. The workflow ``tests`` is not among them: it runs
+#: only for a pull request from a fork, but where it did run and failed, the pull request counts as failed all the same.
+CI_WORKFLOWS = ("quality", "golden-check")
+#: The workflow that runs the tests of a pull request.
+TESTS_WORKFLOW = "tests (pants)"
 #: The workflows that run the tests in Pants, with their files. They must have succeeded before a merge as well. Many stacked
 #: pull requests were tested before these existed, so they can also be started by themselves.
-PANTS_WORKFLOWS = {"tests (pants)": "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
+PANTS_WORKFLOWS = {TESTS_WORKFLOW: "tests-pants.yml", "golden-year-in-pants": "golden-year-in-pants.yml"}
 #: The workflow that reports the nightly run on main: a fault of main, not of the pull request.
 NIGHTLY_WORKFLOW = "nightly-status"
 FAIL_CONCLUSIONS: frozenset[str] = frozenset(

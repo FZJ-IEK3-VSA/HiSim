@@ -16,17 +16,17 @@ import dataclasses
 import json
 import os
 import types
-from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
@@ -42,19 +42,29 @@ from hisim.economics.subsidies import (
     assess_schemes,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import MeasureRegistry, apply
+from hisim.renovisor.composer import GeneratorBlueprints
 from hisim.renovisor.constants import AnywayShareByPlacement, Placement
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import (
-    DeviceAssets, DwellingTypes, EconomicContextBuilder, EconomicsStageRecords, EnvelopeAssets, GeneratorAssets, MeasureSubjects, RealizedTwin, TwinEquipment, UnknownAge,
+    DeviceAssets,
+    DwellingTypes,
+    EconomicContextBuilder,
+    EconomicsStageRecords,
+    EnvelopeAssets,
+    GeneratorAssets,
+    MeasureSubjects,
+    RealizedTwin,
+    TwinEquipment,
+    UnknownAge,
 )
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
-from hisim.renovisor.translate import BaseFiles, Targets, Translator
+from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 from hisim.simulationparameters import SimulationParameters
@@ -196,7 +206,7 @@ class TestTheRegister:
         assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
-        """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
+        """The solar arrays follow the same rule, with their own service life."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)
@@ -228,7 +238,7 @@ class TestTheRegister:
 
     def test_a_class_priced_only_from_a_later_year_is_an_error(self) -> None:
         """A country that has data but no entry valid yet is a fault of the data, not a fallback."""
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         with pytest.raises(CostDataError, match="valid at 1990"):
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
@@ -445,10 +455,10 @@ def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _building_areas(translated: Any) -> Any:
-    """The ``BuildingInformation`` of the translated twin's realized ``Building``, as the run builds it."""
-    from hisim.components.building import BuildingInformation  # pylint: disable=import-outside-toplevel
+    """The ``BuildingModelParameters`` of the translated twin's realized ``Building``, as the run builds it."""
+    from hisim.components.building import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
-    return BuildingInformation(_realized(translated.model, "Building"))
+    return BuildingModelParameters(_realized(translated.model, "Building"))
 
 
 @pytest.mark.base
@@ -501,13 +511,12 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
     def test_the_embodied_carbon_uses_the_buildings_own_area_too(self) -> None:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
-        The realized ``Building`` config is what ``realized.energy_system.yaml`` records: every field,
-        the unstated areas ``None``. Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
+        ``realized.energy_system.yaml`` states the ``Building`` as its description, whose areas its TABULA row decided.
+        Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
-        realized = _realized(translated.model, "Building")
-        record = {entry.name: getattr(realized, entry.name) for entry in dataclasses.fields(realized)}
+        record = _realized(translated.model, "Building").record_view().to_dict()
         assert record["facade_area_in_m2"] is None and record["floor_area_in_m2"] is None
         request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
@@ -519,7 +528,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert not layers.unresolved()
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
-        assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
+        assert areas.source_of(ThermalElement.FACADE).startswith("realized.energy_system.yaml: Building.config.description.wall.area_in_m2, from TABULA ")
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
             25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
@@ -1140,7 +1149,7 @@ class TestTheTables:
         The twin table and the asset table name the same generators, so a generator added to one
         and forgotten in the other fails here and not in a production request.
         """
-        twins, assets = set(BaseFiles.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
+        twins, assets = set(GeneratorBlueprints.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
 
         assert twins == assets == set(HeatGenerator)
         assert not set(SemanticChecks.UNSUPPORTED_GENERATORS) & {member.value for member in HeatGenerator}
@@ -1148,9 +1157,9 @@ class TestTheTables:
     def test_a_generator_a_table_lacks_is_a_named_translator_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Not a bare ``KeyError``: the message names the generator and says the table lacks its row."""
         generator = HeatGenerator.CONVENTIONAL_GAS_HEATING
-        for table in (BaseFiles, GeneratorAssets):
+        for table in (GeneratorBlueprints, GeneratorAssets):
             monkeypatch.setattr(table, "BY_GENERATOR", {key: value for key, value in table.BY_GENERATOR.items() if key is not generator})
-        for lookup in (GeneratorAssets.of, lambda member: BaseFiles.select(member, with_solar_thermal=False)):
+        for lookup in (GeneratorAssets.of, GeneratorBlueprints.of):
             with pytest.raises(TranslatorError) as caught:
                 lookup(generator)
             assert f"'{generator.value}'" in caught.value.message
@@ -1224,7 +1233,7 @@ class TestTheTables:
         archetype and the country's design temperature, which is the definition the mapping report
         publishes.
         """
-        from hisim.components.building import BuildingConfig, BuildingInformation
+        from hisim.components.building import BuildingConfig, BuildingModelParameters
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
@@ -1238,7 +1247,7 @@ class TestTheTables:
             absolute_conditioned_floor_area_in_m2=140.0,
         )
         config.heating_reference_temperature_in_celsius = MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS
-        expected_in_kw = BuildingInformation(config).max_thermal_building_demand_in_watt / 1000.0
+        expected_in_kw = BuildingModelParameters(config).max_thermal_building_demand_in_watt / 1000.0
 
         assert boiler.size == pytest.approx(expected_in_kw)
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"
@@ -1273,10 +1282,6 @@ class TestTheTables:
         )
 
 
-#: Where the composed base files the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
-
-
 def _translated(document: Dict[str, Any]) -> Any:
     """Translate one request the way a run does, twin and economic context included.
 
@@ -1290,7 +1295,7 @@ def _translated(document: Dict[str, Any]) -> Any:
     whitelist = Whitelist.load()
     request = Request.parse(document)
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def _oil_house(*measure_ids: str) -> Dict[str, Any]:
@@ -1508,9 +1513,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
             assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
             if equipment.measure_id is not None:
                 assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
-            if equipment.part_of is not None:
-                assert MeasureRegistry.function_for(equipment.part_of) is not None, equipment
-                assert equipment.part_of in TwinEquipment.PART_OF_NOTES, equipment
+        for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
+            assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
 
 def _battery_house(existing: bool, measure: bool) -> Dict[str, Any]:
@@ -1541,7 +1545,7 @@ class TestTheControllerIsPartOfTheBattery:
         """Kept or installed, it is declared costless to the engine and to the mapping report."""
         translated = _translated(_battery_house(existing, measure))
         controller = _controller(translated)
-        note = TwinEquipment.PART_OF_NOTES["battery_system"]
+        note = EnergyManagement.BATTERY.note
         assert translated.economic_context.costless_subjects == {
             controller: CostlessPart(reason=note, lifetime_of_asset_class=ComponentType.BATTERY)
         }
@@ -1658,13 +1662,16 @@ class TestEveryMeasureHasASubject:
 
     @staticmethod
     def _priced_subjects(translated: Any) -> Dict[str, str]:
-        """Every subject the engine will price for this translation, and what prices it."""
+        """Every subject the engine will price for this translation, and what prices it.
+
+        A component counts under the subject it is filed under, which for an air conditioner is not its own name.
+        """
+        overrides = translated.economic_context.subject_cost_overrides
         priced = {facts.subject: "envelope" for facts in translated.economic_context.extra_cost_facts}
-        for name, class_name, config in RealizedTwin.of(translated.model).components:
-            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
-            facts = extractor(config) if extractor is not None else None
-            if facts is not None and not facts.is_not_installed():
-                priced[name] = facts.asset_class.name
+        twin = RealizedTwin.of(translated.model)
+        for name, _, _ in twin.components:
+            if (facts := twin.facts_of_component(name)) is not None:
+                priced[(overrides[name].subject if name in overrides else None) or name] = facts.asset_class.name
         return priced
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale

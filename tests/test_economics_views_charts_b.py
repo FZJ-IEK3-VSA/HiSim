@@ -27,9 +27,10 @@ from typing import Dict, cast
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
@@ -43,7 +44,6 @@ from hisim.economics.results import (
     cumulative_discounted_savings,
 )
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.views import _terminal_zero_crossings
 
 pytestmark = pytest.mark.base

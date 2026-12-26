@@ -13,6 +13,7 @@ import pytest
 
 from hisim import cli
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.geometry import Side
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
@@ -22,7 +23,6 @@ from hisim.postprocessing.energy_balance.figure.parameters import FlowParams, La
 from hisim.postprocessing.energy_balance.figure.search import PlacementSearch
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
-from hisim.contracts.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import Edge, Kpi, SankeySystems
 
 

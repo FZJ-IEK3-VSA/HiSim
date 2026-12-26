@@ -12,12 +12,12 @@ import os
 from dataclasses import dataclass
 from typing import ClassVar, Dict, List, Optional, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.plausibility import CheckIds, CheckStatus, PlausibilityFinding, PlausibilityReport
 from hisim.economics.presentation_style import PresentationStyle, group_name
 from hisim.economics.report_prose import format_euro
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
-from hisim.contracts.uncertainty import UncertainValue
 
 
 class ReportFileNames:

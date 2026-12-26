@@ -16,19 +16,18 @@ import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressEvent, SimulationProgress
 from hisim.component_wrapper import ComponentWrapper
+from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
-
 
 #: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
 ProgressCallback = Callable[[SimulationProgress], None]

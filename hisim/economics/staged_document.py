@@ -22,9 +22,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.carriers import bill_subjects
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult, VariantComparison
@@ -35,9 +37,7 @@ from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, CostGroup
-from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
-from hisim.contracts.kpi_structure import KpiSource
 
 #: How an awarded amount is found on a timeline: ``(scheme id, subject, stage)``, where the stage
 #: is the one whose evaluation booked it and ``None`` on the reference.

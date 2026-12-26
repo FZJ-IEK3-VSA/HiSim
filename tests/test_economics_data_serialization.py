@@ -3,8 +3,8 @@
 Second of the three data/integration test files (split per the PR-3 review's 500-line rule):
 strict spot-series CSV parsing (review finding 25), the validation harness's gap findings,
 the `lifecycle_costs.json` serialization round-trip, and variant comparison. The data-layer
-resolution tests are in `test_economics_data_and_integration.py`; the CLI and the parity
-harness are in `test_economics_cli_and_parity.py`.
+resolution tests are in `test_economics_data_and_integration.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import os
@@ -12,15 +12,15 @@ from typing import Any, Dict
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.results import compare
-from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -343,8 +343,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
-        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
+        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))
@@ -383,8 +383,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
-        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
         from hisim.contracts.kpi_structure import KpiSource
+        from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))

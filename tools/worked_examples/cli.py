@@ -149,7 +149,7 @@ def run(root: str, check: bool, list_unreviewed: bool) -> int:
             converted += 1
         except ValidationError as error:
             failures.append(f"{relative}: {error}")
-        except Exception as error:
+        except Exception as error:  # one unconvertible workbook must not hide the rest
             failures.append(f"{relative}: unexpected {type(error).__name__}: {error}")
 
     if list_unreviewed:

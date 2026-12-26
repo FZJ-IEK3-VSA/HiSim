@@ -96,8 +96,9 @@ class Report:
         """Read a report as ``pull_pr_review.py`` writes it.
 
         A finding starts with ``- **[defect·high]**`` and names its lens at the end of that line as ``_(dsh-hunter:wiring)_``.
-        A lens whose same claim was folded into it follows below as ``_dsh-hunter:bug-fix said:_``. The list "raised by" on the
-        first line does not count: it also names lenses with another claim about the same line of code.
+        A lens whose same claim was folded into it follows below as ``_dsh-hunter:bug-fix said:_``. Behind the name of a lens
+        may stand a mark, such as "⚠️stale" for a note about an older version. The list "raised by" on the first line does not
+        count: it also names lenses with another claim about the same line of code.
 
         Raises:
             ValueError: If the text has no reviewed version, or a finding without a lens.
@@ -105,11 +106,11 @@ class Report:
         head = re.search(r"\*\*Reviewed head:\*\* `([0-9a-f]+)`", text)
         if head is None:
             raise ValueError("The report does not say which version was reviewed.")
-        models = dict(re.findall(r"^\| `dsh-hunter:([\w-]+)` \| \d+ \| [^|]* \| `([^`]*)`", text, re.MULTILINE))
+        models = dict(re.findall(r"^\| `dsh-hunter:([\w-]+)`[^|]* \| \d+ \| [^|]* \| `([^`]*)`", text, re.MULTILINE))
         findings: List[Tuple[str, ...]] = []
         for block in re.split(r"^(?=- \*\*\[)", text, flags=re.MULTILINE)[1:]:
             first_line = block.split("\n", 1)[0]
-            lenses = re.findall(r"_\(dsh-hunter:([\w-]+)\)_", first_line)[:1] + re.findall(r"_dsh-hunter:([\w-]+) said:_", block)
+            lenses = re.findall(r"_\(dsh-hunter:([\w-]+)[^)]*\)_", first_line)[:1] + re.findall(r"_dsh-hunter:([\w-]+)[^_]* said:_", block)
             if not lenses or not set(lenses) <= set(models):
                 raise ValueError(f"Finding {len(findings) + 1} names no lens that took part: {first_line[:120]}")
             findings.append(tuple(dict.fromkeys(lenses)))

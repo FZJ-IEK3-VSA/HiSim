@@ -79,6 +79,14 @@ def test_a_claim_counts_for_the_lenses_that_made_it() -> None:
     assert report.findings == (("wiring", "bug-fix"), ("bug-fix",))
 
 
+def test_a_lens_with_a_mark_behind_its_name_is_read_like_the_others() -> None:
+    """Catches a report that cannot be settled because one of its lenses wrote about an older version."""
+    marked = REPORT.replace("`dsh-hunter:bug-fix` |", "`dsh-hunter:bug-fix` ⚠️stale |").replace("(dsh-hunter:bug-fix)", "(dsh-hunter:bug-fix ⚠️stale)")
+    marked = marked.replace("_dsh-hunter:bug-fix said:_", "_dsh-hunter:bug-fix ⚠️stale said:_")
+    assert "stale" in marked
+    assert Report.parse(marked) == Report.parse(REPORT)
+
+
 @pytest.mark.parametrize("wrong", [REPORT.replace("**Reviewed head:**", "Head:"), REPORT.replace("_(dsh-hunter:bug-fix)_", ""),
                                    REPORT.replace("_(dsh-hunter:bug-fix)_", "_(dsh-hunter:unknown)_")], ids=["no version", "no lens", "unknown lens"])
 def test_a_report_in_another_form_is_refused(wrong: str) -> None:

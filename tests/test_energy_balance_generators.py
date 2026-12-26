@@ -70,7 +70,7 @@ GENERATORS: Dict[str, Tuple[str, Set[str], Set[str], Set[Tuple[str, str, str]]]]
             ("district_heat", "district heat supply", "district_heat-FuelMeter"),
             ("district_heat", "district_heat-FuelMeter", "heating-Generator"),
             ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage"),
-            ("space_heating_heat", "heating-Generator", "undeclared: HeatDistributionSystem"),
+            ("space_heating_heat", "heating-Generator", "HeatDistributionSystem"),
         },
     ),
     "household_electric_heating_building_sizer": (

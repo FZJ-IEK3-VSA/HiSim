@@ -1225,8 +1225,8 @@ class BurnerSequence:
                         0.0,
                         0.0,
                         1.0 if is_modulating else 0.0,
-                    ),
-                    strict=True):
+                    ), strict=True,
+                ):
                     stsv.set_output_value(fake, value)
                 boiler.i_restore_state()
                 boiler.i_simulate(timestep, stsv, False)

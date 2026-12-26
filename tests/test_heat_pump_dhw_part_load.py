@@ -407,12 +407,20 @@ def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rise
     coarse_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600), inputs)
     coarse_flat = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600),
-        {**inputs, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0},
+        {
+            **inputs,
+            MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0,
+            MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0,
+        },
     )
     fine_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60), inputs)
     fine_flat = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60),
-        {**inputs, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0, MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0},
+        {
+            **inputs,
+            MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0,
+            MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0,
+        },
     )
     # 60 s ignores the trajectory range completely (bit-identical to T_bar).
     assert fine_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] == fine_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW]

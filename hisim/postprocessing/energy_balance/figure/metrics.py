@@ -104,6 +104,7 @@ class PlausibilityTable:
     DEFAULT_PATH: ClassVar[Path] = Path(__file__).resolve().parents[1] / "plausibility_ranges.yaml"
 
     def __init__(self, version: str, ranges: Tuple[PlausibilityRange, ...]) -> None:
+        """Keep the version of the file and its ranges."""
         self.version = version
         self.ranges = ranges
 

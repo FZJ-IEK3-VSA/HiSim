@@ -6,15 +6,12 @@ and writes outputs each timestep.
 """
 
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from dataclasses import dataclass
 from typing import ClassVar
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-
-# Import modules from HiSim
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance

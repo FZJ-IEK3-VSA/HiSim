@@ -35,14 +35,14 @@ class AirConditioning:
     #: The note of a unit with several indoor units.
     SEVERAL_ROOMS_NOTE: ClassVar[str] = (
         "simulated as one unit that cools the whole house; the price is that of the stated type. The request states no smallest power, "
-        "so it is that of one common outdoor unit of the same size, or of 7.1 kW where the stated unit is larger"
+        "so it is the share of its power a common outdoor unit of the nearest size runs down to, 32 % from 7.1 kW on"
     )
     #: The note of an occurrence that states no type.
     DEFAULT_TYPE_NOTE: ClassVar[str] = "no type stated, so a split unit"
     #: The note of an occurrence with points at part load.
     PART_LOAD_NOTE: ClassVar[str] = (
         "at {temperatures} °C the unit is rated at part load, since it cools less there than at its size of {power:g} W; it is simulated with "
-        "this size there and the stated efficiency"
+        "this size there, and with the stated efficiency unless that is lowered too"
     )
     #: The note of an occurrence with an efficiency the simulated unit cannot have.
     LOWERED_EFFICIENCY_NOTE: ClassVar[str] = (
@@ -127,11 +127,8 @@ class AirConditioning:
         """
         return [
             note.format(temperatures=", ".join(f"{temperature:g}" for temperature in temperatures), power=CoolingUnit.stated_capacity_in_watt(options))
-            for note, temperatures in (
-                (cls.PART_LOAD_NOTE, CoolingUnit.temperatures_at_part_load(options)),
-                (cls.LOWERED_EFFICIENCY_NOTE, CoolingUnit.temperatures_above_the_greatest_efficiency(options)),
-            )
-            if temperatures
+            for note, field in ((cls.PART_LOAD_NOTE, CoolingUnit.CAPACITY), (cls.LOWERED_EFFICIENCY_NOTE, CoolingUnit.EFFICIENCY))
+            if (temperatures := CoolingUnit.changed_temperatures(options, field))
         ]
 
     @classmethod
@@ -253,6 +250,6 @@ class AirConditioning:
             note="the smallest share of its power the unit runs at",
             provenance=ProvenanceSpec(
                 WriteOrigin.TRANSLATOR_CHOICE, {**sources, **type_sources},
-                "The request states none, so it is that of a common split unit of the nearest size, of 7.1 kW for every larger one.",
+                "The request states none, so it is that of a common split unit of the nearest size, 7.1 kW for every larger unit.",
             ),
         )

@@ -185,7 +185,7 @@ python_tests(
         "test_generic_electrolyzer_h2.py": {"dependencies": ["simulation_parameters:files"]},
         "test_generic_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
         "test_generic_gas_heater.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_generic_heat_pump.py": {"dependencies": ["hisim/inputs:smart_devices", "simulation_parameters:files"]},
+        "test_generic_heat_pump.py": {"dependencies": ["hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/inputs:smart_devices", "hisim/postprocessing", "scripts:scripts", "simulation_parameters:files", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_generic_pv_system.py": {"dependencies": ["hisim/inputs:photovoltaic", "simulation_parameters:files"], "extra_env_vars": ["HISIM_CACHE_DIRECTORIES="]},
         "test_golden_check.py": {"dependencies": ["golden_references:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "hisim/postprocessing/kpi_computation", "scripts/golden_check.py", "scripts/golden_config.json:data", "scripts/golden_kpis.py", "scripts/runner.py", "system_setups/economic_example", "system_setups:setup_files", "system_setups:system_setups"]},
         "test_golden_history.py": {"dependencies": ["golden_references:files", "hisim/postprocessing/kpi_computation", "scripts/golden_history.py", "scripts/golden_kpi_renames.py"], "tags": ["repo_lint"]},

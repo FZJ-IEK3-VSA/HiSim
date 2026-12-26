@@ -31,10 +31,11 @@ from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase, EnergyPriceEntry
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply, apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass

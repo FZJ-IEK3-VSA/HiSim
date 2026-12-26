@@ -33,7 +33,8 @@ from hisim.economics import catalog_entries, database as database_module
 from hisim.economics.catalog_entries import Co2PricePath, DeviceEntry, EnergyPriceEntry, EscalationDefaults, ProvenancedEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.timeline import CashFlowTimeline

@@ -24,12 +24,13 @@ from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.sources import RowEvidence
 from hisim.economics.staged import Stage
 from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.contracts.kpi_structure import KpiSource
 from tests.fake_component_source import plain_component_source

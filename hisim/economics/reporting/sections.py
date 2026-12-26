@@ -43,7 +43,7 @@ from hisim.economics.reporting.summary import (
 )
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, LifecycleCostResult
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 # ---------------------------------------------------------------------------- HTML report
 

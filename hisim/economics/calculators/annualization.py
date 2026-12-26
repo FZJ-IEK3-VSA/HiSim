@@ -15,7 +15,7 @@ from typing import ClassVar, Optional
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 
 
 class AnnualizationConstants:

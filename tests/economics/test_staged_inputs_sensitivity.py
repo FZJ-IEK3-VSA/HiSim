@@ -14,7 +14,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Set
 import pytest
 
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective
 from hisim.economics.staged import Stage, StagedEvaluator

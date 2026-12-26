@@ -20,7 +20,7 @@ from hisim.economics.perspectives import ActorScope, Perspective
 from hisim.economics.results import LevyBindingMechanism, LifecycleCostResult
 from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import brownfield_perspective, device_facts, state_inputs
 

@@ -58,7 +58,7 @@ from hisim.economics import adapter, bridge
 from hisim.economics.bridge import _peaks_from_power_series, _sum_output_column, build_evaluation_inputs
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.loadtypes import ComponentType, Units
 from tests.fake_component_source import NamedComponentSource
 

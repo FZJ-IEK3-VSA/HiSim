@@ -16,7 +16,7 @@ from hisim.component import ComponentInput, ComponentOutput, L1ControllerCompone
 
 # Owned
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -46,11 +46,12 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.provenance import StatedProvenance
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.contracts.provenance import StatedProvenance
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
 from hisim.renovisor.asset_age import UnknownAge
@@ -120,12 +121,7 @@ class RealizedTwin:
         run_load_rules(expanded, {}, None)
         bindings = validate_classes(expanded)
         configured = configure_energy_system(expanded, bindings=bindings, simulation_parameters=simulation_parameters)
-        return cls(
-            components=tuple(
-                (binding.name, binding.component_class.__name__, configured.config_of(binding.name))
-                for binding in bindings
-            )
-        )
+        return cls(components=tuple((binding.name, binding.component_class.__name__, configured.config_of(binding.name)) for binding in bindings))
 
     def asset_classes(self) -> Dict[str, ComponentType]:
         """Every priced component of the twin -> the asset class the cost adapter extracts for it.

@@ -20,8 +20,8 @@ from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPr
 from hisim.economics.database import CostDatabase, SourceRegistry
 from hisim.economics.estimate_batches import BatchEstimate, CommittedEstimates, EstimateBatch
 from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.provenance import ParameterProvenance
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.sources import FieldEvidence, RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,

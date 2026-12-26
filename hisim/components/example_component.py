@@ -9,7 +9,7 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 # Owned
 from hisim.simulationparameters import SimulationParameters

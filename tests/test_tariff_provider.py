@@ -48,7 +48,7 @@ from hisim.economics.tariffs import (
     synthetic_reference_spot_series,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator

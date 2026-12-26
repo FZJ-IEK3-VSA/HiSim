@@ -36,7 +36,7 @@ from hisim.economics.results import (
 )
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidySchemeLabels
 from hisim.economics.timeline import Actor, CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, FlowCounterparty, SubjectKind, discount_factor
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 
 
 class ViewCategories:

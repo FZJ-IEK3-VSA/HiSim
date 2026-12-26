@@ -22,7 +22,7 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent

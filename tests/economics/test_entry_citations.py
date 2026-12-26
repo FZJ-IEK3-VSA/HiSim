@@ -23,11 +23,11 @@ from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 from tests.test_economics_stated_provenance import _flat_contract
 from tests.test_economics_unrecorded_reads import _gas_inputs, _heat_pump, _resolve

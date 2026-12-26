@@ -47,7 +47,7 @@ from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
 from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, discounted_payback_year
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 
 pytestmark = pytest.mark.base
 

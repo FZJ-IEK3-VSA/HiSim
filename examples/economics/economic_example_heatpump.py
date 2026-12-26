@@ -39,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
-from hisim.economics import ComponentCostFacts, EconomicParameters, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics import EconomicParameters, ExistingAsset, ExistingAssetRegister
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import SubjectCostFacts

@@ -36,7 +36,7 @@ from hisim.economics.tariffs import (
     validate_billing_interval,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

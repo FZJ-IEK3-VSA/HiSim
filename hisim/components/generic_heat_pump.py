@@ -22,7 +22,7 @@ import hisim.loadtypes as lt
 # Owned
 from hisim import component as cp, log, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters

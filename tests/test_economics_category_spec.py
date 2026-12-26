@@ -29,7 +29,7 @@ from hisim.economics.timeline import (
     CostGroup,
     SignExpectation,
 )
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

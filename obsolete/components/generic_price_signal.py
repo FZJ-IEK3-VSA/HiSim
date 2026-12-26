@@ -18,7 +18,7 @@ from hisim import utils
 from hisim import loadtypes as lt
 from hisim.sim_repository_singleton import SingletonSimRepository, SingletonDictKeyEnum
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 __authors__ = "Johanna Ganglbauer"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

@@ -35,7 +35,7 @@ from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.tariff_provider import TariffProvider
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics.bridge import build_evaluation_inputs
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import CostRelevanceDeclared, PricedHasCostFacts, UndeclaredCostRelevanceError, UnpriceableComponentError
 from hisim.contracts.setup_kind import SetupKind

@@ -21,7 +21,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.results import PaybackEnvelope, VariantComparison, cumulative_discounted_savings, discounted_payback_year
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_document import BandOrderError, StagedDocument
-from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base

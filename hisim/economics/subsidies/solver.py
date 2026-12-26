@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.financing import loan_principal_in_euro
 from hisim.economics.subsidies.assessment import (
     EligibilityStatus,
@@ -38,7 +38,7 @@ from hisim.economics.subsidies.catalog import (
     TieredPerUnitBenefit,
 )
 from hisim.economics.subsidies.context import SubsidyDataError
-from hisim.economics.uncertainty import PerSlot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 #: The three per-slot cap ratios of :func:`_overall_cap_ratios`.

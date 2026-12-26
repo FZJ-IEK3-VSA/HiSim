@@ -15,21 +15,13 @@ from typing import Any, ClassVar, Dict, List, Tuple
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan, LoanType, loan_flows
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.subsidies import (
-    Condition,
-    EligibleCostSpec,
-    MeasureForSubsidy,
-    PayoutKind,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-    SubsidyScheme,
-    parse_benefit,
-    solve_cumulation,
+    Condition, EligibleCostSpec, MeasureForSubsidy, PayoutKind, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext, SubsidyScheme, parse_benefit, solve_cumulation,
 )
 from hisim.economics.tariffs import (
     CapacityCharge,
@@ -45,7 +37,7 @@ from hisim.economics.tariffs import (
     apply_tariff,
 )
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 #: no device entries and no escalation defaults, so no shipped price can leak into an example.

@@ -13,7 +13,7 @@ from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedResult
 from hisim.economics.staged_figures import CostGroups
 from hisim.economics.staged_inputs import StagedInputs
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class MissingEnergyEffect:

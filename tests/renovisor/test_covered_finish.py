@@ -9,9 +9,9 @@ import pytest
 from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge

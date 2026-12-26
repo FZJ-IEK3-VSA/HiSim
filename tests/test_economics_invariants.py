@@ -15,7 +15,7 @@ import pytest
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

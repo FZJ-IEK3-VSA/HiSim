@@ -39,7 +39,7 @@ from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, 
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, Slot
+from hisim.contracts.uncertainty import PerSlot, Slot
 
 # The refusal type of the view layer, reached through `views`, the surface presentation may
 # import (`tests/test_economics_import_lint.py`).

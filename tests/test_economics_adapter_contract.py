@@ -44,7 +44,7 @@ from hisim.dynamic_component import DynamicComponent
 from hisim.economics.adapter import FactsExtractors, MeterOutputContracts, _hds_facts, effective_cost_relevance, extract_cost_facts, get_meter_spec
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.loadtypes import ComponentType, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 

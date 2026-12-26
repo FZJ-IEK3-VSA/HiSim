@@ -24,7 +24,7 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult, ModernizationLevySummary
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.timeline import CashFlowEntry
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass(frozen=True)

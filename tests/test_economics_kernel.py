@@ -10,11 +10,13 @@ from typing import Any, Dict
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier, bill_subjects, revenue_subject
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, EnergyFlowFacts, ExistingAsset, ExistingAssetRegister
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.contracts.cost_facts import ComponentCostFacts, EnergyFlowFacts
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory, SignExpectation, discount_factor, expected_sign, sign_violation
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.contracts.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

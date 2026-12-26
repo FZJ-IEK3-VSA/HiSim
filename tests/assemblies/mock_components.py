@@ -52,7 +52,7 @@ from hisim.components.controller_l2_energy_management_system import L2GenericEne
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Many, Sizable, Size, Sum, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters

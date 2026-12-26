@@ -27,7 +27,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.subsidies import SubsidyCatalog
-from hisim.economics.uncertainty import Slot
+from hisim.contracts.uncertainty import Slot
 from hisim.loadtypes import ComponentType
 
 

@@ -15,7 +15,7 @@ from hisim.economics.reporting.sections_charts import _levy_world_verdicts, _sav
 from hisim.economics.results import VariantComparison
 from hisim.economics.serialization import _decision_from_json
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyDecision
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 
 pytestmark = pytest.mark.base
 

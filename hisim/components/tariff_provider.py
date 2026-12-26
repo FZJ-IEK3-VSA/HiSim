@@ -32,9 +32,9 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.economics.carriers import EnergyCarrier
+from hisim.contracts.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.tariffs import (
     CapacityChargeKind,
     SupplyKind,
@@ -46,7 +46,7 @@ from hisim.economics.tariffs import (
     synthetic_reference_spot_series,
     validate_billing_interval,
 )
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "HiSim Team"

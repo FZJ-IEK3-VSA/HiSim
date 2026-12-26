@@ -23,7 +23,7 @@ import jsonschema
 
 from hisim.economics.database import CostDatabase
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
-from hisim.economics.provenance import ParameterProvenance
+from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.interface import InterfaceFiles

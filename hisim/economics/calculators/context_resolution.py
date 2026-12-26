@@ -21,14 +21,16 @@ from hisim import log
 from hisim.economics.calculators.escalation import EscalationRecords, escalate, investment_escalation_rate
 from hisim.economics.database import CostDatabase, CostDataError, DeviceEntry, ResolvedDeviceEntry
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import AnywayBasisKinds
 from hisim.economics.service_life import ServiceLifeLookup
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
 

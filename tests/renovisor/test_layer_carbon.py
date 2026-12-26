@@ -5,8 +5,8 @@ from typing import Any, ClassVar, Dict, Mapping, Optional
 
 import pytest
 
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.contract import ContractFiles

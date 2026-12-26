@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, ClassVar, FrozenSet, Mapping, Optional
 
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.request import House, SemanticChecks

@@ -16,7 +16,7 @@ from enum import Enum
 from typing import ClassVar, Dict, List, Optional
 
 from hisim.economics.provenance import ResolvedSource
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class OriginKind(str, Enum):

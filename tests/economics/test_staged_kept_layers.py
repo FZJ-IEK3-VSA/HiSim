@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 import pytest
 
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_kept_layers import KeptLayers

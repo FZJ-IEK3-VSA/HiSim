@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.renovisor import insulation_price
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.constants import LayerDefaults

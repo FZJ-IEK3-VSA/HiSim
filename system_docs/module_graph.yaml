@@ -40,7 +40,7 @@ groups:
     modules: [hisim.config]
     may_import: [leaves, physics_constants]
   contracts:
-    description: the types that cross the seams (port energies; later the run record, KPI types, cost facts)
+    description: the types that cross the seams (port energies, KPI types, cost facts & errors, uncertainty, provenance records, SetupKind, SavedChartResolution, EnergyCarrier; later the run record)
     modules: [hisim.contracts]
     may_import: [leaves, physics_constants, config, parameters]
   shared_code:

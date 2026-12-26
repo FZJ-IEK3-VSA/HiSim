@@ -23,7 +23,7 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Perspective, SubsidyMode, SubsidyModeKind
 from hisim.economics.results import RateOrigin
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class ParameterKeys:

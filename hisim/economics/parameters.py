@@ -12,9 +12,9 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.provenance import StatedProvenance
+from hisim.contracts.provenance import StatedProvenance
 from hisim.economics.timeline import discount_factor
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
 

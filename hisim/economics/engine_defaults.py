@@ -18,9 +18,10 @@ from types import MappingProxyType
 from typing import ClassVar, Collection, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ProvenanceLedger
 
 
 class EngineParameter(str, enum.Enum):

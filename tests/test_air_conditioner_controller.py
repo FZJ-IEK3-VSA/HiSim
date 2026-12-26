@@ -272,7 +272,7 @@ class CurvedRoom:
         self.seconds_per_timestep = seconds_per_timestep
         self.load_in_watt = load_in_watt
         self.mass_error_in_kelvin = 1.0
-        self.greatest_number_of_passes = 0
+        self.net_load_in_watt = 0.0
 
     def air_after(self, unit_in_watt: float, air_in_pass_before_in_kelvin: float) -> float:
         """Return how far the air lies on the wrong side in a pass, in K; heat and cold count towards the unit's direction."""
@@ -290,7 +290,6 @@ class CurvedRoom:
                 break
         else:
             raise AssertionError(f"The step did not settle within {self.MOST_PASSES} passes.")
-        self.greatest_number_of_passes = max(self.greatest_number_of_passes, number)
         self.mass_error_in_kelvin += self.net_load_in_watt * self.seconds_per_timestep / self.HEAT_CAPACITY_IN_JOULE_PER_KELVIN
         self.passes.next_step()
         return error

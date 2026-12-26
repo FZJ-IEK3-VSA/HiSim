@@ -98,7 +98,7 @@ class FuelMeterPinning:
         config_class = ClassBinder.config_class_of(meter.name, meter.entry)
         laws = [
             declared.metadata.get(SizingLaw.METADATA_KEY)
-            for name, declared in config_class.__dataclass_fields__.items()
+            for name, declared in getattr(config_class, "__dataclass_fields__").items()  # noqa: B009  # a plain type to mypy
             if is_auto(fields.get(name))
         ]
         read = {fact for law in laws if isinstance(law, SizingLaw) for fact, _ in law.facts_read()}

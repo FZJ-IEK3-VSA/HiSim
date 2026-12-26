@@ -1105,7 +1105,7 @@ class Component:
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Abstract. Gets called after the iterations are finished at each time step for potential debugging purposes."""
-        pass  # noqa
+        pass
 
 
 class StatelessComponent(Component):

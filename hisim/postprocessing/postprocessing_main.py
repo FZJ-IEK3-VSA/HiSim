@@ -275,7 +275,7 @@ class PostProcessor:
 
     @utils.measure_execution_time
     @utils.measure_memory_leak
-    def run(self, ppdt: PostProcessingDataTransfer) -> None:  # noqa: MC0001
+    def run(self, ppdt: PostProcessingDataTransfer) -> None:
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -809,7 +809,7 @@ class PostProcessor:
         xdg-open will be available on any unix client running X.
         """
         if sys.platform == "win32":
-            os.startfile(os.path.realpath(ppdt.simulation_parameters.result_directory))  # noqa: B606
+            os.startfile(os.path.realpath(ppdt.simulation_parameters.result_directory))
         else:
             log.information("Not on Windows. Can't open explorer.")
 

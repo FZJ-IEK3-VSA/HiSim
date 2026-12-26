@@ -646,7 +646,7 @@ def run_one(
             kpis=kpis,
             layout_faults=read_layout_faults(Path(result_directory)),
         )
-    except Exception:  # noqa: BLE001 - run_one must never raise
+    except Exception:  # run_one must never raise
         return RunResult(
             setup_id=setup.id,
             parameter_set_id=parameter_set.id,

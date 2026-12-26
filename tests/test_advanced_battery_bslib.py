@@ -84,11 +84,11 @@ def test_advanced_battery_bslib() -> None:
     log.information(str(stsv.values))
 
     # Check if set power is charged
-    assert stsv.values[my_advanced_battery.ac_battery_power_channel.global_index] == 4000  # noqa B101
+    assert stsv.values[my_advanced_battery.ac_battery_power_channel.global_index] == 4000
     # SG1's curve at 80 % of the 5 kW rating loses 101.304 W, plus the fixed 30 W idle loss.
-    assert stsv.values[my_advanced_battery.dc_battery_power_channel.global_index] == pytest.approx(3868.696, rel=1e-12)  # noqa B101
+    assert stsv.values[my_advanced_battery.dc_battery_power_channel.global_index] == pytest.approx(3868.696, rel=1e-12)
     # The battery starts half charged, and one minute at 3868.696 W DC adds 0.0062846 to its state of charge.
-    assert stsv.values[my_advanced_battery.state_of_charge_channel.global_index] == pytest.approx(  # noqa B101
+    assert stsv.values[my_advanced_battery.state_of_charge_channel.global_index] == pytest.approx(
         advanced_battery_bslib.Battery.INITIAL_STATE_OF_CHARGE + 0.00628456404909751, rel=1e-12
     )
 

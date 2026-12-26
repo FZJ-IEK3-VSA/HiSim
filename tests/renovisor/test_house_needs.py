@@ -1,7 +1,6 @@
 """An insulation measure needs a certain house: a contradicting one is refused, an unstated one is assumed and reported."""
 
 import copy
-import json
 from typing import Any, Dict, List
 
 import pytest
@@ -99,7 +98,7 @@ class TestARequest:
     def test_a_basement_nobody_mentioned_is_in_the_mapping_report(self) -> None:
         """The request is calculated, and the report says what was assumed and for which measure."""
         request = Request.parse(request_document({}, "basement_ceiling_insulation"))
-        report = json.loads(Translator().translate(request, apply(request, request.measures, Whitelist.load())).report.to_text())
+        report = Translator().translate(request, apply(request, request.measures, Whitelist.load())).report.to_json()
         [line] = [line for line in report["fields"] if line["path"] == "home_inventory.building_config.general.basement"]
         assert (line["status"], line["value"]) == ("defaulted", "unconditioned")
         assert "'basement_ceiling_insulation'" in line["note"]

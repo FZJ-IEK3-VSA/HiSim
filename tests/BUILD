@@ -273,7 +273,7 @@ python_tests(
         "test_simple_air_conditioner_household_building_sizer.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/simple_air_conditioner_household_building_sizer.composed.energy_system.yaml:yamls", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components/building", "hisim/components/electricity_meter.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/simple_air_conditioner.py", "hisim/components/weather", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_simple_heat_source.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simple_hot_water_storage.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_simulation_parameters_library.py": {"dependencies": ["energy_systems/parameters:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "scripts/record_all_setups.py", "simulation_parameters:files"]},
+        "test_simulation_parameters_library.py": {"dependencies": ["energy_systems/parameters:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_simulation_window_contract.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},
         "test_simulator_get_std_results.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simulator_pass_limit.py": {"dependencies": ["simulation_parameters:files"]},

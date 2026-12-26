@@ -245,7 +245,7 @@ python_tests(
         "test_part_load_threshold.py": {"dependencies": ["simulation_parameters:files"]},
         "test_part_load_twins.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_postprocessing_monthly_export.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_postprocessing_options.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
+        "test_postprocessing_options.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/economics:economics", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_postprocessing_options_are_taken_as_given.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", "system_docs:files"]},
         "test_postprocessing_region.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_postprocessing_run_metadata.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/building_sizer_utils", "hisim/building_sizer_utils/interface_configs", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},

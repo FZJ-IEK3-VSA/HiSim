@@ -332,7 +332,7 @@ class RecordedSystems:
                 "default_connections",
                 "dynamic_components",
                 "electrolyzer_with_renewables",
-                "simple_air_conditioner_household_building_sizer.composed",
+                "air_conditioner_household_building_sizer.composed",
                 "simple_system_setup_one",
                 "simple_system_setup_two",
                 "two_electric_cars",
@@ -374,6 +374,7 @@ class RecordedSystems:
             ("household_wood_chips_building_sizer", "Boiler"),
             ("household_heatpump_building_sizer", "HeatPump"),
             ("household_heatpump_car_building_sizer", "HeatPump"),
+            ("household_heatpump_without_energy_manager", "HeatPump"),
         ):
             expected[f"{stem}.composed"] = (
                 f"heating-{generator}.space_heating",

@@ -75,7 +75,9 @@ jobs:
 
       - name: Run Pants golden-year targets
         env:
-          BASE: ${{ github.base_ref || 'main' }}
+          # Of a pull request GitHub checks out the merge into its base branch, whose first parent is that branch. The branch
+          # itself may be deleted while the run still goes on, because the pull request below was merged.
+          SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
           LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
         run: |
@@ -91,10 +93,9 @@ jobs:
               --tag=golden_year \
               test --shard="$SHARD" tests/golden_year:: -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           else
-            git fetch origin "$BASE"
             pants --no-pantsd --stats-log \
               --process-execution-local-parallelism=1 \
-              --changed-since="origin/$BASE" --changed-dependents=transitive \
+              --changed-since="$SINCE" --changed-dependents=transitive \
               --tag=golden_year \
               test --shard="$SHARD" -- -m "$MARKER_EXPR" $LPG_PYTEST_ARGS --lpg-counts-out "$LPG_COUNTS"
           fi

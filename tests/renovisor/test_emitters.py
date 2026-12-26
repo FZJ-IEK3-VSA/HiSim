@@ -47,14 +47,13 @@ from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
 from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.roles import ComposedRoleTable, WriteRole
-from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
+from hisim.renovisor.translate import Targets, TranslatedSystem, Translator
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
 
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 #: The heat-pump base's generator address, the one ``flow_temperature_in_celsius`` lands on.
 HEAT_PUMP = "heating-HeatPump"
@@ -70,7 +69,7 @@ def translate(document: Mapping[str, Any]) -> TranslatedSystem:
     whitelist = Whitelist.load()
     request = Request.parse(copy.deepcopy(dict(document)))
     applied = apply(request, request.measures, whitelist)
-    return Translator(BASE_FILES, whitelist).translate(request, applied)
+    return Translator(whitelist).translate(request, applied)
 
 
 def mockup(measures: List[Dict[str, Any]], country: str = "IE") -> Dict[str, Any]:
@@ -555,7 +554,7 @@ class TestDesignDaySupply:
         """
         system = translate(mockup([HEAT_PUMP_MEASURE]))
 
-        supply = DesignDaySupply.of_realized(realized_record(system), BaseFiles.generator_component(system.base_file_name))
+        supply = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(75.03, abs=0.01)
@@ -605,7 +604,7 @@ class TestDesignDaySupply:
         """The unrenovated house's own gas boiler and radiators: 75.0 °C against the boiler's 80 °C."""
         system = translate(mockup([]))
 
-        supply = DesignDaySupply.of_realized(realized_record(system), BaseFiles.generator_component(system.base_file_name))
+        supply = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
 
         assert supply is not None
         assert supply.maximal_supply_temperature_in_celsius == 80.0
@@ -616,7 +615,7 @@ class TestDesignDaySupply:
         system = translate(mockup([{"id": "heating_system", "options": {"type_of_system": "electric_heating"}}]))
 
         assert DesignDaySupply.of_realized(
-            realized_record(system), BaseFiles.generator_component(system.base_file_name)
+            realized_record(system), system.names.generator
         ) is None
 
     def test_a_generator_the_record_does_not_carry_is_an_error(self) -> None:
@@ -985,7 +984,7 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
         whitelist = Whitelist.load()
         request = Request.parse(document)
         applied = apply(request, request.measures, whitelist)
-        system = Translator(BASE_FILES, whitelist).translate(request, applied)
+        system = Translator(whitelist).translate(request, applied)
         energy_system = tmp_path / system.file_name
         energy_system.write_text(system.yaml_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
@@ -996,7 +995,7 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
 
         reach = result["kpis"][KpiField.GENERATOR_REACH.value]
         supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(realized(system)["HeatingCurveController"]))
-        assert "solar_thermal" in system.base_file_name
+        assert "solar" in system.model.imports
         assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == pytest.approx(supply)
         assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is False
         assert not [entry for entry in result["missing"] if entry["field"].endswith(HeatingAdequacySources.CANNOT_REACH)]

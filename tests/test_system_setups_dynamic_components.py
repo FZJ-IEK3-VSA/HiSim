@@ -35,11 +35,11 @@ CHP_COMPONENT_NAMES: tuple[str, ...] = ("CHP1", "CHP2")
 def fixture_isolated_result_directory() -> Iterator[str]:
     """Provide a clean, deterministic, test-scoped result directory and tear it down afterwards.
 
-    ``TestingUtils.get_result_directory`` configures the global
+    ``TestingUtils.get_result_directory`` configures the current
     :class:`ResultPathProvider` into ``RunMode.TEST`` and returns a path under
     ``<repo>/results/test/<test_name>`` (which is gitignored). The directory is removed before the
     test, so stale artefacts from a previous run cannot mask a regression, and again afterwards --
-    also on failure -- so artefacts do not accumulate. The singleton is reset on both sides so the
+    also on failure -- so artefacts do not accumulate. The provider is replaced on both sides so the
     TEST-mode configuration cannot leak into sibling tests.
 
     Yields:
@@ -48,7 +48,7 @@ def fixture_isolated_result_directory() -> Iterator[str]:
     directory = TestingUtils.get_result_directory()
     # The simulator consumes the explicit ``result_directory`` set on the SimulationParameters
     # directly, so the (TEST-mode) provider is not consulted during the run. Reset it so the
-    # global state does not leak while the test body runs.
+    # configuration does not leak while the test body runs.
     ResultPathProvider.reset_ambient()
     if Path(directory).is_dir():
         shutil.rmtree(directory)

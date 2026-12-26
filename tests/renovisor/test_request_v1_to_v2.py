@@ -47,9 +47,6 @@ class TestTheMockupUnderBothSchemaVersions:
     #: The directory holding the v1 mockup and the v1 translator's two files for it.
     V1_DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent / "v1_mockup"
 
-    #: The recorded twins both translations ran against.
-    BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
-
     #: The package's emitters, their rating at 20 °C, which depends on their kind since the house is set to 21 °C, and
     #: their design point: v1's value and today's.
     EMITTER: ClassVar[Tuple[str, str]] = ("FLOORHEATING", "LOW_TEMPERATURE_RADIATOR")
@@ -91,7 +88,7 @@ class TestTheMockupUnderBothSchemaVersions:
             document["package"]["measures"] = []
         request = Request.parse(document)
         whitelist = Whitelist.load()
-        return translate(request, apply(request, request.measures, whitelist), cls.BASE_FILES, whitelist)
+        return translate(request, apply(request, request.measures, whitelist), whitelist)
 
     @staticmethod
     def fields_of(configs: Iterable[Tuple[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -103,15 +100,21 @@ class TestTheMockupUnderBothSchemaVersions:
             table[name] = {key: value.name if isinstance(value, Enum) else value for key, value in fields.items()}
         return table
 
-    @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
-    def test_every_component_is_configured_as_the_v1_translator_did(self, with_package: bool, file_name: str) -> None:
+    @pytest.mark.parametrize(
+        ("with_package", "file_name", "names"),
+        [
+            (True, "package.energy_system.yaml", "household_heatpump_building_sizer"),
+            (False, "baseline.energy_system.yaml", "household_gas_building_sizer"),
+        ],
+    )
+    def test_every_component_is_configured_as_the_v1_translator_did(self, with_package: bool, file_name: str, names: str) -> None:
         """Every component's sized configuration is that of the v1 file, but for the listed fields.
 
         The components are compared under the names of the v1 file. A house without photovoltaics has no array today,
         where the v1 file has one of 0 W.
         """
         system = self.translated(with_package)
-        rename = {**COMPOSED_TWINS[system.base_file_name.removesuffix(".composed.energy_system.yaml")].rename, self.ARRAY: "PVSystem"}
+        rename = {**COMPOSED_TWINS[names].rename, self.ARRAY: "PVSystem"}
         today = self.fields_of((rename.get(name, name), config) for name, _, config in RealizedTwin.of(system.model).components)
         v1 = self.fields_of((name, config) for name, _, config in RealizedTwin.of(load_energy_system(self.V1_DIRECTORY / file_name)).components)
         if not with_package:

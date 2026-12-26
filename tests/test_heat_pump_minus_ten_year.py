@@ -1,8 +1,8 @@
 """A heat pump sized at a heating reference temperature of -10 °C builds and runs a whole year.
 
 Before the sourced capacity law the generic air/water machine could not be rated below -7 °C ("COP too low"),
-so a Dutch house (NL's design temperature is -10 °C) failed at the build. This test runs the recorded heat-pump
-twin for the whole of 2021 with the weather's design temperature set to -10 °C and checks that the heat pump is
+so a Dutch house (NL's design temperature is -10 °C) failed at the build. This test runs the composed heat-pump
+file for the whole of 2021 with the weather's design temperature set to -10 °C and checks that the heat pump is
 actually rated at -10 °C, heats, and books finite positive energies. It runs an energy-system file end to end, so
 it carries the ``extendedbase`` marker.
 """

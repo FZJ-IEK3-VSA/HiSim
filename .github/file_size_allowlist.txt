@@ -10,7 +10,7 @@ files:
 - {file: "hisim/components/generic_district_heating.py", count: 831, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1187, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2636, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/simple_water_storage.py", count: 1617, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/simple_water_storage.py", count: 1596, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 848, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_plots.py", count: 1183, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_prose.py", count: 1923, bead: "hisim-repo-cleanup-o6a"}

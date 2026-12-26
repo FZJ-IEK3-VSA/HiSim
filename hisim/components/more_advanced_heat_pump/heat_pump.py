@@ -555,7 +555,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     condensation floor the controller sends (``CoolingSupplyTemperatureFloorInCelsius``), and a return already below
     it gets no lift, so a cooling step cannot heat; where hplib would supply colder water the machine delivers less
     cooling at the floor temperature. A cooling step at ratio 0 runs nothing and is idle, as a space-heating step at
-    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor.
+    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor, cooling towards
+    the controller's cooling target (``CoolingTargetTemperatureInCelsius``).
 
     A hot-water charge its hot-water controller commands runs the requested part-load ratio that controller sends
     (``RequestedPartLoadRatioDhw``) the same way, through the same law (:meth:`rod_assisted_heating`): 1 at and below
@@ -648,10 +649,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The station pressure the humidity ratio of the outdoor air is computed at, in Pa.
     PressureOutsideInPascal = "PressureOutsideInPascal"
     #: The space-heating set point, in °C: the outlet the machine holds while it heats the building, its space-heating
-    #: controller's target; passive cooling cools towards it.
+    #: controller's target.
     SetHeatingTemperatureSH = "SetHeatingTemperatureSH"
     #: The lowest temperature the machine may supply while cooling, in °C: its L1 controller's condensation floor.
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
+    #: The buffer temperature passive cooling aims at, in °C: its L1 controller's cooling target.
+    CoolingTargetTemperatureInCelsius = "CoolingTargetTemperatureInCelsius"
     #: The space-heating set point the same controller would hold without the energy manager's raise, in °C.
     SetHeatingTemperatureWithoutRaiseInCelsius = "SetHeatingTemperatureWithoutRaiseInCelsius"
     #: The requested part-load ratio: the fraction of the step the space-heating controller commands a space-heating
@@ -1168,6 +1171,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
             True,
+        )
+        # Optional L1 cooling target for passive brine cooling; disconnected, passive cooling falls back to SetHeatingTemperatureSH.
+        self.cooling_target_temperature_channel: ComponentInput = self.add_input(
+            self.component_name, self.CoolingTargetTemperatureInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
         )
 
         # The same controller's set point without the energy manager's raise, which bounds the backup rod. Mandatory,
@@ -1702,57 +1709,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
 
-    def get_default_connections_from_heat_pump_controller_space_heating(
-        self,
-    ):
+    def get_default_connections_from_heat_pump_controller_space_heating(self):
         """Get default connections."""
-        connections = []
-        hpc_classname = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH,
-                hpc_classname,
-                "State_SH",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh,
-                hpc_classname,
-                "RequestedPartLoadRatioSh",
-            )
-        )
-        # the controller's target is the outlet the machine holds while it heats the building
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH,
-                hpc_classname,
-                "TargetTemperatureShInCelsius",
-            )
-        )
-        # the same target without the energy manager's raise bounds the backup rod's shortfall
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
-                hpc_classname,
-                "TargetTemperatureWithoutRaiseInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CompressorStartsInStep,
-                hpc_classname,
-                "CompressorStartsInStep",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
-                hpc_classname,
-                "CoolingSupplyTemperatureFloorInCelsius",
-            )
-        )
-        return connections
+        hpc = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.OnOffSwitchSH, hpc, "State_SH"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh, hpc, "RequestedPartLoadRatioSh"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, hpc, "TargetTemperatureShInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius, hpc, "TargetTemperatureWithoutRaiseInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CompressorStartsInStep, hpc, "CompressorStartsInStep"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius, hpc, "CoolingSupplyTemperatureFloorInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingTargetTemperatureInCelsius, hpc, "CoolingTargetTemperatureInCelsius"),
+        ]
 
     def get_default_connections_from_heat_pump_controller_dhw(self):
         """Get default connections."""
@@ -2794,6 +2762,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             minimal_cooling_supply_temperature_in_celsius=stsv.get_input_value(
                 self.cooling_supply_temperature_floor_channel
             ),
+            cooling_target_temperature_in_celsius=(
+                stsv.get_input_value(self.cooling_target_temperature_channel)
+                if self.cooling_target_temperature_channel.source_output is not None
+                else None
+            ),
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
             pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),
@@ -3123,26 +3096,26 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def passive_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
         """Return a passive cooling step through the brine: the nominal flow cooled by up to 5 K, no compressor.
 
-        The circuit is cooled towards the space-heating set temperature, by at most 5 K and never below the
-        controller's condensation floor; a return colder than the set temperature or the floor gets no lift at all
+        The circuit is cooled towards the space-heating controller's cooling target (falling back to the space-heating
+        set temperature when the cooling-target signal is disconnected), by at most 5 K and never below the
+        controller's condensation floor; a return colder than the cooling target or the floor gets no lift at all
         instead of being heated. Only the brine pump draws electricity, so the COP is 0 and the EER is 1. The
         step runs the part-load ratio's share of that flow, heat and pump electricity.
 
         Args:
-            conditions: The step's temperatures, with the return, the set point and the condensation floor.
+            conditions: The step's temperatures, with the return, the cooling target and the condensation floor.
             part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
 
         Returns:
             The step's powers, outlet and flow.
         """
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
-        cooling_lift_in_kelvin = max(
-            0.0,
-            min(
-                return_in_celsius - conditions.space_heating_set_temperature_in_celsius,
-                self.NOMINAL_LIFT_IN_KELVIN,
-            ),
+        cooling_target_in_celsius = (
+            conditions.cooling_target_temperature_in_celsius
+            if conditions.cooling_target_temperature_in_celsius is not None
+            else conditions.space_heating_set_temperature_in_celsius
         )
+        cooling_lift_in_kelvin = max(0.0, min(return_in_celsius - cooling_target_in_celsius, self.NOMINAL_LIFT_IN_KELVIN))
         outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
             return_temperature_in_celsius=return_in_celsius,
             unguarded_outlet_temperature_in_celsius=return_in_celsius - cooling_lift_in_kelvin,

@@ -16,7 +16,7 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
@@ -144,7 +144,7 @@ class TestAHandWrittenDescription:
         """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K.
 
         Sky term R_se · h_r · Δθ_er · Σ F_r · U · A = 0.04 · 4.5 · 11 · (1 · 25 + 0.5 · 10 + 0.5 · 3) W: the flat roof,
-        the south window with the window element's U-value and the door (opaque-solar spec, D2, D6).
+        the south window with the window element's U-value and the door.
         """
         parameters = BuildingModelParameters(_explicit(_hand_written()))
 
@@ -308,8 +308,7 @@ class TestADescriptionThatContradictsItself:
                 description = TabulaBuildingDerivation(BuildingConfig.for_tabula_code(name="House", building_code=code)).description
             except ZeroDivisionError:
                 continue
-            except ValueError as error:
-                assert "the roof's tilt is unknown" in str(error)
+            except UnclearRoofError:
                 refused_roofs += 1
                 continue
             description.refuse_contradictions(building=code)

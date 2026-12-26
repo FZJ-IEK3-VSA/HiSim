@@ -388,10 +388,9 @@ class SkyFacingSurfaceDescription:
     """One opaque plane of the envelope that absorbs solar radiation and radiates heat to the sky (ISO 13790 11.3).
 
     A wall or roof plane with its area, U-value, orientation and shading factor, and its solar absorptance where its
-    source states one; ``None`` takes the building's absorptance (D13 of
-    ``roadmap/opaque_solar_and_sky_radiation_spec.md``). The windows and the door are no such surface: their sky term
-    follows from :attr:`BuildingDescription.solar_windows`, the window element and the door, and they absorb nothing
-    (D6). A horizontal surface (tilt 0) has no azimuth and states ``None``; a tilted one states its azimuth.
+    source states one; ``None`` takes the building's absorptance. The windows and the door are no such surface: their
+    sky term follows from :attr:`BuildingDescription.solar_windows`, the window element and the door, and they absorb
+    nothing. A horizontal surface (tilt 0) has no azimuth and states ``None``; a tilted one states its azimuth.
 
     Example: a south quarter of the walls of the default German single-family home is ``area_in_m2=35.3,
     u_value_in_watt_per_m2_per_kelvin=0.234, tilt_angle_in_degrees=90, azimuth_angle_in_degrees=180,
@@ -400,7 +399,7 @@ class SkyFacingSurfaceDescription:
 
     #: The surface's area, in m².
     area_in_m2: float
-    #: The surface's U-value U_c of ISO 13790 Eq. 46 and 47, in W/(m²K), without the thermal-bridging surcharge (D9).
+    #: The surface's U-value U_c of ISO 13790 Eq. 46 and 47, in W/(m²K), without the thermal-bridging surcharge.
     u_value_in_watt_per_m2_per_kelvin: float
     #: The tilt against the horizontal, in degrees: 0 horizontal, 90 vertical.
     tilt_angle_in_degrees: float
@@ -408,7 +407,7 @@ class SkyFacingSurfaceDescription:
     azimuth_angle_in_degrees: Optional[float]
     #: The shading reduction factor for external obstacles F_sh,ob of ISO 13790 11.4.4, dimensionless; 1 means none.
     external_shading_reduction_factor: float
-    #: The solar absorptance α of the outer surface, dimensionless; ``None`` for the building's (D13).
+    #: The solar absorptance α of the outer surface, dimensionless; ``None`` for the building's.
     solar_absorptance: Optional[float]
 
     #: The interval of every numeric field but the azimuth, which depends on the tilt, and the absorptance, which may
@@ -489,8 +488,8 @@ class BuildingDescription:
     door: ElementDescription
     #: The windows that receive solar gains, possibly none. Their areas need not add up to the window element's area.
     solar_windows: Tuple[WindowDescription, ...]
-    #: The wall and roof planes that absorb solar radiation and radiate heat to the sky, possibly none (D4 of
-    #: ``roadmap/opaque_solar_and_sky_radiation_spec.md``); the windows and the door are none of them.
+    #: The wall and roof planes that absorb solar radiation and radiate heat to the sky, possibly none; the windows
+    #: and the door are none of them.
     sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...]
     #: The air change rate of use, in 1/h.
     use_air_change_rate_per_hour: float

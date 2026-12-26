@@ -73,7 +73,7 @@ if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
     from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
     from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
-    from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
@@ -87,6 +87,7 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "ElementDescription": "hisim.components.building.description",
     "OpaqueElementDescription": "hisim.components.building.description",
     "SkyFacingSurfaceDescription": "hisim.components.building.description",
+    "UnclearRoofError": "hisim.components.building.tabula_derivation",
     "Window": "hisim.components.building.window",
     "WindowDescription": "hisim.components.building.description",
     "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
@@ -141,6 +142,7 @@ __all__ = [
     "SkyFacingSurfaceDescription",
     "WindowDescription",
     "CellarCondition",
+    "UnclearRoofError",
     "ZeroReferenceWindowAreaError",
     "BuildingState",
     "Window",

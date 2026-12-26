@@ -64,6 +64,18 @@ class ZeroReferenceWindowAreaError(ValueError):
     """
 
 
+class UnclearRoofError(ValueError):
+
+    """Raised for a TABULA row whose roof faces the sky but which does not say how the roof lies.
+
+    A row says so in two places: ``Code_RoofType`` names a pitched or a flat roof, and the two estimates of its roof and
+    its upper-ceiling area give the share of the element that is a roof. Without them the sun on the roof and its heat
+    loss to the sky cannot be computed, and a guess would look like data. The published table has 21 such rows, all with the
+    roof type of an upper ceiling beside an estimated roof area: ``FR.N.SFH.10``, ``FR.N.TH.06`` to ``.08``,
+    ``HU.N.SFH.03`` and ``.04`` and ``RS.N.AB.07``, each in its three variants.
+    """
+
+
 @enum.unique
 class HeatCapacityClass(str, enum.Enum):
     """How heavy a building's construction is, as ``building_heat_capacity_class`` of its configuration spells it.
@@ -291,18 +303,18 @@ class TabulaBuildingDerivation:
     #: flat roof.
     FACADE_TILT_IN_DEGREES: ClassVar[float] = 90.0
     HORIZONTAL_TILT_IN_DEGREES: ClassVar[float] = 0.0
-    #: The tilt of a pitched roof, in degrees: TABULA states no pitch, 45° is D5 of
-    #: ``roadmap/opaque_solar_and_sky_radiation_spec.md``.
+    #: The tilt of a pitched roof, in degrees. TABULA states no pitch. 45° fits its areas: the default German house has
+    #: 168.9 m² of roof over 115.8 m² of floor, close to the factor 1.41 of a 45° roof.
     PITCHED_ROOF_TILT_IN_DEGREES: ClassVar[float] = 45.0
-    #: The values of the row's ``Code_RoofType`` whose tilt is known (D5): a pitched and a flat roof.
+    #: The values of the row's ``Code_RoofType`` whose tilt is known: a pitched and a flat roof.
     PITCHED_ROOF_TYPE: ClassVar[str] = "TR"
     FLAT_ROOF_TYPE: ClassVar[str] = "FR"
     #: The TABULA columns of the estimated roof area and the estimated upper-ceiling area, which give the share of the
-    #: roof element that faces the sky (D12).
+    #: roof element that faces the sky.
     ESTIMATED_ROOF_AREA_COLUMN: ClassVar[str] = "A_Estim_Roof"
     ESTIMATED_UPPER_CEILING_AREA_COLUMN: ClassVar[str] = "A_Estim_UpperCeiling"
     #: Where the sky-facing surfaces of a TABULA building come from, for the building's report: the walls in four equal
-    #: quarters also for a terraced house, whose two free facades TABULA does not orient (D3).
+    #: quarters also for a terraced house, whose two free facades TABULA does not orient.
     SKY_FACING_SURFACES_ORIGIN: ClassVar[str] = "TABULA, walls in four equal quarters south, east, north and west, also for a terraced house"
 
     #: TABULA column holding the typology's own estimate of the door area [m2]. It is
@@ -366,9 +378,9 @@ class TabulaBuildingDerivation:
 
         Raises:
             ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
-            ValueError: If the configuration names no TABULA code or one the table does not have, the row's roof faces
-                the sky without a known tilt, or the derived description is refused by its ranges; the message names
-                the code.
+            UnclearRoofError: If the row's roof faces the sky and the row does not say how it lies.
+            ValueError: If the configuration names no TABULA code or one the table does not have, or the derived
+                description is refused by its ranges; the message names the code.
         """
         if config.building_code is None or config.building_heat_capacity_class is None:
             raise ValueError(
@@ -479,7 +491,7 @@ class TabulaBuildingDerivation:
         lookup tables, the total internal surface area A_tot from the fixed ratio to the
         floor area, all three multiplied with the scaled conditioned floor area; the four
         optical reduction factors of every window are the row's, and so is the shading factor
-        of horizontal planes, which the roof's sky-facing surfaces take (D7). Requires
+        of horizontal planes, which the roof's sky-facing surfaces take. Requires
         :py:meth:`get_building_area_parameters` to have run.
 
         Raises:
@@ -606,15 +618,14 @@ class TabulaBuildingDerivation:
     def get_sky_facing_surfaces(self) -> Tuple[SkyFacingSurfaceDescription, ...]:
         """Return the wall and roof planes of the building that absorb solar radiation and radiate heat to the sky.
 
-        The rules are D3, D5, D7, D8 and D12 of ``roadmap/opaque_solar_and_sky_radiation_spec.md``. Each exposed part of
-        the walls becomes four equal quarters, vertical, facing south, east, north and west, the planes of the row's
-        windows (D3), shaded by ``F_sh_vert`` (D7). Each exposed part of the roof, times the share of the roof that faces
-        the sky (D12), becomes four equal quarters at 45° for a pitched roof or one horizontal plane for a flat roof (D5),
-        shaded by ``F_sh_hor`` (D7). No surface states a solar absorptance, so each takes the building's (D13). The
-        windows and the door radiate to the sky without being surfaces, and the floor never faces the sky.
+        Each exposed part of the walls becomes four equal quarters, vertical, facing south, east, north and west, the
+        planes of the row's windows, shaded by ``F_sh_vert``. Each exposed part of the roof, times the share of the roof
+        that faces the sky, becomes four equal quarters at 45° for a pitched roof or one horizontal plane for a flat
+        roof, shaded by ``F_sh_hor``. No surface states a solar absorptance, so each takes the building's. The windows
+        and the door radiate to the sky without being surfaces, and the floor never faces the sky.
 
         Raises:
-            ValueError: If the roof faces the sky but the row states neither area estimate, or a ``Code_RoofType`` other
+            UnclearRoofError: If the roof faces the sky but the row states neither area estimate, or a ``Code_RoofType`` other
                 than TR and FR; the message names the code.
         """
         vertical_azimuths = tuple(
@@ -639,10 +650,10 @@ class TabulaBuildingDerivation:
         elif roof_type == self.FLAT_ROOF_TYPE:
             roof_tilt, roof_azimuths = self.HORIZONTAL_TILT_IN_DEGREES, (None,)
         else:
-            raise ValueError(
-                f"TABULA building {self.buildingcode}: the share {share!r} of the roof faces the sky, but the row's "
-                f"Code_RoofType {roof_type!r} is neither {self.PITCHED_ROOF_TYPE} nor {self.FLAT_ROOF_TYPE}, so the roof's "
-                "tilt is unknown (D12 of roadmap/opaque_solar_and_sky_radiation_spec.md)"
+            raise UnclearRoofError(
+                f"TABULA building {self.buildingcode}: the tilt of its roof is unknown. The row says that {100 * share:.0f} % of the "
+                f"roof faces the sky, but its Code_RoofType is {roof_type!r}, neither {self.PITCHED_ROOF_TYPE} (pitched) nor "
+                f"{self.FLAT_ROOF_TYPE} (flat)"
             )
         for area_in_m2, u_value in roof_parts:
             surfaces.extend(
@@ -694,21 +705,20 @@ class TabulaBuildingDerivation:
         return [(part_area_in_m2, part_u_value) for part_area_in_m2, part_u_value in parts if part_area_in_m2 > 0]
 
     def _roof_share_facing_the_sky(self) -> float:
-        """Return the share of the roof element that is the roof itself rather than an upper ceiling under an attic (D12).
+        """Return the share of the roof element that is the roof itself rather than an upper ceiling under an attic.
 
         The share is ``A_Estim_Roof / (A_Estim_Roof + A_Estim_UpperCeiling)``: 1 where the attic is heated or absent,
         0 where the roof element is the ceiling under an unheated attic, in between for a row that has both.
 
         Raises:
-            ValueError: If the row states neither estimate, so the share is 0 / 0; the message names the code.
+            UnclearRoofError: If the row states neither estimate, so the share is 0 / 0; the message names the code.
         """
         roof_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_ROOF_AREA_COLUMN].values[0])
         upper_ceiling_estimate_in_m2 = float(self.buildingdata_ref[self.ESTIMATED_UPPER_CEILING_AREA_COLUMN].values[0])
         if roof_estimate_in_m2 + upper_ceiling_estimate_in_m2 == 0:
-            raise ValueError(
-                f"TABULA building {self.buildingcode}: the roof has an area, but the row states neither "
-                f"{self.ESTIMATED_ROOF_AREA_COLUMN} nor {self.ESTIMATED_UPPER_CEILING_AREA_COLUMN}, so the share of it "
-                "that faces the sky is unknown (D12 of roadmap/opaque_solar_and_sky_radiation_spec.md)"
+            raise UnclearRoofError(
+                f"TABULA building {self.buildingcode}: the share of its roof that faces the sky is unknown. The roof has an "
+                f"area, but the row states neither {self.ESTIMATED_ROOF_AREA_COLUMN} nor {self.ESTIMATED_UPPER_CEILING_AREA_COLUMN}"
             )
         return roof_estimate_in_m2 / (roof_estimate_in_m2 + upper_ceiling_estimate_in_m2)
 
@@ -748,8 +758,8 @@ class TabulaBuildingDerivation:
         times the scaled floor area.
 
         Raises:
-            ValueError: If the row's roof faces the sky without a known tilt (D12 of the opaque-solar spec), or a
-                derived value lies outside its range; the message names the code.
+            UnclearRoofError: If the row's roof faces the sky without a known tilt.
+            ValueError: If a derived value lies outside its range. Both messages name the code.
         """
         sky_facing_surfaces = self.get_sky_facing_surfaces()  # its refusals name the code already
         try:

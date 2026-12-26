@@ -6,7 +6,7 @@ radiation that reaches the inside. Every element, the windows and the door inclu
 Φ_r,k = R_se · U_k · A_k · h_r · Δθ_er (Eq. 47) to a sky Δθ_er colder than the air, reduced by its view factor
 F_r = (1 + cos β) / 2 (11.4.6). The building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k is one number for the whole run.
 
-Spec: ``roadmap/opaque_solar_and_sky_radiation_spec.md``. Symbols: α the solar absorptance, R_se the external surface
+Symbols: α the solar absorptance, R_se the external surface
 resistance, U and A the element's U-value and area, h_r the external radiative heat transfer coefficient, Δθ_er the
 difference between the outdoor air and the apparent sky temperature, β the tilt, F_sh the shading reduction factor for
 external obstacles, I the irradiance on the plane.
@@ -27,10 +27,10 @@ from hisim.components.building.summation import left_associated_float_sum
 class EnvelopeRadiationParameters:
     """The four values the absorbed radiation and the sky term compute with, each a default a stated value replaces.
 
-    The defaults are those of ISO 13790 and ISO 6946 (D2): α 0.6 (ISO 13790 J.1.4, ISO 52016-1 Table B.29, ASHRAE 140
+    The defaults are those of ISO 13790 and ISO 6946: α 0.6 (ISO 13790 J.1.4, ISO 52016-1 Table B.29, ASHRAE 140
     case 600), Δθ_er 11 K (ISO 13790 11.4.6, intermediate zones), R_se 0.04 m²K/W (ISO 6946 6.8 Table 7) and
     h_r = 5 ε = 4.5 W/(m²K) with ε = 0.9 (ISO 13790 11.4.6, ISO 6946 Table 5). α is the building's: a surface that states
-    its own keeps it (D13).
+    its own keeps it.
     """
 
     #: The solar absorptance α of every opaque surface that states none, dimensionless, from 0 to 1.
@@ -65,7 +65,7 @@ def sky_view_factor(tilt_angle_in_degrees: float) -> float:
     """Return the form factor F_r between a plane and the sky, (1 + cos β) / 2: 1 horizontal, 0.5 vertical, 0.854 at 45°.
 
     ISO 13790 11.4.6 states 1 for a horizontal and 0.5 for a vertical plane; the isotropic sky view factor gives both
-    and the values between them (D2, D5).
+    and the values between them.
     """
     return (1.0 + math.cos(math.radians(tilt_angle_in_degrees))) / 2.0
 
@@ -73,7 +73,7 @@ def sky_view_factor(tilt_angle_in_degrees: float) -> float:
 def solar_collecting_area_in_m2(surface: SkyFacingSurfaceDescription, parameters: EnvelopeRadiationParameters) -> float:
     """Return the effective collecting area A_sol,k = α_k · R_se · U_k · A_k of an opaque surface (ISO 13790 Eq. 46), in m².
 
-    α_k is the surface's own solar absorptance where it states one, else the building's (D13). For example, a wall of
+    α_k is the surface's own solar absorptance where it states one, else the building's. For example, a wall of
     10 m² with U = 1 W/(m²K) and no absorptance of its own collects 0.6 · 0.04 · 1 · 10 = 0.24 m² with the default
     values; unshaded under 500 W/m² it lets in 0.24 · 500 = 120 W.
     """
@@ -115,8 +115,8 @@ def building_sky_radiation_loss_in_watt(
     """Return the building's sky term Φ_sky = Σ_k F_r,k · Φ_r,k over its sky-facing surfaces, windows and door, in W.
 
     Each surface radiates at its own tilt with its own U-value. Each solar window radiates with its own area and tilt
-    and the window element's U-value: the area per direction, not the window element's area (D6). The door radiates
-    vertically with its own area and U-value (D6).
+    and the window element's U-value: the area per direction, not the window element's area. The door radiates
+    vertically with its own area and U-value.
 
     Args:
         surfaces: The opaque surfaces that face the sky.
@@ -136,5 +136,5 @@ def building_sky_radiation_loss_in_watt(
         sky_radiation_loss_in_watt(solar_window.area_in_m2, window.u_value_in_watt_per_m2_per_kelvin, solar_window.tilt_angle_in_degrees, parameters)
         for solar_window in solar_windows
     )
-    door_loss = sky_radiation_loss_in_watt(door.area_in_m2, door.u_value_in_watt_per_m2_per_kelvin, 90.0, parameters)  # the door is vertical (D6)
+    door_loss = sky_radiation_loss_in_watt(door.area_in_m2, door.u_value_in_watt_per_m2_per_kelvin, 90.0, parameters)  # the door is vertical
     return surfaces_loss + windows_loss + door_loss

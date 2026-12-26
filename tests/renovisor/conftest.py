@@ -16,12 +16,14 @@ fixture, carries the marker ``renovisor_probes`` and not ``base``. The ``renovis
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, FrozenSet, Iterable, List
+from typing import ClassVar, FrozenSet, Iterable, Iterator, List
 
 import pytest
 
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.renovisor.capabilities import CapabilityDocument
 from hisim.renovisor.map import TranslationMap
+from hisim.renovisor.tabula import ArchetypeEnvelope
 from hisim.renovisor.verify import LOG_DIRECTORY, hisim_log_in
 from hisim.renovisor.verify.render import ReportWriter
 from hisim.renovisor.verify.runner import ArtefactCache, VerificationReport, VerificationRunner
@@ -42,6 +44,22 @@ class ProbeBuild:
 
     verification_report: VerificationReport
     capability_document: CapabilityDocument
+
+
+@pytest.fixture(name="row_with_unclear_roof")
+def fixture_row_with_unclear_roof(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Make the roof of the mockup's TABULA row unclear, and return the row's code.
+
+    The rows TABULA itself leaves unclear are French, Hungarian and Serbian, and no request may name these countries. So the
+    Irish row gets what they have: the roof type of an upper ceiling beside an estimated roof area.
+    """
+    code = "IE.N.SFH.05.Gen.ReEx.001.001"
+    frame = TabulaBuildingDerivation.read_housing_reference_dataframe().copy()
+    frame.loc[frame["Code_BuildingVariant"] == code, ["Code_RoofType", "A_Estim_Roof"]] = ["UC", 143.1]
+    monkeypatch.setattr(TabulaBuildingDerivation, "_housing_reference_dataframe", frame)
+    ArchetypeEnvelope._cached.cache_clear()  # pylint: disable=protected-access
+    yield code
+    ArchetypeEnvelope._cached.cache_clear()  # pylint: disable=protected-access
 
 
 @pytest.fixture(name="collector_not_built_beside_oil")

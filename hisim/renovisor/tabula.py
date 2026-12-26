@@ -58,13 +58,15 @@ from typing import ClassVar, Collection, Dict, FrozenSet, List, Mapping, Optiona
 from hisim import utils
 from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.components.building.tabula_corrections import TabulaCorrections
+from hisim.components.building.tabula_derivation import UnclearRoofError
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
 class TabulaUnresolvable(Exception):
     """No TABULA row can be chosen for a dwelling, so the request cannot be simulated.
 
-    Raised for a country and typology the table does not carry. The caller turns it into a ``tabula.unresolvable`` or
+    Raised for a country and typology the table does not carry, a code it lacks, and a row that does not say how its roof
+    lies. The caller turns it into a ``tabula.unresolvable`` or
     ``location.country.unsupported`` problem; it never reaches an exit code of its own.
     """
 
@@ -521,7 +523,8 @@ class ArchetypeEnvelope:
             hundreds of times.
 
         Raises:
-            TabulaUnresolvable: When the code is not a generic-example row of the table.
+            TabulaUnresolvable: When the code is not a generic-example row of the table, or its row does not say how the
+                roof lies, so that no building can be made of it.
         """
         if code not in TabulaIndex.codes():
             raise TabulaUnresolvable(f"'{code}' is not a generic-example row of the processed TABULA table")
@@ -536,7 +539,7 @@ class ArchetypeEnvelope:
         absolute_conditioned_floor_area_in_m2: float,
         door_area_in_m2: Optional[float],
     ) -> "ArchetypeEnvelope":
-        """Build the envelope once per argument tuple; see :meth:`of`."""
+        """Build the envelope once per argument tuple; see :meth:`of`, whose refusal of a row this raises."""
         config = BuildingConfig.for_tabula_code(
             name="Building",
             building_code=code,
@@ -545,7 +548,10 @@ class ArchetypeEnvelope:
         )
         config.door_area_in_m2 = door_area_in_m2
         config.heating_reference_temperature_in_celsius = cls.DESIGN_TEMPERATURE_IN_CELSIUS
-        information = BuildingModelParameters(config)
+        try:
+            information = BuildingModelParameters(config)
+        except UnclearRoofError as error:
+            raise TabulaUnresolvable(str(error)) from error
         values = information.element_values()
         elements: Dict[ThermalElement, ElementDefault] = {}
         for element, name in cls.BUILDING_ELEMENT_NAMES.items():

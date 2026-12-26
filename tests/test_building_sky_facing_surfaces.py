@@ -1,11 +1,10 @@
-"""The TABULA building derivation's sky-facing surfaces and the sky term on named rows (opaque-solar spec, section 6).
+"""The TABULA building derivation's sky-facing surfaces and the sky term on named rows.
 
-The walls of a row become four equal quarters per exposed sub-area (D3, D8), the roof its share of D12 in four quarters
-at 45° (TR) or one horizontal plane (FR) (D5), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor`` (D7); a
-configured area keeps the row's share of exposed wall and roof; a configured U-value counts the whole element with b = 1,
-as the transmission does. A roof that faces the sky without a known tilt or share
-is refused by name (D12). The surfaces are part of the description, from which the model parameters compute the sky
-term, adding the solar windows with their area per direction and the door (D4, D6).
+The walls of a row become four equal quarters per exposed sub-area, the roof as far as it faces the sky four quarters at 45°
+(TR) or one horizontal plane (FR), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor``. A configured area keeps
+the row's share of exposed wall and roof; a configured U-value counts the whole element with b = 1, as the transmission
+does. A roof that faces the sky without a known tilt or share is refused by name. The surfaces are part of the description,
+from which the model parameters compute the sky term, adding the solar windows with their area per direction and the door.
 """
 
 import dataclasses
@@ -16,7 +15,7 @@ import pandas as pd
 import pytest
 
 from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof
 #: 168.9 m² with U 0.41; window U 1.3 with 25.0 m² per direction (27.1 m² window element); door 2.1 m² with U 1.3.
@@ -29,12 +28,12 @@ MIXED_ROW = "DE.N.MFH.10.Gen.ReEx.001.001"
 TWO_EXPOSED_WALLS_ROW = "DE.N.SFH-TH.01-06.Gen.SyAv.051.051"
 #: An Irish apartment block with a flat roof: A_Roof_1 605 m² with U 0.16 and b 1, A_Roof_2 259 m² with b 0.
 IRISH_FLAT_ROOF_ROW = "IE.N.AB.10.Gen.ReEx.001.001"
-#: A French single-family house coded UC beside a roof estimate, one of the 21 rows D12 refuses.
+#: A French single-family house coded UC beside a roof estimate, one of the 21 refused rows.
 UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE = "FR.N.SFH.10.Gen.ReEx.001.001"
 
 #: F_r at 45°, (1 + cos 45°) / 2.
 SKY_VIEW_FACTOR_AT_45_DEGREES = (1.0 + math.sqrt(0.5)) / 2.0
-#: R_se · h_r · Δθ_er with the defaults of D2, in W per W/K.
+#: R_se · h_r · Δθ_er with the default values, in W per W/K.
 SKY_LOSS_PER_CONDUCTANCE = 0.04 * 4.5 * 11.0
 
 
@@ -83,7 +82,7 @@ def test_the_default_home_has_four_wall_and_four_roof_quarters() -> None:
 
 
 @pytest.mark.base
-def test_the_default_home_loses_the_sky_term_of_section_4_7() -> None:
+def test_the_default_home_loses_184_6_watt_to_the_sky() -> None:
     """Fails if Φ_sky of the default home is not 184.6 W: walls, roof at 45°, windows with 25.0 m² per direction, door."""
     expected = SKY_LOSS_PER_CONDUCTANCE * (
         0.5 * 141.2 * 0.234 + SKY_VIEW_FACTOR_AT_45_DEGREES * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3
@@ -95,7 +94,7 @@ def test_the_default_home_loses_the_sky_term_of_section_4_7() -> None:
 
 @pytest.mark.base
 def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
-    """Fails if the ceiling under an unheated attic faces the sky (share 0, D12)."""
+    """Fails if the ceiling under an unheated attic faces the sky (share 0)."""
     surfaces = _derivation(UPPER_CEILING_ROW).description.sky_facing_surfaces
     assert len(surfaces) == 4
     assert all(surface.tilt_angle_in_degrees == 90.0 for surface in surfaces)
@@ -103,7 +102,7 @@ def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
 
 @pytest.mark.base
 def test_a_mixed_row_faces_the_sky_with_its_share() -> None:
-    """Fails if the roof quarters of a row with both estimates do not add up to its area times its share (D12)."""
+    """Fails if the roof quarters of a row with both estimates do not add up to its area times its share."""
     derivation = _derivation(MIXED_ROW)
     roof = [surface for surface in derivation.description.sky_facing_surfaces if surface.tilt_angle_in_degrees == 45.0]
     assert len(roof) == 4
@@ -170,7 +169,7 @@ def test_a_configured_roof_area_on_an_upper_ceiling_row_faces_no_sky() -> None:
 
 @pytest.mark.base
 def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> None:
-    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 counts (D5, D8)."""
+    """Fails if a flat roof is not one horizontal surface, or its second sub-area with b 0 counts."""
     roof = [surface for surface in _derivation(IRISH_FLAT_ROOF_ROW).description.sky_facing_surfaces if surface.tilt_angle_in_degrees != 90.0]
     assert roof == [
         SkyFacingSurfaceDescription(
@@ -188,22 +187,23 @@ def test_a_flat_roof_is_one_horizontal_plane_without_its_sub_area_of_b_0() -> No
 def test_a_roof_facing_the_sky_without_a_known_tilt_is_refused_by_name() -> None:
     """Fails if an upper-ceiling row with a roof estimate passes, or its refusal does not name the code and the type."""
     with pytest.raises(
-        ValueError,
-        match=rf"^TABULA building {UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE}: the share 1\.0 of the roof faces the sky, but the row's "
-        r"Code_RoofType 'UC' is neither TR nor FR",
+        UnclearRoofError,
+        match=rf"^TABULA building {UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE}: the tilt of its roof is unknown\. The row says that 100 % of the "
+        r"roof faces the sky, but its Code_RoofType is 'UC', neither TR \(pitched\) nor FR \(flat\)$",
     ):
         _derivation(UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE)
 
 
 @pytest.mark.base
 def test_a_roof_without_either_estimate_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fails if a roof area whose row states neither estimate passes, instead of dividing 0 by 0 (D12)."""
+    """Fails if a roof area whose row states neither estimate passes, instead of dividing 0 by 0."""
     frame: pd.DataFrame = TabulaBuildingDerivation.read_housing_reference_dataframe().copy()
     row = frame["Code_BuildingVariant"] == GERMAN_SINGLE_FAMILY_HOME
     frame.loc[row, ["A_Estim_Roof", "A_Estim_UpperCeiling"]] = 0.0
     monkeypatch.setattr(TabulaBuildingDerivation, "_housing_reference_dataframe", frame)
     with pytest.raises(
-        ValueError, match=rf"^TABULA building {GERMAN_SINGLE_FAMILY_HOME}: the roof has an area, but the row states neither A_Estim_Roof"
+        UnclearRoofError,
+        match=rf"^TABULA building {GERMAN_SINGLE_FAMILY_HOME}: the share of its roof that faces the sky is unknown\. .* neither A_Estim_Roof nor",
     ):
         _derivation(GERMAN_SINGLE_FAMILY_HOME)
 

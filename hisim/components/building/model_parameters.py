@@ -197,6 +197,7 @@ class BuildingModelParameters:
 
         Raises:
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
+            UnclearRoofError: if the TABULA row does not say how its roof lies.
             ValueError: if the description is refused by its ranges.
         """
         description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
@@ -264,8 +265,8 @@ class BuildingModelParameters:
         """The sky-facing surfaces and the sky term of ISO 13790 11.3, one line each, for the Building's report.
 
         The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
-        the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient (D3 of
-        the opaque-solar spec). The sky term is computed with the defaults and does not yet enter the simulation.
+        the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient.
+        The sky term is computed with the defaults and does not yet enter the simulation.
         """
         lines = [
             f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"

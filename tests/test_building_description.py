@@ -216,7 +216,7 @@ def test_sky_facing_surfaces_that_are_not_a_tuple_of_surfaces_are_refused(surfac
 
 @pytest.mark.base
 def test_a_description_without_sky_facing_surfaces_is_accepted() -> None:
-    """Fails if a building with no opaque surface facing the sky is refused (D4 of the opaque-solar spec)."""
+    """Fails if a building with no opaque surface facing the sky is refused."""
     assert not dataclasses.replace(VALID_DESCRIPTION, sky_facing_surfaces=()).sky_facing_surfaces
 
 
@@ -334,7 +334,7 @@ def test_a_surface_absorptance_that_is_no_number_is_refused(value: Any) -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("absorptance", [None, 0.0, 0.9, 1])
 def test_a_surface_states_its_absorptance_or_none(absorptance: Any) -> None:
-    """Fails if a surface is refused with no absorptance of its own or with one in [0, 1] (D13)."""
+    """Fails if a surface is refused with no absorptance of its own or with one in [0, 1]."""
     assert dataclasses.replace(SOUTH_WALL, solar_absorptance=absorptance).solar_absorptance == absorptance
 
 

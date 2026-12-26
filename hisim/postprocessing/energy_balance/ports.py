@@ -1458,9 +1458,8 @@ class Wiring:
 
         Every port set a component declares is read (:meth:`hisim.component.Component.port_sets`), not only those the
         balance books (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`). For example, a heat
-        distribution system without a buffer books no ports (bead hisim-pnw7), but its distribution loop still
-        declares the emitters' 35 °C design supply, and the boiler's end of the same loop resolves to the same three
-        outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
+        distribution system's loop declares the emitters' 35 °C design supply, and the boiler's end of the same loop
+        resolves to the same three outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
         (:class:`hisim.energy_port.FluidLoop` refuses one on a supplying end), and an end whose inputs are not
         connected resolves to no outputs and gives none. A stand-in without ``port_sets`` gives the port sets the
         balance books.

@@ -23,9 +23,8 @@ class FuelMeterConfig(ConfigBase):
     """Fuel Meter Config.
 
     Holds the component identity, the fuel this meter measures (oil, pellets, wood chips or
-    district heat) and the heating value and
-    density of that fuel. The named default is :meth:`preset_standard`, and it leaves all
-    three ``AUTO``: a meter accounts what the generator beside it burns, so the carrier and the
+    district heat) and the heating value and density of that fuel. The named default is
+    :meth:`preset_standard`, and it leaves all three ``AUTO``: a meter accounts what the generator beside it burns, so the carrier and the
     two constants are copied off that generator's configuration rather than stated a second
     time. A system whose generator states none of them pins them instead.
     """

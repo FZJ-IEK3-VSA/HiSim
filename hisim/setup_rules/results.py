@@ -14,8 +14,8 @@ requires those two, since a balance that left out what it could not read is not 
 and the meter rules of ``hisim/setup_rules/meters.py`` require ``AR-03``: a balance read from NaN reports nothing
 useful. ``AR-11`` (no supplier of a loop that may not cool removes heat from its water) requires ``AR-03`` too.
 ``AR-09`` (an unlinked port) refuses every run but a demo's (the acceptance of the complete Sankeys); ``AR-10``
-(an undeclared component) only logs, as the balance report has always listed it without failing the run, until the
-heat distribution system without a buffer declares its ports (bead hisim-sankey-enforcement-4f03). The codes follow
+(an undeclared component) only logs, as the balance report has always listed it without failing the run (bead
+hisim-sankey-enforcement-4f03). The codes follow
 the rows of the inventory. No rule raises: the balance
 records what it cannot read, and the rules report it.
 

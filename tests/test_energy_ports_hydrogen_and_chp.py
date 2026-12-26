@@ -270,8 +270,10 @@ def test_the_simple_chp_burns_its_fuel_into_electricity_heat_and_loss(
     """While it runs, the fuel power of its configuration goes to electricity, one of the two heats and the loss.
 
     For example, the gas preset at 500 W of heat burns 1,000 W for 330 W of electricity and loses 170 W; switched
-    off it books nothing. Catches the fuel port in the units of FuelDelivered (kg/s or Wh), a heat port of the wrong
-    carrier and a loss that does not close the step.
+    off it books nothing. The fuel port sits on ``FuelDelivered``, the hydrogen flow in kg/s counted by its lower
+    heating value and the gas energy in Wh, so one step's hydrogen times the lower heating value is the configured
+    fuel power. Catches the fuel port left on a W copy, hydrogen converted with the higher heating value, a heat
+    port of the wrong carrier and a loss that does not close the step.
     """
     config = preset("CHP").resolve(SizingContext())
     step = OneStep(SimpleCHP(OneStep.parameters(), config))
@@ -279,14 +281,20 @@ def test_the_simple_chp_burns_its_fuel_into_electricity_heat_and_loss(
         SimpleCHP.ThermalPowerOutputBuilding: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         SimpleCHP.ThermalPowerOutputDHW: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT),
         SimpleCHP.ElectricityOutput: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
-        SimpleCHP.FuelConsumptionInWatt: (lt.EnergyRole.CONSUMPTION, fuel_carrier),
+        SimpleCHP.FuelDelivered: (lt.EnergyRole.CONSUMPTION, fuel_carrier),
         SimpleCHP.ConversionLossInWatt: (lt.EnergyRole.LOSS, fuel_carrier),
     }
     values = step.run({SimpleCHP.CHPControllerOnOffSignal: 1.0, SimpleCHP.CHPControllerHeatingModeSignal: heating_mode})
-    assert values[SimpleCHP.FuelConsumptionInWatt] == pytest.approx(config.p_fuel, rel=1e-12)
     assert values[SimpleCHP.ConversionLossInWatt] > 0.0
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-9)
-    if fuel_carrier == lt.EnergyBalanceCarrier.NATURAL_GAS:
+    if fuel_carrier == lt.EnergyBalanceCarrier.HYDROGEN:
+        fuel_in_watt = values[SimpleCHP.FuelDelivered] * hydrogen_lower_heating_value_in_joule_per_kg()
+        assert fuel_in_watt == pytest.approx(config.p_fuel, rel=1e-12)
+    else:
+        assert fuel_carrier == lt.EnergyBalanceCarrier.NATURAL_GAS
+        assert values[SimpleCHP.FuelDelivered] * 3600.0 / OneStep.SECONDS_PER_TIMESTEP == pytest.approx(
+            config.p_fuel, rel=1e-12
+        )
         assert values[SimpleCHP.ConversionLossInWatt] == pytest.approx(170.0, rel=1e-12)
     switched_off = step.run({SimpleCHP.CHPControllerOnOffSignal: 0.0, SimpleCHP.CHPControllerHeatingModeSignal: heating_mode})
     assert all(switched_off[name] == 0.0 for name in step.ports())

@@ -11,7 +11,7 @@ bound (:mod:`.binding`), :func:`final_entry` writes each unit's entry as
 the flat file holds it — references between members rewritten to the serialized names, placeholders
 replaced by what their ports lowered to — and its source-map entries.
 
-Resolving a preset's origin (:func:`_origin_of`) reads the configuration class through
+Resolving a preset's origin (:func:`origin_of`) reads the configuration class through
 :meth:`~hisim.energy_system.classes.ClassBinder.config_class_of`, which imports the member's component
 class during the expansion of imports; the expansion therefore need not be class-free.
 """
@@ -271,7 +271,7 @@ def config_overrides(
             continue
         if entry.constructor is None:
             if origin is None:
-                origin = _origin_of(name, entry)
+                origin = origin_of(name, entry)
             base, codec = origin
             decoded = codec.decode(key, value, f"{location}.config.{key}", name) if key in codec.fields else value
             if key in base and decoded == base[key]:
@@ -279,7 +279,7 @@ def config_overrides(
         config[key] = value
     if installation_year is not None:
         if origin is None:
-            origin = _origin_of(name, entry)
+            origin = origin_of(name, entry)
         base, codec = origin
         if "installation_year" in codec.fields:
             decoded = codec.decode(
@@ -296,7 +296,7 @@ def config_overrides(
     return config
 
 
-def _origin_of(name: str, entry: ComponentEntry) -> Tuple[Dict[str, Any], ConfigValueCodec]:
+def origin_of(name: str, entry: ComponentEntry) -> Tuple[Dict[str, Any], ConfigValueCodec]:
     """The field values a member's preset gives (or its class's field defaults), and the codec decoding its values."""
     config_class = ClassBinder.config_class_of(name, entry)
     codec = ConfigValueCodec(config_class)

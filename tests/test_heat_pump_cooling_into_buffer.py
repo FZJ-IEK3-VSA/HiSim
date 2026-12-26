@@ -41,7 +41,7 @@ from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
 from tests.test_heat_pump_flow_booking import SingleStep
-from tests.time_resolution_tolerances import RELAXED_TOLERANCES
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class Expected:
@@ -65,10 +65,10 @@ class Expected:
     #: A whole 60 s step into the iterated mixed node can end a little below the target; the part-load target band
     #: is the tolerance the coarse-step rules themselves accept, in K.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
-    #: The cooling the building receives at 900 s must lie this close to its 60 s reference, dimensionless; the 6 %
-    #: exception is registered in tests/time_resolution_tolerances.py (measured +5.19 %: 76.089 vs 80.035 kWh).
-    #: The 3600 s divergence (-26.2 %) remains tracked in bead ``hisim-cooling-step-length-27a7``.
-    STEP_LENGTH_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES["cooling_building_heat_900s"].tolerance
+    #: Cooling delivered to the building, drawn from the buffer, and its compressor electricity at 900 s and 3600 s
+    #: must lie within the modelling guide's 1 % coarse-step tolerance of the 60 s reference
+    #: (bead ``hisim-cooling-step-length-27a7``).
+    STEP_LENGTH_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class CoolingControllerStep:
@@ -99,6 +99,8 @@ class CoolingControllerStep:
         buffer_start_in_celsius: float = 25.0,
         supply_set_in_celsius: float = 20.0,
         floor_in_celsius: float = Expected.FLOOR_IN_CELSIUS,
+        buffer_end_in_celsius: float = 15.0,
+        buffer_end_without_hp_in_celsius: float = 25.0,
     ) -> Dict[str, float]:
         """Return every output of one unforced pass, the controller starting in ``state``.
 
@@ -142,6 +144,12 @@ class CoolingControllerStep:
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: buffer_start_in_celsius,
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius: supply_set_in_celsius,
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius: floor_in_celsius,
+            MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: (
+                buffer_end_in_celsius
+            ),
+            MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius: (
+                buffer_end_without_hp_in_celsius
+            ),
         }
         for fake in fakes:
             stsv.values[fake.global_index] = inputs.get(fake.field_name, 0.0)
@@ -149,7 +157,9 @@ class CoolingControllerStep:
         return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
 
 
-def passive_cooling_heat_pump() -> MoreAdvancedHeatPumpHPLib:
+def passive_cooling_heat_pump(
+    *, seconds_per_timestep: int = 60, with_domestic_hot_water_preparation: bool = False
+) -> MoreAdvancedHeatPumpHPLib:
     """Return a 10 kW brine/water heat pump that cools passively through the brine, with a 100 W brine pump."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
     config.set_thermal_output_power_in_watt = 10000.0
@@ -165,8 +175,9 @@ def passive_cooling_heat_pump() -> MoreAdvancedHeatPumpHPLib:
     config.specific_heat_capacity_of_primary_fluid = 3800.0
     config.electrical_input_power_brine_pump_in_watt = 100.0
     config.passive_cooling_with_brine = True
+    config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
     return MoreAdvancedHeatPumpHPLib(
-        config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
+        config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
     )
 
 
@@ -275,36 +286,83 @@ def test_the_controller_never_starts_or_continues_cooling_a_buffer_at_or_below_t
 
 @pytest.mark.base
 def test_the_cooling_ratio_is_the_lowering_rule_at_a_coarse_step_and_whole_at_a_fine_step() -> None:
-    """A whole 900 s step ending at 15 °C against a 20 °C target gets 0.5 of the step; at 60 s it stays whole."""
+    """A coarse pull-down lands at the hold target; once near it with low load it drops to 20 °C; at 60 s it stays whole."""
     controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-    coarse = CoolingControllerStep.outputs(seconds_per_timestep=900)
-    expected = StartOfStepPartLoadRule.lowering_ratio(
+    hold_target = 20.0 + controller.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (25.0 - 20.0)
+    coarse_pulldown = CoolingControllerStep.outputs(seconds_per_timestep=900)
+    expected_pulldown = StartOfStepPartLoadRule.lowering_ratio(
         actual_ratio=1.0,
         end_temperature_in_celsius=15.0,
         end_temperature_without_circuit_in_celsius=25.0,
+        floor_temperature_in_celsius=hold_target,
+    )
+    assert coarse_pulldown[controller.State_SH] == HeatPumpSpaceHeatingMode.COOLING.value
+    assert coarse_pulldown[controller.RequestedPartLoadRatioSh] == pytest.approx(expected_pulldown)
+    assert coarse_pulldown[controller.CoolingSupplyTemperatureFloorInCelsius] == Expected.FLOOR_IN_CELSIUS
+    # Once the buffer already starts at the hold target with no external warming, cooling drops cleanly to 20 °C so the next step ends it.
+    coarse_finish = CoolingControllerStep.outputs(
+        seconds_per_timestep=900,
+        buffer_start_in_celsius=hold_target,
+        buffer_end_without_hp_in_celsius=hold_target,
+        buffer_end_in_celsius=hold_target - 5.0,
+    )
+    expected_finish = StartOfStepPartLoadRule.lowering_ratio(
+        actual_ratio=1.0,
+        end_temperature_in_celsius=hold_target - 5.0,
+        end_temperature_without_circuit_in_celsius=hold_target,
         floor_temperature_in_celsius=20.0,
     )
-    assert expected == pytest.approx(0.5)
-    assert coarse[controller.State_SH] == HeatPumpSpaceHeatingMode.COOLING.value
-    assert coarse[controller.RequestedPartLoadRatioSh] == pytest.approx(expected)
-    assert coarse[controller.CoolingSupplyTemperatureFloorInCelsius] == Expected.FLOOR_IN_CELSIUS
+    assert coarse_finish[controller.RequestedPartLoadRatioSh] == pytest.approx(expected_finish)
+    # With sustained afternoon warming (T_eq > 20 °C) it holds at max(hold_target, T_eq) rather than tripping off.
+    coarse_active = CoolingControllerStep.outputs(
+        seconds_per_timestep=3600,
+        buffer_start_in_celsius=hold_target,
+        buffer_end_without_hp_in_celsius=hold_target + 4.5,
+        buffer_end_in_celsius=hold_target + 4.5 - 5.25,
+    )
+    t_eq = Expected.FLOOR_IN_CELSIUS + (hold_target - Expected.FLOOR_IN_CELSIUS) * 4.5 / 5.25
+    assert t_eq > 20.0
+    expected_active = StartOfStepPartLoadRule.lowering_ratio(
+        actual_ratio=1.0,
+        end_temperature_in_celsius=hold_target + 4.5 - 5.25,
+        end_temperature_without_circuit_in_celsius=hold_target + 4.5,
+        floor_temperature_in_celsius=max(hold_target, t_eq),
+    )
+    assert coarse_active[controller.RequestedPartLoadRatioSh] == pytest.approx(expected_active)
     fine = CoolingControllerStep.outputs(seconds_per_timestep=60)
     assert fine[controller.RequestedPartLoadRatioSh] == 1.0
 
 
 @pytest.mark.base
 def test_a_wide_hysteresis_band_cools_only_to_the_floor_and_not_below_it() -> None:
-    """With a 5 K lower offset the switch-off point is 15 °C, but the charge's ratio still lands at 19 °C."""
+    """With a 5 K lower offset the switch-off point is 15 °C, but the charge's ratio never aims below the 19 °C floor."""
     controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-    outputs = CoolingControllerStep.outputs(lower_offset_in_kelvin=5.0)
-    expected = StartOfStepPartLoadRule.lowering_ratio(
-        actual_ratio=1.0,
-        end_temperature_in_celsius=15.0,
-        end_temperature_without_circuit_in_celsius=25.0,
-        floor_temperature_in_celsius=Expected.FLOOR_IN_CELSIUS,
+    hold_target = Expected.FLOOR_IN_CELSIUS + controller.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (
+        25.0 - Expected.FLOOR_IN_CELSIUS
     )
-    assert expected == pytest.approx(0.6)
-    assert outputs[controller.RequestedPartLoadRatioSh] == pytest.approx(expected)
+    pulldown = CoolingControllerStep.outputs(lower_offset_in_kelvin=5.0)
+    assert pulldown[controller.RequestedPartLoadRatioSh] == pytest.approx(
+        StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=1.0,
+            end_temperature_in_celsius=15.0,
+            end_temperature_without_circuit_in_celsius=25.0,
+            floor_temperature_in_celsius=hold_target,
+        )
+    )
+    finish = CoolingControllerStep.outputs(
+        lower_offset_in_kelvin=5.0,
+        buffer_start_in_celsius=hold_target,
+        buffer_end_without_hp_in_celsius=hold_target,
+        buffer_end_in_celsius=hold_target - 5.0,
+    )
+    assert finish[controller.RequestedPartLoadRatioSh] == pytest.approx(
+        StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=1.0,
+            end_temperature_in_celsius=hold_target - 5.0,
+            end_temperature_without_circuit_in_celsius=hold_target,
+            floor_temperature_in_celsius=Expected.FLOOR_IN_CELSIUS,
+        )
+    )
 
 
 @pytest.mark.base
@@ -446,12 +504,9 @@ def test_the_controller_reads_the_floor_from_the_heating_curve_by_default() -> N
 
 @pytest.mark.base
 def test_the_controller_cools_to_and_forwards_the_floor_it_reads() -> None:
-    """A curve that publishes 21 °C raises the cooling target to 21 °C and the heat pump receives 21 °C.
-
-    A whole step ends the buffer at 15 °C, without it at 25 °C: with a 20 °C supply temperature the ratio would be 0.5;
-    against the 21 °C floor it is 0.4. Catches a controller that keeps a floor of its own.
-    """
+    """A curve that publishes 21 °C raises the cooling target to 21 °C and the heat pump receives 21 °C."""
     controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    hold_target = 21.0 + controller.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (25.0 - 21.0)
     outputs = CoolingControllerStep.outputs(floor_in_celsius=21.0)
     assert outputs[controller.State_SH] == HeatPumpSpaceHeatingMode.COOLING.value
     assert outputs[controller.RequestedPartLoadRatioSh] == pytest.approx(
@@ -459,11 +514,24 @@ def test_the_controller_cools_to_and_forwards_the_floor_it_reads() -> None:
             actual_ratio=1.0,
             end_temperature_in_celsius=15.0,
             end_temperature_without_circuit_in_celsius=25.0,
+            floor_temperature_in_celsius=hold_target,
+        )
+    )
+    assert outputs[controller.CoolingSupplyTemperatureFloorInCelsius] == 21.0
+    finish = CoolingControllerStep.outputs(
+        floor_in_celsius=21.0,
+        buffer_start_in_celsius=hold_target,
+        buffer_end_without_hp_in_celsius=hold_target,
+        buffer_end_in_celsius=hold_target - 4.0,
+    )
+    assert finish[controller.RequestedPartLoadRatioSh] == pytest.approx(
+        StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=1.0,
+            end_temperature_in_celsius=hold_target - 4.0,
+            end_temperature_without_circuit_in_celsius=hold_target,
             floor_temperature_in_celsius=21.0,
         )
     )
-    assert outputs[controller.RequestedPartLoadRatioSh] == pytest.approx(0.4)
-    assert outputs[controller.CoolingSupplyTemperatureFloorInCelsius] == 21.0
 
 
 @pytest.mark.base
@@ -681,15 +749,96 @@ def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and
     assert 1.0 < cooling / electricity < 15.0
 
 
+@pytest.mark.base
+def test_a_coarse_step_shares_remaining_time_after_dhw_with_cooling_while_60_s_keeps_dhw_exclusive() -> None:
+    """Above 600 s a partial DHW charge leaves ``1 - r_dhw`` for cooling with closed energy balance; at 60 s DHW is exclusive."""
+    hp = MoreAdvancedHeatPumpHPLib
+    step_inputs = {
+        hp.OnOffSwitchDHW: 2,
+        hp.OnOffSwitchSH: -1,
+        hp.TemperatureInputPrimary: 28.0,
+        hp.TemperatureAmbient: 28.0,
+        hp.TemperatureOutsideInCelsius: 28.0,
+        hp.TemperatureInputSecondarySH: 24.0,
+        hp.TemperatureInputSecondaryDHW: 45.0,
+        hp.SetHeatingTemperatureSH: 22.5,
+        hp.CoolingSupplyTemperatureFloorInCelsius: Expected.FLOOR_IN_CELSIUS,
+        hp.RequestedPartLoadRatioDhw: 0.4,
+        hp.RequestedPartLoadRatioSh: 0.8,
+    }
+    coarse = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600), step_inputs)
+    assert coarse[hp.ActualPartLoadRatioDhw] == pytest.approx(0.4)
+    assert coarse[hp.ActualPartLoadRatioSh] == pytest.approx(0.6)
+    assert coarse[hp.ThermalOutputPowerDHW] > 0.0
+    assert coarse[hp.ThermalPowerDrawnForCooling] > 0.0
+    assert coarse[hp.HeatFromAmbientInWatt] > 0.0
+    assert coarse[hp.HeatToAmbientInWatt] > 0.0
+    # Combined step closes the heat pump's energy balance exactly (DHW intake + electricity + cooling drawn == DHW heat + rejected + losses).
+    inflow_w = (
+        coarse[hp.ElectricalInputPowerTotal]
+        + coarse[hp.HeatFromAmbientInWatt]
+        + coarse[hp.ThermalPowerDrawnForCooling]
+    )
+    outflow_w = (
+        coarse[hp.ThermalOutputPowerDHW]
+        + coarse[hp.HeatToAmbientInWatt]
+        + coarse[hp.ElectricityLostInWatt]
+        + coarse[hp.StartUpLossPowerInWatt]
+        + coarse[hp.DefrostHeatToAmbientInWatt]
+    )
+    assert inflow_w == pytest.approx(outflow_w, rel=1e-12)
+    fine = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60), step_inputs)
+    assert fine[hp.ActualPartLoadRatioDhw] == pytest.approx(0.4)
+    assert fine[hp.ActualPartLoadRatioSh] == 0.0
+    assert fine[hp.ThermalPowerDrawnForCooling] == 0.0
+    # Brine heat pump sharing DHW and passive cooling separates the cooling brine-pump share from DHW brine-pump draw.
+    brine = passive_cooling_heat_pump(seconds_per_timestep=3600, with_domestic_hot_water_preparation=True)
+    brine_inputs = {**step_inputs, hp.TemperatureInputPrimary: 10.0, hp.CoolingTargetTemperatureInCelsius: 20.0}
+    brine_out = SingleStep.step(brine, brine_inputs)
+    assert brine_out[hp.ActualPartLoadRatioDhw] == pytest.approx(0.4)
+    assert brine_out[hp.ActualPartLoadRatioSh] == pytest.approx(0.6)
+    assert brine_out[hp.ElectricalInputPowerBrinePump] == pytest.approx(100.0)
+    assert brine_out[hp.ElectricalPowerBrinePumpForCoolingInWatt] == pytest.approx(60.0)
+    assert brine_out[hp.HeatToAmbientInWatt] == pytest.approx(brine_out[hp.ThermalPowerDrawnForCooling] + 60.0, rel=1e-12)
+
+
 @pytest.mark.extendedbase2
-def test_the_building_s_cooling_at_900_s_is_within_tolerance_of_its_60_s_reference(
-    cooling_weeks: Dict[int, Path]
+@pytest.mark.parametrize("seconds_per_timestep", (900, 3600))
+def test_the_building_s_cooling_at_coarse_steps_is_within_tolerance_of_its_60_s_reference(
+    seconds_per_timestep: int, cooling_weeks: Dict[int, Path]
 ) -> None:
-    """Catches a coarse step whose bounded cooling charge diverges from the fine step beyond ``STEP_LENGTH_TOLERANCE``."""
-    delivered_at_60_s = cooling_link(
-        report_of(cooling_weeks[60]), sender="Building", receiver="HeatDistributionSystem"
-    )["sent_kwh"]
-    delivered_at_900_s = cooling_link(
-        report_of(cooling_weeks[900]), sender="Building", receiver="HeatDistributionSystem"
-    )["sent_kwh"]
-    assert delivered_at_900_s == pytest.approx(delivered_at_60_s, rel=Expected.STEP_LENGTH_TOLERANCE)
+    """Catches a coarse step (900 s or 3600 s) whose cooling or electricity diverges from 60 s beyond ``STEP_LENGTH_TOLERANCE``."""
+    report_60 = report_of(cooling_weeks[60])
+    report_coarse = report_of(cooling_weeks[seconds_per_timestep])
+    delivered_60 = cooling_link(report_60, sender="Building", receiver="HeatDistributionSystem")["sent_kwh"]
+    delivered_coarse = cooling_link(report_coarse, sender="Building", receiver="HeatDistributionSystem")["sent_kwh"]
+    assert delivered_coarse == pytest.approx(delivered_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+    buffer_60 = cooling_link(report_60, sender="heating-Buffer", receiver="heating-HeatPump")["sent_kwh"]
+    buffer_coarse = cooling_link(report_coarse, sender="heating-Buffer", receiver="heating-HeatPump")["sent_kwh"]
+    assert buffer_coarse == pytest.approx(buffer_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+    el_60 = energy_in_kilowatt_hour(
+        cooling_weeks[60], "heating-HeatPump", MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling, 60
+    )
+    el_coarse = energy_in_kilowatt_hour(
+        cooling_weeks[seconds_per_timestep],
+        "heating-HeatPump",
+        MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling,
+        seconds_per_timestep,
+    )
+    assert el_coarse == pytest.approx(el_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+
+
+@pytest.mark.extendedbase2
+def test_cooling_with_opening_windows_enabled_is_refused(tmp_path: Path) -> None:
+    """A house cooled by a mode-2 heat pump with ``enable_opening_windows=True`` stops with advice to disable airing."""
+    overrides = {**Expected.OVERRIDES, "Building": {"enable_opening_windows": True}}
+    with pytest.raises(ValueError, match="enable_opening_windows"):
+        run_household(
+            tmp_path,
+            Expected.SETUP,
+            start=Expected.WEEK[0],
+            end=Expected.WEEK[1],
+            seconds_per_timestep=3600,
+            post_processing_options=(),
+            config_overrides=overrides,
+        )

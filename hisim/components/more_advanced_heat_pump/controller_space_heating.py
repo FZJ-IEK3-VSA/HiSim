@@ -371,6 +371,19 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: above the part-load threshold ends the buffer where the on/off controller holds it on average at 60 s, and the
     #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
+    #: Share of the cooling hysteresis band above the cooling target at which a coarse-step cooling charge holds the
+    #: buffer during pull-down and active cooling, dimensionless. Estimated from the 60 s reference on the floor-heated
+    #: heat-pump twin (July 2021, where active cooling equilibrates near 20.3-21.0 °C above the 19 °C condensation
+    #: floor, ~15 % of the 5 K band above 20 °C; bead hisim-cooling-step-length-27a7): landing directly at the 20 °C
+    #: switch-off boundary on a 3600 s step trips cooling off immediately and starts a 2-hour 20 <-> 27 °C oscillation,
+    #: whereas holding at 15 % of the band keeps the lift above the condensation floor large enough to match afternoon
+    #: loads without starving the emitters, and drops cleanly to ``cooling_target`` once the load falls below the
+    #: heat pump's cooling power at the target.
+    SHARE_OF_COOLING_BAND_IN_HOLD_TARGET: ClassVar[float] = 0.15
+    #: Nominal cooling temperature drop across the heat pump's secondary side, in K (EN 14511 W35 rated 5 K spread):
+    #: caps the lift used by :meth:`coarse_step_cooling_floor_in_celsius` to infer the continuous-time equilibrium
+    #: buffer temperature from a coarse step's own temperatures and actual part-load ratio.
+    NOMINAL_COOLING_LIFT_IN_KELVIN: ClassVar[float] = 5.0
 
     #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K. The supply stops at
     #: that limit, so the buffer approaches it without reaching it, and its last kelvins come slowly. An estimate: the
@@ -824,8 +837,25 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             condensation_floor_in_celsius=condensation_floor_in_celsius,
         )
         if mode == HeatPumpSpaceHeatingMode.COOLING:
+            cooling_floor_in_celsius = cooling_target_in_celsius
+            if self.space_heating_part_load.runs_fractions():
+                cooling_floor_in_celsius = self.coarse_step_cooling_floor_in_celsius(
+                    cooling_target_in_celsius=cooling_target_in_celsius,
+                    cooling_switch_on_in_celsius=max(
+                        heating_flow_temperature_from_heat_distribution_system
+                        + self.upper_temperature_offset_for_state_conditions_in_celsius,
+                        cooling_target_in_celsius,
+                    ),
+                    condensation_floor_in_celsius=condensation_floor_in_celsius,
+                    buffer_start_in_celsius=stsv.get_input_value(self.water_temperature_input_channel),
+                    buffer_end_in_celsius=stsv.get_input_value(self.space_heating_part_load.end_temperature_channel),
+                    buffer_end_without_heat_pump_in_celsius=stsv.get_input_value(
+                        self.space_heating_part_load.end_temperature_without_circuit_channel
+                    ),
+                    actual_part_load_ratio=self.space_heating_part_load.actual_ratio(stsv),
+                )
             requested_part_load_ratio = self.space_heating_part_load.next_requested_lowering_ratio(
-                stsv, device_runs=True, floor_temperature_in_celsius=cooling_target_in_celsius
+                stsv, device_runs=True, floor_temperature_in_celsius=cooling_floor_in_celsius
             )
         # only heating is the own need the energy manager weighs: it ranks the space-heating electricity, not cooling
         own_part_load_ratio = (
@@ -1170,6 +1200,42 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             The cooling target, in °C, at or above the condensation floor.
         """
         return max(cooling_set_temperature_in_celsius - lower_temperature_offset_in_kelvin, condensation_floor_in_celsius)
+
+    @classmethod
+    def coarse_step_cooling_floor_in_celsius(
+        cls, *, cooling_target_in_celsius: float, cooling_switch_on_in_celsius: float, condensation_floor_in_celsius: float,
+        buffer_start_in_celsius: float, buffer_end_in_celsius: float, buffer_end_without_heat_pump_in_celsius: float,
+        actual_part_load_ratio: float,
+    ) -> float:
+        """Return the buffer temperature a coarse-step cooling charge aims to end at, in °C.
+
+        On a start-of-step buffer above the part-load threshold, landing directly at ``cooling_target_in_celsius``
+        causes the next step to trip ``COOLING -> OFF`` immediately even under sustained afternoon cooling demand,
+        triggering a 2-hour oscillation between ``cooling_target`` and ``cooling_switch_on`` (and above the room).
+        Instead, this rule infers the continuous-time equilibrium buffer temperature ``T_eq`` directly from the step's
+        own dimensionless temperature changes (heat capacity and step length cancel):
+
+        * While ``T_eq > cooling_target`` (external warming exceeds cooling capacity at ``cooling_target``), the charge
+          holds the buffer at ``min(max(hold_target, T_eq), cooling_switch_on)`` so cooling stays active without
+          oscillating.
+        * On any pull-down from a warm buffer (``buffer_start > hold_target + TARGET_BAND``), where emitter flow is
+          still limited by the warm buffer, the charge lands at ``hold_target`` so the next step tests the true
+          cold-buffer load.
+        * Once the buffer starts at or below ``hold_target + TARGET_BAND`` and ``T_eq <= cooling_target`` (light or
+          evening load), the charge drops cleanly to ``cooling_target`` so the next step switches cooling off.
+        """
+        hold_target = cooling_target_in_celsius + cls.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (
+            cooling_switch_on_in_celsius - cooling_target_in_celsius
+        )
+        fall = buffer_end_without_heat_pump_in_celsius - buffer_end_in_celsius
+        equilibrium = condensation_floor_in_celsius
+        if actual_part_load_ratio > 0.0 and fall > 0.0 and buffer_start_in_celsius > condensation_floor_in_celsius:
+            lift = min(buffer_start_in_celsius - condensation_floor_in_celsius, cls.NOMINAL_COOLING_LIFT_IN_KELVIN)
+            warming = max(buffer_end_without_heat_pump_in_celsius - buffer_start_in_celsius, 0.0)
+            equilibrium = condensation_floor_in_celsius + lift * warming * actual_part_load_ratio / fall
+        if equilibrium > cooling_target_in_celsius:
+            return min(max(hold_target, equilibrium), cooling_switch_on_in_celsius)
+        return hold_target if buffer_start_in_celsius > hold_target + PartLoadRule.TARGET_BAND_IN_KELVIN else cooling_target_in_celsius
 
     def conditions_on_off(
         self,

@@ -127,16 +127,8 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     my_photovoltaic_system.connect_only_predefined_connections(my_weather)
 
     my_cl2.add_component_inputs_and_connect(
-        source_component_classes=[my_occupancy],
-        source_component_field_name="ElectricityOutput",
-        source_load_type=lt.LoadTypes.ELECTRICITY,
-        source_unit=lt.Units.WATT,
-        source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-        source_weight=999,
-    )
-    my_cl2.add_component_inputs_and_connect(
         source_component_classes=[my_photovoltaic_system],
-        source_component_field_name="ElectricityOutput",
+        source_component_field_name=my_photovoltaic_system.ElectricityOutput,
         source_load_type=lt.LoadTypes.ELECTRICITY,
         source_unit=lt.Units.WATT,
         source_tags=[lt.InandOutputType.ELECTRICITY_PRODUCTION],
@@ -232,6 +224,18 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
                 source_tags=[lt.ComponentType.BATTERY, limit_tag],
                 source_weight=999,
             )
+
+    # The residents' consumption is uncontrolled, so the manager measures it at the monitored-only weight. It is
+    # connected last: the labels of the feeds above embed their insertion index, and adding it earlier would rename
+    # every existing port in the recorded twin without changing the system.
+    my_cl2.add_component_inputs_and_connect(
+        source_component_classes=[my_occupancy],
+        source_component_field_name=my_occupancy.ElectricalPowerConsumption,
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
 
     electricity_from_fuel_cell_target_1 = my_cl2.add_component_output(
         source_output_name=lt.InandOutputType.ELECTRICITY_TARGET,

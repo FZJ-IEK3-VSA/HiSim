@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import math
 from typing import NamedTuple
 
 import pandas as pd
@@ -105,8 +104,8 @@ def test_chp_system() -> None:
     """Test the advanced fuel cell CHP system simulation outputs.
 
     Configures an advanced fuel cell CHP system with methane fuel, electricity-led
-    operating mode, and specific operational constraints (min operation time 60 s,
-    min idle time 15 s, max electrical power 3 kW). Provides fake control, mass-flow
+    operating mode, and specific operational constraints (min operation time 3600 s,
+    min idle time 900 s, max electrical power 3 kW). Provides fake control, mass-flow
     input temperature, and electricity-target signals, then simulates a single
     timestep and asserts that mass flow, output temperature, gas demand, electrical
     power, thermal power, and cycle count match expected values.
@@ -182,39 +181,86 @@ def test_calculate_control_signal_branches(target: float, expected: float) -> No
 
 @pytest.mark.base
 @pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
-def test_calculate_control_signal_quadratic_matches_reference(target: float) -> None:
-    """The hoisted quadratic solution is bit-identical to the original formula.
+def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float) -> None:
+    """Catches a wrong quadratic root or a minimum-power branch overriding the solved signal.
 
-    The refactor only caches invariants (input lookup, p_el_max, the efficiency
-    span, the discriminant/square root, the denominator); the arithmetic and
-    its evaluation grouping are unchanged. This locks that invariant in by
-    comparing against the original un-hoisted expression for targets in the
-    modulating region [p_el_min * eff_el_min, p_el_max * eff_el_max].
+    In the default ``both`` mode with an idle control input, a cold CHP offered a
+    target across [400, 1200] W must produce that target rather than zero or
+    full power.
     """
-    setup = build_chp_system(operating_mode="electricity")
-    chp = setup.chp
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
     setup.stsv.values[setup.electricity_target.global_index] = target
 
-    p_el_max = chp.p_el_max
-    eff_el_min = chp.eff_el_min
-    eff_el_max = chp.eff_el_max
-    d_eff = eff_el_max - eff_el_min
+    setup.chp.i_simulate(100, setup.stsv, False)
 
-    # Reference: the original pre-hoisting arithmetic (identical grouping).
-    discriminant = (p_el_max * eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
-    sqrt_disc = math.sqrt(discriminant)
-    denom = 2 * p_el_max * d_eff
-    x_1 = (-p_el_max - sqrt_disc) / denom
-    x_2 = (-p_el_max + sqrt_disc) / denom
-    if 0 < x_1 < 1:
-        if 0 < x_2 < 1:
-            expected = x_2 if x_1 < x_2 else x_1
-        else:
-            expected = x_1
-    else:
-        expected = x_2
+    produced_in_watt = setup.stsv.values[setup.chp.el_power_channel.global_index]
+    assert produced_in_watt == pytest.approx(target, abs=1e-6)
 
-    assert chp.calculate_control_signal(setup.stsv) == expected
+
+@pytest.mark.base
+@pytest.mark.parametrize("target", [400.0, 500.0, 700.0, 1200.0])
+def test_a_running_chp_follows_a_changed_request(target: float) -> None:
+    """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    setup.stsv.values[setup.electricity_target.global_index] = 900.0
+    setup.chp.i_simulate(100, setup.stsv, False)
+    setup.chp.i_save_state()
+
+    setup.stsv.values[setup.electricity_target.global_index] = target
+    setup.chp.i_simulate(101, setup.stsv, False)
+
+    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == pytest.approx(target, abs=1e-6)
+    assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("minimum_time_in_seconds", "timestep", "seconds_per_timestep", "expected"),
+    [
+        (3600.0, 69, 60, False),
+        (3600.0, 70, 60, True),
+        (3600.0, 13, 900, False),
+        (3600.0, 14, 900, True),
+        (1000.0, 11, 900, False),
+        (1000.0, 12, 900, True),
+        (0.0, 10, 900, True),
+    ],
+)
+def test_a_minimum_time_passes_after_its_seconds(
+    minimum_time_in_seconds: float, timestep: int, seconds_per_timestep: int, expected: bool
+) -> None:
+    """Catches a minimum time counted in steps, or one that ends a step early; the state started in step 10."""
+    passed = advanced_fuel_cell.CHP.has_lasted(
+        minimum_time_in_seconds, start_timestep=10, timestep=timestep, seconds_per_timestep=seconds_per_timestep
+    )
+    assert passed is expected
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_the_minimum_times_do_not_depend_on_the_step_length(seconds_per_timestep: int) -> None:
+    """Catches a machine that runs for 15 h at 900 s steps because its minimum times are counted in steps.
+
+    The fuel cell is asked to run until its first start, which comes after a quarter of an hour, and then to stop: it
+    runs for one hour. Asked again from then on, it first stays off for a quarter of an hour.
+    """
+    setup = build_chp_system(operating_mode="heat", seconds_per_timestep=seconds_per_timestep)
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    seconds_on = []
+    for timestep in range(3 * 3600 // seconds_per_timestep):
+        seconds = timestep * seconds_per_timestep
+        setup.stsv.values[setup.control_signal.global_index] = 1.0 if seconds <= 900 or seconds > 4500 else 0.0
+        setup.chp.i_simulate(timestep, setup.stsv, False)
+        if setup.stsv.values[setup.chp.th_power_channel.global_index] > 0.0:
+            seconds_on.append(seconds)
+    first_run = [seconds for seconds in seconds_on if seconds < 5000]
+    second_run = [seconds for seconds in seconds_on if seconds >= 5000]
+    assert (first_run[0], first_run[-1] + seconds_per_timestep) == (900, 4500)
+    assert second_run[0] == 5400
 
 
 @pytest.mark.base

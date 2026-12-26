@@ -152,7 +152,7 @@ def loop_report(
 
     The boiler publishes the flow and the supply, the tank the return. The tank's receiving end may declare the floor
     heating's design supply limit; the boiler's end never does. With ``receiver_books_ports`` false the tank declares
-    its end but books no ports in the balance, as a heat distribution system without a buffer does (hisim-pnw7).
+    its end but books no ports in the balance, as a component may that overrides ``port_sets_in_the_energy_balance``.
     """
     columns: List[Column] = [
         ("Boiler", "Flow", lt.Units.KG_PER_SEC, None, mass_flow_in_kg_per_second),
@@ -1813,8 +1813,8 @@ def test_a_resolved_loop_record_names_both_ends_and_takes_the_limit_declared_at_
 ) -> None:
     """Catches a record that names an unbooked end "unlinked" although the wiring knows it, or loses its limit.
 
-    The supplier alone is the boiler house without a buffer: the distribution system books no ports, but the wiring
-    names it as the boiler's peer and its declared limit reaches the record. A supplier with no peer has no receiver.
+    The supplier alone stands for a receiver that books no ports: the wiring still names it as the boiler's peer and its
+    declared limit reaches the record. A supplier with no peer has no receiver.
     """
     ends: Dict[str, List[Tuple[str, cp.FluidLoopPortSet, Optional[str]]]] = {
         "both": [("Boiler", LoopRecords.boiler_end(), "Tank"), ("Tank", LoopRecords.tank_end(), "Boiler")],
@@ -1846,10 +1846,10 @@ def test_a_loop_whose_heat_was_refused_gets_no_record() -> None:
 
 @pytest.mark.base
 def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_ports() -> None:
-    """Catches a limit read only from the booked ends: a distribution system without a buffer books none (hisim-pnw7).
+    """Catches a limit read only from the booked ends.
 
-    The tank stand-in declares its end through ``port_sets`` but books none in the balance, as the distribution system
-    without a buffer does; the boiler's end alone resolves the loop, and the tank's declared limit is still reported.
+    The tank stand-in declares its end through ``port_sets`` but books none in the balance; the boiler's end alone
+    resolves the loop, and the tank's declared limit is still reported.
     """
     balance_report = loop_report(
         [0.1, 0.1], [40.0, 30.0], [30.0, 25.0], design_supply_temperature_in_celsius=35.0, receiver_books_ports=False

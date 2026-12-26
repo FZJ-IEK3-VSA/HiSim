@@ -151,6 +151,7 @@ python_tests(
         "test_energy_system_executor.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_energy_system_explicit_sizes.py": {"dependencies": ["energy_systems:files", "hisim/inputs:photovoltaic", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_energy_system_groups.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
+        "test_energy_system_layering.py": {"dependencies": ["hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/dynamic_component.py"]},
         "test_energy_system_loader.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_energy_system_lpg_household.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_energy_system_main.py": {"dependencies": ["energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},

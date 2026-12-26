@@ -15,15 +15,11 @@ from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputs
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder
 from hisim.postprocessing.energy_balance.figure.parameters import LayoutConstants
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
-from hisim.postprocessing.energy_balance.figure.warnings import (
-    DataPanelBuilder,
-    LoopLabels,
-    WarningSeverity,
-    WarningsCollector,
-)
+from hisim.postprocessing.energy_balance.figure.warnings import DataPanelBuilder, LoopLabels, WarningsCollector, WarningSeverity
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import SankeySystems
+
 
 def _rich_inputs() -> SankeyInputs:
     """Return a heat-pump house augmented with state stats, loop stats, unmet DHW and realized metadata."""
@@ -43,8 +39,8 @@ def _rich_inputs() -> SankeyInputs:
                     2.5,
                     "K*h",
                 ),
-                ("BUI1", KpiTagEnumClass.CONTRACTING, "Max power from grid", None, 4800.0, "W"),
-                ("BUI1", KpiTagEnumClass.CONTRACTING, "Max power to grid", None, 7200.0, "W"),
+                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power from grid", None, 4800.0, "W"),
+                ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Max power to grid", None, 7200.0, "W"),
                 ("BUI1", KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM, "Unmet DHW heat demand", "DHWStorage", 18.4, "kWh"),
             ]
         )

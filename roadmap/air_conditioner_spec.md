@@ -84,7 +84,9 @@ run time and a minimum idle time. The 60 s run is the reference.
 ### 4.2 What the controller knows about the room
 
 Only the indoor air temperature, which every building publishes. Nothing about the room's heat capacity or its losses reaches the
-controller, so nothing in it assumes how the building is modelled.
+controller. It assumes that within one step the unit moves the air in proportion to its heat. Where that is not quite so, a step
+takes more passes. The settled result is the same, because the learned value cancels out of it; only where the minimum power decides,
+when the unit stops or cycles, does it count a little.
 
 The simulator repeats a step until its values settle, and the controller learns from these passes. Each pass reads the air
 temperature of the pass before and the heat the unit gave for it, both of which are port quantities. Two such pairs of one step
@@ -99,7 +101,8 @@ unit is then the temperature read plus the response times the heat taken from th
 - The controller reads the heat the unit published and does not work it out from its own signal: the greatest power follows the
   outdoor air, so in the first passes of a step such a value belongs to another temperature, and the response came out wrong.
 
-Compared with a building that publishes both quantities, as the first build did, every energy and every start are the same
+Compared with a building that publishes both quantities, as the first build did, every energy is the same within 0.005 % and every
+start is the same
 (measured on 2026-12-26 with an air-conditioned house: from May to September in Aachen and over a year in Seville at 900 s and 3600 s,
 and over one to two weeks at 60 s). Single steps need one pass more. No step had to be forced.
 
@@ -369,12 +372,12 @@ power (71N: 5.12 against 2.64), so leaving it out overstates the electricity of 
 cooling of the smallest units only.
 
 **Q3. How are the part-load points of an EU data sheet used?** Such a sheet states 1100 W with an efficiency of 12.7 at 25 °C for a
-unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power, and HiSim has one efficiency for every power.
+unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power. Before §4.5 HiSim had one efficiency for every power.
 
-- (a) Raise the capacity to the size and keep the efficiency at every power (built, §4.6). The efficiency is right near the stated
+- (a) Raise the capacity to the size and keep the efficiency at every power. The efficiency is right near the stated
   power and too high above it.
 - (b) Use only the point at 35 °C and continue it by the Carnot law. The efficiency is right at full power and too low below it.
-- (c) Read each point as an efficiency at its own power share. This needs Q1 (a).
+- (c) Read each point as an efficiency at its own power share (built, §4.6). This needs Q1 (a).
 
 | Dutch house, May to September, 60 s | Electricity (a) | Electricity (b) |
 |---|---|---|

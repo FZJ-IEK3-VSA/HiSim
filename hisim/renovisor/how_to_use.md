@@ -217,10 +217,13 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    temperature, efficiency or capacity). Which generator a combi sits beside is left to the feasibility
    rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
    A **planned** insulation measure has to fit the stated house too (`HouseNeeds`): the insulation of a basement ceiling beside
-   `basement: none` is refused at `package.measures[i].id`. Where the request says nothing about the basement, the attic, the shape of
-   the roof or the kind of ground floor, HiSim assumes what the measure needs, and the mapping report has a `defaulted` line that names
-   the measure. Two measures that need different houses are both refused, e.g. the insulation of a basement ceiling and
-   `external_foundation_insulation`, which is for a house without a basement.
+   `basement: none` is refused at `package.measures[i].id`, and so is the fill of a cavity wall beside `cavity_wall_exists: false`,
+   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. Where the request says nothing
+   about the basement, the attic, the shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what
+   the measure needs, and the mapping report has a `defaulted` line that names the assumed value and the measure. Unlike for a planned
+   fill, silence is not enough for a cavity fill the house already has: its cavity wall has to be stated. Two measures that need
+   different houses are both refused, e.g. the insulation of a basement ceiling and `external_foundation_insulation`, which is for a
+   house without a basement.
 4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
    construction year, the conditioned floor area, the residents and a stated heat generator with its
    `type_of_system`), its bounds
@@ -621,7 +624,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
   3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
-  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`. So are they when
+  unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
   a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
@@ -633,8 +636,8 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A
-  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
-  simulated. The occupants of a house with a
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is not simulated; it is priced by the capacity
+  of its cooling point, and without one it has no price. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for

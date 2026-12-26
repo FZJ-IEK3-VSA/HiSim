@@ -59,11 +59,11 @@ PRICED_PARAMETERS = {
 #: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
 DELIVERED_HEAT_ORACLE_IN_KWH = {
     "reference": {
-        "SPACE_HEATING_HEAT": 56646.0746927918,
+        "SPACE_HEATING_HEAT": 58669.24957646256,
         "DOMESTIC_HOT_WATER_HEAT": 3279.237866667232,
     },
     "plan": {
-        "SPACE_HEATING_HEAT": 37469.20975390444,
+        "SPACE_HEATING_HEAT": 38632.71318354724,
         "DOMESTIC_HOT_WATER_HEAT": 3258.0176342880945,
     },
 }

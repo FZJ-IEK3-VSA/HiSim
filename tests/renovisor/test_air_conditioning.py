@@ -452,7 +452,7 @@ class TestTheTranslatedHouse:
 
         system.report.assert_complete(document)
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
-        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 2000.0)
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.75, 2000.0)])
         assert "heating points do not say how much a unit cools" in str(line.note)
 
     @pytest.mark.parametrize(

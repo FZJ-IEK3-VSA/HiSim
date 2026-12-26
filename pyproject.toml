@@ -13,12 +13,12 @@ extend-exclude = ["obsolete", "roadmap", "*.ipynb"]
 preview = true
 explicit-preview-rules = true
 select = [
-    # Replaces prospector's pyflakes, pycodestyle, pydocstyle (pep257) and pep8-naming; .prospector.yml holds what is left
+    # Replaces prospector's pyflakes, pycodestyle, pydocstyle and pep8-naming; .prospector.yml holds what is left
     "F",      # pyflakes
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
     "D",      # pydocstyle (Google convention)
-    # Rules of pydocstyle that ruff leaves out of the Google convention unless they are named
+    # Rules of pydocstyle that the Google convention leaves out and this repository keeps
     "D204", "D215", "D400", "D404", "D408", "D409",
     # Layout of the code (pycodestyle): blank lines, spaces around operators, indentation
     "E111", "E112", "E113", "E114", "E115", "E116", "E117", "E201", "E202",
@@ -81,7 +81,6 @@ ignore = [
     "D202",    # no blank lines allowed after function docstring
     "D210",    # no whitespaces allowed surrounding docstring text
     "D211",    # no blank lines allowed before class docstring
-    "D401",    # first line of docstring should be in imperative mood
     # Pylint / bugbear / pie rules intentionally kept off
     "B008",    # function-call-in-default-argument
     "PIE790",  # unnecessary-placeholder (pass / ...)

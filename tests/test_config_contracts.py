@@ -18,7 +18,7 @@ import inspect
 import pkgutil
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Set, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
 
 import pytest
 
@@ -892,3 +892,32 @@ def test_every_size_term_and_sizing_law_renders_a_clean_readable_sentence(scan) 
                 assert token not in sentence, f"{location} leaked {token!r} in sentence: {sentence!r}"
             checked += 1
     assert checked > 0
+
+
+@pytest.mark.base
+def test_every_fact_contribution_declares_valid_provenance(scan) -> None:
+    """Every production ``FactContribution`` declares explicit 1-step provenance over real fields.
+
+    Failure mode caught: a new component adding a ``FactContribution`` without ``provenance``
+    (leaving a dead end in ``realized.audit.yaml``'s ``computed_facts`` map) or declaring a
+    static field name that does not exist on the configuration dataclass.
+    """
+    checked_classes = 0
+    for config_class in scan[0]:
+        contributions = getattr(config_class, FactContribution.CLASS_ATTRIBUTE, ()) or ()
+        if not contributions:
+            continue
+        checked_classes += 1
+        config_fields = {field.name for field in dataclasses.fields(config_class)}
+        for contribution in contributions:
+            assert contribution.provenance is not None, (
+                f"{config_class.__name__} declares FactContribution for {contribution.facts} without provenance"
+            )
+            if isinstance(contribution.provenance, Mapping):
+                assert set(contribution.provenance) == set(contribution.facts)
+                for fact, field_names in contribution.provenance.items():
+                    for field_name in field_names:
+                        assert field_name in config_fields or field_name in contribution.reads, (
+                            f"{config_class.__name__}.{fact} provenance references unknown field '{field_name}'"
+                        )
+    assert checked_classes >= 11

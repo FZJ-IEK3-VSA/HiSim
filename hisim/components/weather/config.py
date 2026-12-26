@@ -485,7 +485,9 @@ class WeatherConfig(ConfigBase):
     #: to this contribution without any consumer naming a source.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
-            facts=("heating_reference_temperature_in_celsius",), compute=design_temperature_facts
+            facts=("heating_reference_temperature_in_celsius",),
+            compute=design_temperature_facts,
+            provenance={"heating_reference_temperature_in_celsius": ("heating_reference_temperature_in_celsius",)},
         ),
     )
 

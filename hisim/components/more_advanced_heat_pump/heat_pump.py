@@ -463,10 +463,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         del ctx
         if not config.cycling_mode:
             return {"minimum_running_time_in_seconds": 0.0, "minimum_idle_time_in_seconds": 0.0}
-        return {
-            "minimum_running_time_in_seconds": config.minimum_running_time_in_seconds,
-            "minimum_idle_time_in_seconds": config.minimum_idle_time_in_seconds,
-        }
+        return {"minimum_running_time_in_seconds": config.minimum_running_time_in_seconds, "minimum_idle_time_in_seconds": config.minimum_idle_time_in_seconds}
 
     #: Sizing facts this config contributes: its resolved thermal output power, under the name
     #: the heating-generator family shares, so a buffer vessel sizes from a heat pump exactly
@@ -475,9 +472,12 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: Beside it the minimum running and idle times, which its space-heating controller reads, and its design-supply
     #: class, which the heat-distribution controller designs the emitters for.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("maximal_thermal_power_in_watt", "generator_design_supply_class"), compute=sizing_facts),
-        FactContribution(
-            facts=("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"), compute=minimum_time_facts
+        FactContribution.with_provenance(
+            {"maximal_thermal_power_in_watt": ("set_thermal_output_power_in_watt",), "generator_design_supply_class": ()}, compute=sizing_facts
+        ),
+        FactContribution.with_provenance(
+            {"minimum_running_time_in_seconds": ("cycling_mode", "minimum_running_time_in_seconds"),
+             "minimum_idle_time_in_seconds": ("cycling_mode", "minimum_idle_time_in_seconds")}, compute=minimum_time_facts
         ),
     )
 

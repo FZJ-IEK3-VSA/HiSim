@@ -63,7 +63,11 @@ class RoomThermostatConfig(ConfigBase):
 
     #: The sizing fact this config contributes: the heating set point, which the room thermostat alone provides.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("set_heating_temperature_in_celsius",), compute=sizing_facts),
+        FactContribution(
+            facts=("set_heating_temperature_in_celsius",),
+            compute=sizing_facts,
+            provenance={"set_heating_temperature_in_celsius": ("set_heating_temperature_in_celsius",)},
+        ),
     )
 
     @preset

@@ -111,14 +111,14 @@ class DistrictHeatingConfig(ConfigBase):
     #: that accounts what it delivers, and its design-supply class for the heat-distribution controller. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=(
-                "maximal_thermal_power_in_watt",
-                "energy_carrier",
-                "heating_value_of_fuel_in_kwh_per_liter",
-                "fuel_density_in_kg_per_m3",
-                "generator_design_supply_class",
-            ),
+        FactContribution.with_provenance(
+            {
+                "maximal_thermal_power_in_watt": ("connected_load_in_w",),
+                "energy_carrier": (),
+                "heating_value_of_fuel_in_kwh_per_liter": (),
+                "fuel_density_in_kg_per_m3": (),
+                "generator_design_supply_class": (),
+            },
             compute=sizing_facts,
         ),
     )

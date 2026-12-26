@@ -221,6 +221,28 @@ class LpgHouseholdConfig(ConfigBase):
         ),
     )
 
+    @staticmethod
+    def household_electricity_provenance(config: "LpgHouseholdConfig", ctx: Any) -> Dict[str, Tuple[Tuple[str, Any], ...]]:
+        """Returns 1-step provenance for ``household_electricity_consumption_in_kwh_per_year``."""
+        year = int(ctx.one("simulation_year"))
+        if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            return {
+                "household_electricity_consumption_in_kwh_per_year": (
+                    ("data_acquisition_mode", config.data_acquisition_mode),
+                    ("name_of_predefined_loadprofile", config.name_of_predefined_loadprofile),
+                    ("predefined_loadprofile_filepaths", config.predefined_loadprofile_filepaths),
+                    ("simulation_year", year),
+                )
+            }
+        return {
+            "household_electricity_consumption_in_kwh_per_year": (
+                ("data_acquisition_mode", config.data_acquisition_mode),
+                ("household", config.household),
+                ("energy_intensity", config.energy_intensity),
+                ("simulation_year", year),
+            )
+        }
+
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=("household_electricity_consumption_in_kwh_per_year",),
@@ -228,6 +250,7 @@ class LpgHouseholdConfig(ConfigBase):
             reads=("simulation_year",),
             prepared=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
             on_demand=True,
+            provenance=household_electricity_provenance,
         ),
     )
 

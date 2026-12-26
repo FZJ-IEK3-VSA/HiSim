@@ -18,10 +18,24 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, List, Mapping, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from hisim.config.context import SizingContext
 from hisim.config.laws import SizingError
+
+#: One-step provenance of a contributed fact: ``(source, value)`` pairs naming the provider config
+#: fields (or read context facts) the fact was computed from.
+ProvenanceInputs = Tuple[Tuple[str, Any], ...]
+
+#: Dynamic provenance provider for a :class:`FactContribution`: receives the resolved config and
+#: contribution context, and returns ``{fact: ((source, value), ...)}`` for every declared fact.
+ProvenanceCallable = Callable[[Any, SizingContext], Mapping[str, ProvenanceInputs]]
+
+#: Static or dynamic provenance declaration on :class:`FactContribution`:
+#: - a mapping ``{fact: (field_name, ...)}`` naming dataclass fields of the provider config
+#:   (or facts in ``reads``), with ``()`` for a class constant; or
+#: - a :data:`ProvenanceCallable` for conditional or context-dependent contributions.
+ProvenanceSpec = Union[Mapping[str, Tuple[str, ...]], ProvenanceCallable]
 
 
 @dataclass(frozen=True)
@@ -45,6 +59,12 @@ class FactContribution:
     declared as always, so binding and ambiguity do not depend on it; it is for a value that costs something to
     compute, such as the yearly sum of the occupancy's load profile, which would otherwise load the profile in every
     sizing run, whether anything reads the sum or not.
+
+    ``provenance`` declares what each contributed fact was computed from on the provider configuration (one step
+    back), so the realized audit can trace a computed fact back to configuration fields. It is either a static
+    mapping ``{fact: (field_name, ...)}`` (``()`` for a class constant) or a callable ``(config, ctx) -> {fact:
+    ((source, value), ...)}``. ``None`` leaves provenance undeclared for anonymous test fixtures; production
+    contributions are required to declare it by contract test.
     """
 
     #: Name of the class attribute under which a config class declares its
@@ -61,12 +81,16 @@ class FactContribution:
     #: preparation package). The engine refuses the contribution before computing it when the sizing was given no
     #: prepared series holding them.
     prepared: Tuple[Any, ...] = ()
+    #: Explicit 1-step provenance of every declared fact, as static field names per fact or a callable.
+    provenance: Optional[ProvenanceSpec] = None
 
     def __post_init__(self) -> None:
-        """Validates the declared fact names against the SizingContext registry.
+        """Validates the declared fact names and any static provenance mapping up front.
 
         Every engine fact must be a ``SizingContext`` field, so laws can read it and the
         single vocabulary of facts (one Size term per context field) extends to contributions.
+        A static ``provenance`` mapping must cover exactly ``facts`` and map each fact to a
+        tuple of field-name strings.
         """
         known = {field.name for field in dataclasses.fields(SizingContext)}
         unknown = [name for name in self.facts if name not in known]
@@ -75,6 +99,148 @@ class FactContribution:
                 f"FactContribution declares unknown fact(s) {unknown}; every fact must be "
                 "a SizingContext field (add the field and its Size term first)."
             )
+        if isinstance(self.provenance, Mapping):
+            if set(self.provenance) != set(self.facts):
+                raise SizingError(
+                    f"FactContribution provenance declares keys {sorted(self.provenance)} but "
+                    f"contribution declares facts {sorted(self.facts)}; provenance must cover every declared fact."
+                )
+            for fact, fields in self.provenance.items():
+                if not isinstance(fields, tuple) or not all(isinstance(name, str) and name for name in fields):
+                    raise SizingError(
+                        f"FactContribution provenance for '{fact}' must be a tuple of non-empty field-name "
+                        f"strings, got {fields!r}."
+                    )
+
+    @classmethod
+    def with_provenance(
+        cls,
+        provenance: Mapping[str, Tuple[str, ...]],
+        *,
+        compute: Callable[[Any, SizingContext], Mapping[str, Any]],
+        reads: Tuple[str, ...] = (),
+        on_demand: bool = False,
+        prepared: Tuple[Any, ...] = (),
+    ) -> "FactContribution":
+        """Builds a :class:`FactContribution` whose declared facts are the keys of ``provenance``.
+
+        Avoids listing the same fact names twice when every fact has static config-field provenance.
+
+        Args:
+            provenance: Mapping ``{fact: (field_name, ...)}`` in declaration order.
+            compute: Callable computing the fact values from ``(config, ctx)``.
+            reads: Context facts the contribution reads.
+            on_demand: Whether to compute only when a consumer reads one of these facts.
+            prepared: Prepared result kinds required by the contribution.
+
+        Returns:
+            The constructed :class:`FactContribution`.
+        """
+        return cls(
+            facts=tuple(provenance),
+            compute=compute,
+            reads=reads,
+            on_demand=on_demand,
+            prepared=prepared,
+            provenance=provenance,
+        )
+
+    def resolve_provenance(
+        self,
+        producer: str,
+        config: Any,
+        ctx: SizingContext,
+        read_sources: Optional[Mapping[str, str]] = None,
+    ) -> Optional[Dict[str, ProvenanceInputs]]:
+        """Resolves the 1-step provenance of every fact this contribution produces.
+
+        Bare field names are qualified with ``"<producer>."`` (for dataclass fields of ``config``)
+        or ``"<read_provider>."`` (for facts listed in :attr:`reads`). Already-qualified names
+        (containing a dot) are preserved, and any reference to ``producer`` is checked against
+        the dataclass fields of ``config`` so typos fail loudly.
+
+        Args:
+            producer: The contributing config instance's address/name.
+            config: The resolved provider configuration.
+            ctx: The contribution context carrying any facts in :attr:`reads`.
+            read_sources: Mapping from each fact in :attr:`reads` to its bound provider name.
+
+        Returns:
+            ``{fact: ((qualified_source, value), ...)}`` for every fact in :attr:`facts`, or
+            ``None`` when :attr:`provenance` is undeclared.
+
+        Raises:
+            SizingError: If provenance keys do not match :attr:`facts`, an entry has the wrong
+                shape, or a referenced field does not exist on ``config`` or in ``reads``.
+        """
+        if self.provenance is None:
+            return None
+        config_fields: Set[str] = (
+            {field.name for field in dataclasses.fields(config)} if dataclasses.is_dataclass(config) else set()
+        )
+        reads_map = read_sources or {}
+        if isinstance(self.provenance, Mapping):
+            resolved: Dict[str, ProvenanceInputs] = {}
+            for fact, names in self.provenance.items():
+                pairs: List[Tuple[str, Any]] = []
+                for field_name in names:
+                    if field_name in config_fields:
+                        pairs.append((f"{producer}.{field_name}", getattr(config, field_name)))
+                    elif field_name in reads_map:
+                        pairs.append((f"{reads_map[field_name]}.{field_name}", getattr(ctx, field_name)))
+                    else:
+                        raise SizingError(
+                            f"{type(config).__name__} '{producer}' provenance for '{fact}' names "
+                            f"unknown field '{field_name}'; known fields: {sorted(config_fields)}"
+                        )
+                resolved[fact] = tuple(pairs)
+            return resolved
+        raw = dict(self.provenance(config, ctx))
+        if set(raw) != set(self.facts):
+            raise SizingError(
+                f"{type(config).__name__} '{producer}' computed provenance for {sorted(raw)} "
+                f"but declared {sorted(self.facts)}; provenance must cover every declared fact."
+            )
+        resolved = {}
+        for fact, entries in raw.items():
+            pairs = []
+            for entry in entries:
+                if not isinstance(entry, tuple) or len(entry) != 2 or not isinstance(entry[0], str) or not entry[0]:
+                    raise SizingError(
+                        f"{type(config).__name__} '{producer}' provenance for '{fact}' must yield "
+                        f"(source, value) pairs, got {entry!r}."
+                    )
+                source, value = entry
+                pairs.append((self._qualify_source(producer, config, fact, source, config_fields, reads_map), value))
+            resolved[fact] = tuple(pairs)
+        return resolved
+
+    @staticmethod
+    def _qualify_source(
+        producer: str,
+        config: Any,
+        fact: str,
+        source: str,
+        config_fields: Set[str],
+        reads_map: Mapping[str, str],
+    ) -> str:
+        """Qualifies one provenance source name and validates any field named on ``config``."""
+        if "." not in source:
+            if source in config_fields:
+                return f"{producer}.{source}"
+            if source in reads_map:
+                return f"{reads_map[source]}.{source}"
+            raise SizingError(
+                f"{type(config).__name__} '{producer}' provenance for '{fact}' names "
+                f"unknown field '{source}'; known fields: {sorted(config_fields)}"
+            )
+        owner, field_name = source.split(".", 1)
+        if owner == producer and config_fields and field_name not in config_fields:
+            raise SizingError(
+                f"{type(config).__name__} '{producer}' provenance for '{fact}' names "
+                f"unknown field '{field_name}' on '{producer}'; known fields: {sorted(config_fields)}"
+            )
+        return source
 
 
 def declared_facts_of(config_class: type) -> Tuple[str, ...]:

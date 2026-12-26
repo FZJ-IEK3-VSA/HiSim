@@ -206,6 +206,7 @@ class PVSystemConfig(ConfigBase):
         FactContribution(
             facts=("pv_peak_power_in_watt",),
             compute=lambda config, ctx: {"pv_peak_power_in_watt": concrete(config.power_in_watt)},
+            provenance={"pv_peak_power_in_watt": ("power_in_watt",)},
         ),
     )
 

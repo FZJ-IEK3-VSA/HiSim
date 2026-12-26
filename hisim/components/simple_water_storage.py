@@ -295,7 +295,7 @@ class SimpleHotWaterStorageConfig(ConfigBase):
 
     #: Sizing facts this config contributes: the buffer's heat capacity, its water mass times water's specific heat.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("storage_heat_capacity_in_joule_per_kelvin",), compute=sizing_facts),
+        FactContribution.with_provenance({"storage_heat_capacity_in_joule_per_kelvin": ("volume_heating_water_storage_in_liter",)}, compute=sizing_facts),
     )
 
     @preset

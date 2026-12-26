@@ -19,7 +19,7 @@ package-wide ``hisim.log`` exception is not needed here — the report never log
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 
 class LookupMode:
@@ -61,16 +61,19 @@ class FactLookupRecord:
 
 @dataclass(frozen=True)
 class ContributionRecord:
-    """One fact a config contributed into the provider pool: producer, fact and value.
+    """One fact a config contributed into the provider pool: producer, fact, value and provenance.
 
     Null values are recorded as-is — the set of facts a class contributes is static, so
     a boiler without DHW contributes its DHW fact as ``None`` rather than omitting it,
-    and the record is where that deliberate null stays visible after the run.
+    and the record is where that deliberate null stays visible after the run. ``inputs``
+    holds the one-step provenance ``((source, value), ...)`` declared by the provider, or
+    ``None`` when the contribution declared no provenance.
     """
 
     producer: str
     fact: str
     value: Any
+    inputs: Optional[Tuple[Tuple[str, Any], ...]] = None
 
 
 @dataclass(frozen=True)

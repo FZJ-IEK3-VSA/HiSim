@@ -99,6 +99,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.components",
         "hisim.components.weather",
         "hisim.components.weather.calculation",
+        # Weather-year selection and calendar-year remapping: pure pandas/stdlib helper of the producer.
+        "hisim.components.weather.year_remapping",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",
@@ -197,6 +199,7 @@ def test_what_changes_the_series_changes_the_key() -> None:
     baseline = calculation_inputs()
 
     assert digest_of(baseline) != digest_of(calculation_inputs(year=2022))
+    assert digest_of(baseline) != digest_of(calculation_inputs(weather_year=2019))
     assert digest_of(baseline) != digest_of(calculation_inputs(seconds_per_timestep=60))
     assert digest_of(baseline) != digest_of(calculation_inputs(latitude_in_degrees=41.9))
     assert digest_of(baseline) != digest_of(calculation_inputs(longitude_in_degrees=12.5))

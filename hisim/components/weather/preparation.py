@@ -32,35 +32,6 @@ __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
 
 
-class WeatherYearNotImplementedError(NotImplementedError):
-    """A run sets ``SimulationParameters.weather_year``, which the weather cannot honour yet.
-
-    Selecting the rows of one year from a weather file and remapping them onto the calendar year is
-    PR C of ``roadmap/weather_year.md`` (hisim-weather-year-wps1.3). Until it lands the parameter is accepted,
-    keyed and recorded, and the weather refuses the run rather than silently reading the file by position
-    as if the parameter were unset.
-    """
-
-    @classmethod
-    def refuse(cls, simulation_parameters: SimulationParameters) -> None:
-        """Refuse a run that sets ``weather_year``.
-
-        Args:
-            simulation_parameters: the run's parameters.
-
-        Raises:
-            WeatherYearNotImplementedError: if ``weather_year`` is set.
-        """
-        if simulation_parameters.weather_year is not None:
-            raise cls(
-                f"The simulation parameters set weather_year={simulation_parameters.weather_year}, but "
-                "selecting a weather year from the data file and remapping it onto the calendar year "
-                f"{simulation_parameters.year} is not implemented yet (hisim-weather-year-wps1.3, "
-                "roadmap/weather_year.md). Leave weather_year unset to lay the file onto the calendar "
-                "year by position, as every run so far has."
-            )
-
-
 @dataclass(frozen=True, eq=False)
 class WeatherYearSeries:
     """The weather of the source's whole year, one value per timestep and series, as read-only float64 arrays.
@@ -189,17 +160,13 @@ class WeatherSeriesStep:
 
         Args:
             config: the weather configuration, as the phase's unsized view.
-            simulation_parameters: the run's parameters, for the calendar year and the timestep.
+            simulation_parameters: the run's parameters, for the calendar year, optional weather year and timestep.
             upstream: unused; the step reads no other kind.
 
         Returns:
             One request.
-
-        Raises:
-            WeatherYearNotImplementedError: if the run sets ``weather_year``.
         """
         del upstream
-        WeatherYearNotImplementedError.refuse(simulation_parameters)
         station = calculation.get_coordinates(filepath=config.source_path, source_enum=config.data_source)
         return [
             WeatherSeriesInputs(
@@ -210,6 +177,7 @@ class WeatherSeriesStep:
                 latitude_in_degrees=float(station["latitude"]),
                 longitude_in_degrees=float(station["longitude"]),
                 source_path=config.source_path,
+                weather_year=simulation_parameters.weather_year,
             )
         ]
 

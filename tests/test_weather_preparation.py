@@ -13,7 +13,7 @@ from hisim.caching.keys import CanonicalJson
 from hisim.component import SingleTimeStepValues
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig, WeatherDataSourceEnum, calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs
-from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearNotImplementedError, WeatherYearSeries
+from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
 from hisim.energy_system.configure import ConfigurationOutcome
 from hisim.energy_system.errors import EnergySystemPreparationError
 from hisim.preparation.step import PreparationStep, PreparedKind
@@ -83,7 +83,7 @@ def test_the_prepared_key_is_the_key_the_weather_always_had() -> None:
     assert step.key_of(request) == CacheKey.for_producer("weather_series", calculation, request).digest
     assert CanonicalJson.dumps(request) == (
         '{"data_source":"DWD_TRY","latitude_in_degrees":50.78,"longitude_in_degrees":6.09,'
-        f'"seconds_per_timestep":900,"source_content_hash":"{"0" * 64}","year":2021}}'
+        f'"seconds_per_timestep":900,"source_content_hash":"{"0" * 64}","weather_year":null,"year":2021}}'
     )
 
 
@@ -99,17 +99,21 @@ def test_the_request_names_the_station_the_year_and_the_timestep() -> None:
     assert request.source_path == config.source_path
 
 
-def test_a_run_with_a_weather_year_is_refused_by_the_step_and_by_the_component() -> None:
-    """Catches the weather of another year filed for a run that sets ``weather_year``."""
-    parameters = SimulationParameters.one_day_only(year=2021)
-    WeatherYearNotImplementedError.refuse(parameters)
-    parameters.weather_year = 2019
-    config = WeatherConfig.preset_aachen("Weather")
+def test_the_request_carries_the_weather_year_and_separates_its_cache_key() -> None:
+    """Catches a weather_year dropped between SimulationParameters and WeatherSeriesInputs."""
+    config = WeatherConfig.for_location("Weather", LocationEnum.DE, -10.0)
+    unset_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    set_parameters = SimulationParameters(
+        datetime.datetime(2021, 1, 1), datetime.datetime(2021, 1, 2), 3600, weather_year=2019
+    )
 
-    with pytest.raises(WeatherYearNotImplementedError, match="weather_year=2019"):
-        WeatherSeriesStep.requests_of(config, parameters, {})
-    with pytest.raises(WeatherYearNotImplementedError, match="weather_year=2019"):
-        Weather(my_simulation_parameters=parameters, config=config)
+    [unset_request] = WeatherSeriesStep.requests_of(config, unset_parameters, {})
+    [set_request] = WeatherSeriesStep.requests_of(config, set_parameters, {})
+    [step] = PreparationStep.steps_of(WeatherConfig)
+
+    assert unset_request.weather_year is None
+    assert set_request.weather_year == 2019
+    assert step.key_of(unset_request) != step.key_of(set_request)
 
 
 def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

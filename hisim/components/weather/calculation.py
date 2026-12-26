@@ -37,6 +37,7 @@ from the component's world is passed as a plain value through the DTO instead --
 :class:`WeatherDataSourceEnum` lives here and is re-exported by the component.
 """
 
+import calendar
 import csv
 import datetime
 import functools
@@ -52,6 +53,7 @@ import pandas as pd
 import pvlib
 
 from hisim.caching.keys import KeyMaterial
+from hisim.components.weather.year_remapping import CalendarConstants, remap_to_calendar, select_weather_year_rows
 from hisim.simulation_day import SimulationDay
 from hisim.window_offset import WindowOffset
 
@@ -319,6 +321,10 @@ class WeatherSeriesInputs:
     #: container and the cluster while naming the same bytes, which :attr:`source_content_hash` covers.
     source_path: str = field(metadata=KeyMaterial.PAYLOAD)
 
+    #: Optional weather year selected from the data file and remapped onto :attr:`year` by calendar date.
+    #: ``None`` lays the file's rows onto :attr:`year` by position without checking or remapping.
+    weather_year: Optional[int] = None
+
 
 class RelativeHumidity:
     """The outdoor relative humidity every reader delivers, and the check every delivered series passes.
@@ -546,18 +552,29 @@ def read_source_data(inputs: WeatherSeriesInputs) -> pd.DataFrame:
             missing or out of range.
     """
     filepath = inputs.source_path
+    weather_year = inputs.weather_year
+    if (
+        weather_year is not None
+        and inputs.data_source in WeatherSourceFiles.YEAR_COLUMNS
+        and WeatherSourceFiles.YEAR_COLUMNS[inputs.data_source] is None
+    ):
+        raise ValueError(
+            f"The weather source {filepath!r} ({inputs.data_source.value}) declares no calendar data year, "
+            f"so weather_year={weather_year} cannot select a year from it. Pick a weather file for the "
+            "climate you want, or leave weather_year unset."
+        )
     if inputs.data_source == WeatherDataSourceEnum.NSRDB:
-        raw_data = read_nsrdb_data(filepath, inputs.year)
+        raw_data = read_nsrdb_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source == WeatherDataSourceEnum.DWD_TRY:
         raw_data = read_dwd_try_data(filepath, inputs.year)
     elif inputs.data_source == WeatherDataSourceEnum.NSRDB_15MIN:
-        raw_data = read_nsrdb_15min_data(filepath, inputs.year)
+        raw_data = read_nsrdb_15min_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source == WeatherDataSourceEnum.DWD_10MIN:
-        raw_data = read_dwd_10min_data(filepath, inputs.year)
+        raw_data = read_dwd_10min_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source == WeatherDataSourceEnum.DWD_15MIN:
-        raw_data = read_dwd_15min_data(filepath, inputs.year)
+        raw_data = read_dwd_15min_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source in (WeatherDataSourceEnum.ERA5, WeatherDataSourceEnum.OPEN_METEO):
-        raw_data = read_era5_data(filepath, inputs.year)
+        raw_data = read_era5_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source == WeatherDataSourceEnum.EPW:
         raw_data = read_epw_data(filepath, inputs.year)
     else:
@@ -1142,7 +1159,7 @@ def read_epw_data(filepath: str, year: int) -> pd.DataFrame:
     return data
 
 
-def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
+def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Reads a set of hourly NSRDB data, in the place's standard time.
 
     The rows stand in UTC and are labelled at the middle of their hour. The header's line ``Normalzeit`` states the
@@ -1150,14 +1167,16 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
 
     Args:
         filepath: the source path without extension; the data is in the ``.dat`` beside it.
-        year: the simulated year.
+        year: the simulated calendar year.
+        weather_year: optional weather year to select from the file's ``Year`` column and remap onto ``year`` by
+            calendar date; ``None`` lays all rows onto ``year`` by position.
 
     Returns:
         pd.DataFrame: the hourly raw frame, from 1 January 00:30 in the place's standard time.
 
     Raises:
-        ValueError: if the header states no standard time, or an impossible one, or the file does not hold the hours of a
-            365-day year.
+        ValueError: if the header states no standard time, or an impossible one, or the file does not hold a complete
+            year (or lacks ``weather_year`` when requested).
     """
     offset_label = "Normalzeit"
     stated_standard_time = StationHeader.read_dat_header(filepath + ".dat").get(offset_label)
@@ -1168,11 +1187,18 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
     )
     # get data
     data = pd.read_csv(filepath + ".dat", sep=",", skiprows=StationHeader.DAT_HEADER_LINES)
-    hours_per_year = 24 * 365
-    if len(data) != hours_per_year:
-        raise ValueError(f"The hourly NSRDB weather file {filepath + '.dat'!r} holds {len(data)} rows, not the {hours_per_year} hours of a 365-day year.")
+    if weather_year is None:
+        hours_per_year = 24 * 365
+        if len(data) != hours_per_year:
+            raise ValueError(f"The hourly NSRDB weather file {filepath + '.dat'!r} holds {len(data)} rows, not the {hours_per_year} hours of a 365-day year.")
+        stamp_year = year
+    else:
+        data = select_weather_year_rows(
+            data, year_column="Year", weather_year=weather_year, filepath=filepath + ".dat", rows_per_hour=1
+        )
+        stamp_year = weather_year
     data = in_standard_time(
-        data, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=30
+        data, stamp_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=30
     )
     data = data.rename(
         columns={
@@ -1189,7 +1215,7 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
             RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB]: RelativeHumidity.COLUMN,
         }
     )
-    return data
+    return data if weather_year is None else remap_to_calendar(data, weather_year=weather_year, calendar_year=year)
 
 
 def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, clock: str, filepath: str) -> float:
@@ -1273,7 +1299,7 @@ def in_standard_time(
     return moved
 
 
-def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
+def read_nsrdb_15min_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Reads a set of NSRDB data in 15 min resolution, in the place's standard time.
 
     The header states two offsets from UTC: ``Time Zone`` is the clock the rows stand in, ``Local Time Zone`` the
@@ -1282,14 +1308,16 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
 
     Args:
         filepath: the data file.
-        year: the simulated year.
+        year: the simulated calendar year.
+        weather_year: optional weather year to select from the file's ``Year`` column and remap onto ``year`` by
+            calendar date; ``None`` lays all rows onto ``year`` by position.
 
     Returns:
         pd.DataFrame: the quarter-hourly raw frame, from 1 January 00:00 in the place's standard time.
 
     Raises:
-        ValueError: if the header lacks one of the offsets or states an impossible one, or the file is not a 365-day
-            quarter-hourly year.
+        ValueError: if the header lacks one of the offsets or states an impossible one, or the file does not hold a
+            complete quarter-hourly year (or lacks ``weather_year`` when requested).
     """
     header = StationHeader.read_csv_header(filepath)
     rows_offset_in_hours, place_offset_in_hours = (
@@ -1297,13 +1325,20 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
         for label, clock in (("Time Zone", "the clock of its rows"), ("Local Time Zone", "the place's standard time"))
     )
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    rows_per_year = 24 * 4 * 365
-    if len(data) != rows_per_year:
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
-            "of a 365-day year at quarter-hourly resolution."
+    if weather_year is None:
+        rows_per_year = 24 * 4 * 365
+        if len(data) != rows_per_year:
+            raise ValueError(
+                f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
+                "of a 365-day year at quarter-hourly resolution."
+            )
+        stamp_year = year
+    else:
+        data = select_weather_year_rows(
+            data, year_column="Year", weather_year=weather_year, filepath=filepath, rows_per_hour=4
         )
-    data = in_standard_time(data, year, rows_offset_in_hours=rows_offset_in_hours, place_offset_in_hours=place_offset_in_hours)
+        stamp_year = weather_year
+    data = in_standard_time(data, stamp_year, rows_offset_in_hours=rows_offset_in_hours, place_offset_in_hours=place_offset_in_hours)
     data = data.rename(
         columns={
             "Temperature": "T",
@@ -1311,27 +1346,39 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
             RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB_15MIN]: RelativeHumidity.COLUMN,
         }
     )
-    return data
+    return data if weather_year is None else remap_to_calendar(data, weather_year=weather_year, calendar_year=year)
 
 
-def read_dwd_10min_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of DWD data in 10 min resolution. Its rows stand in UTC; the frame stands in German standard time.
-
-    https://github.com/earthobservations/wetterdienst/tree/main
+def _read_dwd_subhourly_data(
+    filepath: str,
+    year: int,
+    *,
+    data_source: WeatherDataSourceEnum,
+    frequency: str,
+    rows_per_hour: int,
+    weather_year: Optional[int] = None,
+) -> pd.DataFrame:
+    """Read a sub-hourly DWD CSV export in UTC, derive DNI on its data year and stand the frame in MEZ.
 
     Args:
-        filepath: the data file, whose second row carries the station coordinates.
-        year: the simulated year.
+        filepath: Data file whose second row carries the station coordinates.
+        year: Simulated calendar year.
+        data_source: Either ``DWD_10MIN`` or ``DWD_15MIN``, selecting the relative humidity column name.
+        frequency: Pandas step string matching the file's resolution (``"600s"`` or ``"900s"``).
+        rows_per_hour: Number of samples per hour at ``frequency`` (6 or 4).
+        weather_year: Optional weather year to select from the ``year`` column before remapping onto ``year``.
 
     Returns:
-        pd.DataFrame: the ten-minutely raw frame.
+        pd.DataFrame: Sub-hourly raw frame in German standard time (UTC+1).
     """
-    # get location
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
-
-    # get data
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=len(data), freq="600s", tz="UTC")
+    if weather_year is not None:
+        data = select_weather_year_rows(
+            data, year_column="year", weather_year=weather_year, filepath=filepath, rows_per_hour=rows_per_hour
+        )
+    stamp_year = year if weather_year is None else weather_year
+    data.index = pd.date_range(f"{stamp_year}-01-01 00:00:00", periods=len(data), freq=frequency, tz="UTC")
     data = data.rename(
         columns={
             "diffuse_irradiance": "DHI",
@@ -1344,17 +1391,37 @@ def read_dwd_10min_data(filepath: str, year: int) -> pd.DataFrame:
             "pressure": "Pressure",
             "wind_direction": "Wdir",
             "global_irradiance": "GHI",
-            RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.DWD_10MIN]: RelativeHumidity.COLUMN,
+            RelativeHumidity.FILE_COLUMNS[data_source]: RelativeHumidity.COLUMN,
         }
     )
-    # calculate direct normal
     data["direct_horizontal_irradiance"] = data["GHI"] - data["DHI"]
-    data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(data["direct_horizontal_irradiance"], longitude_in_degrees, latitude_in_degrees)
+    data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(
+        data["direct_horizontal_irradiance"], longitude_in_degrees, latitude_in_degrees
+    )
+    framed = in_standard_time(data, stamp_year, rows_offset_in_hours=0.0, place_offset_in_hours=GERMAN_STANDARD_TIME_OFFSET_IN_HOURS)
+    return framed if weather_year is None else remap_to_calendar(framed, weather_year=weather_year, calendar_year=year)
 
-    return in_standard_time(data, year, rows_offset_in_hours=0.0, place_offset_in_hours=GERMAN_STANDARD_TIME_OFFSET_IN_HOURS)
+
+def read_dwd_10min_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
+    """Reads a set of DWD data in 10 min resolution. Its rows stand in UTC; the frame stands in German standard time.
+
+    https://github.com/earthobservations/wetterdienst/tree/main
+
+    Args:
+        filepath: the data file, whose second row carries the station coordinates.
+        year: the simulated calendar year.
+        weather_year: optional weather year to select from the file's ``year`` column; DNI is derived on that year
+            before remapping onto ``year`` by calendar date.
+
+    Returns:
+        pd.DataFrame: the ten-minutely raw frame.
+    """
+    return _read_dwd_subhourly_data(
+        filepath, year, data_source=WeatherDataSourceEnum.DWD_10MIN, frequency="600s", rows_per_hour=6, weather_year=weather_year
+    )
 
 
-def read_dwd_15min_data(filepath: str, year: int) -> pd.DataFrame:
+def read_dwd_15min_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Reads a set of DWD data in 15 min resolution. Its rows stand in UTC; the frame stands in German standard time.
 
     https://github.com/earthobservations/wetterdienst/tree/main
@@ -1366,42 +1433,19 @@ def read_dwd_15min_data(filepath: str, year: int) -> pd.DataFrame:
 
     Args:
         filepath: the data file, whose second row carries the station coordinates.
-        year: the simulated year.
+        year: the simulated calendar year.
+        weather_year: optional weather year to select from the file's ``year`` column; DNI is derived on that year
+            before remapping onto ``year`` by calendar date.
 
     Returns:
         pd.DataFrame: the quarter-hourly raw frame.
     """
-    # get location
-    longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
-
-    # get data
-    data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-
-    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=len(data), freq="900s", tz="UTC")
-
-    data = data.rename(
-        columns={
-            "diffuse_irradiance": "DHI",
-            "temperature": "T",
-            "wind_speed": "Wspd",
-            "month": "Month",
-            "day": "Day",
-            "hour": "Hour",
-            "minute": "Minutes",
-            "pressure": "Pressure",
-            "wind_direction": "Wdir",
-            "global_irradiance": "GHI",
-            RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.DWD_15MIN]: RelativeHumidity.COLUMN,
-        }
+    return _read_dwd_subhourly_data(
+        filepath, year, data_source=WeatherDataSourceEnum.DWD_15MIN, frequency="900s", rows_per_hour=4, weather_year=weather_year
     )
-    # calculate direct normal
-    data["direct_horizontal_irradiance"] = data["GHI"] - data["DHI"]
-    data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(data["direct_horizontal_irradiance"], longitude_in_degrees, latitude_in_degrees)
-
-    return in_standard_time(data, year, rows_offset_in_hours=0.0, place_offset_in_hours=GERMAN_STANDARD_TIME_OFFSET_IN_HOURS)
 
 
-def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
+def read_era5_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Read an hourly export in the time convention of the ERA5 reanalysis as a half-hourly raw frame in local standard time.
 
     https://cds.climate.copernicus.eu/cdsapp#!/dataset/reanalysis-era5-single-levels?tab=overview
@@ -1425,7 +1469,9 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
         filepath: the data file. Its first row names the columns ``location``, ``longitude``, ``latitude`` and
             ``utc_offset_in_hours``, the hours the place's standard time is ahead of UTC. The second row holds their values,
             and the hourly rows, stamped in UTC, follow below a column header of their own.
-        year: the simulated year.
+        year: the simulated calendar year.
+        weather_year: optional weather year to select from the file's ``year`` column; DNI is derived on that year
+            before remapping onto ``year`` by calendar date.
 
     Returns:
         pd.DataFrame: the raw frame with the columns of :data:`RAW_COLUMNS`, from 1 January 00:00 to 31 December 23:30 in the
@@ -1433,7 +1479,7 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
 
     Raises:
         ValueError: if the header states no offset or an impossible one, a column is missing or has a gap, which the
-            interpolation would fill unnoticed, or the rows are not the full hours of a 365-day year in order, from
+            interpolation would fill unnoticed, or the rows are not the full hours of the year in order, from
             1 January 00:00.
     """
     offset_label = "utc_offset_in_hours"
@@ -1442,6 +1488,10 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     )
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
+    if weather_year is not None:
+        data = select_weather_year_rows(
+            data, year_column="year", weather_year=weather_year, filepath=filepath, rows_per_hour=1
+        )
     humidity_column = RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.ERA5]
     for column in ("temperature", "wind_speed", "pressure", humidity_column, "global_irradiance", "direct_irradiance"):
         if column not in data:
@@ -1449,16 +1499,22 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
         if data[column].isna().any():
             first_gap = int(data[column].isna().to_numpy().argmax())
             raise ValueError(f"The weather file {filepath!r} has no value for {column!r} in its hour {first_gap}, counted from 0.")
-    hours_of_a_year = pd.date_range("2019-01-01", periods=365 * 24, freq="h")
+    if weather_year is None:
+        expected_days = CalendarConstants.COMMON_YEAR_DAYS
+        hours_of_a_year = pd.date_range("2019-01-01", periods=expected_days * 24, freq="h")
+    else:
+        expected_days = CalendarConstants.LEAP_YEAR_DAYS if calendar.isleap(weather_year) else CalendarConstants.COMMON_YEAR_DAYS
+        hours_of_a_year = pd.date_range(f"{weather_year}-01-01", periods=expected_days * 24, freq="h")
     stamps = data[["month", "day", "hour", "minute"]].to_numpy()
     expected_stamps = np.column_stack([hours_of_a_year.month, hours_of_a_year.day, hours_of_a_year.hour, hours_of_a_year.minute])
     if not np.array_equal(stamps, expected_stamps):
         raise ValueError(
-            f"The rows of the weather file {filepath!r} are not the {len(hours_of_a_year)} full hours of a 365-day year "
+            f"The rows of the weather file {filepath!r} are not the {len(hours_of_a_year)} full hours of a {expected_days}-day year "
             f"in order, from 1 January 00:00 UTC; it holds {len(data)} rows."
         )
 
-    half_hours = pd.date_range(f"{year}-01-01 00:00:00", periods=2 * len(data), freq="30min", tz="UTC")
+    stamp_year = year if weather_year is None else weather_year
+    half_hours = pd.date_range(f"{stamp_year}-01-01 00:00:00", periods=2 * len(data), freq="30min", tz="UTC")
     full_hours, mid_hours = half_hours[::2], half_hours[1::2]
     at_the_stamp = data[["temperature", "wind_speed", "pressure", humidity_column]]
     at_the_stamp = at_the_stamp.set_axis(["T", "Wspd", "Pressure", RelativeHumidity.COLUMN], axis="columns").set_axis(full_hours)
@@ -1473,7 +1529,8 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     frame = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns", sort=True).reindex(half_hours)
     # Linear interpolation fills the gaps between two samples; the year's first and last half hour take the nearest one.
     frame = frame.interpolate(method="linear", limit_direction="both")
-    return in_standard_time(frame, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours)
+    framed = in_standard_time(frame, stamp_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours)
+    return framed if weather_year is None else remap_to_calendar(framed, weather_year=weather_year, calendar_year=year)
 
 
 def calculate_direct_normal_irradiance_in_watt_per_square_meter(

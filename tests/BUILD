@@ -154,6 +154,7 @@ python_tests(
         "test_golden_validate.py": {"dependencies": ["golden_references:files", "hisim/components:all_components", "hisim/postprocessing", "hisim/postprocessing/kpi_computation", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts"]},
         "test_heat_distribution_mixing.py": {"dependencies": ["energy_systems:files", "golden_references:files", "hisim/postprocessing/kpi_computation", "roadmap/declarative_energy_systems:yamls", "scripts/duplicate_purposes:duplicate_purposes", "scripts:data", "scripts:script_files", "scripts:scripts", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_heat_distribution_pump.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_heat_distribution_standing_convection.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},
         "test_heat_distribution_system.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_backup_rod.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_backup_rod_release.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},

@@ -1,0 +1,273 @@
+"""Standing pipe-water free convection in bufferless heat distribution chains (hisim-pipe-water-free-convection-6vdp)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
+import numpy as np
+import pytest
+import yaml
+
+from hisim.calculation_scope import CalculationScope
+from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.hydronics import NegativeHeatLossCoefficientError, UnitConversion
+from hisim.subcomponents.pipe_water_node import PipeWaterNode
+from tests.test_heat_distribution_mixing import NonPumpingRig
+from tests.test_heat_distribution_pump import HdsRig
+
+
+@pytest.mark.base
+def test_standing_conductance_and_time_constant_match_iea_task44_pipe_geometry() -> None:
+    """Pipe-to-room conductance matches the 18 mm outer pipe / 40 mm screed geometry and yields an area-invariant tau."""
+    ua_small = PipeWaterNode.standing_conductance_in_watt_per_kelvin(80.0)
+    ua_ref = PipeWaterNode.standing_conductance_in_watt_per_kelvin(121.2)
+    c_small = PipeWaterNode.heat_capacity_in_joule_per_kelvin(80.0)
+    c_ref = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
+
+    r_pipe_to_air = 0.04 / 1.4 + 1.0 / 5.8
+    expected_ua_ref = math.pi * 0.018 * (8.8 * 121.2) / r_pipe_to_air
+    assert ua_ref == pytest.approx(expected_ua_ref, rel=1e-15)
+    assert c_small / ua_small == pytest.approx(c_ref / ua_ref, rel=1e-15)
+    assert 2900.0 < c_ref / ua_ref < 3050.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 86400.0])
+def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: float) -> None:
+    """Standing warm pipe water decays monotonically toward room temperature with exact Delta E_pipe + Q_del == 0."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    t0_c = 34.0
+    t_room_c = 20.0
+    step = PipeWaterNode.standing_step(
+        t0_c=t0_c,
+        room_temperature_c=t_room_c,
+        dt_s=dt_s,
+        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
+        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
+    )
+    assert step.heat_in_j == 0.0
+    assert t_room_c < step.t_end_c < step.t_mean_c < t0_c
+    assert step.heat_delivered_w > 0.0
+    assert step.stored_change_j < 0.0
+    assert step.stored_change_j + step.heat_delivered_w * dt_s == pytest.approx(0.0, abs=1e-9)
+    assert step.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (step.t_end_c - t0_c), rel=1e-14)
+
+
+@pytest.mark.base
+def test_standing_decay_is_step_length_invariant_between_60s_900s_and_3600s() -> None:
+    """Sub-stepping 15 x 60 s equals one 900 s step, and 4 x 900 s equals one 3600 s step, in temperature and energy."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    t_room_c = 20.0
+
+    def integrate(n_steps: int, dt_s: float) -> Tuple[float, float]:
+        t = 35.0
+        total_j = 0.0
+        for _ in range(n_steps):
+            res = PipeWaterNode.standing_step(
+                t0_c=t,
+                room_temperature_c=t_room_c,
+                dt_s=dt_s,
+                heat_capacity_j_per_k=node.heat_capacity_j_per_k,
+                standing_conductance_w_per_k=node.standing_conductance_w_per_k,
+            )
+            t = res.t_end_c
+            total_j += res.heat_delivered_w * dt_s
+        return t, total_j
+
+    t_60, e_60 = integrate(15, 60.0)
+    t_900, e_900 = integrate(1, 900.0)
+    assert t_60 == pytest.approx(t_900, rel=1e-12)
+    assert e_60 == pytest.approx(e_900, rel=1e-12)
+
+    t_4x900, e_4x900 = integrate(4, 900.0)
+    t_3600, e_3600 = integrate(1, 3600.0)
+    assert t_4x900 == pytest.approx(t_3600, rel=1e-12)
+    assert e_4x900 == pytest.approx(e_3600, rel=1e-12)
+
+
+@pytest.mark.base
+def test_standing_step_respects_allow_cooling_and_refuses_invalid_inputs() -> None:
+    """Heating-only circuits never absorb heat from a warmer room; cooling-enabled circuits warm cold pipe water."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    heating_only = PipeWaterNode.standing_step(
+        t0_c=19.0,
+        room_temperature_c=24.0,
+        dt_s=900.0,
+        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
+        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
+        allow_cooling=False,
+    )
+    assert heating_only.t_end_c == 19.0
+    assert heating_only.heat_delivered_w == 0.0
+    assert heating_only.stored_change_j == 0.0
+
+    cooling_enabled = PipeWaterNode.standing_step(
+        t0_c=17.0,
+        room_temperature_c=24.0,
+        dt_s=900.0,
+        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
+        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
+        allow_cooling=True,
+    )
+    assert 17.0 < cooling_enabled.t_mean_c < cooling_enabled.t_end_c < 24.0
+    assert cooling_enabled.heat_delivered_w < 0.0
+    assert cooling_enabled.stored_change_j + cooling_enabled.heat_delivered_w * 900.0 == pytest.approx(0.0, abs=1e-9)
+
+    with pytest.raises(NegativeHeatLossCoefficientError):
+        PipeWaterNode.standing_step(
+            t0_c=30.0,
+            room_temperature_c=20.0,
+            dt_s=900.0,
+            heat_capacity_j_per_k=node.heat_capacity_j_per_k,
+            standing_conductance_w_per_k=-1.0,
+        )
+    with pytest.raises(ValueError, match="floor_area_in_m2"):
+        PipeWaterNode.standing_conductance_in_watt_per_kelvin(0.0)
+
+
+@pytest.mark.base
+def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_and_closes_balance() -> None:
+    """After heating warms the pipe water, shutting the valve emits decaying heat through ThermalPowerDelivered."""
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX, seconds_per_timestep=900)
+    # Warm the pipe water above room temperature with a heating step.
+    warm = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
+    assert warm[HeatDistribution.WaterMassFlowHDS] > 0.0
+    assert rig.hds.state.pipe_water_temperature_in_celsius > 25.0
+
+    prev_t = rig.hds.state.pipe_water_temperature_in_celsius
+    prev_q = math.inf
+    for _ in range(12):
+        step = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
+        assert step[HeatDistribution.WaterMassFlowHDS] == 0.0
+        q_w = step[HeatDistribution.ThermalPowerDelivered]
+        assert 0.0 < q_w < prev_q
+        assert step[HeatDistribution.HeatDeliveredInWatt] == pytest.approx(q_w)
+        assert step[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
+        du_wh = step[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
+        assert du_wh + q_w * 900.0 / UnitConversion.JOULES_PER_WATT_HOUR == pytest.approx(0.0, abs=1e-9)
+        t_now = rig.hds.state.pipe_water_temperature_in_celsius
+        assert 20.0 < t_now < prev_t
+        prev_t = t_now
+        prev_q = q_w
+
+    # After 12 x 900 s (3 hours ≈ 3.6 time constants), pipe water has decayed most of the way to 20 °C.
+    assert prev_t < 20.5
+
+
+@pytest.mark.base
+def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
+    """A bufferless circuit whose generator stops pumping also emits standing pipe heat and closes per step."""
+    rig = NonPumpingRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR)
+    rig.step(supply_in_celsius=35.0, flow_in_kg_per_second=0.27, timestep=0)
+    t_after_heat = rig.hds.state.pipe_water_temperature_in_celsius
+    assert t_after_heat > 25.0
+
+    stand = rig.step(supply_in_celsius=35.0, flow_in_kg_per_second=0.0, timestep=1)
+    assert stand[HeatDistribution.WaterMassFlowHDS] == 0.0
+    q_w = stand[HeatDistribution.ThermalPowerDelivered]
+    assert q_w > 0.0
+    assert stand[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-q_w * 900.0 / 3600.0, abs=1e-9)
+    assert 20.0 < rig.hds.state.pipe_water_temperature_in_celsius < t_after_heat
+
+
+@pytest.mark.base
+def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
+    """A buffered (PARALLEL) circuit has no pipe-water node and emits 0 W when the valve is shut."""
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900)
+    rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
+    stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
+    assert stand[HeatDistribution.WaterMassFlowHDS] == 0.0
+    assert stand[HeatDistribution.ThermalPowerDelivered] == 0.0
+    assert stand[HeatDistribution.HeatDeliveredInWatt] == 0.0
+    assert stand[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
+
+
+def _run_shoulder_window(
+    tmp_path: Path, rel_yaml: str, seconds_per_timestep: int, start_date: str, end_date: str
+) -> Dict[str, Any]:
+    """Run a bufferless twin over a short window and return balance, convergence and standing-heat metrics."""
+    root = Path(__file__).resolve().parents[1]
+    doc = yaml.safe_load((root / rel_yaml).read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
+    work = tmp_path / f"{Path(rel_yaml).stem}_{seconds_per_timestep}_{start_date[:10]}"
+    work.mkdir(parents=True, exist_ok=True)
+    es_path = work / Path(rel_yaml).name
+    es_path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    sp_path = work / "window.simulation.yaml"
+    sp_path.write_text(
+        yaml.safe_dump(
+            {
+                "start_date": start_date,
+                "end_date": end_date,
+                "seconds_per_timestep": seconds_per_timestep,
+                "country": "DE",
+                "logging_level": 5,
+                "post_processing_options": ["EXPORT_ENERGY_BALANCE"],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    res_dir = work / "results"
+    with CalculationScope.open(label=es_path.name, run_directory=str(res_dir)):
+        sp = SimulationParametersReader.read(sp_path)
+        sp.result_directory = str(res_dir)
+        built = build_energy_system(es_path, sp)
+        sim = built.simulator
+        sim.run_all_timesteps()
+        df = sim.results_data_frame
+        passes = np.array(sim.pass_counts, dtype=int)
+    report = json.loads((res_dir / "balance_report.json").read_text(encoding="utf-8"))
+    m = df[[c for c in df.columns if "WaterMassFlowHDS" in c][0]].to_numpy(dtype=float)
+    q = df[[c for c in df.columns if "ThermalPowerDelivered" in c and ("HeatDistribution" in c or "hds" in c)][0]].to_numpy(dtype=float)
+    t_pipe = df[[c for c in df.columns if "WaterTemperatureAtStartOfStep" in c and ("HeatDistribution" in c or "hds" in c)][0]].to_numpy(dtype=float)
+    q_cool = df[[c for c in df.columns if "HeatDrawnForCoolingInWatt" in c and ("HeatDistribution" in c or "hds" in c)][0]].to_numpy(dtype=float)
+    standing = m == 0.0
+    return {
+        "verdict": report["verdict"],
+        "failing_steps": sum(c["failing_steps"] for c in report["components"]),
+        "loop_faults": len(report["loop_faults"]),
+        "undeclared": report["undeclared"],
+        "forced_steps": int((passes > sim.FORCED_CONVERGENCE_AFTER_PASSES + 2).sum()),
+        "max_passes": int(passes.max()),
+        "delivered_kwh": float(q.sum() * seconds_per_timestep / 3.6e6),
+        "standing_kwh": float(q[standing].sum() * seconds_per_timestep / 3.6e6),
+        "standing_steps": int(standing.sum()),
+        "cooling_max_w": float(q_cool.max()),
+        "t_pipe_range_standing": float(t_pipe[standing].max() - t_pipe[standing].min()) if standing.any() else 0.0,
+    }
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "rel_yaml",
+    [
+        "energy_systems/household_district_heating_building_sizer.composed.energy_system.yaml",
+        "energy_systems/gas_boiler_household.energy_system.yaml",
+    ],
+    ids=["district-heating", "gas-boiler"],
+)
+def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60s_and_900s(
+    tmp_path: Path, rel_yaml: str
+) -> None:
+    """In the shoulder season standing water emits heat, decays without freezing, stays stable and matches 60 s vs 900 s."""
+    res_900 = _run_shoulder_window(tmp_path, rel_yaml, 900, "2021-04-15T00:00:00", "2021-04-18T00:00:00")
+    res_60 = _run_shoulder_window(tmp_path, rel_yaml, 60, "2021-04-15T00:00:00", "2021-04-18T00:00:00")
+
+    for res in (res_900, res_60):
+        assert res["verdict"] == "closes"
+        assert res["failing_steps"] == 0
+        assert res["loop_faults"] == 0
+        assert not res["undeclared"]
+        assert res["standing_steps"] > 0
+        assert res["standing_kwh"] > 0.05
+        assert res["t_pipe_range_standing"] > 0.5
+        assert res["cooling_max_w"] == 0.0
+
+    # No shoulder-season valve-flip blowup (baseline on Apr 15-18 at 900 s has <= 10 forced steps).
+    assert res_900["forced_steps"] <= 10
+    assert res_900["max_passes"] <= 15
+    assert res_900["delivered_kwh"] == pytest.approx(res_60["delivered_kwh"], rel=0.01)

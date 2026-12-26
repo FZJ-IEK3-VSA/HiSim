@@ -488,10 +488,8 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         #: Whether a space-heating buffer sits upstream of this circuit (``PARALLEL``).
         self.is_behind_buffer: bool = self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
-        #: Heat capacity of the water held in the distribution pipes, in J/K (used when bufferless).
-        self.pipe_water_heat_capacity_in_joule_per_kelvin: float = PipeWaterNode.heat_capacity_in_joule_per_kelvin(
-            self.absolute_conditioned_floor_area_in_m2
-        )
+        #: Pipe-water thermal node (capacity and standing free-convection conductance, used when bufferless).
+        self.pipe_water_node: PipeWaterNode = PipeWaterNode.for_floor_area(self.absolute_conditioned_floor_area_in_m2)
         #: The system declares its energy ports in every position: behind a buffer directly, without one with its pipe-water node.
         self.declares_energy_ports: bool = True
         #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels in every position;
@@ -956,16 +954,18 @@ class HeatDistribution(cp.PhysicsComponent):
         pipe_t0_c = self.previous_state.pipe_water_temperature_in_celsius
         pipe_end_c = pipe_t0_c
         if not self.is_behind_buffer:
-            pipe_step = PipeWaterNode.step(
+            pipe_step = self.pipe_water_node.advance(
                 t0_c=pipe_t0_c,
                 t_in_c=water_temperature_input_in_celsius,
                 mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
                 heat_delivered_w=thermal_power_delivered_in_watt,
+                room_temperature_c=residence_temperature_input_in_celsius,
                 dt_s=self.my_simulation_parameters.seconds_per_timestep,
-                heat_capacity_j_per_k=self.pipe_water_heat_capacity_in_joule_per_kelvin,
+                allow_cooling=self.cooling_enabled,
             )
             water_temperature_output_in_celsius = pipe_step.t_mean_c
             pipe_end_c = pipe_step.t_end_c
+            thermal_power_delivered_in_watt = pipe_step.heat_delivered_w
             assert self.pipe_water_stored_energy_increase_channel is not None
             stsv.set_output_value(
                 self.pipe_water_stored_energy_increase_channel,

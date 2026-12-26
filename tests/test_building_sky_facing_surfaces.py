@@ -2,7 +2,8 @@
 
 The walls of a row become four equal quarters per exposed sub-area (D3, D8), the roof its share of D12 in four quarters
 at 45° (TR) or one horizontal plane (FR) (D5), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor`` (D7); a
-configured area or U-value counts the whole element with b = 1. A roof that faces the sky without a known tilt or share
+configured area keeps the row's share of exposed wall and roof; a configured U-value counts the whole element with b = 1,
+as the transmission does. A roof that faces the sky without a known tilt or share
 is refused by name (D12). The surfaces are part of the description, from which the model parameters compute the sky
 term, adding the solar windows with their area per direction and the door (D4, D6).
 """
@@ -118,11 +119,39 @@ def test_the_wall_quarters_carry_every_exposed_sub_area() -> None:
 
 
 @pytest.mark.base
-def test_a_configured_facade_area_counts_the_whole_wall() -> None:
-    """Fails if a configured facade area does not count with b = 1 and the wall's U-value as the transmission uses it."""
-    derivation = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_area_in_m2=200.0)
-    walls = derivation.description.sky_facing_surfaces[:4]
-    assert walls == _quarters(200.0, derivation.facade_u_value_in_watt_per_m2_per_kelvin, 90.0, 0.6)
+def test_a_configured_facade_area_keeps_the_rows_split() -> None:
+    """Fails if a configured facade area does not have the row's share of outer wall, 141.2 of 149.9 m², and its U-value."""
+    row_area_in_m2 = _derivation(GERMAN_SINGLE_FAMILY_HOME).description.wall.area_in_m2
+    assert row_area_in_m2 == pytest.approx(149.9)
+    walls = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_area_in_m2=200.0).description.sky_facing_surfaces[:4]
+    assert walls == _quarters(141.2 * (200.0 / row_area_in_m2), 0.234, 90.0, 0.6)
+
+
+@pytest.mark.base
+def test_a_configured_facade_u_value_makes_the_whole_wall_an_outer_wall() -> None:
+    """Fails if the sky term and the transmission describe different walls: with a configured U-value both take all 149.9 m²."""
+    description = _derivation(GERMAN_SINGLE_FAMILY_HOME, facade_u_value_in_watt_per_m2_per_kelvin=0.2).description
+    assert description.wall.adjustment_factor == 1.0
+    assert description.sky_facing_surfaces[:4] == _quarters(description.wall.area_in_m2, 0.2, 90.0, 0.6)
+
+
+@pytest.mark.base
+def test_the_rows_own_areas_configured_again_change_nothing() -> None:
+    """Fails if a request that states the wall and roof area of a TABULA row gets other sky-facing surfaces than the row."""
+    different = []
+    compared = 0
+    for code in TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].unique():
+        if not isinstance(code, str):
+            continue
+        try:
+            own = _derivation(code).description
+        except (ValueError, ZeroDivisionError):
+            continue
+        stated = _derivation(code, facade_area_in_m2=own.wall.area_in_m2, roof_area_in_m2=own.roof.area_in_m2).description
+        compared += 1
+        if stated.sky_facing_surfaces != own.sky_facing_surfaces:
+            different.append(code)
+    assert (compared, different) == (2832, [])
 
 
 @pytest.mark.base

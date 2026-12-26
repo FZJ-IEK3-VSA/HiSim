@@ -653,10 +653,18 @@ class TabulaBuildingDerivation:
     def _exposed_parts(self, element: EnvelopeElement, area_in_m2: float, u_value_in_watt_per_m2_per_kelvin: float) -> List[Tuple[float, float]]:
         """Return the area [m2] and U-value [W/(m2 K)] of each part of a wall or roof element that faces the outdoor air.
 
-        A part faces the outdoor air when its adjustment factor b is 1 (D8): a sub-area with b below 1 lies against an
-        unheated space or the ground. Without an override each TABULA sub-area with b = 1 is a part, its area scaled
-        with the floor-area scaling factor, with its own U-value. A configured area or U-value makes the whole element
-        one part with b = 1, with the area and U-value the transmission uses. A part without area is left out.
+        The parts describe the same wall or roof as the transmission does. A TABULA row splits an element into
+        sub-areas, each with a U-value and an adjustment factor b; a sub-area faces the outdoor air when its b is 1,
+        and lies against an unheated space or the ground when it is less.
+
+        * Nothing configured: each sub-area with b = 1 is a part, scaled with the floor area.
+        * A configured area replaces the row's total and keeps its split, as the transmission keeps the row's mean
+          U-value and factor. For example, a row with 141.2 m² of outer wall and 8.7 m² against an unheated space has
+          94.2 % outer wall, so a configured wall of 200 m² has 188.4 m² of it.
+        * A configured U-value describes one uniform element with b = 1, as the transmission takes it. So the whole
+          area is one part.
+
+        A part without area is left out.
 
         Args:
             element: The wall or roof descriptor.
@@ -666,20 +674,20 @@ class TabulaBuildingDerivation:
         Returns:
             The exposed parts in the order of the descriptor's sub-areas; empty if none.
         """
-        configured = (
-            getattr(self.buildingconfig, element.configured_area_field) is not None
-            or getattr(self.buildingconfig, element.configured_u_value_field) is not None
-        )
-        if configured:
+        if getattr(self.buildingconfig, element.configured_u_value_field) is not None:
             parts = [(area_in_m2, u_value_in_watt_per_m2_per_kelvin)]
         else:
+            # A row without any area of the element never gets here: its mean U-value is 0 / 0, which the transmission refuses.
+            area_is_configured = getattr(self.buildingconfig, element.configured_area_field) is not None
+            scaling_factor = (
+                area_in_m2 / self._tabula_reference_area_in_m2(element)
+                if area_is_configured
+                else self.scaling_factor_according_to_conditioned_living_area
+            )
             parts = [
-                (
-                    float(self.buildingdata_ref[area_column].values[0]) * self.scaling_factor_according_to_conditioned_living_area,
-                    float(self.buildingdata_ref[u_value_column].values[0]),
-                )
+                (float(self.buildingdata_ref[area_column].values[0]) * scaling_factor, float(self.buildingdata_ref[u_value_column].values[0]))
                 for area_column, u_value_column, adjustment_column in zip(
-                    element.area_columns, element.u_value_columns, element.transmission_adjustment_columns
+                    element.area_columns, element.u_value_columns, element.transmission_adjustment_columns, strict=True
                 )
                 if float(self.buildingdata_ref[adjustment_column].values[0]) >= 1
             ]

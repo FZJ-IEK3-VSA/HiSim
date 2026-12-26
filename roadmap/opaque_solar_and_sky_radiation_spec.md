@@ -156,8 +156,12 @@ Austrian, four Irish rows) and are excluded too. Consequence: the transmission k
 U-value-times-area-weighted mean of the row's `b_Transmission_*` over its positive-area sub-elements for the whole
 element (`TabulaBuildingDerivation.EnvelopeElement`), so a wall sub-area with b < 1 can count in the transmission and
 not here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
-U-value and 1 for a configured wall or roof U-value. A configured wall or roof area, or a configured U-value, carries
-b = 1 here; the roof's share stays D12's.
+U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
+
+*Amendment (2026-12-26):* a configured wall or roof area keeps the row's split into sub-areas, as the transmission keeps
+the row's mean U-value and factor; until then it made the whole element an outer one, so that stating a row's own areas
+changed the sky term of 239 rows. A configured U-value describes one uniform element with b = 1 in both. Consequence:
+the sky term and the transmission always describe the same wall and roof.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
 layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;
@@ -427,7 +431,7 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   as 4.0 W/(m²K) beside the default R_se its Φ_r is 17.6 W (D2).
 - The TABULA building derivation on named rows: the default house (TR, share 1, wall 2 excluded; four wall quarters,
   four roof quarters, the five window entries of the row, one door); a UC row (share 0, no roof surface); one of the 80
-  mixed rows (share between 0 and 1); a row with a configured facade area (b = 1), one with a configured roof U-value
+  mixed rows (share between 0 and 1); a row with a configured facade area (the row's split), one with a configured roof U-value
   and a UC row with a configured roof area (share 0, no roof surface); one of the 21 UC rows with a roof estimate,
   refused by name; an Irish flat-roof row whose second roof sub-area has b = 0 (excluded, D8). The window entries of the
   default house carry the areas per direction, 25.0 m² together (D6).

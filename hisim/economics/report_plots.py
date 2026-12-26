@@ -40,7 +40,7 @@ from hisim.economics.report_prose import ReportProse, payback_interval_sentence,
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison, compare, cumulative_discounted_savings
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot
-from hisim.postprocessing.chartbase import SavedChartResolution
+from hisim.contracts.chartbase import SavedChartResolution
 
 # pylint: enable=wrong-import-position
 

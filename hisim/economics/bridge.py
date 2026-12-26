@@ -38,7 +38,7 @@ from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, LoadTypes, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_structure import KpiSource
 
 if TYPE_CHECKING:  # The renderer is imported lazily; only its record type is needed for typing.
     from hisim.economics.report_plots import SkippedPlot

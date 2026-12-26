@@ -9,7 +9,7 @@ gives them the source a real component of that name records, built the same way
 """
 
 from hisim.config import ComponentID, DisplayConfig
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_structure import KpiSource
 
 
 def plain_component_source(component_name: str) -> KpiSource:

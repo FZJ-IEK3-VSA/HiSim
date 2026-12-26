@@ -9,7 +9,7 @@ from hisim.component import ComponentOutput
 from hisim.config import ComponentID
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from tests.test_kpi_preparation import _bare_preparation
 

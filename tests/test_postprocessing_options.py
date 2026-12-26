@@ -25,7 +25,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case

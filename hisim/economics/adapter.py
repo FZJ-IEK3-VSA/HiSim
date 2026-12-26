@@ -18,7 +18,7 @@ from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 
 
 @dataclass

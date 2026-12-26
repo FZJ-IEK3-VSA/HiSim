@@ -18,7 +18,7 @@ from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tupl
 
 import hisim.setup_rules
 from hisim import log
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, RuleSubject, SetupRule, SetupRuleViolation, Skip, UndeclaredSetupKindError
 
 #: A rule class of any subject; the registry holds the rules of every subject together.

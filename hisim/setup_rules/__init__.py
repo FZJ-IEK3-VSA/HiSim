@@ -8,7 +8,7 @@ as declared before expansion and again after its imports and groups were expande
 documents, and the simulator's components as added and after connection, before the first step) and
 ``AFTER_RUN`` (the result table, in the post-processing). Each stage has its subjects (``subjects.py``).
 
-Every setup declares its kind (``SetupKind``, ``kinds.py``): ``demo``, ``residential``, ``commercial`` or
+Every setup declares its kind (``SetupKind``, ``hisim.contracts.setup_kind``): ``demo``, ``residential``, ``commercial`` or
 ``plant``. A rule applies to every kind unless its own ``WAIVED_FOR`` names the kind with a reason; there is no
 central table of waivers. ``hisim setup-rules waivers`` prints them all, read from the rules.
 

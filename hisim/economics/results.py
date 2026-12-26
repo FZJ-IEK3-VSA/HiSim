@@ -23,7 +23,7 @@ from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind, discount_factor
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 
 if TYPE_CHECKING:  # `actors` imports this module; only its record type is needed for typing.
     from hisim.economics.actors import AllocationContext

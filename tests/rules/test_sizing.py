@@ -21,7 +21,7 @@ from hisim.energy_system.configure import ConfigurationOutcome, configure_energy
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemSizingError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.sizing_bridge import SizingOutcome
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.sizing import (

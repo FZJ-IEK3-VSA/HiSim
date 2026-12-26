@@ -19,7 +19,7 @@ from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.loader import load_energy_system
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessing.postprocessing_main import PostProcessor
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import UndeclaredSetupKindError
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator

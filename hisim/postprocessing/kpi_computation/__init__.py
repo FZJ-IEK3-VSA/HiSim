@@ -22,7 +22,7 @@ The following indicator families are produced:
 * **Component-specific KPIs** -- indicators reported by individual
   components (heat pumps, batteries, boilers, meters, ...), grouped under
   the tags defined in
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`.
+  :class:`~hisim.contracts.kpi_structure.KpiTagEnumClass`.
 * **Costs and emissions** -- CAPEX/OPEX and emission figures aggregated per
   building and per district.
 
@@ -30,7 +30,7 @@ KPI definitions and units
 -------------------------
 
 Every computed indicator is stored as a
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry` carrying
+:class:`~hisim.contracts.kpi_structure.KpiEntry` carrying
 an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
 
 * **Energy quantities** (unit ``kWh``), obtained by integrating the
@@ -90,7 +90,7 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
 
 Component-specific KPIs (e.g. heat-pump seasonal performance, boiler output,
 meter totals) declare their own units in their
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry` and are
+:class:`~hisim.contracts.kpi_structure.KpiEntry` and are
 collected verbatim through
 :meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.get_all_component_kpis`.
 
@@ -99,7 +99,7 @@ Calculation methodology
 
 Energy figures are derived from power time series by integrating over the
 simulation time step (see
-:meth:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiHelperClass.compute_total_energy_from_power_timeseries`)::
+:meth:`~hisim.contracts.kpi_structure.KpiHelperClass.compute_total_energy_from_power_timeseries`)::
 
     E [kWh] = sum(P [W]) * dt [s] / 3.6e6
 
@@ -154,12 +154,12 @@ Modules
   :class:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation`,
   which filters the result data frame and implements the consumption,
   production, self-consumption, and self-sufficiency calculations.
-* :mod:`hisim.postprocessing.kpi_computation.kpi_structure` defines the
+* :mod:`hisim.contracts.kpi_structure` defines the
   data structures
-  (:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry`,
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`)
+  (:class:`~hisim.contracts.kpi_structure.KpiEntry`,
+  :class:`~hisim.contracts.kpi_structure.KpiTagEnumClass`)
   and the static helper functions in
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiHelperClass`
+  :class:`~hisim.contracts.kpi_structure.KpiHelperClass`
   used to store and aggregate the KPIs.
 
 Dependencies

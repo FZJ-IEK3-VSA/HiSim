@@ -13,7 +13,7 @@ and carrying the address's fields beside the value and the unit::
     }
 
 ``source`` holds the identity fields (``KpiSource.IDENTITY_FIELDS``) of the entry's
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiSource` (its ``display_name``
+:class:`~hisim.contracts.kpi_structure.KpiSource` (its ``display_name``
 and ``label`` are presentation and stay out), and is ``null`` for a derived KPI. The key is
 built from the fields by :class:`KpiAddress` and checked against them on every read
 (:func:`read_golden`), so nothing here ever splits a key.
@@ -32,8 +32,9 @@ from typing import Any, Callable, Mapping, Optional
 
 # Every importer (the gate's scripts put the repo root on ``sys.path``; tests run from it) can
 # import ``hisim``; this module adds nothing to the path itself, so importing it has no effect.
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.contracts.kpi_structure import KpiSource
 
 # Tolerance policy (spec §7): same-machine output is byte-exact, so a very tight
 # relative tolerance still passes while absorbing sub-ULP cross-platform drift. The values live in

@@ -40,7 +40,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
 

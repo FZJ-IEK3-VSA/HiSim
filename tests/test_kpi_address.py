@@ -17,9 +17,10 @@ import pytest
 from hisim.cli import ExitCodes, main
 from hisim.component import Component
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiAddressStep, KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import golden_leaves
 

@@ -1,4 +1,5 @@
 """Classes to provide the structure for the KPI generation."""
+
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
@@ -129,7 +130,7 @@ class KpiSource:
     ``roadmap/kpi_address_spec.md`` ("The source of a component KPI"). A component KPI's address
     is its building, its tag, its name and this source; nothing about the other components of the
     building enters it, so the key ``"<name> (<source.name>)"`` (built by
-    :attr:`~hisim.postprocessing.kpi_computation.kpi_address.KpiAddress.key`) never changes when a
+    :attr:`~hisim.contracts.kpi_address.KpiAddress.key`) never changes when a
     neighbour is added. Consumers filter on these fields
     (:class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`) and never split a key.
 

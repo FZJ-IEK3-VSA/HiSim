@@ -32,7 +32,7 @@ from hisim.energy_port import (
     MeteredExchange,
     StatisticTag,
 )
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 
@@ -96,7 +96,7 @@ class ComponentOutput:
         :meth:`Component.add_output` and the dynamic components' output builders. With
         ``component_id`` it is what lets a component that reports a KPI on behalf of the
         component feeding one of its inputs (the energy management system) name that component's
-        :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiSource` exactly as the
+        :class:`~hisim.contracts.kpi_structure.KpiSource` exactly as the
         component names it itself. ``None`` only on an output built by hand, outside a component.
 
         ``may_be_non_finite`` declares that the output may hold NaN or infinite values, for example a quantity that

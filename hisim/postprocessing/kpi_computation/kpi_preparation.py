@@ -14,9 +14,10 @@ from hisim import log
 from hisim.component import ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.electricity_meter import ElectricityMeter
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
 
@@ -32,9 +33,7 @@ class KpiPreparation:
     #: How far a part may exceed the consumption it is a part of and still count as all of it: relative, and in kWh.
     SHARE_TOLERANCE: ClassVar[float] = 1e-9
 
-    def __init__(
-        self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list
-    ):
+    def __init__(self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list):
         """Initialize further variables."""
         self.post_processing_data_transfer = post_processing_data_transfer
         self.building_objects_in_district_list = building_objects_in_district_list

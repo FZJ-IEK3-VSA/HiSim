@@ -25,7 +25,7 @@ from hisim import utils
 from hisim.simulationparameters import SimulationParameters
 from hisim.component import OpexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 
 __authors__ = "Johanna Ganglbauer"

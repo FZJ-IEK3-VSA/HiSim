@@ -35,7 +35,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext, concrete
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters
 from tests.testing_utils import TestingUtils
 from tests.time_resolution_tolerances import RELAXED_TOLERANCES

@@ -10,7 +10,7 @@ from typing import Type
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation, Skip
 from hisim.setup_rules.subjects import BuiltSystem

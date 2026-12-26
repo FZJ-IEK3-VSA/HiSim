@@ -16,8 +16,9 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import yaml
 
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink, ViewNode
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.contracts.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from tests import sankey_waste_heat_systems
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.

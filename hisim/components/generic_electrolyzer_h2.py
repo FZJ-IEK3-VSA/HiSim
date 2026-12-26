@@ -19,7 +19,7 @@ from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 ELECTROLYZER_TABLE_FILE_NAME = "electrolyzer_manufacturer_config.json"

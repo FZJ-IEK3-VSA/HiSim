@@ -56,7 +56,7 @@ from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.write_guard import WriteGuard
 
 

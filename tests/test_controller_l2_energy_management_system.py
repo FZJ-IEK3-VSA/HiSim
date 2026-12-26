@@ -41,9 +41,9 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake

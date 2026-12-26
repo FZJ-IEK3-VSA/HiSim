@@ -26,7 +26,7 @@ from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, 
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters

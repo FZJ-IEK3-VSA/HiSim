@@ -31,7 +31,7 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults

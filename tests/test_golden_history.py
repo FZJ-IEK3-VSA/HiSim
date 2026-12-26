@@ -24,8 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiSource
 from scripts.golden_history import (
     MODE_ABSOLUTE,
     MODE_EMPTY,

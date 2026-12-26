@@ -31,7 +31,7 @@ from hisim.economics.staged import Stage
 from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_structure import KpiSource
 from tests.fake_component_source import plain_component_source
 
 

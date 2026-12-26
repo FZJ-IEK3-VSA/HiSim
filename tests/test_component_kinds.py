@@ -39,7 +39,7 @@ from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.dynamic_component import DynamicComponent
 from hisim.setup_rules.components import NoL2Cycle, NoPhysicsCycle, SourceOutputRegistered
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator

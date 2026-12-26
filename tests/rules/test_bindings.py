@@ -41,7 +41,7 @@ from hisim.setup_rules.bindings import (
     PathVariableKnown,
     SizingFactIsRead,
 )
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
 from hisim.setup_rules.subjects import BoundDocument, ConfiguredDocument
 from tests import functions_for_testing as fft

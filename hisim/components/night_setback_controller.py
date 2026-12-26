@@ -15,7 +15,7 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp, loadtypes as lt, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 # Conversion factors for time units. The night window is configured in hours of

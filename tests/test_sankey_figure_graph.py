@@ -22,7 +22,7 @@ from hisim.postprocessing.energy_balance.figure.parameters import FlowParams, La
 from hisim.postprocessing.energy_balance.figure.search import PlacementSearch
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import Edge, Kpi, SankeySystems
 
 

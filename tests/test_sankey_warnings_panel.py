@@ -22,7 +22,7 @@ from hisim.postprocessing.energy_balance.figure.warnings import (
     WarningsCollector,
 )
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import SankeySystems
 
 def _rich_inputs() -> SankeyInputs:

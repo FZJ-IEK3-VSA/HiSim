@@ -65,7 +65,7 @@ for both what the house has and what the plan puts in, so no year can be stated 
 **D7 — A device that is renewed at the end of its life within the plan gets a new size for the house of that year, unless the
 plan states one** (owner, 2026-12-26). Nobody replaces a heat pump that the insulation has made too large by one of the same size.
 Example: a heat pump of 16.8 kW from 2026 is renewed in 2046. The house was insulated in 2028, so the new one has 10.2 kW.
-Consequence: a renewal can change the house, and then its year is one more house of the plan (Q9).
+Consequence: a renewal can change the house, and then its year is one more house of the plan (D10).
 
 **D8 — When the run of one house fails, the user gets no result of the plan** (owner, 2026-12-26). Half a plan would look like an
 answer. Consequence: the error names the calculation year and the reason. Finished runs may be reused for the corrected plan, but
@@ -73,6 +73,12 @@ are not shown.
 
 **D9 — A quote first asks for three shared parts** (owner, 2026-12-26): the scaffold, a new finish where no measure of the plan is
 one, and taking away the old part. Each further one is a question more for the user.
+
+**D10 — A short command returns the years in which the house of a plan changes** (owner, 2026-12-26). The backend starts one run per
+house at the same time, and the years of renewals follow from the lifetimes in HiSim's price data, not from the plan. The command
+answers within seconds and simulates nothing. Example: for the plan of D7 it returns 2026, 2028 and 2046. The years are worked out in
+`hisim.economics`, where the lifetimes are, and `hisim_main` has no part in it. Only the reading of the request stays in
+`hisim.renovisor`, because the economics may not import it.
 
 ## 3. Terms
 
@@ -250,10 +256,7 @@ workstation with a warm cache, both at the same time.
   Recommendation: the contract, because the frontend reads the wording of every option there. HiSim's own build fails when the list names a
   part HiSim has no price for.
 - **Q8. Which shared parts are asked at first?** Settled by D9.
-- **Q9. How does the backend learn the year of a renewal that changes a size?** It starts one run per house at the same time, and the
-  years of renewals follow from the lifetimes in HiSim's price data, not from the plan. Recommendation: a short command takes the plan and
-  returns the years of its houses within seconds, and the backend starts one run for each. The alternative prices the smaller device and
-  keeps the energy use of the larger one, which was 1.7 % too high in the example of §1.
+- **Q9. How does the backend learn the year of a renewal that changes a size?** Settled by D10.
 
 ## 10. Beads
 

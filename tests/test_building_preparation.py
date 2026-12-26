@@ -89,7 +89,7 @@ def test_the_prepared_key_is_the_key_the_solar_gains_always_had() -> None:
     )
     planes = [
         (tilt, azimuth, shading * (0.6 * 0.04 * u_value * area_in_m2))
-        for tilt, shading, u_value, area_in_m2 in (("90.0", 0.6, 0.234, 35.3), ("45.0", 0.8, 0.41, 42.225))
+        for tilt, shading, u_value, area_in_m2 in (("90.0", 0.6, 0.234, 35.3), ("35.0", 0.8, 0.41, 42.225))
         for azimuth in ("180.0", "90.0", "0.0", "270.0")
     ]
     surfaces = ",".join(

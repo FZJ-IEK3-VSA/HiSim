@@ -128,25 +128,25 @@ components:
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 180.0
             external_shading_reduction_factor: 0.8
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 90.0
             external_shading_reduction_factor: 0.8
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 0.0
             external_shading_reduction_factor: 0.8
             solar_absorptance: null
           - area_in_m2: 42.225
             u_value_in_watt_per_m2_per_kelvin: 0.41
-            tilt_angle_in_degrees: 45.0
+            tilt_angle_in_degrees: 35.0
             azimuth_angle_in_degrees: 270.0
             external_shading_reduction_factor: 0.8
             solar_absorptance: null

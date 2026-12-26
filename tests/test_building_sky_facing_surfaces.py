@@ -1,6 +1,6 @@
 """The TABULA building derivation's sky-facing surfaces and the sky term on named rows.
 
-The walls of a row become four equal quarters per exposed sub-area, the roof as far as it faces the sky four quarters at 45°
+The walls of a row become four equal quarters per exposed sub-area, the roof as far as it faces the sky four quarters at 35°
 (TR) or one horizontal plane (FR), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor``. A configured area keeps
 the row's share of exposed wall and roof; a configured U-value counts the whole element with b = 1, as the transmission
 does. A roof that faces the sky without a known tilt or share is refused by name. The surfaces are part of the description,
@@ -34,8 +34,8 @@ IRISH_FLAT_ROOF_ROW = "IE.N.AB.10.Gen.ReEx.001.001"
 #: A French single-family house coded UC beside a roof estimate, one of the 21 refused rows.
 UPPER_CEILING_ROW_WITH_A_ROOF_ESTIMATE = "FR.N.SFH.10.Gen.ReEx.001.001"
 
-#: F_r at 45°, (1 + cos 45°) / 2.
-SKY_VIEW_FACTOR_AT_45_DEGREES = (1.0 + math.sqrt(0.5)) / 2.0
+#: F_r at the 35° of a pitched roof, (1 + cos 35°) / 2.
+SKY_VIEW_FACTOR_OF_A_PITCHED_ROOF = (1.0 + math.cos(math.radians(35.0))) / 2.0
 #: R_se · h_r · Δθ_er with the default values, in W per W/K.
 SKY_LOSS_PER_CONDUCTANCE = 0.04 * 4.5 * 11.0
 
@@ -80,19 +80,19 @@ def _sky_conductance_in_watt_per_kelvin(derivation: TabulaBuildingDerivation, ti
 def test_the_default_home_has_four_wall_and_four_roof_quarters() -> None:
     """Fails if wall 2 (b 0) counts, a quarter is missing or misplaced, or a surface states an absorptance of its own."""
     assert _derivation(GERMAN_SINGLE_FAMILY_HOME).description.sky_facing_surfaces == (
-        _quarters(141.2, 0.234, 90.0, 0.6) + _quarters(168.9, 0.41, 45.0, 0.8)
+        _quarters(141.2, 0.234, 90.0, 0.6) + _quarters(168.9, 0.41, 35.0, 0.8)
     )
 
 
 @pytest.mark.base
-def test_the_default_home_loses_184_6_watt_to_the_sky() -> None:
-    """Fails if Φ_sky of the default home is not 184.6 W: walls, roof at 45°, windows with 25.0 m² per direction, door."""
+def test_the_default_home_loses_192_watt_to_the_sky() -> None:
+    """Fails if Φ_sky of the default home is not 192.3 W: walls, roof at 35°, windows with 25.0 m² per direction, door."""
     expected = SKY_LOSS_PER_CONDUCTANCE * (
-        0.5 * 141.2 * 0.234 + SKY_VIEW_FACTOR_AT_45_DEGREES * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3
+        0.5 * 141.2 * 0.234 + SKY_VIEW_FACTOR_OF_A_PITCHED_ROOF * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3
     )
     sky_radiation_loss_in_watt = _model_parameters(GERMAN_SINGLE_FAMILY_HOME).sky_radiation_loss_in_watt
     assert sky_radiation_loss_in_watt == pytest.approx(expected, rel=1e-12)
-    assert round(sky_radiation_loss_in_watt, 1) == 184.6
+    assert round(sky_radiation_loss_in_watt, 1) == 192.3
 
 
 @pytest.mark.base
@@ -204,7 +204,7 @@ def test_an_upper_ceiling_row_has_no_roof_surface() -> None:
 def test_a_mixed_row_faces_the_sky_with_its_share() -> None:
     """Fails if the roof quarters of a row with both estimates do not add up to its area times its share."""
     derivation = _derivation(MIXED_ROW)
-    roof = [surface for surface in derivation.description.sky_facing_surfaces if surface.tilt_angle_in_degrees == 45.0]
+    roof = [surface for surface in derivation.description.sky_facing_surfaces if surface.tilt_angle_in_degrees == 35.0]
     assert len(roof) == 4
     assert sum(surface.area_in_m2 for surface in roof) == pytest.approx(580.0 * 530.0 / (530.0 + 395.3))
 
@@ -257,7 +257,7 @@ def test_the_rows_own_areas_configured_again_change_nothing() -> None:
 def test_a_configured_roof_u_value_keeps_the_rows_area_and_share() -> None:
     """Fails if a configured roof U-value changes the roof's area, share or tilt instead of only its U-value."""
     roof = _derivation(GERMAN_SINGLE_FAMILY_HOME, roof_u_value_in_watt_per_m2_per_kelvin=0.2).description.sky_facing_surfaces[4:]
-    assert roof == _quarters(168.9, 0.2, 45.0, 0.8)
+    assert roof == _quarters(168.9, 0.2, 35.0, 0.8)
 
 
 @pytest.mark.base
@@ -318,7 +318,7 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
         "Sky-Facing Surfaces: 8 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
     )
     assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, solar absorptance the building's"
-    assert lines[-1].endswith("[W]: 184.62")
+    assert lines[-1].endswith("[W]: 192.30")
 
 
 @pytest.mark.base

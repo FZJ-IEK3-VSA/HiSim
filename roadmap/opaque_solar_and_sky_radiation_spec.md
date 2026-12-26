@@ -46,7 +46,7 @@ decision interprets.
 | D2 | the values of R_se, h_r (ε), α, Δθ_er, F_r | 11.3.4, 11.3.5, 11.4.6, J.1.4; ISO 6946 6.8, Annex C |
 | D3 | orientation of TABULA walls: four equal quarters | 11.3.2 (I_sol,k needs an orientation) |
 | D4 | the surface list is a quantity of the building description | – |
-| D5 | tilt of a TABULA roof: 45° pitched, 0° flat; F_r by the cosine formula | 11.4.6 |
+| D5 | tilt of a TABULA roof: 35° pitched, 0° flat; F_r by the cosine formula | 11.4.6 |
 | D6 | windows and doors radiate to the sky; doors absorb nothing | 11.3.2, 7.2.2.1 |
 | D7 | shading factors of opaque surfaces; F_r keeps the unshaded value | 11.4.4, 11.4.6 |
 | D8 | elements with b < 1 and elements of unconditioned spaces are excluded | 11.2 (Eq. 42), 11.4.1 |
@@ -122,6 +122,11 @@ go the same way. The four quarters are D3's rule, so the two unknown orientation
 walls' do. Consequence: four more planes for the producer; F_r = 0.854 is a value neither standard prints (ISO 52016-1
 Tables B.18 and B.30 stop at horizontal and vertical) and is stated as ours; §4.7 shows the horizontal alternative.
 
+*Amendment (Noah Pflugradt, 2026-12-26):* a pitched roof whose slope the row does not state stands at 35°, the mean of the
+houses of the whole catalogue that state one for their solar panels: of the 289 houses with `Code_RoofType` TR, 34 have an
+`Inclination_SolarPotential_1` or `_2` between 0° and 90° (France 14, Norway 13, Germany 4), 34.7° in the mean and 30° in the
+median. F_r is 0.910 there. The roof's area stays the row's, so only the direction to sun and sky changes.
+
 **D6 — Windows and doors radiate to the sky as well; a door absorbs no solar radiation** (decided by the author of the spec, 2026-12-02).
 Eq. 44 subtracts F_r,k · Φ_r,k for every element k, and Φ_r of 11.3.5 is written for a building envelope element,
 not for opaque ones; the NOTE of 7.2.2.1 counts doors in the window part of the network; ISO 52016-1 writes the sky
@@ -129,7 +134,7 @@ term into its window equation (Eq. 123) and treats doors with the windows (6.5.7
 Eq. 45 as computed today; ISO 52016-1 6.5.7.4 sets the solar absorption coefficient of a window, door or curtain
 wall to 0, the absorption being part of g: that is α_k = 0 of §4.2. For an opaque door this is a simplification, a
 door having no g in HiSim: by Eq. 46 the door of the default house would absorb 16 to 33 kWh a year, facing north to
-south (α 0.6, F_sh 0.6), beside the 1549 kWh of §4.7. Consequence: each window radiates at its own tilt (F_r 0.5
+south (α 0.6, F_sh 0.6), beside the 1610 kWh of §4.7. Consequence: each window radiates at its own tilt (F_r 0.5
 vertical, 1 horizontal) with the window U-value; the door is vertical with the door U-value.
 
 *Amendment (decided by the author of the spec, 2026-12-09):* a window radiates with its area per direction, `scaled_window_areas_in_m2` of a TABULA
@@ -392,28 +397,28 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
 
 `DE.N.SFH.05.Gen.ReEx.001.002`, scaling factor 1, Aachen 1995–2012 (`aachen_center.dat`). The annual plane
 irradiances are pvlib's isotropic sums of that file: horizontal 1067 kWh/m²; vertical S 840, E 650, N 418, W 688;
-45° S 1174, E 934, N 663, W 962. 1.98 W per W/K is R_se · h_r · Δθ_er = 0.04 · 4.5 · 11; 0.024 is α · R_se.
+35° S 1188, E 976, N 748, W 1001. 1.98 W per W/K is R_se · h_r · Δθ_er = 0.04 · 4.5 · 11; 0.024 is α · R_se.
 
 | Surface | U · A (W/K) | Rule | Φ_sky,k = F_r · Φ_r (W) | F_sh · A_sol (m²) | Absorbed per year (kWh) |
 |---|---|---|---|---|---|
 | Wall 1: 141.2 m², U 0.234, b 1 | 33.0 | four quarters at 90° | 0.5 · 1.98 · 33.0 = 32.7 | 0.119 per quarter (α 0.6, F_sh 0.6) | 0.119 · 2597 = 309 |
 | Wall 2: 8.7 m², U 0.213, b 0 | – | excluded (D8) | 0 | 0 | 0 |
-| Roof: 168.9 m², U 0.41, TR, share 1 | 69.2 | 45°, four quarters (D5) | 0.854 · 1.98 · 69.2 = 117.0 | 0.332 per quarter (F_sh 0.8) | 0.332 · 3732 = 1240 |
+| Roof: 168.9 m², U 0.41, TR, share 1 | 69.2 | 35°, four quarters (D5) | 0.910 · 1.98 · 69.2 = 124.7 | 0.332 per quarter (F_sh 0.8) | 0.332 · 3913 = 1301 |
 | the same roof horizontal (Q3) | 69.2 | 0° | 1 · 1.98 · 69.2 = 137.1 | 1.330 | 1.330 · 1067 = 1418 |
 | Windows: 25.0 m² per direction (S 6.3, E 5.7, N 4.1, W 8.9), U 1.3 | 32.5 | vertical | 0.5 · 1.98 · 32.5 = 32.2 | – | – |
 | Door: 2.1 m², U 1.3 | 2.7 | vertical | 2.7 | – | – |
 | Floor: 115.8 m² | – | never | 0 | 0 | 0 |
-| **Sum, roof at 45°** | | | **184.6 W = 1617 kWh/a** | | **1549** |
+| **Sum, roof at 35°** | | | **192.3 W = 1685 kWh/a** | | **1610** |
 | Sum, roof horizontal | | | 204.7 W = 1793 kWh/a | | 1727 |
 
-Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022 W/m² 340 W, the horizontal roof under
+Peaks: a wall quarter under 836 W/m² gains 99 W, a 35° roof quarter under 1040 W/m² 346 W, the horizontal roof under
 916 W/m² 1218 W.
 
 ## 5. What changes and what does not
 
 - **Results:** every building moves, because every TABULA row has exposed walls. The sky term raises the heating
   demand in every hour of the heating season; the absorbed radiation lowers it in sunny hours and raises the indoor
-  temperature and the cooling demand in summer. The default house gets about 185 W of sky loss and 1.5 MWh/a of
+  temperature and the cooling demand in summer. The default house gets about 192 W of sky loss and 1.6 MWh/a of
   absorbed radiation (§4.7); §7 holds the first yearly results. 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
 - **Public interfaces:** two outputs with a KPI each and four configuration fields on `BuildingConfig`, one field on
   `BuildingDescription` (D4), one more column of the TABULA row read (`F_sh_hor`, D7), a second column in the
@@ -489,18 +494,18 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 Whole years at 900 s, the commit before the second pull request against its head (2026-12-26). The first three houses are
 the gas-boiler household with another building and weather and without cooling; there the cooling demand is the theoretical one
 that would hold 25 °C. The fourth is the air-conditioned household with its fixed unit at 24 °C; a run at 60 s gives the same
-changes.
+changes to within a percent.
 
 | House | Weather | Heat delivered (kWh) | Cooling demand (kWh) | Degree hours above 26 °C | Absorbed / to the sky (kWh) |
 |---|---|---|---|---|---|
-| Default German house, DE.N.SFH.05…001.002 | Aachen | 10 915 → 11 253 (+3.1 %) | 1 990 → 2 511 (+26 %) | 1 137 → 1 496 | 1 549 / 1 617 |
+| Default German house, DE.N.SFH.05…001.002 | Aachen | 10 915 → 11 279 (+3.3 %) | 1 990 → 2 558 (+29 %) | 1 137 → 1 529 | 1 610 / 1 685 |
 | Irish detached house as built, IE.N.SFH.06…001.001 | Dublin | 23 174 → 23 806 (+2.7 %) | 10 → 16 | 1 → 2 | 1 608 / 2 374 |
 | Dutch terraced house as built, NL.N.TH.04…001.001 | Amsterdam | 9 150 → 9 500 (+3.8 %) | 2 357 → 2 515 (+6.7 %) | 1 299 → 1 395 | 689 / 1 033 |
-| Air-conditioned house, ES.ME.SFH.04…001.003 | Seville | 5 917 → 5 786 (−2.2 %) | delivered 5 671 → 6 238 (+10 %), theoretical 5 392 → 6 447 (+20 %) | 3 → 27 | 2 861 / 1 864 |
+| Air-conditioned house, ES.ME.SFH.04…001.003 | Seville | 5 917 → 5 789 (−2.2 %) | delivered 5 671 → 6 262 (+10 %), theoretical 5 392 → 6 496 (+20 %) | 3 → 29 | 2 921 / 1 892 |
 
 The design cooling load at 25 °C, which sizes an air conditioner: 0 W before and after for a detached house as built in Dublin,
-3 430 → 3 852 W for a terraced house as built in Amsterdam, 3 240 → 4 041 W for a detached one in Aachen, 2 781 → 4 416 W in
-Barcelona and 1 723 → 2 068 W there after a refurbishment. Badly insulated roofs gain most.
+3 430 → 3 887 W for a terraced house as built in Amsterdam, 3 240 → 4 087 W for a detached one in Aachen, 2 781 → 4 566 W in
+Barcelona and 1 723 → 2 085 W there after a refurbishment. Badly insulated roofs gain most.
 
 Still to be reported here: the ASHRAE 140 base cases and the in-depth cases with α 0.1 and 0.9 of the verification suite
 before and after, against their reference ranges; the comparison of every TABULA building before and after as the
@@ -515,7 +520,7 @@ Q1 to Q4 are decided; nothing is open.
 - **Q2. The value set.** *Decided (by the author of the spec, 2026-11-27):* ISO 13790 with the R_se and ε of ISO 6946, D2: R_se 0.04 m²K/W,
   h_r 4.5 W/(m²K). The set of ISO 52016-1 Table 25, R_se 0.0414 m²K/W and h_r 4.14 W/(m²K), is ruled out by
   h_r = 4.5.
-- **Q3. The tilt of a TABULA pitched roof.** *Decided (by the author of the spec, 2026-11-27):* 45° in four quarters, D5.
+- **Q3. The tilt of a TABULA pitched roof.** *Decided (by the author of the spec, 2026-11-27):* 45° in four quarters, D5; since its amendment 35°.
 - **Q4. The build order against the building description spec.** *Decided (by the author of the spec, 2026-11-27):* the work starts
   now, in parallel; D4 and §9.
 

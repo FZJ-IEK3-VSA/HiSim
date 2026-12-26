@@ -67,16 +67,16 @@ class TestTheLoadOfAHouse:
         [
             ("IE", "IE.N.SFH.05.Gen.ReEx.001.001", 120.0, None, 0.0),
             ("IE", "IE.N.SFH.05.Gen.ReEx.001.003", 120.0, None, 938.0),
-            ("NL", "NL.N.TH.02.Gen.ReEx.001.001", 110.0, None, 3852.0),
+            ("NL", "NL.N.TH.02.Gen.ReEx.001.001", 110.0, None, 3887.0),
             ("NL", "NL.N.AB.02.Gen.ReEx.001.003", 75.0, None, 1826.0),
-            ("AACHEN", "DE.N.SFH.05.Gen.ReEx.001.001", 121.2, None, 4041.0),
-            ("AACHEN", "DE.N.SFH.05.Gen.ReEx.001.003", 121.2, 45.0, 3048.0),
-            ("ES_B", "ES.ME.SFH.04.Gen.ReEx.001.001", 120.0, None, 4416.0),
-            ("ES_B", "ES.ME.SFH.04.Gen.ReEx.001.003", 120.0, None, 2068.0),
+            ("AACHEN", "DE.N.SFH.05.Gen.ReEx.001.001", 121.2, None, 4087.0),
+            ("AACHEN", "DE.N.SFH.05.Gen.ReEx.001.003", 121.2, 45.0, 3068.0),
+            ("ES_B", "ES.ME.SFH.04.Gen.ReEx.001.001", 120.0, None, 4566.0),
+            ("ES_B", "ES.ME.SFH.04.Gen.ReEx.001.003", 120.0, None, 2085.0),
             ("ES_B", "ES.ME.AB.04.Gen.ReEx.001.003", 75.0, None, 867.0),
             ("ES_BI", "ES.ME.AB.04.Gen.ReEx.001.001", 75.0, None, 1177.0),
             ("ES_L", "ES.ME.AB.04.Gen.ReEx.001.001", 75.0, None, 2459.0),
-            ("ES_L", "ES.ME.SFH.04.Gen.ReEx.001.001", 120.0, None, 9172.0),
+            ("ES_L", "ES.ME.SFH.04.Gen.ReEx.001.001", 120.0, None, 9315.0),
         ],
         ids=[
             "Dublin detached as built", "Dublin detached refurbished", "Amsterdam terraced as built", "Amsterdam flat refurbished",
@@ -91,8 +91,8 @@ class TestTheLoadOfAHouse:
         assert Given.load_in_watt(station, code, floor_area_in_m2, 25.0, window_area_in_m2) == pytest.approx(expected_in_watt, abs=2.0)
 
     def test_a_lower_set_point_needs_more_power(self) -> None:
-        """The Dutch terraced house needs 3852 W at 25 °C and 4682 W at 23 °C."""
-        assert Given.load_in_watt("NL", "NL.N.TH.02.Gen.ReEx.001.001", 110.0, 23.0) == pytest.approx(4682.0, abs=2.0)
+        """The Dutch terraced house needs 3887 W at 25 °C and 4717 W at 23 °C."""
+        assert Given.load_in_watt("NL", "NL.N.TH.02.Gen.ReEx.001.001", 110.0, 23.0) == pytest.approx(4717.0, abs=2.0)
 
 
 class TestTheRules:

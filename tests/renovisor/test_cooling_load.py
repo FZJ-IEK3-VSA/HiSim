@@ -72,19 +72,19 @@ class Sizes:
 
 @pytest.mark.base
 class TestTheSizeOfAUnit:
-    """The Dutch house of 110 m2 needs 3852 W as built; one of 95 m2 needs 3350 W as built and 2397 W insulated."""
+    """The Dutch house of 110 m2 needs 3887 W as built; one of 95 m2 needs 3380 W as built and 2404 W insulated."""
 
     SMALL_IN_M2: ClassVar[float] = 95.0
 
     def test_a_planned_unit_is_sized_for_the_house(self) -> None:
-        """3852 W takes a unit of 5 kW, simulated and priced, and the report names the load, the size and the reason."""
+        """3887 W takes a unit of 5 kW, simulated and priced, and the report names the load, the size and the reason."""
         system = translate(Units.planned({"type_of_system": "split"}, Dutch.house(None)))
 
         assert (Sizes.simulated(system), Sizes.priced(system, "air_conditioners")) == (5.0, [5.0])
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and note is not None
         assert note.startswith("no cooling point stated, so the unit is sized for the house after the package: ")
-        assert "It needs 3852 W and gets 5000 W, with HiSim's default efficiency of 3.75 at 35 °C" in note
+        assert "It needs 3887 W and gets 5000 W, with HiSim's default efficiency of 3.75 at 35 °C" in note
 
     def test_a_planned_unit_is_sized_for_the_house_after_the_package(self) -> None:
         """The insulation is there when the unit is installed, so a smaller unit is enough."""
@@ -100,7 +100,7 @@ class TestTheSizeOfAUnit:
         assert (Sizes.simulated(system), Sizes.priced(system, "existing_air_conditioners"), Sizes.registered(system)) == (3.5, [3.5], [3.5])
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
         assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.75, 3500.0)])
-        assert "sized for the house before the package" in str(line.note) and "It needs 3350 W and gets 3500 W" in str(line.note)
+        assert "sized for the house before the package" in str(line.note) and "It needs 3380 W and gets 3500 W" in str(line.note)
 
     def test_a_house_without_a_package_is_named_so(self) -> None:
         """A request without measures has no house before the package, so the note says just "the house"."""
@@ -113,7 +113,7 @@ class TestTheSizeOfAUnit:
         assert (Sizes.simulated(system), Sizes.priced(system, "air_conditioners"), Sizes.registered(system)) == (2.5, [2.5], [3.5])
 
     def test_the_cooling_set_point_counts(self) -> None:
-        """At 23 °C the smaller house needs 4065 W instead of 3350 W, which takes a unit of 5 kW."""
+        """At 23 °C the smaller house needs 4096 W instead of 3380 W, which takes a unit of 5 kW."""
         assert Sizes.simulated(translate(Dutch.house({}, self.SMALL_IN_M2, cooling_set_point_in_celsius=23.0))) == 5.0
 
     @pytest.mark.parametrize("is_planned, expected_in_kilowatt", [(True, 5.0), (False, 3.5)])

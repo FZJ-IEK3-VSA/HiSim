@@ -303,9 +303,11 @@ class TabulaBuildingDerivation:
     #: flat roof.
     FACADE_TILT_IN_DEGREES: ClassVar[float] = 90.0
     HORIZONTAL_TILT_IN_DEGREES: ClassVar[float] = 0.0
-    #: The tilt of a pitched roof, in degrees. TABULA states no pitch. 45° fits its areas: the default German house has
-    #: 168.9 m² of roof over 115.8 m² of floor, close to the factor 1.41 of a 45° roof.
-    PITCHED_ROOF_TILT_IN_DEGREES: ClassVar[float] = 45.0
+    #: The tilt of a pitched roof, in degrees; no row states it. It is the mean of the TABULA houses that state one for
+    #: their solar panels: of the 289 houses with ``Code_RoofType`` TR, 34 have an ``Inclination_SolarPotential_1`` or
+    #: ``_2`` between 0° and 90° (FR 14, NO 13, DE 4), 34.7° in the mean and 30° in the median. The tilt gives the
+    #: direction to the sun and the sky only; the roof's area is the row's.
+    PITCHED_ROOF_TILT_IN_DEGREES: ClassVar[float] = 35.0
     #: The values of the row's ``Code_RoofType`` whose tilt is known: a pitched and a flat roof.
     PITCHED_ROOF_TYPE: ClassVar[str] = "TR"
     FLAT_ROOF_TYPE: ClassVar[str] = "FR"
@@ -620,7 +622,7 @@ class TabulaBuildingDerivation:
 
         Each exposed part of the walls becomes four equal quarters, vertical, facing south, east, north and west, the
         planes of the row's windows, shaded by ``F_sh_vert``. Each exposed part of the roof, times the share of the roof
-        that faces the sky, becomes four equal quarters at 45° for a pitched roof or one horizontal plane for a flat
+        that faces the sky, becomes four equal quarters at 35° for a pitched roof or one horizontal plane for a flat
         roof, shaded by ``F_sh_hor``. No surface states a solar absorptance, so each takes the building's. The windows
         and the door radiate to the sky without being surfaces, and the floor never faces the sky.
 

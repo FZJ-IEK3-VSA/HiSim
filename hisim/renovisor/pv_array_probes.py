@@ -1,15 +1,23 @@
-"""The probes that show what the translator does with solar arrays on several roof faces."""
+"""The probes that show what the translator does with solar arrays on several roof faces, and with the surplus of an array."""
 
 from __future__ import annotations
 
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
+from hisim.renovisor.energy_management import EnergyManagement
+from hisim.renovisor.vocabulary import HeatGenerator
+
 
 class SolarArrayProbes:
     """The probes of a photovoltaic plan beside an installation, one for each thing a plan can do with an array.
 
-    The mockup's roof has one face; these probes need up to four.
+    The mockup's roof has one face; these probes need up to four. The probes of :meth:`self_consumption_pairs` plan the use of
+    the array's surplus instead.
     """
+
+    #: The name of the probe of one kind of heat pump, and the array its house has, whose surplus the measure uses.
+    SELF_CONSUMPTION_PROBE: ClassVar[str] = "pair:self_consumption_measure_on_{generator}"
+    SURPLUS_ARRAY: ClassVar[Dict[str, Any]] = {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 8000}]}}
 
     ROOF: ClassVar[Tuple[Dict[str, Any], ...]] = (
         {"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 60},
@@ -47,4 +55,26 @@ class SolarArrayProbes:
             if building:
                 inventory["already_performed_measures.photovoltaic_system"] = {"faces": [dict(record) for record in building]}
             pairs[f"pair:{name}"] = (inventory, [{"id": "photovoltaic_system", "options": {"faces": [dict(record) for record in plan]}}])
-        return pairs
+        return {**pairs, **cls.self_consumption_pairs()}
+
+    @classmethod
+    def setup_of(cls, name: str) -> Dict[str, Any]:
+        """Return what a probe's house has beside what the probe is about, which no condition of the capability document names.
+
+        The measure that uses surplus solar power acts beside every heat pump, but buys and simulates its energy manager only
+        with an array. So its probes have one; the other probes state everything themselves.
+
+        Args:
+            name: The probe's name.
+        """
+        names = {cls.SELF_CONSUMPTION_PROBE.format(generator=generator.value) for generator in HeatGenerator.heat_pumps()}
+        return dict(cls.SURPLUS_ARRAY) if name in names else {}
+
+    @classmethod
+    def self_consumption_pairs(cls) -> Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]:
+        """Return the probes of the measure that runs a heat pump on surplus solar power, one for each kind of heat pump."""
+        path = "already_performed_measures.heating_system.type_of_system"
+        return {
+            cls.SELF_CONSUMPTION_PROBE.format(generator=generator.value): ({path: generator.value}, [{"id": EnergyManagement.MEASURE}])
+            for generator in HeatGenerator.heat_pumps()
+        }

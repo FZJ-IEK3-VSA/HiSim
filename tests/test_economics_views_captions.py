@@ -31,15 +31,15 @@ from typing import Optional
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.reporting.assembly import _one_assumption_text
 from hisim.economics.results import CashFlowTimeline, EconomicAssumptions, EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult, RateOrigin, ResolvedRate
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

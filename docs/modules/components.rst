@@ -65,8 +65,7 @@ is documented via autodoc.
   heat distribution (:py:mod:`~hisim.components.heat_distribution_system`)
 
 * **Cooling** —
-  :py:mod:`~hisim.components.air_conditioner`,
-  :py:mod:`~hisim.components.simple_air_conditioner`
+  :py:mod:`~hisim.components.air_conditioner`
 
 * **Power-to-gas / hydrogen** —
   electrolyzers (:py:mod:`~hisim.components.generic_electrolyzer_h2`,

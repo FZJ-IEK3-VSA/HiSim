@@ -5,7 +5,6 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
 import logging
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
@@ -19,9 +18,9 @@ from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWa
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, StatisticRole, Units
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump
 
@@ -131,8 +130,7 @@ class DistrictHeatingConfig(ConfigBase):
         The only preset the class has, and it pins almost nothing: a connection to a network has
         no technology to name and no catalogue to pick from -- what distinguishes one from
         another is how much power it is contracted for, and that stays ``AUTO`` so it is copied
-        from the building's heating load. Space heating only, with the investment costs left to
-        the cost database.
+        from the building's heating load. Space heating only.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -194,7 +192,7 @@ class DistrictHeating(PhysicsComponent):
 
     # Inputs for space heating
     DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
-    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"  # how much water temperature needs to be increased
+    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"  # the supply the heating curve asks for, in °C
     WaterInputTemperatureSh = "WaterInputTemperatureSh"
     WaterInputMassFlowRateFromHeatDistributionSystem = "WaterInputMassFlowRateFromHeatDistributionSystem"
 
@@ -862,7 +860,6 @@ class DistrictHeatingController(L1ControllerComponent):
     # Outputs
     DeltaTemperatureNeededForDHW = "DeltaTemperatureNeededForDHW"
     DeltaTemperatureNeededForSH = "DeltaTemperatureNeededForSH"
-    SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"
     #: The supply temperature the substation's space-heating circuit aims at (the heating curve's set point while space heating runs).
     SupplyTemperatureSetForSHInCelsius = "SupplyTemperatureSetForSHInCelsius"
     #: The supply temperature the substation's hot-water circuit aims at: the tank's start temperature plus the lift

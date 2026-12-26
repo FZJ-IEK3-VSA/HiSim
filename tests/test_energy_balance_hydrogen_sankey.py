@@ -9,23 +9,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind, SankeyDiagram, SankeyLink
-from tests.test_energy_balance import (
-    CONSUMPTION,
-    ELECTRICITY,
-    GAS,
-    HYDROGEN,
-    LOSS,
-    PRODUCTION,
-    SH,
-    SOLAR,
-    STORED,
-    Column,
-    GasMeter,
-    Meter,
-    flows,
-    report,
-    wired_input,
-)
+from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, GAS, HYDROGEN, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, GasMeter, Meter, flows, report, wired_input
 from tests.test_energy_balance_generators import balance_entry, run_household
 
 

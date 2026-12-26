@@ -32,12 +32,7 @@ class ElectricityBalance:
     """
 
     RELATIVE_DEMAND_CEILING = 100.0
-
-    #: How far the grid import may exceed the total consumption, in kWh: half the 0.1 kWh the KPI layer
-    #: rounds "Total electricity consumption" to (``kpi_preparation.py``), while "Total energy from grid" is
-    #: not rounded. Example: 10.824 kWh drawn and consumed are reported as 10.824 from the grid and 10.8
-    #: consumed. A source counted twice doubles the import, far beyond this.
-    CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR = 0.05
+    GRID_BALANCE_TOLERANCE_IN_KILOWATT_HOUR = 1e-9
     REQUIRED = (
         "Total electricity consumption",
         "Total energy from grid",
@@ -93,7 +88,7 @@ def test_household_gas_solar_thermal() -> None:
 
     assert finder.value(name="Total energy from grid") <= finder.value(
         name="Total electricity consumption"
-    ) + ElectricityBalance.CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR, (
+    ) + ElectricityBalance.GRID_BALANCE_TOLERANCE_IN_KILOWATT_HOUR, (
         "grid import exceeds total consumption, which is the same double-counting seen from the "
         "other side."
     )

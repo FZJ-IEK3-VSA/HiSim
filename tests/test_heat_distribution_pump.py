@@ -120,9 +120,9 @@ class HdsRig:
 
 @pytest.mark.base
 @pytest.mark.parametrize("position", HeatDistribution.POSITIONS_PUMPING_THE_DESIGN_FLOW)
-@pytest.mark.parametrize("valve_opening", [0.0, 1.0])
+@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)])
 def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
-    position: PositionHotWaterStorageInSystemSetup, valve_opening: float
+    position: PositionHotWaterStorageInSystemSetup, valve_state: float, valve_opening: float
 ) -> None:
     """With the valve shut no water moves; behind a buffer the circuit returns its inlet, without one its pipe water.
 
@@ -130,7 +130,7 @@ def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
     """
     rig = HdsRig(position)
     for _ in range(2):
-        step = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
+        step = rig.step(valve_state=valve_state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
     assert step.outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
     assert step.outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
     expected_out = 35.0 if position is PositionHotWaterStorageInSystemSetup.PARALLEL else 21.0

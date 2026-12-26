@@ -24,7 +24,6 @@ python_tests(
         ":sim_yamls",
         "energy_systems/assemblies:library",
         "hisim:schemas",
-        "scripts:scripts",
     ],
     overrides={
         "test_library_contracts.py": {"dependencies": [":contract_module_files", "energy_systems:files"]},
@@ -37,7 +36,7 @@ python_tests(
                 "energy_systems/assemblies:library",
                 "energy_systems:files",
                 "hisim:schemas",
-                "scripts:scripts",
+                "scripts/golden_kpis.py",
             ],
         },
         "test_library_contract_control_ems_self_consumption.py": {"dependencies": ["hisim/components/building", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/fuel_meter.py", "hisim/components/gas_meter.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/heating_meter.py", "hisim/components/lpg_household.py", "hisim/components/more_advanced_heat_pump", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather"]},

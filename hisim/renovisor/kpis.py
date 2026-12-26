@@ -158,7 +158,7 @@ class KpiDocument:
         """Return one KPI's value as a number, or ``None`` when it is absent or not numeric.
 
         Args:
-            name: The KPI's plain name, e.g. ``"Total CO2 emissions for simulated period"``.
+            name: The KPI's plain name, e.g. ``"Self-sufficiency rate of electricity"``.
 
         Returns:
             The value, or ``None``.

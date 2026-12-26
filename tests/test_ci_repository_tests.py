@@ -111,8 +111,15 @@ class TestTheWorkflow:
     def test_a_failure_cannot_be_hidden(self) -> None:
         """Catches ``|| true``, ``continue-on-error`` and a closing job that does not wait for all reports."""
         jobs = self.jobs()
-        for name in ("pants-test", "repository-tests", "all-tests-ran"):
+        for name in ("tailor-check", "pants-test", "repository-tests", "all-tests-ran"):
             assert "||" not in self.lines(name), name
             assert "continue-on-error" not in jobs[name] and not [step for step in jobs[name]["steps"] if "continue-on-error" in step], name
         assert set(jobs["all-tests-ran"]["needs"]) == {"pants-test", "repository-tests"}
         assert jobs["repository-tests"]["if"] == jobs["pants-test"]["if"], "both run for the same events"
+
+    def test_a_pull_request_runs_the_tests_once(self) -> None:
+        """A pull request from a fork runs them without Pants, every other one in Pants alone."""
+        old = yaml.safe_load((RepositoryTests.ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))["jobs"]
+        assert " ".join(old["changes"]["if"].split()).startswith("github.event_name != 'pull_request' || ( github.event.pull_request.head.repo.fork && (")
+        assert all("changes" in job["needs"] for name, job in old.items() if name != "changes")
+        assert "github.event.pull_request.head.repo.full_name == github.repository && (" in self.jobs()["pants-test"]["if"]

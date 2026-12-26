@@ -157,11 +157,19 @@ class AirConditionerConfig(ConfigBase):
         Args:
             cooling_points: The unit's cooling at full power, at least one point.
         """
-        rating_in_celsius = cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
-        return min(
-            cooling_points,
-            key=lambda point: (abs(point.outdoor_temperature_in_celsius - rating_in_celsius), -point.outdoor_temperature_in_celsius),
-        ).capacity_in_watt
+        return cooling_points[cls.place_of_the_size([point.outdoor_temperature_in_celsius for point in cooling_points])].capacity_in_watt
+
+    @classmethod
+    def place_of_the_size(cls, outdoor_temperatures_in_celsius: Sequence[float]) -> int:
+        """Return the place in a list of cooling points of the one that gives the unit its size: the one nearest 35 °C outdoors.
+
+        Example: 2 for points at 20, 30 and 40 °C, because at the same distance the warmer point counts.
+
+        Args:
+            outdoor_temperatures_in_celsius: The outdoor temperatures of the cooling points, at least one, in any order.
+        """
+        distances = [(abs(temperature - cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS), -temperature) for temperature in outdoor_temperatures_in_celsius]
+        return distances.index(min(distances))
 
     def carnot_parameters(self) -> Dict[str, float]:
         """Return the two approaches and the minimum lift, each in K, as the arguments the Carnot law takes."""
@@ -306,9 +314,7 @@ class AirConditionerConfig(ConfigBase):
                 )
             ]
 
-        nominal_cooling_power_of_the_unit_in_watt = RatingCurve.value_at(
-            cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, entry["Outdoor temperature range - cooling"], entry["Cooling capacity W"]
-        )
+        nominal_cooling_power_of_the_unit_in_watt = entry["Cooling capacity W"][cls.place_of_the_size(entry["Outdoor temperature range - cooling"])]
         split_unit = SplitUnitSizes.nearest_to(nominal_cooling_power_of_the_unit_in_watt)
         return cls(
             component_id=ComponentID(name=name),

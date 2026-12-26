@@ -1982,7 +1982,7 @@ def _effective_annual_rate(
     inflow = amortization.disbursement_in_euro + grants_in_euro
     service = [
         interest + principal
-        for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro)
+        for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
     ]
 
     def present_value(rate: float) -> float:
@@ -2074,7 +2074,7 @@ class EventStripRow:
                 f"Subject {self.subject!r} has {len(self.spans)} service span(s) for "
                 f"{len(self.events)} event(s); a span starts at every event and only there."
             )
-        for index, (event, span) in enumerate(zip(self.events, self.spans)):
+        for index, (event, span) in enumerate(zip(self.events, self.spans, strict=True)):
             following = self.spans[index + 1].start_year if index + 1 < len(self.spans) else None
             if span.start_year != event.year or span.end_year < span.start_year or (
                 following is not None and span.end_year != following
@@ -2496,7 +2496,7 @@ def lifecycle_lanes(
         service_years = [
             year
             for year, (interest, principal) in enumerate(
-                zip(amortization.interest_in_euro, amortization.principal_in_euro)
+                zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
             )
             if interest or principal
         ]
@@ -3352,7 +3352,7 @@ def _terminal_zero_crossings(terminal_by_rate: Mapping[float, float]) -> List[fl
     """
     rates = sorted(terminal_by_rate)
     crossings: List[float] = []
-    for left, right in zip(rates, rates[1:]):
+    for left, right in zip(rates, rates[1:], strict=False):
         low, high = terminal_by_rate[left], terminal_by_rate[right]
         if low == 0.0:
             crossings.append(left)
@@ -3537,7 +3537,7 @@ def asset_debt_series(
     schedule = amortization if amortization is not None else loan_amortization_series(result)
     balance = schedule.outstanding_balance_in_euro or [0.0] * (horizon + 1)
     debt = [max(owed, 0.0) for owed in balance]
-    equity = [book - owed for book, owed in zip(book_value, debt)]
+    equity = [book - owed for book, owed in zip(book_value, debt, strict=True)]
     if abs(book_value[horizon] - residual_total) > max(
         ViewTolerances.RECONCILIATION_EPSILON, abs(residual_total) * 1e-9
     ):

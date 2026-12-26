@@ -928,7 +928,7 @@ class TestTransientApiErrors:
         assert len(api.waits_seconds) == collector.GitHubApi.MAX_ATTEMPTS - 1
         ceilings = [min(api.BACKOFF_CAP_SECONDS, api.BACKOFF_BASE_SECONDS * 2 ** n)
                     for n in range(len(api.waits_seconds))]
-        assert all(ceiling / 2 <= wait <= ceiling for wait, ceiling in zip(api.waits_seconds, ceilings))
+        assert all(ceiling / 2 <= wait <= ceiling for wait, ceiling in zip(api.waits_seconds, ceilings, strict=True))
 
     def test_a_retried_job_listing_is_recorded(self) -> None:
         """Catches a transient error on a job listing losing the run's jobs."""

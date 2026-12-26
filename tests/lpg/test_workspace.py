@@ -241,7 +241,7 @@ def test_the_generator_lock_admits_one_process_at_a_time() -> None:
         recorded = list(events)
 
     assert len(recorded) == 6, f"every process must record an enter and a leave, got {recorded}"
-    for first, second in zip(recorded, recorded[1:]):
+    for first, second in zip(recorded, recorded[1:], strict=False):
         assert not (first[0] == "enter" and second[0] == "enter"), (
             f"two processes were inside the install lock at once: {recorded}"
         )

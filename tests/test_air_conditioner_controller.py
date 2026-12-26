@@ -530,7 +530,7 @@ def test_over_days_a_unit_that_modulates_holds_the_set_temperature_after_one_sta
     steps = step.simulated_steps(4 * 96)
     signals = [outputs[AirConditionerController.ModulatingPowerSignal] for outputs in steps]
     runs = [signal != 0.0 for signal in signals]
-    assert sum(running and not before for before, running in zip([False, *runs], runs)) == 1
+    assert sum(running and not before for before, running in zip([False, *runs], runs, strict=False)) == 1
     assert 0.4 < abs(signals[-1]) < 1.0 and signals[-1] == pytest.approx(signals[-20], abs=1e-6)
     for outputs in steps[-20:]:
         assert outputs[Building.TemperatureIndoorAir] == pytest.approx(step.held_values[set_temperature_name], abs=1e-6)

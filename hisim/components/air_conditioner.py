@@ -132,7 +132,7 @@ class AirConditionerConfig(ConfigBase):
         for direction, points in (("cooling", self.cooling_points), ("heating", self.heating_points)):
             temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
             if not all(math.isfinite(temperature) for temperature in temperatures_in_celsius) or any(
-                following <= previous for previous, following in zip(temperatures_in_celsius, temperatures_in_celsius[1:])
+                following <= previous for previous, following in zip(temperatures_in_celsius, temperatures_in_celsius[1:], strict=False)
             ):
                 raise ValueError(f"The {direction} points need finite outdoor temperatures in rising order, not {temperatures_in_celsius}.")
             for point in points:

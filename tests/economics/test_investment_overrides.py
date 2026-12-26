@@ -751,7 +751,7 @@ class TestALaterStagesLoanAndFixedGrants:
         quoted = self._later(database, self._financed(), None, [HEATING_QUOTE])
         repaid = [
             (entry.year, entry.amount_in_euro.best_estimate)
-            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry)
+            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry, strict=True)
             if stage == 2 and entry.category is CostCategory.LOAN_PRINCIPAL
         ]
         assert min(year for year, _amount in repaid) == self.FROM_YEAR + 1

@@ -255,7 +255,7 @@ def _combination_awards(
         rate_caps = [scheme.combined_rate_cap for scheme in group_schemes if scheme.combined_rate_cap is not None]
         capped_rate = min([total_rate] + rate_caps)
         scale_down = capped_rate / total_rate if total_rate > 0 else 0.0
-        for scheme, scheme_rate in zip(group_schemes, rates):
+        for scheme, scheme_rate in zip(group_schemes, rates, strict=True):
             basis, binding = _eligible_cost_basis(scheme, measure, context)
             rate = scheme_rate * scale_down
             awards.append(

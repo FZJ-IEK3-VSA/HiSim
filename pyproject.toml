@@ -83,7 +83,6 @@ ignore = [
     "D211",    # no blank lines allowed before class docstring
     # Pylint / bugbear / pie rules intentionally kept off
     "B008",    # function-call-in-default-argument
-    "B905",    # zip-without-explicit-strict
     "PIE790",  # unnecessary-placeholder (pass / ...)
     "PLC0415", # import-outside-toplevel
     "PLR0911", # too-many-return-statements (checked by pylint, whose comments name the reason of each exception)

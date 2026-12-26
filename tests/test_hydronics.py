@@ -92,7 +92,7 @@ class NodeCase:
         conductance = math.fsum(conductances + [self.ua_w_per_k])
         if conductance == 0.0:
             return self.t0_c
-        weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, self.inflows)]
+        weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, self.inflows, strict=True)]
         return math.fsum(weighted + [self.ua_w_per_k * self.t_amb_c]) / conductance
 
 
@@ -368,7 +368,7 @@ def test_two_half_steps_equal_one_step() -> None:
         joules = case.heat_capacity_j_per_k * scale + 1.0
         for q_whole, q_first, q_second in zip(
             whole.heat_in_j_per_inflow, first.heat_in_j_per_inflow, second.heat_in_j_per_inflow
-        ):
+        , strict=True):
             assert q_whole == pytest.approx(q_first + q_second, rel=1e-12, abs=1e-12 * joules)
         assert whole.loss_j == pytest.approx(first.loss_j + second.loss_j, rel=1e-12, abs=1e-12 * joules)
 

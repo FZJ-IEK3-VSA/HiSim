@@ -228,7 +228,7 @@ def test_the_sum_over_the_households_is_the_builtin_sum_bit_for_bit() -> None:
 
     summed = SummedOccupancySeries.builtin_sum_of(columns).tolist()
 
-    assert summed == [sum(values) for values in zip(*(column.tolist() for column in columns))] == [1.0, 0.0, 4.0]
+    assert summed == [sum(values) for values in zip(*(column.tolist() for column in columns), strict=True)] == [1.0, 0.0, 4.0]
     assert str(SummedOccupancySeries.builtin_sum_of([np.array([-0.0])]).tolist()[0]) == "0.0"
     whole = SummedOccupancySeries.builtin_sum_of([np.array([1, 2]), np.array([3, 4])]).tolist()
     assert whole == [4, 6] and all(isinstance(value, int) for value in whole)

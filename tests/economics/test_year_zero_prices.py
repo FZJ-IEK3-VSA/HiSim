@@ -124,7 +124,7 @@ class TestAStartYearEqualToTheBasisYear:
         """Reference, every stage and the plan, entry for entry; the totals too."""
         plain, dated = _price(database, None, catalog), _price(database, BASIS, catalog)
         for before, after in [(plain.reference, dated.reference), (plain.plan, dated.plan)] + list(
-            zip(plain.per_stage, dated.per_stage)
+            zip(plain.per_stage, dated.per_stage, strict=True)
         ):
             assert entry_signature(after.timeline.entries) == entry_signature(before.timeline.entries)
             assert after.total_npv_in_euro == before.total_npv_in_euro

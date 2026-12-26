@@ -1396,7 +1396,7 @@ class HeatDistribution(cp.PhysicsComponent):
         ]
         for series, names, unit in families:
             values = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=series)
-            for name, value in zip(names, values):
+            for name, value in zip(names, values, strict=True):
                 list_of_kpi_entries.append(
                     KpiEntry(
                         name=name,

@@ -1353,7 +1353,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 pump.
         """
         ranked = {
-            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted) if item_type == component_type]
+            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted, strict=True) if item_type == component_type]
             for component_type in (lt.ComponentType.HEAT_PUMP_BUILDING, lt.ComponentType.HEAT_PUMP_DHW)
         }
         space_heating = ranked[lt.ComponentType.HEAT_PUMP_BUILDING]
@@ -1474,7 +1474,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             for key in (self.STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL, self.STORAGE_MINIMUM_CHARGING_POWER_CHANNEL)
         }
         paired: Dict[str, BatteryChargingLimitInputs] = {}
-        for participant_input, component_type in zip(inputs_sorted, component_types_sorted):
+        for participant_input, component_type in zip(inputs_sorted, component_types_sorted, strict=True):
             if component_type != lt.ComponentType.BATTERY:
                 continue
             battery_name = participant_input.src_object_name

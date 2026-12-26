@@ -235,7 +235,7 @@ class LpgProfileStore:
         log.information(f"LPG data is not in the cache; {len(missing)} profiles are asked of {self.source.NAME}.")
         answers: Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]] = {}
         with self.leaving_on_termination(), self.source.result_files_of(list(missing), cache_directory) as answers_of_the_source:
-            for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source):
+            for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source, strict=True):
                 if isinstance(answer, FailedRequest):
                     answers[calcspec] = answer
                     continue

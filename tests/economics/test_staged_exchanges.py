@@ -207,7 +207,7 @@ class TestTheNames:
         names = ExchangedSubjects.names_by_stage(stages)
 
         assert names == ({}, {})
-        assert all(new is old for new, old in zip(ExchangedSubjects.in_stages(stages, names), stages))
+        assert all(new is old for new, old in zip(ExchangedSubjects.in_stages(stages, names), stages, strict=True))
 
     def test_every_field_that_names_a_subject_is_renamed(self) -> None:
         """The energy, the source, a register entry bound to the boiler and a finish priced beside it all follow the new name."""

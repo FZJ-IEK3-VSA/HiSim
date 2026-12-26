@@ -893,7 +893,7 @@ def _close(left: UncertainValue, right: UncertainValue) -> bool:
         abs(a - b) <= 1e-9 * max(1.0, abs(b))
         for a, b in zip(
             (left.minimum, left.best_estimate, left.maximum), (right.minimum, right.best_estimate, right.maximum)
-        )
+        , strict=True)
     )
 
 

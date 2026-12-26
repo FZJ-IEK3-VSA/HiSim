@@ -100,7 +100,7 @@ def test_valve_unmet_fraction_is_bounded_and_monotone() -> None:
     temperatures = [Valve.T_COLD_C - 5.0 + 0.01 * j for j in range(6000)]
     unmet = [Valve.draw(t, 0.1).unmet_fraction for t in temperatures]
     assert all(0.0 <= u <= 1.0 for u in unmet)
-    assert all(later <= earlier for earlier, later in zip(unmet, unmet[1:]))
+    assert all(later <= earlier for earlier, later in zip(unmet, unmet[1:], strict=False))
 
 
 # --- the range of a node and the bracketed solve ----------------------------------------------------------------

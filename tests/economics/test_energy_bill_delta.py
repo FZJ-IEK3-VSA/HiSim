@@ -121,6 +121,7 @@ class TestTheDocument:
             for plan, reference in zip(
                 _slots(StagedDocument.energy_bill_year1(result.plan)),
                 _slots(StagedDocument.energy_bill_year1(result.reference)),
+                strict=True,
             )
         ]
         assert delta == {

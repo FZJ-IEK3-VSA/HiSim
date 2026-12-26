@@ -258,7 +258,7 @@ class FigureTexts:
     def inside(candidate: Candidate, route: Route) -> bool:
         """Return whether a candidate sits on a route's centre line (an inside candidate, which a connector does not use)."""
         cx, cy = candidate.box.centre
-        return any(abs(cy - y_a) < 1e-9 and min(x_a, x_b) <= cx <= max(x_a, x_b) for (x_a, y_a), (x_b, y_b) in zip(route.points, route.points[1:]))
+        return any(abs(cy - y_a) < 1e-9 and min(x_a, x_b) <= cx <= max(x_a, x_b) for (x_a, y_a), (x_b, y_b) in zip(route.points, route.points[1:], strict=False))
 
     @staticmethod
     def title_spec(context: TextContext, diagram: DiagramParams, drawn: DrawnDiagram, trunk: Box, title_block: TextBlock) -> LabelSpec:

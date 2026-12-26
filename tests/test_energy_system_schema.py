@@ -245,7 +245,7 @@ def fixture_converted() -> Tuple[Tuple[str, Dict[str, Any]], ...]:
     branches = build_schema(classes)["$defs"]["entry"]["allOf"]
     return tuple(
         (ComponentClassScan.path_of(component), branch["then"]["properties"])
-        for component, branch in zip(classes, branches)
+        for component, branch in zip(classes, branches, strict=True)
     )
 
 

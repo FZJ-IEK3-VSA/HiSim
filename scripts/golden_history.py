@@ -329,7 +329,7 @@ def movement_score(values: Sequence[Optional[float]]) -> float:
     if len(recorded) < 2:
         return 0.0
     scale = next((abs(value) for value in recorded if value != 0), 0.0) or 1.0
-    return sum(abs(b - a) for a, b in zip(recorded, recorded[1:])) / scale
+    return sum(abs(b - a) for a, b in zip(recorded, recorded[1:], strict=False)) / scale
 
 
 def build_panel(kpi: str, values: Sequence[Optional[float]]) -> Panel:
@@ -354,7 +354,7 @@ def build_panel(kpi: str, values: Sequence[Optional[float]]) -> Panel:
         mode = MODE_PERCENT
         plotted = [None if v is None else (v - baseline) / abs(baseline) * 100.0 for v in values]
 
-    moved = any(moved_beyond_tolerance(a, b) for a, b in zip(recorded, recorded[1:]))
+    moved = any(moved_beyond_tolerance(a, b) for a, b in zip(recorded, recorded[1:], strict=False))
     return Panel(kpi, tuple(values), tuple(plotted), mode, baseline, movement_score(values), moved)
 
 
@@ -960,7 +960,7 @@ def render_html(history: PairHistory, path: Path, plotly_src: str) -> None:
                 y=[None if value is None else value for value in panel.plotted],
                 customdata=[
                     [subject, "n/a" if raw is None else repr(raw)]
-                    for subject, raw in zip(subjects, panel.values)
+                    for subject, raw in zip(subjects, panel.values, strict=True)
                 ],
                 mode="lines+markers",
                 name=panel.kpi,

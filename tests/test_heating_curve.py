@@ -371,14 +371,14 @@ class TestThreeDayPastHeatingSeason:
         ]
         switches = sum(seasons[index] != seasons[index - 1] for index in range(1, len(seasons)))
         dates = [datetime.date(2021, 1, 1) + datetime.timedelta(days=day_index) for day_index in range(len(seasons))]
-        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons) if on and d.month == 6]
+        june_heating_days = [d.isoformat() for d, on in zip(dates, seasons, strict=True) if on and d.month == 6]
 
         assert len(seasons) == 365
         assert sum(seasons) == 244
         assert switches == 22
-        assert not any(on for d, on in zip(dates, seasons) if d.month in (7, 8))
+        assert not any(on for d, on in zip(dates, seasons, strict=True) if d.month in (7, 8))
         # The golden gate's October week (SimulationParameters.one_week_october) is chosen for these two switches.
-        assert [on for d, on in zip(dates, seasons) if d.month == 10][:7] == [True, True, False, False, True, True, True]
+        assert [on for d, on in zip(dates, seasons, strict=True) if d.month == 10][:7] == [True, True, False, False, True, True, True]
         assert june_heating_days == [
             "2021-06-01",
             "2021-06-02",

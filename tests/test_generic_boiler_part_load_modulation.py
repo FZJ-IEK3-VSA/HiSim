@@ -201,7 +201,7 @@ def test_a_boiler_without_is_modulating_wired_is_refused_instead_of_guessing_the
         "set_c": BoilerStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
         "requested_sh_ratio": 0.25,
     }
-    for name, fake in zip(BoilerStep.INPUT_ORDER, fakes):
+    for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=True):
         stsv.set_output_value(fake, values.get(name, 0.0))
     boiler.is_modulating_channel.source_output = None
     with pytest.raises(ValueError, match="IsModulating"):

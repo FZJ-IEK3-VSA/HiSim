@@ -346,7 +346,7 @@ def test_the_start_kpis_count_every_start_and_the_space_heating_starts_whatever_
     heatpump = MoreAdvancedHeatPumpHPLib(config=_eight_kilowatt_heat_pump_config(), my_simulation_parameters=simpars)
     published_modes = [0, 1, 1, 0, 2, 2, 0, 1, 2, 1, 0, -1, 0, 1]
     counter = [0]
-    for previous, mode in zip(published_modes[:-1], published_modes[1:]):
+    for previous, mode in zip(published_modes[:-1], published_modes[1:], strict=True):
         counter.append(counter[-1] + (1 if previous == 0 and mode != 0 else 0))
     postprocessing_results = pd.DataFrame(
         {

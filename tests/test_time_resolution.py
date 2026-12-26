@@ -392,7 +392,7 @@ class StorageHeatBalance:
         storage_class: Any = cls.STORAGES[storage_name][0]
         primary = cls.values(result_dict, storage_name, storage_class.ThermalEnergyFromHeatGenerator)
         secondary = cls.values(result_dict, storage_name, storage_class.ThermalEnergyFromSecondaryHeatGenerator)
-        return [a + b for a, b in zip(primary, secondary)]
+        return [a + b for a, b in zip(primary, secondary, strict=True)]
 
     @classmethod
     def passed_on_in_watt_hour(cls, result_dict: Dict, storage_name: str) -> List[float]:
@@ -408,7 +408,7 @@ class StorageHeatBalance:
         storage_class: Any = cls.STORAGES[storage_name][0]
         charged = cls.charged_in_watt_hour(result_dict, storage_name)
         stored = cls.values(result_dict, storage_name, storage_class.ThermalEnergyIncreaseInStorage)
-        return [heat_in - increase for heat_in, increase in zip(charged, stored)]
+        return [heat_in - increase for heat_in, increase in zip(charged, stored, strict=True)]
 
     @classmethod
     def assert_balanced(cls, result_dict: Dict, storage_name: str) -> None:
@@ -432,6 +432,7 @@ class StorageHeatBalance:
             for loss, released in zip(
                 cls.values(result_dict, storage_name, storage_class.HeatLossInWatt),
                 cls.values(result_dict, storage_name, storage_class.HeatToHeatedZoneInWatt),
+                strict=True,
             )
         ]
         for charged, draw, loss_power_in_watt, stored in zip(
@@ -439,6 +440,7 @@ class StorageHeatBalance:
             cls.values(result_dict, storage_name, draw_field_name),
             loss_powers_in_watt,
             cls.values(result_dict, storage_name, storage_class.ThermalEnergyIncreaseInStorage),
+            strict=True,
         ):
             drawn_in_watt_hour = draw_sign * draw
             lost_in_watt_hour = loss_power_in_watt * cls.RUN_DURATION_IN_HOURS

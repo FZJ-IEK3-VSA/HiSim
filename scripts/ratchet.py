@@ -300,7 +300,7 @@ class BaselineFile:
             lines.append(f"{section}:" if keys else f"{section}: []")
             for key in keys:
                 entry = entries[key]
-                fields = [f"{name}: {json.dumps(value)}" for name, value in zip(layout.key_fields, key.fields)]
+                fields = [f"{name}: {json.dumps(value)}" for name, value in zip(layout.key_fields, key.fields, strict=True)]
                 fields += [f"count: {entry.count}", f"bead: {json.dumps(entry.bead)}"]
                 lines.append("- {" + ", ".join(fields) + "}")
         return "\n".join(lines) + "\n"

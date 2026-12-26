@@ -107,7 +107,7 @@ class Memory:
         if isinstance(first, dict) and isinstance(second, dict):
             return first.keys() == second.keys() and all(cls.equal(first[key], second[key]) for key in first)
         if isinstance(first, (list, tuple)) and isinstance(second, (list, tuple)):
-            return len(first) == len(second) and all(cls.equal(one, other) for one, other in zip(first, second))
+            return len(first) == len(second) and all(cls.equal(one, other) for one, other in zip(first, second, strict=True))
         if type(first) is type(second) and hasattr(first, "__dict__") and not isinstance(first, enum.Enum):
             return first is second or cls.equal(vars(first), vars(second))
         if isinstance(first, float) and isinstance(second, float) and math.isnan(first) and math.isnan(second):

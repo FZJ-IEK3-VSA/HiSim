@@ -255,13 +255,13 @@ def render(overview: Dict[str, Any], gap_limit: int = 10) -> str:
     kinds += sorted({kind for (kind, _) in table} - set(KINDS))
     widths = [max(len(column), 3) + 1 for column in columns]
     lines.append("\nOpen beads by kind x area")
-    lines.append(f"  {'':<9}" + "".join(f"{c:>{w}}" for c, w in zip(columns, widths)) + f"{'total':>7}")
+    lines.append(f"  {'':<9}" + "".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)) + f"{'total':>7}")
     for kind in kinds:
         counts = [table[(kind, area)] for area in columns]
-        cells = "".join(f"{n or '.':>{w}}" for n, w in zip(counts, widths))
+        cells = "".join(f"{n or '.':>{w}}" for n, w in zip(counts, widths, strict=True))
         lines.append(f"  {kind:<9}" + cells + f"{sum(counts):>7}")
     totals = [sum(table[(kind, area)] for kind in kinds) for area in columns]
-    lines.append(f"  {'total':<9}" + "".join(f"{n:>{w}}" for n, w in zip(totals, widths)) + f"{sum(totals):>7}")
+    lines.append(f"  {'total':<9}" + "".join(f"{n:>{w}}" for n, w in zip(totals, widths, strict=True)) + f"{sum(totals):>7}")
 
     lines.append("\nEpics (open / closed children)")
     for epic in overview["epics"]:

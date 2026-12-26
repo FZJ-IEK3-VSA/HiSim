@@ -98,7 +98,7 @@ class TextRules:
                 ids.append(str(json.loads(line)["id"]))
             except (ValueError, KeyError, TypeError):
                 return [f"line {number} is no bead: {line[:60]}"]
-        return [f"the bead {after} stands after {before}" for before, after in zip(ids, ids[1:]) if after <= before]
+        return [f"the bead {after} stands after {before}" for before, after in zip(ids, ids[1:], strict=False) if after <= before]
 
     @classmethod
     def release_history(cls, files: Sequence[str]) -> List[str]:
@@ -245,7 +245,7 @@ class Checks:
         """Run the selected checks, a few at a time, and return the faults of each."""
         checks = self.selected()
         with ThreadPoolExecutor(self.AT_ONCE) as pool:
-            return dict(zip(checks, pool.map(lambda check: check(), checks.values())))
+            return dict(zip(checks, pool.map(lambda check: check(), checks.values()), strict=True))
 
     def command(self, arguments: Sequence[str], packages: Optional[Path] = None) -> List[str]:
         """Run a program in the repository; return nothing if it succeeds, else the last lines it prints.

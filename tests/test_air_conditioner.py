@@ -56,7 +56,7 @@ def test_every_catalogue_unit_is_reproduced_at_its_rating_points(entry: Dict[str
     config = AirConditionerConfig.for_device("AirConditioner", entry["Manufacturer"], entry["Model"])
     for direction, signal, indoor, efficiency_name in (("cooling", -1.0, 27.0, "EER W/W"), ("heating", 1.0, 20.0, "COP W/W")):
         for outdoor, capacity, efficiency in zip(
-            entry[f"Outdoor temperature range - {direction}"], entry[f"{direction.capitalize()} capacity W"], entry[efficiency_name]
+            entry[f"Outdoor temperature range - {direction}"], entry[f"{direction.capitalize()} capacity W"], entry[efficiency_name], strict=True
         ):
             values = Units.step(config, TemperatureOutside=outdoor, TemperatureIndoorAir=indoor, ModulatingPowerSignal=signal)
             assert values[AirConditioner.ThermalPowerDelivered] == pytest.approx(signal * capacity)

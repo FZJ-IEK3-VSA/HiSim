@@ -112,5 +112,5 @@ class CostInputsExample:
         if isinstance(expected, dict) and isinstance(actual, dict):
             return list(expected) == list(actual) and all(cls.close(expected[key], actual[key]) for key in expected)
         if isinstance(expected, list) and isinstance(actual, list):
-            return len(expected) == len(actual) and all(cls.close(one, other) for one, other in zip(expected, actual))
+            return len(expected) == len(actual) and all(cls.close(one, other) for one, other in zip(expected, actual, strict=True))
         return bool(expected == actual)

@@ -367,4 +367,5 @@ def test_the_figure_draws_the_labels_and_the_links_of_the_drawing() -> None:
     assert list(trace.node.label) == [node.label for node in drawing.nodes]
     assert list(trace.link.value) == [item.kilowatt_hours for item in drawing.links]
     names = [node.name for node in drawing.nodes]
-    assert [(names[source], names[target]) for source, target in zip(trace.link.source, trace.link.target)] == [(item.source, item.target) for item in drawing.links]
+    actual_pairs = [(names[source], names[target]) for source, target in zip(trace.link.source, trace.link.target, strict=True)]
+    assert actual_pairs == [(item.source, item.target) for item in drawing.links]

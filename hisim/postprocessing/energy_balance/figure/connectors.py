@@ -136,7 +136,7 @@ class Router:
         boxes = []
         half = width / 2
         last = len(points) - 2
-        for k, ((x_a, y_a), (x_b, y_b)) in enumerate(zip(points, points[1:])):
+        for k, ((x_a, y_a), (x_b, y_b)) in enumerate(zip(points, points[1:], strict=False)):
             start_cut = (trim if start_trim is None else start_trim) if k == 0 else -half
             end_cut = trim if k == last else -half
             length = math.hypot(x_b - x_a, y_b - y_a)
@@ -196,7 +196,7 @@ class Router:
     @staticmethod
     def is_orthogonal(points: Sequence[Point]) -> bool:
         """Return whether a polyline has at least two points and every segment is horizontal or vertical."""
-        for (x_a, y_a), (x_b, y_b) in zip(points, points[1:]):
+        for (x_a, y_a), (x_b, y_b) in zip(points, points[1:], strict=False):
             if abs(x_a - x_b) > 1e-9 and abs(y_a - y_b) > 1e-9:
                 return False
         return len(points) >= 2
@@ -344,7 +344,7 @@ class GridSearch:
         inside = Polygons.closed_path(polygon).contains_points(centres)
         mask[i0 : i1 + 1, j0 : j1 + 1] = inside.reshape(ii.shape)
         corners = np.vstack([polygon, polygon[:1]])
-        for (xa, ya), (xb, yb) in zip(corners[:-1], corners[1:]):
+        for (xa, ya), (xb, yb) in zip(corners[:-1], corners[1:], strict=True):
             samples = max(2, int(math.hypot(xb - xa, yb - ya) / (step / 2)) + 2)
             xs, ys = np.linspace(xa, xb, samples), np.linspace(ya, yb, samples)
             cells_i = np.rint((xs - origin[0]) / step).astype(int)

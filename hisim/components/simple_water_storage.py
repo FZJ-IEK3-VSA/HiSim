@@ -1831,7 +1831,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_at_end_of_step_channel, end_temperature_in_celsius)
         for channel, end_without_in_celsius in zip(
             self.water_temperature_at_end_of_step_without_circuit_channels, end_temperatures_without_circuit_in_celsius
-        ):
+        , strict=True):
             stsv.set_output_value(channel, end_without_in_celsius)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel,

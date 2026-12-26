@@ -275,7 +275,7 @@ def equal(first: float, second: float, scale: float) -> bool:
 def offending_pair(values: Sequence[float], direction: MonotoneDirection) -> Optional[Tuple[int, int]]:
     """The first pair of neighbours moving the wrong way, as indices; ``None`` when none does."""
     scale = max((abs(value) for value in values), default=0.0)
-    for index, (first, second) in enumerate(zip(values, values[1:])):
+    for index, (first, second) in enumerate(zip(values, values[1:], strict=False)):
         if equal(first, second, scale):
             continue
         if direction == MonotoneDirection.CONSTANT or (second > first) != (direction == MonotoneDirection.INCREASING):

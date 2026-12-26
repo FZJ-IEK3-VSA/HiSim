@@ -752,7 +752,7 @@ class TestComponentEventStrip:
         rows = views.component_event_strip(make_result(entries))
         spans = rows[0].spans
         assert [(span.start_year, span.end_year) for span in spans] == [(0, 15), (15, 20)]
-        for left, right in zip(spans, spans[1:]):
+        for left, right in zip(spans, spans[1:], strict=False):
             assert left.end_year <= right.start_year
 
     def test_rows_are_sorted_by_year_zero_investment(self):

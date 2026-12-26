@@ -470,7 +470,7 @@ def _first_difference(before: str, after: str) -> str:
         A one-line rendering naming the line number and both sides.
     """
     given, produced = before.splitlines(), after.splitlines()
-    for number, (left, right) in enumerate(zip(given, produced), start=1):
+    for number, (left, right) in enumerate(zip(given, produced, strict=False), start=1):
         if left != right:
             return f"{number}: given {left!r}, produced {right!r}"
     longer = produced if len(produced) > len(given) else given

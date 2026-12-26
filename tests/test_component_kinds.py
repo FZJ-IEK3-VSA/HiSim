@@ -454,7 +454,7 @@ def wired_probes(simulator: Simulator, letters: str, sources: Tuple[FrozenSet[in
         probe_class_of_letter[letter](parameters, f"{letter}{position}", evaluated)
         for position, letter in enumerate(letters)
     ]
-    for probe, probe_sources in zip(probes, sources):
+    for probe, probe_sources in zip(probes, sources, strict=True):
         for source in sorted(probe_sources):
             field_name = f"From{probes[source].component_name}"
             probe.add_input(probe.component_name, field_name, lt.LoadTypes.ANY, lt.Units.ANY, True)

@@ -387,7 +387,7 @@ class BuildingInformationCharacterization:
         attribute_names = golden_payload[cls.ATTRIBUTE_NAMES_SECTION]
         return {
             attribute_name: value
-            for attribute_name, value in zip(attribute_names, row)
+            for attribute_name, value in zip(attribute_names, row, strict=True)
             if value != cls.absent_sentinel()
         }
 

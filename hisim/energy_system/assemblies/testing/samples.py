@@ -252,7 +252,7 @@ def deterministic_samples(space: ParameterSpace) -> List[Sample]:
     for name, declaration in space.declarations.items():
         if declaration.range is not None:
             low, high = declaration.range
-            for label, bound in zip(("min", "max"), declaration.range):
+            for label, bound in zip(("min", "max"), declaration.range, strict=True):
                 value = range_value(bound, low, high, declaration.type == ParameterType.INT)
                 samples.add(space.place(base, name, value), f"{label} of {name}")
     for name, declaration in space.declarations.items():
@@ -329,7 +329,7 @@ def branches(space: ParameterSpace) -> List[Branch]:
     constraints = space.model.exactly_one_of  # disjoint: the library check refuses a parameter in two
     always_stated = {name for names in space.model.all_or_none_of for name in names}
     assignments = [
-        {name: name == chosen for names, chosen in zip(constraints, choice) for name in names}
+        {name: name == chosen for names, chosen in zip(constraints, choice, strict=True) for name in names}
         for choice in itertools.product(*constraints)
         if all(space.representative(name) is not None for name in choice)
     ]
@@ -381,7 +381,7 @@ def hypercube_samples(space: ParameterSpace, size: int, seed: int, known: Sequen
             values.update(
                 {
                     dimension.parameter: dimension.value(float(unit), size)
-                    for dimension, unit in zip(branch.dimensions, point)
+                    for dimension, unit in zip(branch.dimensions, point, strict=True)
                 }
             )
             samples.add(values, f"hypercube {branch.label} #{number}")

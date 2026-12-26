@@ -89,7 +89,7 @@ class TestSquarifiedLayout:
         values = self.sample()
         tiles = squarified_layout(values, 0.0, 0.0, 16.0, 9.0)
         total = sum(values)
-        for value, (_x, _y, width, height) in zip(values, tiles):
+        for value, (_x, _y, width, height) in zip(values, tiles, strict=True):
             assert width * height == pytest.approx(value / total * 16.0 * 9.0)
 
     def test_the_tiles_stay_roughly_square(self):
@@ -232,12 +232,12 @@ class TestSankeyLayoutGeometry:
         for node, (_x, _y, height) in geometry.boxes.items():
             outgoing = [
                 anchor[0] + amount * geometry.unit_scale
-                for anchor, (source, _target, amount) in zip(anchors, ribbons)
+                for anchor, (source, _target, amount) in zip(anchors, ribbons, strict=True)
                 if source == node
             ]
             incoming = [
                 anchor[1] + amount * geometry.unit_scale
-                for anchor, (_source, target, amount) in zip(anchors, ribbons)
+                for anchor, (_source, target, amount) in zip(anchors, ribbons, strict=True)
                 if target == node
             ]
             assert max(outgoing + incoming + [0.0]) == pytest.approx(height)
@@ -305,7 +305,7 @@ class TestSankeyLayoutGeometry:
             assert node not in [name for column in columns for name in column]
         # A corridor node is exactly as tall as the ribbon it carries — that is what reserving
         # the space means, and it is why the ribbon has somewhere to go.
-        for chain, (_source, _target, amount) in zip(chains, ribbons):
+        for chain, (_source, _target, amount) in zip(chains, ribbons, strict=True):
             for leg in chain:
                 for node in (leg.source, leg.target):
                     if node.startswith(SankeyLayout.VIRTUAL_NODE_PREFIX):
@@ -498,7 +498,7 @@ class TestSequentialRamp:
         """Ordered position *is* the encoding: a ramp that doubles back reads as two variables."""
         for ramp, ascending in ((SequentialRamp.LIGHT, False), (SequentialRamp.DARK, True)):
             levels = [_relative_luminance(step) for step in ramp]
-            pairs = list(zip(levels, levels[1:]))
+            pairs = list(zip(levels, levels[1:], strict=False))
             assert all((first < second) == ascending for first, second in pairs), ramp
 
     def test_no_two_steps_are_the_same_colour(self):

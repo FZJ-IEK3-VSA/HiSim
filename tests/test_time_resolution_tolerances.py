@@ -79,9 +79,9 @@ def _defaults_by_parameter(node: ast.FunctionDef | ast.AsyncFunctionDef) -> Iter
     positional = [*node.args.posonlyargs, *node.args.args]
     if node.args.defaults:
         offset = len(positional) - len(node.args.defaults)
-        for argument, default in zip(positional[offset:], node.args.defaults):
+        for argument, default in zip(positional[offset:], node.args.defaults, strict=True):
             yield argument.arg, default
-    for argument, keyword_default in zip(node.args.kwonlyargs, node.args.kw_defaults):
+    for argument, keyword_default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True):
         if keyword_default is not None:
             yield argument.arg, keyword_default
 

@@ -247,7 +247,7 @@ class ConfigurationOutcome:
         try:
             PreparationPhase.run(configs, simulation_parameters, prepared_series)
         except PreparationError as error:
-            entries = {config.component_id.key: name for config, name in zip(configs, names)}
+            entries = {config.component_id.key: name for config, name in zip(configs, names, strict=True)}
             first = entries.get(error.failures[0][0], error.failures[0][0]) if error.failures else ""
             raise EnergySystemPreparationError(
                 EnergySystemErrorId.PREPARATION_FAILED, f"components.{first}" if first else "components", str(error)
@@ -293,11 +293,11 @@ class ConfigurationOutcome:
         if self.sizing is None or self.sizing.failure is not None:
             raise ValueError("this configuration was refused by the setup rules; it holds no sized system")
         return ConfiguredSystem(
-            configs=tuple(zip(self.names, self.sizing.configs)),
+            configs=tuple(zip(self.names, self.sizing.configs, strict=True)),
             report=self.sizing.report,
             warnings=UnconsumedFact.lines(self.sizing.report),
             bindings=self.bindings,
-            origins=tuple(zip(self.names, self.origins)),
+            origins=tuple(zip(self.names, self.origins, strict=True)),
         )
 
 

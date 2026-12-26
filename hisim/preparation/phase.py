@@ -131,7 +131,7 @@ class PreparationPhase:
                     )
                 continue
             keys_of.append((planned, keys))
-            for key, request in zip(keys, requests):
+            for key, request in zip(keys, requests, strict=True):
                 if not store.holds(key):
                     producers[id(planned.step.produce_missing)] = planned.step.produce_missing
                     missing.setdefault(id(planned.step.produce_missing), {}).setdefault(key, (planned.configuration_name, request))
@@ -220,7 +220,7 @@ class PreparationPhase:
         if len(answers) != len(keys):
             raise ValueError(f"The producer of {kind.name} answered {len(answers)} of {len(keys)} requests.")
         failures: List[Tuple[str, FailedRequest]] = []
-        for key, answer in zip(keys, answers):
+        for key, answer in zip(keys, answers, strict=True):
             if isinstance(answer, FailedRequest):
                 failures.append((requests_by_key[key][0], answer))
             else:

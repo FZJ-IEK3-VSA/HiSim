@@ -116,7 +116,7 @@ class Carpet(Chart, ChartFontsAndSize):
             ]
             return CarpetXAxis(
                 boundaries=[float(boundary) for boundary in boundaries],
-                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:])],
+                label_positions=[(start + end) / 2 for start, end in zip(boundaries, boundaries[1:], strict=False)],
                 labels=names,
                 title="Month of the year",
             )

@@ -349,7 +349,7 @@ class TestTheStagedCommand:
                 "unpriced_subjects": [Windows.NEW] if new.facts.price_is_unknown else [], "replaces_subjects": Windows.REPLACES,
             },
         }
-        for (name, report), stage in zip(reports.items(), (Windows.stage(0, Windows.old()), Windows.stage(cls.BOUGHT_IN_YEAR, new))):
+        for (name, report), stage in zip(reports.items(), (Windows.stage(0, Windows.old()), Windows.stage(cls.BOUGHT_IN_YEAR, new)), strict=True):
             job = directory / name
             job.mkdir()
             write_inputs(stage.inputs, str(job))

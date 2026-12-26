@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from hisim.contracts.uncertainty import PerSlot, Slot
 from hisim.economics import views
 from hisim.economics.presentation_style import PresentationStyle, SequentialRamp, group_of
 
@@ -39,7 +40,6 @@ from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, 
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import PerSlot, Slot
 
 # The refusal type of the view layer, reached through `views`, the surface presentation may
 # import (`tests/test_economics_import_lint.py`).

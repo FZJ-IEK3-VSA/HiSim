@@ -23,26 +23,10 @@ import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
-from hisim.contracts.energy_ports import (
-    ComponentKind,
-    FluidLoopPortSetRecord,
-    LoopChannelRef,
-)
-from hisim.contracts.run_record import (
-    ComponentInputRecord,
-    ComponentOutputRecord,
-    ComponentRunRecord,
-)
-from hisim.energy_port import (
-    EnergyPort,
-    FluidLoop,
-    FluidLoopChannel,
-    FluidLoopError,
-    LoopQuantity,
-    MeteredExchange,
-    StatisticTag,
-)
+from hisim.contracts.energy_ports import ComponentKind, FluidLoopPortSetRecord, LoopChannelRef
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
+from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange, StatisticTag
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 
@@ -144,6 +128,9 @@ class ComponentOutput:
         self.load_type: lt.LoadTypes = load_type
         self.unit: lt.Units = unit
         self.global_index: int = -1
+        #: Whether an input of the run reads this output; the wiring sets it before the first step. A component may skip
+        #: the calculation of an output nobody reads.
+        self.is_read: bool = False
         self.postprocessing_flag: Optional[List[Any]] = postprocessing_flag
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.
@@ -516,6 +503,9 @@ class Component:
     #: inputs; the balance then lists it as exempt instead of undeclared and never draws it as the peer of a port
     #: (:class:`hisim.postprocessing.energy_balance.ports.Exemptions`).
     ENERGY_PORTS_EXEMPT_BECAUSE: ClassVar[Optional[str]] = None
+
+    #: The kind of the component as a plain value, which each kind base class sets; a class without a kind has none.
+    COMPONENT_KIND: ClassVar[ComponentKind]
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """What this component publishes as the exchange of a carrier at the system boundary; empty for most.
@@ -976,8 +966,8 @@ class Component:
         "not part of the cost model": that is decided by `cost_relevance` alone, and a component
         returning None while declaring `PRICED` is a hard failure rather than a free device.
 
-        Called once per component after the simulation and before any legacy cost code runs, via
-        `hisim.economics.adapter.get_cost_facts` (which falls back to a compatibility table for
+        Called once per component after the simulation, via
+        `hisim.economics.adapter.extract_cost_facts` (which falls back to a compatibility table for
         components that have not adopted this hook); the returned facts become one priced subject
         of every perspective. An overriding component states what it *is* (asset class, size and unit,
         technical attributes) and at most a per-field override where it genuinely knows better
@@ -1363,7 +1353,7 @@ class ComponentKinds:
     def kind_of(cls, component_class: Type[Component]) -> ComponentKind:
         """Return the plain :class:`ComponentKind` enum value of ``component_class``."""
         kind_base = cls.of(component_class)
-        return typing.cast(ComponentKind, getattr(kind_base, "COMPONENT_KIND"))
+        return kind_base.COMPONENT_KIND
 
     @classmethod
     def optional_kind_of(cls, component_class: type) -> Optional[ComponentKind]:
@@ -1371,7 +1361,7 @@ class ComponentKinds:
         if cls.problem(component_class) is not None:
             return None
         kind_base = next(base for base in component_class.__mro__ if base in cls.BASES)
-        return typing.cast(ComponentKind, getattr(kind_base, "COMPONENT_KIND"))
+        return kind_base.COMPONENT_KIND
 
 
 @dataclass

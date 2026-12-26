@@ -12,6 +12,8 @@ import pytest
 from hisim import log
 from hisim.calculation_scope import CalculationScope
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import Simulator
 from hisim.write_guard import GuardMode
 
 pytestmark = pytest.mark.base
@@ -101,7 +103,49 @@ def test_a_calculation_does_not_take_over_the_directory_of_an_earlier_run(tmp_pa
     with CalculationScope.open("later", mode=GuardMode.ENFORCE):
         assert ResultPathProvider.current() is not earlier
         assert ResultPathProvider.current().get_result_directory_name() is None
-    assert ResultPathProvider.current().get_result_directory_name() == directory
+    assert ResultPathProvider.current() is not earlier
+    assert ResultPathProvider.current().get_result_directory_name() is None
+
+
+def test_a_simulator_after_a_calculation_does_not_write_into_the_directory_of_the_one_before_it(tmp_path: Path) -> None:
+    """Catches a script whose second simulator writes over the results of its first when a calculation ran in between."""
+
+    def directory_of_a_simulator() -> str:
+        simulator = Simulator(
+            module_directory=str(tmp_path), module_filename="house",
+            my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
+        )
+        simulator.prepare_simulation_directory()
+        result_directory: str = simulator.simulation_parameters.result_directory
+        return result_directory
+
+    ResultPathProvider.current().configure(run_mode=RunMode.MASS, model_name="chosen", scenario_hash_string="abc", base_path=tmp_path)
+    first = directory_of_a_simulator()
+    with CalculationScope.open("between", run_directory=tmp_path / "between", mode=GuardMode.ENFORCE):
+        pass
+    second = directory_of_a_simulator()
+
+    assert Path(first).is_dir() and Path(second).is_dir()
+    assert first != second
+
+
+@pytest.mark.parametrize("given", ["to the constructor", "afterwards"])
+def test_a_simulator_sets_the_level_of_its_calculations_log(tmp_path: Path, given: str) -> None:
+    """Catches a simulator that sets the level of the logger outside, so its own log lacks the lines the caller asked for."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    parameters.logging_level = log.LogPrio.TRACE
+    with CalculationScope.open("detailed", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE):
+        log.current_logger().setup(str(tmp_path / "run"))
+        simulator = Simulator(
+            module_directory=str(tmp_path), module_filename="house",
+            my_simulation_parameters=parameters if given == "to the constructor" else None,
+        )
+        if given == "afterwards":
+            simulator.set_simulation_parameters(parameters)
+        log.trace("a detail")
+
+    assert "a detail" in (tmp_path / "run" / "hisim_simulation.log").read_text(encoding="utf-8")
+    assert log.current_logger().logging_level == log.LOGGING_DEFAULT_LEVEL
 
 
 def test_a_reset_inside_a_calculation_leaves_the_provider_outside_alone(tmp_path: Path) -> None:
@@ -113,7 +157,9 @@ def test_a_reset_inside_a_calculation_leaves_the_provider_outside_alone(tmp_path
         assert ResultPathProvider.reset_current() is ResultPathProvider.current()
         assert ResultPathProvider.current() not in (inside, outside)
     assert ResultPathProvider.current() is outside
-    assert ResultPathProvider.reset_current() is not outside
+    renewed = ResultPathProvider.reset_current()
+    assert renewed is not outside
+    assert ResultPathProvider.current() is renewed
 
 
 def test_only_the_next_calculation_takes_over_what_was_logged_and_set_before_it(tmp_path: Path) -> None:

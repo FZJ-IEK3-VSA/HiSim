@@ -29,9 +29,9 @@ from typing import Annotated, Any, ClassVar, Dict, Literal, Mapping, Optional, T
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, PlacedPlaceholder, Port, Selection
 from hisim.energy_system.names import NameRules
-from hisim.contracts.setup_kind import SetupKind
 
 
 class SourceReference(BaseModel):

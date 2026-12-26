@@ -65,13 +65,11 @@ class SolarGainSeries:
         """
         if len(frame) != timesteps:
             raise ValueError(f"The solar gains from {origin} have {len(frame)} rows, but the run has {timesteps} timesteps.")
-        series_in_watt = {column: frame[column.value].to_numpy(dtype=float) for column in solar_gains.SeriesColumn}
-        for values_in_watt in series_in_watt.values():
-            values_in_watt.setflags(write=False)
-        return cls(
-            solar_gain_through_windows_in_watt=series_in_watt[solar_gains.SeriesColumn.THROUGH_WINDOWS],
-            solar_gain_through_opaque_elements_in_watt=series_in_watt[solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS],
-        )
+        through_windows = frame[solar_gains.SeriesColumn.THROUGH_WINDOWS.value].to_numpy(dtype=float)
+        through_opaque_elements = frame[solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value].to_numpy(dtype=float)
+        through_windows.setflags(write=False)
+        through_opaque_elements.setflags(write=False)
+        return cls(solar_gain_through_windows_in_watt=through_windows, solar_gain_through_opaque_elements_in_watt=through_opaque_elements)
 
 
 class SolarGainsStep:

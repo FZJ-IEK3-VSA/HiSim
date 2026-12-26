@@ -10,6 +10,8 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants, RegisterCostField, _replaced_asset_price_and_life, resolve_removal_cost
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
@@ -17,13 +19,11 @@ from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 

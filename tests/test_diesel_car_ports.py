@@ -108,8 +108,8 @@ def _node_residuals(diagram: Dict[str, Any]) -> Dict[str, float]:
     """Return ``inflow - outflow`` in kWh for every component and loss node of ``diagram``."""
     names = [node["name"] for node in diagram["nodes"]]
     kinds = {node["name"]: node["kind"] for node in diagram["nodes"]}
-    inflow: Dict[str, float] = {name: 0.0 for name in names}
-    outflow: Dict[str, float] = {name: 0.0 for name in names}
+    inflow: Dict[str, float] = dict.fromkeys(names, 0.0)
+    outflow: Dict[str, float] = dict.fromkeys(names, 0.0)
     for link in diagram["links"]:
         outflow[names[link["source"]]] += link["value_kwh"]
         inflow[names[link["target"]]] += link["value_kwh"]
@@ -147,7 +147,15 @@ def test_vehicle_diesel_carrier_contract_across_ports_sankey_and_figure() -> Non
         "Car",
         (
             Flow("DieselCar|DieselCar.DieselPowerInWatt", "DieselCar", "DieselCar.DieselPowerInWatt", 23.52, carrier.value, FlowKind.BOUNDARY, "diesel supply"),
-            Flow("DieselCar|DieselCar.DrivingPowerInWatt", "DieselCar", "DieselCar.DrivingPowerInWatt", -23.52, lt.EnergyBalanceCarrier.DRIVING.value, FlowKind.BOUNDARY, "driving"),
+            Flow(
+                "DieselCar|DieselCar.DrivingPowerInWatt",
+                "DieselCar",
+                "DieselCar.DrivingPowerInWatt",
+                -23.52,
+                lt.EnergyBalanceCarrier.DRIVING.value,
+                FlowKind.BOUNDARY,
+                "driving",
+            ),
         ),
     )
     assert Roles.of(diesel_node) is Role.VEHICLE

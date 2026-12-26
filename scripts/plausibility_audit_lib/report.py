@@ -6,13 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from scripts.plausibility_audit_lib.models import (
-    SEVERITY_ORDER,
-    DeltaEntry,
-    Finding,
-    ScenarioAuditResult,
-    load_json_optional,
-)
+from scripts.plausibility_audit_lib.models import SEVERITY_ORDER, DeltaEntry, Finding, ScenarioAuditResult, load_json_optional
 
 RELATIVE_DELTA_THRESHOLD_PERCENT: float = 5.0
 TEMPERATURE_DELTA_THRESHOLD_KELVIN: float = 1.0
@@ -53,13 +47,12 @@ def compare_audit_results(
             if abs(abs_delta) > TEMPERATURE_DELTA_THRESHOLD_KELVIN:
                 flagged = True
                 reason = f"|ΔT| = {abs(abs_delta):.2f} K > {TEMPERATURE_DELTA_THRESHOLD_KELVIN:.1f} K"
-        else:
-            if rel_pct is not None and abs(rel_pct) > RELATIVE_DELTA_THRESHOLD_PERCENT:
-                flagged = True
-                reason = f"|Δ| = {abs(rel_pct):.1f}% > {RELATIVE_DELTA_THRESHOLD_PERCENT:.0f}%"
-            elif rel_pct is None and abs(abs_delta) > 1e-6:
-                flagged = True
-                reason = "Moved from 0 to non-zero"
+        elif rel_pct is not None and abs(rel_pct) > RELATIVE_DELTA_THRESHOLD_PERCENT:
+            flagged = True
+            reason = f"|Δ| = {abs(rel_pct):.1f}% > {RELATIVE_DELTA_THRESHOLD_PERCENT:.0f}%"
+        elif rel_pct is None and abs(abs_delta) > 1e-6:
+            flagged = True
+            reason = "Moved from 0 to non-zero"
 
         deltas.append(
             DeltaEntry(

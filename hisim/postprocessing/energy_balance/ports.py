@@ -109,7 +109,15 @@ class Exemptions:
     def reason(cls, component: Any) -> Optional[str]:
         """Why ``component`` is exempt from the energy balance, or None when it is not.
 
-        Accepts either a frozen :class:`ComponentRunRecord` or a live component / test stand-in.
+        For example, the energy management system is exempt because "an L2 controller coordinates devices, it moves no energy". A
+        component whose class inherits no kind (a test double) is exempt only by its own attribute. A meter that declares a
+        metered exchange is not asked: it is a node (:meth:`DeclaredPorts.collect`).
+
+        Args:
+            component: The frozen record of a component of the run, or a component or a stand-in for one.
+
+        Returns:
+            The reason, or None for a component that must declare its ports.
         """
         if isinstance(component, ComponentRunRecord):
             kind: Optional[ComponentKind] = component.component_kind
@@ -653,7 +661,11 @@ class DeclaredPorts:
 
     @staticmethod
     def port_sets_of(component: Any) -> Tuple[Any, ...]:
-        """The loop ends ``component`` declares to the balance."""
+        """The loop ends ``component`` declares to the balance.
+
+        A stand-in without ``port_sets_in_the_energy_balance`` books its ``port_sets`` if it has them, else none, as the tests
+        build them.
+        """
         if isinstance(component, ComponentRunRecord):
             return component.balance_port_sets
         declare = getattr(component, "port_sets_in_the_energy_balance", None) or getattr(component, "port_sets", None)

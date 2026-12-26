@@ -18,11 +18,12 @@ from collections.abc import Hashable
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Protocol, Sequence, Set, Tuple, TypeVar, Union
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole, bill_subjects
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.numerics import bisect_root
 from hisim.economics.results import (
     EvaluationMatrix,
@@ -36,7 +37,6 @@ from hisim.economics.results import (
 )
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidySchemeLabels
 from hisim.economics.timeline import Actor, CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, FlowCounterparty, SubjectKind, discount_factor
-from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 
 
 class ViewCategories:

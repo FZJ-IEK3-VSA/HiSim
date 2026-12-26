@@ -1,8 +1,7 @@
 """Gas meter module providing a DynamicComponent-based gas meter.
 
 The GasMeter tracks gas production and consumption per timestep, accumulates the
-running totals in GasMeterState, and supplies OPEX/CAPEX and KPI data for the
-post-processing cost and emission computation.
+running totals in GasMeterState, and supplies the KPIs of the gas used.
 """
 
 from dataclasses import dataclass
@@ -15,10 +14,10 @@ from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
-from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
+from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -27,9 +26,8 @@ from hisim.simulationparameters import SimulationParameters
 class GasMeterConfig(ConfigBase):
     """Configuration dataclass for the GasMeter component.
 
-    Holds the component identity, the gas this meter measures (``GAS`` or
-    ``GREEN_HYDROGEN``) and the optional CAPEX/emission parameters the cost post-processing
-    reads. The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
+    Holds the component identity, and the gas this meter measures (``GAS`` or
+    ``GREEN_HYDROGEN``). The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
     a meter measures whatever the generator beside it burns, so :data:`CARRIER_LAW` copies
     the carrier off that generator's configuration instead of the author stating it twice.
     Pinning ``gas_loadtype`` is still allowed and is what a system with no converted
@@ -58,8 +56,7 @@ class GasMeterConfig(ConfigBase):
     def preset_standard(cls, name: str) -> "GasMeterConfig":
         """The gas meter of a household, measuring whatever its generator burns.
 
-        The only preset the class has, and it fixes nothing: the capex fields keep their
-        ``None`` defaults, so post-processing looks the device up in the cost database, and
+        The only preset the class has, and it fixes nothing:
         ``gas_loadtype`` stays ``AUTO`` so :data:`CARRIER_LAW` copies it from the generator.
         There are deliberately no ``gas``/``hydrogen`` presets pinning a carrier, because a
         preset that pins one is a second place to state a fact the generator already states.
@@ -283,7 +280,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
 
         Both channels this meter declares wildcard the load type, because they are class-level
         declarations and a class cannot know which gas the instance in a given household was
-        configured for. The instance does know: :meth:`get_cost_opex` prices and books emissions
+        configured for. The instance does know: the cost engine prices and books emissions
         for ``gas_loadtype`` alone. Nothing between the two would notice a green-hydrogen
         feed arriving at a meter configured for natural gas — the numbers would be summed, priced
         as natural gas and reported without a word — so the mismatch is refused here, where the
@@ -548,6 +545,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         list_of_kpi_entries.append(total_energy_consumption_in_kwh_entry)
 
         return list_of_kpi_entries
+
 
 @dataclass
 class GasMeterState:

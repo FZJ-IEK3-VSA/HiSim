@@ -103,6 +103,10 @@ tests:
       # it stands
     - {output: Collector.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
       # the fraction of the step the pump ran, reported back to the Controller
+    - {output: Collector.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
+      # active solar pump operating time in the step, in s
+    - {output: Collector.NumberOfStarts, unit: ANY, min: 0, max: 10}
+      # solar pump starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
   monotone:
     - {parameter: area_in_m2, kpi: CAPEX - Investment cost, member: Collector, direction: increasing}
       # the investment is priced per m² of collector (3188 EUR for the default 4 m², 79.7 to 79700 EUR over the

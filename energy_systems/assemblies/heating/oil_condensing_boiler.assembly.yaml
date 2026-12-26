@@ -121,6 +121,10 @@ tests:
       # the fraction of the step the space-heating charge ran, reported back to the controller
     - {output: Boiler.ActualPartLoadRatioDhw, unit: FRACTION, min: 0, max: 1}
       # the fraction of the step the hot-water charge ran, reported back to the controller
+    - {output: Boiler.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
+      # active burner operating time in the step, in s
+    - {output: Boiler.NumberOfStarts, unit: ANY, min: 0, max: 10}
+      # burner starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
     - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}

@@ -186,6 +186,15 @@ def test_much_new_code_after_a_round_goes_to_the_panel_again() -> None:
     assert [path.split("/")[-1] for path in github.unlabelled] == ["ready%20to%20merge", "reviewed%3A%20panel"]
 
 
+@pytest.mark.parametrize(("rounds", "is_asked"), [(1, True), (2, False), (3, False)])
+def test_the_fixes_of_the_second_round_need_no_third(rounds: int, is_asked: bool) -> None:
+    """Catches a pull request that never gets out of the panel because each round's fixes ask for the next."""
+    github = _after_a_round(lines=114)
+    github.events[7] += [{"event": "labeled", "label": {"name": PanelRule.DONE_LABEL}}] * rounds
+
+    assert bool(github.label()["labelled"]) is is_asked
+
+
 @pytest.mark.parametrize(("lines", "seen"), [(43, "c1"), (114, "c3"), (114, "rebased away")])
 def test_small_fixes_merges_and_a_rebase_need_no_other_round(lines: int, seen: str) -> None:
     """Catches the lines of a merge being counted, those the panel saw, or all of them when its version is gone."""

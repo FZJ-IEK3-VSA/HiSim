@@ -21,7 +21,7 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 | `2021_15min_kpis_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs |
 | `2021_minutely_plots.simulation.yaml` | the whole of 2021 | 1 min | the standard plots |
 | `2021_minutely_kpis_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, the result table and monthly sums. **A production run of one household** |
-| `2021_minutely_kpis_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | everything: the above, the lifecycle cost engine with its report, every plot and the network charts |
+| `2021_minutely_kpis_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | nearly everything: the above, the lifecycle cost engine with its report, the standard plots and the network charts |
 
 A full year at one-minute resolution is 525 600 timesteps; budget hours rather than minutes for
 the last three, and start with the one-day pair to shake out an install.

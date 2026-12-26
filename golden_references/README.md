@@ -64,9 +64,8 @@ gate. Edit it to add or remove a setup; everything downstream (runner, check,
 update, CI matrix) follows. An entry's `path` names
 an energy-system file (`energy_systems/<file>.energy_system.yaml`, such as `gas_boiler_household`, or a composed
 house, `<file>.composed.energy_system.yaml`), which runs the way `hisim energy-system run` runs it. Every parameter
-set must enable the cost stages plus the
-KPIs — `["COMPUTE_OPEX", "COMPUTE_CAPEX", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]`, so
-the building-level cost KPIs are pinned — and every setup must be **offline-runnable**
+set must enable the
+KPIs — `["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]` — and every setup must be **offline-runnable**
 and **KPI-complete**.
 
 The parameter sets, each run by every setup:

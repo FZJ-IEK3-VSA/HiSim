@@ -68,8 +68,6 @@ def test_house(
     if my_simulation_parameters is None:
         my_simulation_parameters = SimulationParameters.full_year(year=year, seconds_per_timestep=seconds_per_timestep)
 
-        my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
-        my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
         my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
         my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
         my_simulation_parameters.logging_level = 4
@@ -295,14 +293,6 @@ def test_house(
         building="BUI1", tag="Gas Boiler", name=f"Total {my_gas_heater.energy_carrier.value} consumption (energy)"
     )
 
-    opex_costs_for_gas_in_euro = finder.value(
-        building="BUI1", tag="Gas Meter", name="Opex costs of gas consumption from grid"
-    )
-
-    co2_footprint_due_to_gas_use_in_kg = finder.value(
-        building="BUI1", tag="Gas Meter", name="CO2 footprint of gas consumption from grid"
-    )
-
     # The carrier is a sizable field now, so the log lines read it through ``concrete``.
     gas_carrier = concrete(my_gas_meter_config.gas_loadtype)
     log.information(
@@ -310,8 +300,6 @@ def test_house(
     )
 
     log.information(f"Total {gas_carrier.value} consumption measured by gas meter [kWh] {gas_consumption_in_kilowatt_hour}")
-    log.information(f"Opex costs for total {gas_carrier.value} consumption [€] {opex_costs_for_gas_in_euro}")
-    log.information(f"CO2 footprint for total {gas_carrier.value} consumption [kg] {co2_footprint_due_to_gas_use_in_kg}")
 
     # test and compare with relative error of 5%
     np.testing.assert_allclose(

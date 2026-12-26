@@ -94,6 +94,8 @@ def test_a_library_file_loads_and_names_only_live_options(path: Path) -> None:
     [
         ("GENERATE_PDF_REPORT", "HiSim writes no PDF report any more. Delete the option"),
         ("INCLUDE_IMAGES_IN_PDF_REPORT", "HiSim writes no PDF report any more. Delete the option"),
+        ("COMPUTE_OPEX", "Delete the option, and use COMPUTE_LIFECYCLE_COSTS for the costs of the run"),
+        ("COMPUTE_CAPEX", "Delete the option, and use COMPUTE_LIFECYCLE_COSTS for the costs of the run"),
         ("INCLUDE_CONFIGS_IN_PDF_REPORT", "HiSim writes no PDF report any more. Delete the option"),
         ("WRITE_COMPONENTS_TO_REPORT", "HiSim writes no PDF report any more. Delete the option"),
         ("WRITE_ALL_OUTPUTS_TO_REPORT", "HiSim writes no PDF report any more. Delete the option"),
@@ -169,16 +171,16 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
     names = {path.name for path in Library.files()}
 
     assert "one_day_15min_export.simulation.yaml" in names
-    assert "one_week_minutely_kpis_costs.simulation.yaml" in names
-    assert "2021_15min_kpis_costs_scenarios.simulation.yaml" in names
-    assert "2021_minutely_kpis_costs_export.simulation.yaml" in names
+    assert "one_week_minutely_kpis.simulation.yaml" in names
+    assert "2021_15min_kpis_scenarios.simulation.yaml" in names
+    assert "2021_minutely_kpis_export.simulation.yaml" in names
 
 
 @pytest.mark.base
 def test_retired_post_processing_option_numbers_are_never_reused() -> None:
     """Catches a new option with the number of a removed one, which would give an old option set another meaning."""
     live_numbers = {int(option) for option in PostProcessingOptions}
-    removed_numbers = {9, 10, 11, 12, 14, 15, 21, 22, 25}
+    removed_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 21, 22, 25}
     assert live_numbers.isdisjoint(removed_numbers)
 
 
@@ -230,8 +232,8 @@ def test_options_compare_as_a_sorted_set() -> None:
             "2021-03-01T00:00:00",
             "2021-03-04T12:00:00",
             120,
-            ("COMPUTE_OPEX",),
-            "20210301T0000to20210304T1200_120s_costs",
+            ("COMPUTE_LIFECYCLE_COSTS",),
+            "20210301T0000to20210304T1200_120s_lifecycle",
         ),
     ],
 )

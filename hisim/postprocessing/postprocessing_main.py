@@ -41,8 +41,8 @@ Execution flow
 2. **Exports** -- the result ``DataFrame`` is written to CSV and/or Pickle.
 3. **Network charts** -- system/connection diagrams showing how component outputs feed
    into inputs are produced.
-4. **Costs and KPIs** -- lifecycle costs, OPEX, CAPEX, and key-performance-indicator
-   computations run and write their exports and KPI collections.
+4. **Costs and KPIs** -- lifecycle costs and key-performance-indicator computations run
+   and write their exports and KPI collections.
 5. **Scenario evaluation** -- pyam-style output preparation for scenario evaluation.
 6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
@@ -391,39 +391,11 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing network charts took " + f"{duration:1.2f}s.")
-        # Parallel lifecycle cost engine (roadmap/cost_spec.md §10): strictly additive, writes only new
-        # files. It runs BEFORE the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks because the legacy
-        # get_cost_capex mutates component configs as a side effect (overwrite_config_values...)
-        # and would contaminate the facts the new engine reads (§10.0 rule 4). The parity
-        # report, which needs the legacy CSVs, is written in a second block further down.
+        # Lifecycle cost engine (roadmap/cost_spec.md): opt-in via COMPUTE_LIFECYCLE_COSTS.
         # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
         if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
             self.compute_lifecycle_costs(ppdt, energy_balance)
 
-        if PostProcessingOptions.COMPUTE_OPEX in ppdt.post_processing_options:
-            log.information(
-                "Computing operational costs and C02 emissions produced in operation."
-            )
-            start = timer()
-            self.compute_opex_costs(ppdt, building_objects_in_district_list)
-            end = timer()
-            duration = end - start
-            log.information(
-                "Computing operational costs and C02 emissions produced in operation took "
-                + f"{duration:1.2f}s."
-            )
-        if PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options:
-            log.information(
-                "Computing investment costs and C02 emissions from production of devices."
-            )
-            start = timer()
-            self.compute_capex_costs(ppdt, building_objects_in_district_list)
-            end = timer()
-            duration = end - start
-            log.information(
-                "Computing investment costs and C02 emissions from production of devices took "
-                + f"{duration:1.2f}s."
-            )
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
             log.information("Computing KPIs.")
             start = timer()
@@ -431,21 +403,6 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing KPIs took " + f"{duration:1.2f}s.")
-
-        # Shadow-mode parity (roadmap/cost_spec.md §9.7): compares the legacy CSVs written above
-        # (read-only) against the facts the lifecycle engine captured BEFORE the legacy path
-        # ran, so legacy config mutation cannot fake agreement.
-        if (
-            PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options)
-            and PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options
-        ):
-            try:
-                write_parity_from_stored_inputs = _load_attribute(
-                    "hisim.economics.bridge", "write_parity_from_stored_inputs"
-                )
-                write_parity_from_stored_inputs(simulation_parameters=ppdt.simulation_parameters)
-            except Exception as err:  # pylint: disable=broad-except
-                log.error(f"Lifecycle cost parity report failed (legacy outputs are unaffected): {err}")
 
         if self.draws_the_special_single_day(ppdt):
             log.information("Making special single day plots for a single day calculation for testing.")
@@ -767,40 +724,6 @@ class PostProcessor:
         ppdt.kpi_collection_dict = kpi_data_class.kpi_collection_dict_sorted
         return ppdt
 
-    def compute_opex_costs(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        building_objects_in_district_list: list,
-    ) -> None:
-        """Computes OPEX costs and operational CO2-emissions and writes them to CSV."""
-        opex_calculation = _load_attribute(
-            "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
-            "opex_calculation",
-        )
-        opex_calculation(
-            components=ppdt.wrapped_components,
-            all_outputs=ppdt.all_outputs,
-            postprocessing_results=ppdt.results,
-            simulation_parameters=ppdt.simulation_parameters,
-            building_objects_in_district_list=building_objects_in_district_list,
-        )
-
-    def compute_capex_costs(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        building_objects_in_district_list: list,
-    ) -> None:
-        """Computes CAPEX costs and CO2-emissions for production of devices and writes them to CSV."""
-        capex_calculation = _load_attribute(
-            "hisim.postprocessing.cost_and_emission_computation.opex_and_capex_cost_calculation",
-            "capex_calculation",
-        )
-        capex_calculation(
-            components=ppdt.wrapped_components,
-            simulation_parameters=ppdt.simulation_parameters,
-            building_objects_in_district_list=building_objects_in_district_list,
-        )
-
     def open_dir_in_file_explorer(self, ppdt: PostProcessingDataTransfer) -> None:
         """Opens files in given path.
 
@@ -1120,7 +1043,7 @@ class PostProcessor:
         """Collects the building objects that results are aggregated per.
 
         Every component carries its building in its structured identity, and postprocessing
-        groups KPIs, OPEX and CAPEX per building object. Components that carry no building of
+        groups KPIs per building object. Components that carry no building of
         their own (the normal case in a single-building simulation) are grouped under
         ``ComponentID.DEFAULT_BUILDING_LABEL``, which keeps the group key identical to the
         decorative default building name that every configuration used to carry.

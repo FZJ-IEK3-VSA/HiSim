@@ -42,8 +42,6 @@ OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE = {
 }
 
 OPTIONS_USING_HOUSEHOLD_BASELINE = {
-    PostProcessingOptions.COMPUTE_OPEX,
-    PostProcessingOptions.COMPUTE_CAPEX,
     PostProcessingOptions.COMPUTE_KPIS,
     PostProcessingOptions.WRITE_KPIS_TO_JSON,
 }

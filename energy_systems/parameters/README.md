@@ -53,8 +53,6 @@ The `post_processing_options` array accepts any combination of the following str
 | `EXPORT_MONTHLY_RESULTS`                        | Export monthly aggregates to CSV                                    |
 | `EXPORT_RESULTS_IN_ONE_FILE`                    | Combine all outputs into a single file                              |
 | `MAKE_NETWORK_CHARTS`                           | Generate component wiring diagrams                                  |
-| `COMPUTE_OPEX`                                  | Calculate operational expenditure costs                             |
-| `COMPUTE_CAPEX`                                 | Calculate capital expenditure costs                                 |
 | `COMPUTE_KPIS`                                  | Calculate key performance indicators                                |
 | `PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION`       | Prepare outputs for multi-scenario comparison                       |
 | `WRITE_KPIS_TO_JSON`                            | Write KPI results to a JSON file                                    |
@@ -71,4 +69,4 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_minutely_full.simulation.json`                    | 1 min      | All options enabled                        |
 | `2021_minutely_none.simulation.json`                    | 1 min      | None                                       |
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
-| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs, costs, outputs to compare scenarios  |
+| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs and CSV export only                   |

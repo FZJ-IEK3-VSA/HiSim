@@ -63,8 +63,6 @@ def test_household_gas_solar_thermal(tmp_path: Path) -> None:
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
         built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)

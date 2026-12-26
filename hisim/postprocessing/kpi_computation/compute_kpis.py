@@ -80,7 +80,8 @@ class KpiGenerator(KpiPreparation):
           (``100 * (production_kWh - to_grid_kWh) / production_kWh``) and
           self-sufficiency rate (``100 - relative_demand_from_grid``) following
           Weniger et al. (2017), HTW Berlin, in ``%``.
-        - CAPEX and OPEX costs read from the results.
+        - Purchased energy consumption and total energy self-sufficiency across
+          electricity, gas, and other heating fuels.
 
         KPIs are tagged ``KpiTagEnumClass.GENERAL`` for buildings and
         ``KpiTagEnumClass.ELECTRICITY_GRID`` for districts.
@@ -209,8 +210,8 @@ class KpiGenerator(KpiPreparation):
             ),
         )
 
-        # get capex and opex costs
-        self.read_opex_and_capex_costs_from_results(building_object=building_objects_in_district)
+        # get purchased energy and overall energy self-sufficiency from meter KPIs
+        self.compute_purchased_energy_and_self_sufficiency(building_object=building_objects_in_district)
 
     def create_overall_district_kpi(self, district_name: str) -> None:
         """Creation of overall district kpis.
@@ -218,8 +219,7 @@ class KpiGenerator(KpiPreparation):
         Aggregates the per-building KPIs of a district (``district_name``) into
         district-wide KPIs and stores them in ``kpi_collection_dict_unsorted``.
         The aggregated production, consumption and self-consumption are obtained
-        in ``kWh`` (``create_overall_district_kpi_collection``), together with the
-        district cost, emission and contracting collections. From these the
+        in ``kWh`` (``create_overall_district_kpi_collection``). From these the
         following district KPIs are derived:
 
         - Ratio between total production and total consumption in ``%``,
@@ -242,10 +242,6 @@ class KpiGenerator(KpiPreparation):
             overall_consumption_district_in_kilowatt_hour,
             overall_self_consumption_district_in_kilowatt_hour,
         ) = self.create_overall_district_kpi_collection(district_name=district_name)
-
-        self.create_overall_district_costs_collection(district_name=district_name)
-        self.create_overall_district_emissions_collection(district_name=district_name)
-        self.create_overall_district_contracting_collection(district_name=district_name, all_outputs=self.all_outputs)
 
         # get ratio between total production and total consumption
         self.compute_ratio_between_two_values_and_set_as_kpi(

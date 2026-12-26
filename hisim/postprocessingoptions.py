@@ -17,6 +17,9 @@ class RemovedPostProcessingOptions:
     #: What to do instead of an option of the PDF report.
     NO_PDF_REPORT: Final[str] = "HiSim writes no PDF report any more. Delete the option; charts, tables and KPIs have options of their own"
 
+    #: What to do instead of an option of the old cost calculation.
+    ONE_COST_ENGINE: Final[str] = "the lifecycle cost engine computes all costs. Delete the option, and use COMPUTE_LIFECYCLE_COSTS for the costs of the run"
+
     #: The name of a removed option -> what to do instead.
     ADVICE: ClassVar[Dict[str, str]] = {
         "GENERATE_PDF_REPORT": NO_PDF_REPORT,
@@ -25,6 +28,8 @@ class RemovedPostProcessingOptions:
         "WRITE_NETWORK_CHARTS_TO_REPORT": NO_PDF_REPORT,
         "INCLUDE_CONFIGS_IN_PDF_REPORT": NO_PDF_REPORT,
         "INCLUDE_IMAGES_IN_PDF_REPORT": NO_PDF_REPORT,
+        "COMPUTE_OPEX": ONE_COST_ENGINE,
+        "COMPUTE_CAPEX": ONE_COST_ENGINE,
         "WRITE_COMPONENT_CONFIGS_TO_JSON": "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option",
         "WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON": (
             "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
@@ -41,8 +46,8 @@ class PostProcessingOptions(IntEnum):
     """Enum class for enabling / disabling parts of the post processing.
 
     The numbers are the wire form: a stored option set names them, so a number is never reused
-    for a different option. 9, 10, 11, 12, 14, 15, 21, 22 and 25 are therefore gaps rather than free numbers -- they
-    were options of the PDF report or options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new
+    for a different option. 9, 10, 11, 12, 14, 15, 17, 18, 21, 22 and 25 are therefore gaps rather than free numbers --
+    they were options of the PDF report, of the old cost calculation, or options whose files nobody reads any more (:class:`RemovedPostProcessingOptions`). A new
     option takes the next number after the highest, so an old option set can never come back meaning something else.
     """
 
@@ -56,8 +61,6 @@ class PostProcessingOptions(IntEnum):
     MAKE_NETWORK_CHARTS = 8
     PLOT_SPECIAL_TESTING_SINGLE_DAY = 13
     PROVIDE_DETAILED_ITERATION_LOGGING = 16
-    COMPUTE_OPEX = 17
-    COMPUTE_CAPEX = 18
     COMPUTE_KPIS = 19
     PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION = 20
     WRITE_KPIS_TO_JSON = 23

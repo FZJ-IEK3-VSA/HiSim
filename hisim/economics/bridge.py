@@ -23,7 +23,7 @@ import pandas as pd
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, heat_flows
-from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
+from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
@@ -1056,9 +1056,7 @@ def compute_lifecycle_costs(
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
     `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
-    perspectives, evaluate them into one `EvaluationMatrix` and write the exports. It runs before the legacy
-    COMPUTE_CAPEX block, because `get_cost_capex` mutates component configs; the parity report is a
-    separate pass (`write_parity_from_stored_inputs`).
+    perspectives, evaluate them into one `EvaluationMatrix` and write the exports.
 
     Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
     `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
@@ -1145,8 +1143,6 @@ def compute_lifecycle_costs(
             audit_plots = write_audit_plots(first_result, result_directory)
             written.extend(audit_plots.paths)
             plot_skips.extend(audit_plots.skipped)
-        # The parity report is written later, after the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks
-        # produced their CSVs (see write_parity_from_stored_inputs and postprocessing_main).
         # Scenario analysis (§4.6) when the setup declared a scenario set.
         context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
         scenario_cube = None
@@ -1245,26 +1241,3 @@ def _write_skipped_plots_note(skips: List["SkippedPlot"], result_directory: str)
     with open(path, "w", encoding="utf-8") as file:
         file.write("\n".join(skip.as_line() for skip in skips) + "\n")
     return path
-
-
-def write_parity_from_stored_inputs(simulation_parameters: Any) -> None:
-    """Write the parity report (`cost_parity_report.csv`) after the legacy cost path has written its CSVs.
-
-    A separate step because the engine must read its facts before legacy `get_cost_capex` mutates configs, while the
-    comparison needs the legacy CSVs. The facts are read back from `economic_inputs.json`, which proves they predate
-    the legacy run. Only called when COMPUTE_CAPEX is active. A missing or unreadable `economic_inputs.json` only
-    warns, since the report is diagnostic.
-    """
-    from hisim.economics.serialization import read_inputs
-
-    result_directory = simulation_parameters.result_directory
-    parameters = _resolve_economic_parameters(simulation_parameters)
-    try:
-        inputs = read_inputs(result_directory)
-    except (OSError, KeyError, ValueError) as err:
-        log.warning(f"Parity report skipped: could not read stored economic inputs: {err}")
-        return
-    database = CostDatabase(parameters.cost_database_path)
-    # The price basis year is resolved inside the engine and audit layer; the caller's parameters
-    # are not modified.
-    write_parity_report(inputs, database, parameters, result_directory)

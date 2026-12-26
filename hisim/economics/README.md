@@ -49,10 +49,10 @@ Meters ──get_energy_flow_facts()─▶ BillingDeterminants (kWh bought/sold,
                       one canonical CashFlowTimeline per perspective
                      (year × category × subject × payer, all amounts banded)
                                         │
-        ┌───────────────┬───────────────┼──────────────────┬────────────────┐
-        ▼               ▼               ▼                  ▼                ▼
-  LifecycleCostResult  exports    provenance ledger   cost audit     parity report
-  (typed, in memory)   (JSON/CSV) (explain any value) (one table)    (vs legacy path)
+        ┌───────────────┬───────────────┼──────────────────┐
+        ▼               ▼               ▼                  ▼
+  LifecycleCostResult  exports    provenance ledger   cost audit
+  (typed, in memory)   (JSON/CSV) (explain any value) (one table)
 ```
 
 Principles (§3.1): components declare, the engine computes; energy is billed only at carrier
@@ -69,19 +69,15 @@ The default bundle (`cost_database/perspectives_default.json`) evaluates nine of
 greenfield rows are skipped automatically when an existing-asset register is present and
 vice versa.
 
-### 1.4 Strictly parallel to the legacy path (§10)
+### 1.4 The only source of costs
 
-The legacy `get_cost_capex`/`get_cost_opex` path is **untouched** and remains the source of all
-published KPI names until the Phase-7 cutover. This engine is opt-in
-(`PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`) and writes only new files:
+Every cost and emission figure of a run comes from this engine; `all_kpis.json` holds energy figures only.
+The engine runs when `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS` is set, and writes:
 
 `lifecycle_costs.json`, `component_costs.json/.csv`, `cash_flow_timeline.csv`,
-`lifecycle_kpis.json`, `cost_audit.csv`, `cost_parity_report.csv`, `economic_inputs.json`,
+`lifecycle_kpis.json`, `cost_audit.csv`, `economic_inputs.json`,
 `cost_provenance.json`. The ledger heatmap `cost_audit_timeline_heatmap.png` is opt-in
 (`PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP`).
-
-The parity report compares the legacy CSVs (read-only) against the new path per component and
-is the evidence base for the eventual cutover decision.
 
 ### 1.5 How to run it
 
@@ -434,8 +430,8 @@ simulation in shadow mode).
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
-| `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts and meter specs. Shrinks as adoption grows; never calls legacy cost methods (§10.0 rule 4). |
-| `audit.py` | `cost_audit.csv` (one row per component: origin, sources, bands, subsidies) and the legacy parity report (§9.5, §9.7). |
+| `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts and meter specs. Shrinks as adoption grows. |
+| `audit.py` | `cost_audit.csv` (one row per component: origin, sources, bands, subsidies; §9.5). |
 | `exports.py` | All JSON/CSV exports and the namespaced lifecycle KPIs with `value_min`/`value_max` bands (§7.2–§7.4). |
 | `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter missing a column it declares, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
 | `validation.py` | Data-file CI: source completeness, coverage matrix, question coverage, staleness, every AI estimate equal to its batch file (§9.6). |
@@ -944,13 +940,12 @@ sweepable.
 
 ### 4.2 Data assumptions — three vintages of data
 
-**Migrated legacy entries (DE 2018–2024/2050, AT 2025/2040).** Copied 1:1 from the old
-`configuration.py` dicts as degenerate bands (min = best_estimate = max) so the parity harness can prove
-the engine reproduces today's numbers. Known warts are preserved on purpose and tracked in
+**Migrated legacy entries (DE 2018–2024/2050, AT 2025/2040).** Copied 1:1 from the tables of HiSim's former
+cost calculation, as degenerate bands (min = best_estimate = max). Known warts are preserved and tracked in
 `roadmap/cost_module_issues.md`: VAT status undocumented (`price_basis: "AS_LEGACY"` = "use as-is",
 issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), per-kWh emission factors on
 per-ton fuels (#24). The DE/2024 meter fees now use `fixed_operation_cost_in_euro_per_year`
-(#1, resolved; the legacy table keeps its rates until cutover), and the DE/2018 diesel price
+(#1, resolved), and the DE/2018 diesel price
 typo (#3) is resolved. Fix the remaining warts in explicit data-review PRs, not silently.
 
 **AI-estimate entries (DE + IE, 2026 and 2035; source id `src_ai_estimates`).** Placeholder
@@ -1008,8 +1003,7 @@ the repository must register `src_expert_engine_defaults`.
   `cost_relevance = CostRelevance.PRICED` on the class, implement `get_cost_facts()` (~6 lines:
   asset class, size from the config, unit, KPI tag, optional per-field overrides with an
   `override_source`), and mark the capacity config field with
-  `field(metadata={"capacity": True})` so the contract test can verify scaling. Leave the
-  legacy methods untouched until cutover. Meters additionally implement
+  `field(metadata={"capacity": True})` so the contract test can verify scaling. Meters additionally implement
   `get_energy_flow_facts()`.
 - **New asset class**: add the `ComponentType`, then device entries for *every* shipped country
   — the coverage-matrix check fails otherwise.

@@ -301,17 +301,11 @@ def test_house(
 
     finder = KpiFinder(jsondata)
 
-    heat_consumption_in_kilowatt_hour = finder.value(building="BUI1", tag="Fuel Meter", name="Total energy consumption")
+    heat_consumption_in_kilowatt_hour = finder.value(
+        building="BUI1", tag="Fuel Meter", name="Total energy consumption", source=my_fuel_meter.component_name
+    )
     oil_consumption_in_kilowatt_hour = finder.value(
         building="BUI1", tag="Oil Boiler", name=f"Total {my_oil_heater.energy_carrier.value} consumption (energy)"
-    )
-
-    opex_costs_for_heating_in_euro = finder.value(building="BUI1", tag="Fuel Meter", name="OPEX - Energy costs")
-
-    # Filtered by its source component: the oil boiler of this setup reports an
-    # "OPEX - CO2 Footprint" of its own.
-    co2_footprint_due_to_heating_use_in_kg = finder.value(
-        building="BUI1", tag="Fuel Meter", name="OPEX - CO2 Footprint", source=my_fuel_meter.component_name
     )
 
     # The carrier is a sizable field now, so the log lines read it through ``concrete``.
@@ -323,12 +317,6 @@ def test_house(
     log.information(
         f"Total {fuel_carrier.value} consumption measured by fuel meter [kWh] {heat_consumption_in_kilowatt_hour}"
     )
-    log.information(
-        f"Opex costs for total {fuel_carrier.value} consumption [€] {opex_costs_for_heating_in_euro}"
-    )
-    log.information(
-        f"CO2 footprint for total {fuel_carrier.value} consumption [kg] {co2_footprint_due_to_heating_use_in_kg}"
-    )
 
     # test and compare with relative error of 5%
     np.testing.assert_allclose(
@@ -337,10 +325,8 @@ def test_house(
         rtol=0.05,
     )
 
-    # The qualified key has to hold the meter's real emissions: a lookup that found nothing, or
-    # found an entry the qualification had emptied, would otherwise be logged and pass.
-    assert co2_footprint_due_to_heating_use_in_kg is not None
-    assert co2_footprint_due_to_heating_use_in_kg > 0
+    assert heat_consumption_in_kilowatt_hour is not None
+    assert heat_consumption_in_kilowatt_hour > 0
 
 
 @pytest.mark.base

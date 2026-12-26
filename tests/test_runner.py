@@ -166,8 +166,6 @@ def test_load_config_real_file_setups_and_params() -> None:
     week_sets = {"one_week_60s", "july_week_60s", "october_week_60s", "one_week_900s", "october_week_900s"}
     for ps in cfg.parameter_sets:
         assert set(ps.post_processing_options) == {
-            "COMPUTE_OPEX",
-            "COMPUTE_CAPEX",
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
         } | ({"PLOT_SANKEY"} if ps.id in week_sets else set())

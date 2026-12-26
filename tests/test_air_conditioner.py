@@ -332,11 +332,11 @@ def test_the_kpis_keep_heating_and_cooling_apart() -> None:
     unit = AirConditioner(OneStep.parameters(), Units.with_points())
     results = Ledger.results(unit, ElectricalEnergyConsumption=[500.0, 500.0], ThermalEnergyDelivered=[-2000.0, 1000.0])
     kpis = {entry.name: (entry.value, entry.unit) for entry in unit.get_component_kpi_entries(unit.outputs, results)}
-    assert kpis["Electrical energy consumption"] == (1.0, "kWh")
-    assert kpis["Thermal energy delivered - cooling"] == (-2.0, "kWh")
-    assert kpis["Thermal energy delivered - heating"] == (1.0, "kWh")
-    assert kpis["CAPEX - Investment cost"] == (1500.0, "EUR")
-    assert kpis["OPEX - Electricity costs"] == (pytest.approx(0.3005), "EUR")
+    assert kpis == {
+        "Electrical energy consumption": (1.0, "kWh"),
+        "Thermal energy delivered - cooling": (-2.0, "kWh"),
+        "Thermal energy delivered - heating": (1.0, "kWh"),
+    }
 
 
 @pytest.mark.base

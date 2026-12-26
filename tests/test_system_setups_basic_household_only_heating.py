@@ -58,8 +58,7 @@ def test_basic_household_only_heating(tmp_path: Path) -> None:
 
     Loads the energy system from ``energy_systems/basic_household_only_heating.energy_system.yaml``
     and executes a one-day simulation at 60-second timesteps with
-    ``COMPUTE_KPIS``, ``WRITE_KPIS_TO_JSON``, ``COMPUTE_CAPEX`` and
-    ``COMPUTE_OPEX`` enabled.
+    ``COMPUTE_KPIS`` and ``WRITE_KPIS_TO_JSON`` enabled.
 
     The post-processing options are the point of this test. Its previous version
     ran with the defaults, which leave KPI computation switched off, so it passed
@@ -77,8 +76,6 @@ def test_basic_household_only_heating(tmp_path: Path) -> None:
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(ENERGY_SYSTEM_YAML), run_directory=sim_params.result_directory):
         built = simulate_energy_system(ENERGY_SYSTEM_YAML, sim_params)

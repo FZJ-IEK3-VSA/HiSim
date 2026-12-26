@@ -16,12 +16,12 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 |---|---|---|---|
 | `one_day_15min_plain.simulation.yaml` | one January day | 15 min | nothing. The fastest way to find out whether a file builds, wires and runs at all |
 | `one_day_15min_export.simulation.yaml` | one January day | 15 min | the result table. The pair to reach for when trying a file out |
-| `one_week_minutely_kpis_costs.simulation.yaml` | one January week | 1 min | KPIs, OpEx and CapEx. The shape the golden gate checks, runnable by hand |
-| `2021_hourly_kpis_costs.simulation.yaml` | the whole of 2021 | 1 h | the same, over a year, in minutes rather than hours. The one to iterate with |
-| `2021_15min_kpis_costs_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs. The shape the building sizer runs |
+| `one_week_minutely_kpis.simulation.yaml` | one January week | 1 min | KPIs. The shape the golden gate checks, runnable by hand |
+| `2021_hourly_kpis.simulation.yaml` | the whole of 2021 | 1 h | the same, over a year, in minutes rather than hours. The one to iterate with |
+| `2021_15min_kpis_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs |
 | `2021_minutely_plots.simulation.yaml` | the whole of 2021 | 1 min | the standard plots |
-| `2021_minutely_kpis_costs_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, costs, the result table and monthly sums. **A production run of one household** |
-| `2021_minutely_kpis_costs_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | nearly everything: the above, the lifecycle cost engine with its report, the standard plots and the network charts |
+| `2021_minutely_kpis_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, the result table and monthly sums. **A production run of one household** |
+| `2021_minutely_kpis_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | nearly everything: the above, the lifecycle cost engine with its report, the standard plots and the network charts |
 
 A full year at one-minute resolution is 525 600 timesteps; budget hours rather than minutes for
 the last three, and start with the one-day pair to shake out an install.
@@ -82,7 +82,7 @@ and the file a run writes, so leave them out of the files in this directory.
 - **horizon** — the year for a whole calendar year, else `one_day`, `two_days`, `one_week`,
   `two_weeks`, `one_month`, else a plain day count.
 - **resolution** — `minutely`, `5min`, `10min`, `15min`, `30min`, `hourly`, else the seconds.
-- **purpose** — every family the option set touches, in order: `kpis`, `costs`, `lifecycle`,
+- **purpose** — every family the option set touches, in order: `kpis`, `lifecycle`,
   `balance`, `plots`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
 
 `tests/test_simulation_parameters_library.py` holds every file in this directory to it, so nobody adds the same run a

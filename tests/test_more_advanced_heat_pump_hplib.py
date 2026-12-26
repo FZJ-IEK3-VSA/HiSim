@@ -648,7 +648,6 @@ def test_integration_setups_wire_the_hourly_outdoor_temperature(
                 module.run_cluster_house(
                     seconds_per_timestep=60 * 15,
                     yearly_result_dict={},
-                    opex_consumptions_dict={},
                     run_id="wiring",
                 )
         else:

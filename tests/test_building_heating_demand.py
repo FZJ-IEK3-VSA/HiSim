@@ -223,7 +223,7 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     # Test annual floor related heating demand
 
     energy_need_for_heating_given_by_tabula_in_kilowatt_hour_per_year_per_m2 = (
-        my_building.model_parameters.reference_heating_demand_per_m2
+        my_building.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
     )
 
     assert my_building_config.absolute_conditioned_floor_area_in_m2 is not None

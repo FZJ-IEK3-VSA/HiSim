@@ -126,8 +126,9 @@ class BuildingModelParameters:
         the maximum thermal demand from those, and for a TABULA building the reference indicators last.
 
         Raises:
-            ValueError: If the description is refused by its ranges, or the opaque conductance does not lie
-                strictly between 0 and the conductance between thermal mass and internal surface.
+            ValueError: If the description is refused by its ranges, the opaque conductance does not lie
+                strictly between 0 and the conductance between thermal mass and internal surface, or no share of
+                the gains is left for the internal surface.
         """
 
         self.buildingconfig = config
@@ -403,8 +404,8 @@ class BuildingModelParameters:
 
         These are the row and the code, the reference floor area and the scaling factors, the per-direction window
         areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
-        element's values and the sky-facing surfaces came from. None of them enters the model parameters, which read
-        the description alone.
+        element's values and the sky-facing surfaces came from. None of them enters the simulation, which reads
+        the description alone; the row also gives the ``tabula_ref_*`` indicators the report compares with.
         """
         self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
         self.buildingcode = derivation.buildingcode
@@ -592,12 +593,49 @@ class BuildingModelParameters:
             ),
             source=description.source,
         )
+        self.refuse_gains_that_leave_nothing_for_the_internal_surface(
+            mass_share_of_the_internal_surface=self.effective_mass_area_in_m2 / self.total_internal_surface_area_in_m2,
+            share_lost_through_windows=(
+                (self.heat_conductance_window_in_watt_per_kelvin + self.heat_conductance_door_in_watt_per_kelvin)
+                / (
+                    self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+                    * self.total_internal_surface_area_in_m2
+                )
+            ),
+            source=description.source,
+        )
         radiation = self.buildingconfig.envelope_radiation_parameters()
         self.refuse_an_inward_share_above_one(description, radiation)
         self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
             description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
         )
         self._opaque_surface_geometries: Tuple[OpaqueSurfaceGeometry, ...] = self.opaque_surface_geometries_of_description(description, radiation)
+
+    @staticmethod
+    def refuse_gains_that_leave_nothing_for_the_internal_surface(
+        *, mass_share_of_the_internal_surface: float, share_lost_through_windows: float, source: str
+    ) -> None:
+        """Refuse a building whose internal surface would take a negative share of the sun and the internal gains.
+
+        ISO 13790 (C.2, C.3) gives the thermal mass the share A_m / A_t of these gains, loses the share
+        H_tr,w / (h_ms · A_t) through windows and doors, and gives the internal surface the rest. For example, a mass area of
+        449 m² out of 450 m² and a loss of 0.7 % leave -0.5 %, so sunshine would cool the surface.
+
+        Args:
+            mass_share_of_the_internal_surface: A_m / A_t, dimensionless.
+            share_lost_through_windows: H_tr,w / (h_ms · A_t), dimensionless.
+            source: The description's source, which names the building in the message.
+
+        Raises:
+            ValueError: If the two shares add up to more than 1.
+        """
+        if mass_share_of_the_internal_surface + share_lost_through_windows <= 1:
+            return
+        raise ValueError(
+            f"The thermal mass takes the share A_m / A_t = {mass_share_of_the_internal_surface!r} of the gains and windows and "
+            f"doors lose {share_lost_through_windows!r}, together more than 1, so the internal surface would get a negative "
+            f"share; state a smaller effective_mass_area_in_m2 or a larger total_internal_surface_area_in_m2; building: {source}"
+        )
 
     @staticmethod
     def refuse_an_inward_share_above_one(description: BuildingDescription, radiation: EnvelopeRadiationParameters) -> None:

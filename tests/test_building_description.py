@@ -6,7 +6,7 @@ windows must be a tuple of windows and the sky-facing surfaces a tuple of surfac
 integer of at least one; the effective mass area must not exceed the total internal surface area; the azimuth of a window
 or a sky-facing surface must be ``None`` exactly when it is horizontal; a surface's solar absorptance is ``None`` or in
 [0, 1]. A dictionary with a key the classes do not know is refused, at the top level and inside a nested element, window
-or surface. Reading from a dictionary converts nothing: a written value that is not of the kind its field holds is
+or surface. Reading from a dictionary converts nothing but an integer where a float belongs: a written value that is not of the kind its field holds is
 refused by the path to it, and so is a missing field. The module of the description classes imports no other module of
 HiSim. The tables of the classes cannot be changed, and an opaque element is no kind of window or door element.
 """
@@ -598,6 +598,21 @@ def test_the_decorator_puts_the_check_in_front_of_the_class_own_reader() -> None
     assert read(Length, {"length_in_m": 2}) == Length(2.0)
     with pytest.raises(TypeError, match=r"Length\.length_in_m must be a number, not '2' of type str"):
         read(Length, {"length_in_m": "2"})
+
+
+@pytest.mark.base
+def test_an_integer_too_large_for_a_float_is_refused_like_infinity() -> None:
+    """Fails if a written number of 400 digits ends in an ``OverflowError`` that names no field."""
+    with pytest.raises(ValueError, match=r"^BuildingDescription\.conditioned_floor_area_in_m2 must be a finite number"):
+        dataclasses.replace(VALID_DESCRIPTION, conditioned_floor_area_in_m2=10**400)
+
+
+@pytest.mark.base
+def test_a_building_without_any_air_exchange_is_refused() -> None:
+    """Fails if both rates may be 0, which would end in a division by zero in the first step; one of them may."""
+    with pytest.raises(ValueError, match="must not both be 0"):
+        dataclasses.replace(VALID_DESCRIPTION, use_air_change_rate_per_hour=0.0, infiltration_air_change_rate_per_hour=0.0)
+    assert dataclasses.replace(VALID_DESCRIPTION, infiltration_air_change_rate_per_hour=0.0).use_air_change_rate_per_hour > 0
 
 
 @pytest.mark.base

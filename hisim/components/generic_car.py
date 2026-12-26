@@ -32,7 +32,7 @@ __status__ = "development"
 @dataclass_json
 @dataclass
 class CarConfig(ConfigBase):
-    """What a car is: its fuel, its consumption per kilometre and its costs.
+    """What a car is: its fuel and its consumption per kilometre.
 
     Which car of which household drives it is not part of it: that is the configuration of the
     :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.

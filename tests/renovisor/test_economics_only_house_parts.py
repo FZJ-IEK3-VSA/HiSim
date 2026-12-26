@@ -248,19 +248,22 @@ class TestTheTranslation:
 class TestOneClassForTwoParts:
     """Parts of one asset class are told apart by name."""
 
-    BOTH = (
-        {"id": "external_foundation_insulation"},
-        {"id": "basement_external_insulation", "options": {"material": "xps_rigid_board", "thickness_in_mm": 100}},
-    )
-
     def test_the_old_foundation_insulation_is_replaced_by_the_new_one_only(self) -> None:
-        """Both new parts are GROUND_EXTERNAL_INSULATION, and the engine refused two register entries for one of them."""
-        request = request_with(*self.BOTH, stage_zero={"external_foundation_insulation": {}})
+        """Old and new insulation are both GROUND_EXTERNAL_INSULATION, and the engine refused two register entries for one of them."""
+        request = request_with({"id": "external_foundation_insulation"}, stage_zero={"external_foundation_insulation": {}})
         result = EconomicsOnlyPlan.context(request, acting_on("external_foundation_insulation"))
         investment = EconomicsOnlyPlan.evaluate(CostDatabase(), (0, result)).charged_subjects_by_stage[0]
 
-        assert {"external_foundation_insulation", "basement_external_insulation"} <= set(investment)
+        assert "external_foundation_insulation" in investment
         assert result.replaces_subjects["external_foundation_insulation"] == ["existing_external_foundation_insulation"]
+
+    def test_the_basement_insulation_of_the_same_class_replaces_the_floor(self) -> None:
+        """A house with a basement has no foundation insulation, so the part of the same class renews the floor instead."""
+        measure = {"id": "basement_external_insulation", "options": {"material": "xps_rigid_board", "thickness_in_mm": 100}}
+        result = EconomicsOnlyPlan.context(request_with(measure), acting_on("external_foundation_insulation"))
+        investment = EconomicsOnlyPlan.evaluate(CostDatabase(), (0, result)).charged_subjects_by_stage[0]
+
+        assert "basement_external_insulation" in investment
         assert result.replaces_subjects["basement_external_insulation"] == ["envelope_floor"]
 
     def test_an_energy_management_system_is_bought_beside_the_battery_s_controller(self) -> None:

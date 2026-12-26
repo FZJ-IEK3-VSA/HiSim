@@ -555,7 +555,7 @@ class RaisedOutletCase:
         heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
         config = heat_pump.config
         assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
-        return float(config.maximal_space_heating_supply_temperature_in_celsius)
+        return float(concrete(config.maximal_space_heating_supply_temperature_in_celsius))
 
     @staticmethod
     def hot_water_limit_in_celsius() -> float:

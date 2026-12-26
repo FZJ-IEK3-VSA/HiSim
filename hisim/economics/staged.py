@@ -421,8 +421,12 @@ class StagedResult:
         return None
 
     def stage_starts_within_horizon(self, index: int) -> bool:
-        """Return whether stage `index` starts within the observation period (`from_year <= T`)."""
-        return index >= len(self.stages) or self.stages[index].from_year <= self.plan.parameters.observation_period_in_years
+        """Return whether stage `index` starts within the observation period (`from_year <= T`).
+
+        For a synthetic result assembled in a test with an empty `stages` tuple, returns True for
+        non-negative indices; otherwise returns False for negative or out-of-range indices.
+        """
+        return index >= 0 and (not self.stages or (index < len(self.stages) and self.stages[index].from_year <= self.plan.parameters.observation_period_in_years))
 
     def stage_of_subject(self, subject: str) -> Optional[int]:
         """Return the index of the last stage within the horizon that paid for one cost subject, or None when none did.

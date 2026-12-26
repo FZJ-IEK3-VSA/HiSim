@@ -2,7 +2,8 @@
 
 Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
 the deletion of `SimpleAirConditioner`. A fourth step took the building's two extra outputs away again (Q5). The five questions of §8
-were decided on 2026-12-26; what they still ask for has a bead each (§9). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+were decided on 2026-12-26; what they still ask for has a bead each (§9). **The controller of §4.2 to §4.4 and Q4 are history:**
+`roadmap/air_conditioner_redesign_spec.md` replaces it with a room thermostat and measures again. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem

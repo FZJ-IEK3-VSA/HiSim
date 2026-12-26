@@ -1,8 +1,8 @@
 # Spec: HiSim has one air conditioner, which behaves like a real unit at 60 s and agrees with itself at longer steps
 
 Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
-the deletion of `SimpleAirConditioner`. Open for the owner: Q1 to Q5 (§8). The code already follows the recommendation of Q2, Q3
-and Q5, Q1 is not built, and no test asserts the tolerance of Q4. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+the deletion of `SimpleAirConditioner`. A fourth step took the building's two extra outputs away again (Q5). The five questions of §8
+were decided on 2026-12-26; what they still ask for has a bead each (§9). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
@@ -47,8 +47,9 @@ the same component and the same controller.
 
 **D2 — The controller decides on the room of the current step** (owner, 2026-12-25). The iterations exist so that components
 react to each other within the step. `force_convergence` is the safety net: a forced pass repeats the last decision and
-stores it, and the unit, which is physics, always calculates. Consequence: neither the controller nor the unit reads a value
-of the step before, except the state the controller itself keeps.
+stores it, and the unit, which is physics, always calculates. Consequence: neither the controller nor the unit decides on a value
+of the step before, except the state the controller itself keeps. Only the first pass of a step reads such values, and the next ones
+correct it.
 
 **D3 — At steps of up to 600 s the unit runs like a real one** (owner, 2026-12-25): with a minimum power, a ramp, a minimum
 run time and a minimum idle time. The 60 s run is the reference.
@@ -59,7 +60,7 @@ run time and a minimum idle time. The 60 s run is the reference.
 ## 3. Terms
 
 - **Air without the unit**: the indoor air temperature the current step would end with if the unit were off, in °C.
-- **Response**: how far one watt taken from the room lowers the indoor air of the current step, in K/W.
+- **Response**: how far one watt taken from the room lowers the indoor air of the current step, in K/W. The controller learns it.
 - **Power share**: the unit's cooling or heating power over its greatest power at the current outdoor temperature.
 - **Minimum share**: the smallest power share at which the compressor can run without stopping.
 
@@ -80,22 +81,41 @@ run time and a minimum idle time. The 60 s run is the reference.
 - The capacity is interpolated between the points and constant beyond them.
 - `AirConditionerType` and the size decide the price, as since #1869. The fixed price of a catalogue row is dropped.
 
-### 4.2 What the building publishes
+### 4.2 What the controller knows about the room
 
-The building already solves the step's air temperature, which with shut windows is linear in the heat taken from the room. It adds two outputs,
-calculated only when something reads them:
+Only the indoor air temperature, which every building publishes. Nothing about the room's heat capacity or its losses reaches the
+controller. It assumes that within one step the unit moves the air in proportion to its heat. Where that is not quite so, a step
+takes more passes. The settled result is the same, because the learned value cancels out of it; only where the minimum power decides,
+when the unit stops or cycles, does it count a little.
 
-- the indoor air temperature of this step without the air conditioner, in °C
-  (`TemperatureIndoorAirWithoutAirConditionerInCelsius`);
-- the response, in K/W (`IndoorAirResponseToHeatInKelvinPerWatt`).
+The simulator repeats a step until its values settle, and the controller learns from these passes. Each pass reads the air
+temperature of the pass before and the heat the unit gave for it, both of which are port quantities. Two such pairs of one step
+give the response: 26.0 °C with the unit off and 25.2 °C while it takes 1000 W from the room are 0.0008 K/W. The air without the
+unit is then the temperature read plus the response times the heat taken from the room.
 
-Both are those of the step without the unit, the occupants' airing included. The airing of the pass itself would not do: a unit
-that heats an aired room lengthens it, so the values would follow from the unit's own heat. They are port quantities of the
-room, so a controller still knows nothing about how the building is modelled. Whether the response may be published is Q5.
+- The response learned in one step is the first guess of the next. The very first guess is 0.0005 K/W; any value above 0 does.
+- The first pass of a step reads the values of the step before, so nothing is learned from it.
+- Two passes whose heat differs by less than 0.2 % of the greatest power teach nothing, because the other changes from pass to pass
+  then decide the temperature. The same holds where the room warmed although more heat was taken from it.
+- Where the air stayed the same but for rounding (1e-6 K), the unit has no effect, and the response is 1e-9 K/W, as good as none.
+- The controller reads the heat the unit published and does not work it out from its own signal: the greatest power follows the
+  outdoor air, so in the first passes of a step such a value belongs to another temperature, and the response came out wrong.
+
+Compared with a building that publishes both quantities, as the first build did, every energy is the same within 0.005 % and every
+start is the same
+(measured on 2026-12-26 with an air-conditioned house: from May to September in Aachen and over a year in Seville at 900 s and 3600 s,
+and over one to two weeks at 60 s). Single steps need one pass more. No step had to be forced.
+
+Where the occupants open the windows of a heated room, its air stays at one temperature whatever the unit does. The controller then
+learns that the unit has no effect, and takes the temperature it reads for the one without the unit. As soon as the unit moves the air
+again, it learns the response anew. In the heating season they air down to
+1 K above the set temperature or higher, and there the unit stops, because it stops as soon as it reaches the hysteresis (§4.3).
+With a hysteresis above 1 K it could run on against the open windows, so the controller refuses one.
 
 ### 4.3 The controller up to 600 s
 
-It is an `ExplicitStateController` with the mode, the power share and the time since the last change as its state. For
+It is an `ExplicitStateController` with the mode, the power share, the part of the step it runs, the time since the last change and what it knows of the room as its state:
+the response, and the last pass's step, air temperature and heat. For
 cooling, with `T_wo` the air without the unit, `F` the response times the greatest cooling power, `T_set` the set
 temperature, `m` the minimum share, `s_0` the share of the step before and `g` the step length over the ramp time per kelvin:
 
@@ -103,7 +123,7 @@ temperature, `m` the minimum share, `s_0` the share of the step before and `g` t
 |---|---|---|
 | off | idle time over and `T_wo > T_set` | `m` |
 | off | otherwise | 0 |
-| on | run time over, `s_0 = m` and `T_wo - m F < T_set - hysteresis` | 0 |
+| on | run time over, `s_0 = m` and `T_wo - m F <= T_set - hysteresis` | 0 |
 | on | otherwise | `(s_0 + g (T_wo - T_set)) / (1 + g F)`, limited to `m` … 1 |
 
 The last row is the ramp `s = s_0 + g (T - T_set)` solved for the air `T = T_wo - s F` this step ends with. Solving it
@@ -180,8 +200,7 @@ request states neither the number of units nor their smallest power, so the mapp
 
 ## 5. What changes and what does not
 
-- Results: every house with an air conditioner, at every step length. Every other house keeps its results and gets two more result
-  columns, the building's new outputs. They are 0 without a unit, because the building calculates them only where they are read.
+- Results: every house with an air conditioner, at every step length. Every other house keeps its results.
 - The older cost calculation no longer takes the price of the catalogue row. For `air_conditioned_house` its investment falls from
   4,080 to 1,500 EUR, its maintenance from 204 to 0 EUR a year and the unit's CO2 from 165.84 to 100 kg. These are fixed values for
   every size (hisim-cost-data-l07.17); the lifecycle cost engine prices the unit by kind and size.
@@ -201,7 +220,7 @@ request states neither the number of units nor their smallest power, so the mapp
   house in Seville (§7).
 - Over the same periods, cooling, heat and their electricity at 900 s and 3600 s lie within 3 % of the 60 s run, for units with a
   minimum share of 0.65 and of about 0.35. `system_docs/modelling_guide.md` (§3) asks for 1 % unless a spec justifies another
-  tolerance, and for a test. The reason for 3 %, what misses it and the test are Q4.
+  tolerance, and for a test. The reason for 3 %, what misses it and the test are in Q4.
 - The energy balance of unit and building closes.
 
 ## 7. Measured results
@@ -306,11 +325,9 @@ and result tables: tag `measurements/air-conditioner`, `2026-12-26-renovisor-air
   without an air conditioner has 19: its boiler and hot-water tank swing between two states, in every one of these steps.
 - **Prices** are unchanged.
 
-## 8. Open questions
+## 8. Questions and their decisions
 
-## 8. Open questions
-
-Each question has a bead with `owner-decision` (§9). "Built" marks what the code does until the owner decides.
+The owner decided all five on 2026-12-26. The options stay as the reasons; "built" marks what the code did at that time.
 
 **Q1. Does the efficiency follow the power share?** The table in §4.5 shows up to 94 % more efficiency at minimum than at nominal
 power (71N: 5.12 against 2.64), so leaving it out overstates the electricity of a unit that mostly runs at low power.
@@ -318,7 +335,7 @@ power (71N: 5.12 against 2.64), so leaving it out overstates the electricity of 
 - (a) Yes, as its own pull request after the three of §9, with the ratios of §4.5.
 - (b) No (built).
 
-Recommendation: (a).
+**Decided: (a)**, as its own pull request.
 
 **Q2. Which air temperature does a long step aim at while the unit runs without stopping?** The decided design aimed at
 `T_set - hysteresis / 2` at every load. A unit that runs without stopping holds `T_set` at 60 s, for example 24 °C and not 23.5 °C.
@@ -333,7 +350,7 @@ Recommendation: (a).
 | Seville, 0.37 | -0.2 % / -0.3 % | +4.4 % / +6.3 % | +0.2 % / -0.3 % | +2.4 % / +2.9 % |
 | Seville, 0.65 | +1.9 % / +1.0 % | +0.3 % / +0.4 % | +3.8 % / +2.2 % | -3.9 % / -6.1 % |
 
-Recommendation: (a). It is better for a share of about 0.35, which every unit of 3.5 kW and more has. (b) is better for the
+**Decided: (a)**, as built. It is better for a share of about 0.35, which every unit of 3.5 kW and more has. (b) is better for the
 cooling of the smallest units only.
 
 **Q3. How are the part-load points of an EU data sheet used?** Such a sheet states 1100 W with an efficiency of 12.7 at 25 °C for a
@@ -350,7 +367,7 @@ unit of 2500 W with 5.15 at 35 °C. The 12.7 holds at 44 % of the power, and HiS
 | 2.5 kW, 5.15 at 35 °C | 38.0 kWh | 54.2 kWh |
 
 While the 2.5 kW unit runs, it delivers 72 % of its size on average, more than the 44 % of the sheet at 25 °C. So the true value
-lies between the two columns. Recommendation: (a) now, and (c) together with Q1.
+lies between the two columns. **Decided: (a) now, and (c) together with Q1.**
 
 **Q4. How closely must 900 s and 3600 s agree with 60 s?** `system_docs/modelling_guide.md` (§3) asks for 1 % of the energies, unless a
 spec states and justifies another tolerance, and for a test that asserts it. §6 uses 3 %, and no test asserts it.
@@ -377,7 +394,7 @@ quarter of an hour, and with 12 kW the air swings by about 6 K on a hot day, so 
 - (b) 1 % as in the guide. The rule of §4.4 then has to estimate the swing better; Aachen misses 1 % today, and how much work
   this is, is not known.
 
-Recommendation: (a), with this test, which runs a few days and not a year:
+**Decided: 3 % for now**, with this test, which runs a few days and not a year. Reaching the 1 % of the guide is a todo of its own.
 
 | Days, house | Runs | Largest deviation of the energies | The first design at 900 s | Asserted |
 |---|---|---|---|---|
@@ -390,26 +407,12 @@ weeks. The 3 % of the August week gets an entry in `tests/time_resolution_tolera
 from 14 to 20 June the house in Aachen needs 4.8 kWh, and 900 s deviates by 0.45 kWh, or 9 %. The test does not replace the season: it
 does not see the 2 to 3 % of a whole summer in Aachen.
 
-**Q5. May the building publish the two outputs of §4.2?** `system_docs/component_design_principles.md` (B.2) allows port quantities
-only, and neither linearisations nor "what if" quantities that assume a model form. `roadmap/hydronic_part_load_spec.md`
-(decision 6) says that no component publishes a slope.
+**Q5. May the building publish how far a watt moves its air?** The first build did: the air without the unit in °C and the response in
+K/W, both calculated by the building. `system_docs/component_design_principles.md` (B.2) allows port quantities only.
 
-- The **air without the unit** has a precedent: decision 21 of that spec lets the buffer publish its end temperature without a
-  circuit, because this is a temperature at a port and not a model.
-- The **response** in K/W has none. It is a slope.
-
-- (a) Allow the response as a written exception in B.2 (built). The case for it: it is a property of the room at the port where the
-  unit gives its heat, not a coefficient of HiSim's model. Any building model can state it by solving its step with and without a
-  watt more, so it keeps its meaning with a more detailed model behind it, which is the test B.2 asks for. With it the controller
-  knows what every power would do before the unit runs, and its decision does not depend on the pass. The case against it: the
-  controller takes it as the same for every power, which is exact only for a linear room, and here only with shut windows.
-- (b) Publish the temperature alone, and let the controller divide: the air without the unit minus the air of the pass, over the heat
-  the unit moved in that pass. This follows decision 21 and is what the boiler does with its buffer above 600 s, where it costs a pass
-  whenever the unit was off. Up to 600 s it does not work without a memory: a pass in which the unit is off measures nothing, so the
-  controller would have to remember the response of an earlier step, against D2.
-
-Recommendation: (a), limited to the room and an air conditioner's controller. With (b) no published quantity is a slope,
-but the decision depends on whether the unit runs in the pass, which can make the passes swing between on and off (§4.3).
+**Decided: no.** The controller uses the temperature alone. A temperature change per watt is simple for a linear building with one
+zone, but with several coupled zones it has no clear meaning. The controller may take a few passes per step to learn it, because that
+is what the passes are for. §4.2 describes how, and B.2 needs no exception.
 
 ## 9. Beads
 
@@ -421,10 +424,10 @@ Epic hisim-component-physics-4g9.
 | hisim-air-conditioner-renovisor-switch-b4n6 (P2) | RenoVisor and the assembly use `AirConditioner` | #1876 |
 | hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | #1879 |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
-| hisim-air-conditioner-long-step-aim-h3v6 (P3) | Q2 | – |
+| hisim-air-conditioner-long-step-aim-h3v6 (P3) | Q2, as built | – |
 | hisim-air-conditioner-eu-data-sheets-p8n2 (P3) | Q3 | – |
 | hisim-air-conditioner-step-tolerance-w5j9 (P3) | Q4 and its test | – |
-| hisim-air-conditioner-room-response-k7d4 (P3) | Q5 | – |
+| hisim-air-conditioner-room-response-k7d4 (P3) | Q5 | #1921 |
 | hisim-component-physics-4g9.61 (P3) | the unit itself holds its minimum run and idle times (§4.3) | – |
 
 #1873 settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two older beads stay open

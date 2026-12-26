@@ -596,8 +596,8 @@ class AirConditioner(cp.PhysicsComponent):
             outdoor_air_temperature_in_celsius: The outdoor air temperature of the pass, in °C.
         """
         curve = self.heating_curve if is_heating else self.cooling_curve
-        law = RefrigerantCycle.coefficient_of_performance if is_heating else RefrigerantCycle.energy_efficiency_ratio
-        return law(
+        carnot_law = RefrigerantCycle.coefficient_of_performance if is_heating else RefrigerantCycle.energy_efficiency_ratio
+        return carnot_law(
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
             outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
             eta_carnot=curve.quality_grade_at(outdoor_air_temperature_in_celsius),

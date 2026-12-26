@@ -1969,7 +1969,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if not self.with_domestic_hot_water_preparation or not self.my_simulation_parameters.runs_part_load():
             return
         for channel in (self.t_in_secondary_dhw_start_channel, self.t_in_secondary_dhw_end_channel):
-            if channel.source_output is None:
+            if channel.src_object_name is None:
                 raise ValueError(
                     f"{self.component_name}: the input {channel.field_name} is not connected. With steps of "
                     f"{self.my_simulation_parameters.seconds_per_timestep} s the machine needs the hot-water tank's temperature at the "

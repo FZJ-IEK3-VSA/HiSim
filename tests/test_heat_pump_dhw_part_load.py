@@ -407,8 +407,9 @@ def test_long_steps_need_the_tank_s_temperatures(seconds_per_timestep: int, is_r
     if is_refused:
         with pytest.raises(ValueError, match="DHWStorageTemperatureAtStartOfStepInCelsius is not connected"):
             heat_pump.i_prepare_simulation()
-    else:
-        heat_pump.i_prepare_simulation()
+        for channel in (heat_pump.t_in_secondary_dhw_start_channel, heat_pump.t_in_secondary_dhw_end_channel):
+            channel.src_object_name = "Tank"
+    heat_pump.i_prepare_simulation()
 
 
 def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rises() -> None:

@@ -2,7 +2,7 @@
 
 This sub-package turns the time-series outputs collected by a finished HiSim
 simulation into scalar key performance indicators (KPIs) that summarise the
-energy, cost, and emission performance of each building (and, where several
+energy performance of each building (and, where several
 buildings are simulated together, of the surrounding district).
 
 KPIs

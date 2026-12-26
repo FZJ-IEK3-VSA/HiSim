@@ -108,6 +108,10 @@ from `solar_windows`, `window` and `door` without a new field; the derivation is
 quantities and the configuration only, so that spec's TABULA building derivation calls it unchanged; the field comes
 with the first pull request, which builds on that spec's first (owner, 2026-12-15; Q4, §9).
 
+*Amendment (Noah Pflugradt, 2026-12-26):* a description whose surfaces clearly contradict its wall and roof is refused at
+once (R9 of that spec): more area or conductance than wall and roof have, or an empty list beside a wall that faces the
+outdoor air as a whole. Surfaces of 0 m² state that neither sun nor sky counts.
+
 **D5 — A TABULA pitched roof stands at 45° in four equal quarters, a flat roof is horizontal** (owner, 2026-11-27).
 TABULA states the pitch through `Code_RoofType` (German rows: TR pitched 415, FR flat 108, UC upper ceiling 39, unknown
 24) and the roof area as the sloped surface: the default house has 168.9 m² of roof over 115.8 m² of floor, close to the
@@ -158,7 +162,7 @@ element (`TabulaBuildingDerivation.EnvelopeElement`), so a wall sub-area with b 
 not here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
 U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
 
-*Amendment (2026-12-26):* a configured wall or roof area keeps the row's split into sub-areas, as the transmission keeps
+*Amendment (Noah Pflugradt, 2026-12-26):* a configured wall or roof area keeps the row's split into sub-areas, as the transmission keeps
 the row's mean U-value and factor; until then it made the whole element an outer one, so that stating a row's own areas
 changed the sky term of 239 rows. A configured U-value describes one uniform element with b = 1 in both. Consequence:
 the sky term and the transmission always describe the same wall and roof.
@@ -210,7 +214,9 @@ configured `roof_area_in_m2` or `roof_u_value_in_watt_per_m2_per_kelvin` replace
 share, the type and the tilt stay the row's, so a configured roof on a UC row faces the sky with share 0 like the
 row's own. The TABULA building derivation refuses, by row name, a roof with a share above 0 whose `Code_RoofType` is
 neither TR nor FR (21 rows: France 12, Hungary 6, Serbia 3, all coded UC beside a roof estimate) and a roof area with
-neither estimate (none today), instead of guessing a tilt or dividing 0 by 0.
+neither estimate (none today), instead of guessing a tilt or dividing 0 by 0. Noah Pflugradt confirmed on 2026-12-26 that
+the 21 rows stay refused. RenoVisor reports such a row as the problem `tabula.unresolvable` at the house type; no country
+a request may name has one.
 
 **D13 — The building's α is a default: a surface that states its own solar absorptance keeps it, a surface that states
 none takes `opaque_solar_absorptance`** (owner, 2026-12-09). A default is a proposal that a more specific statement

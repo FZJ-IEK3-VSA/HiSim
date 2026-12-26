@@ -93,6 +93,11 @@ def _hand_written() -> BuildingDescription:
     )
 
 
+def _flat_roof(**changes: float) -> SkyFacingSurfaceDescription:
+    """Return the one sky-facing surface of the hand-written house, 100 m² with U = 0.25 W/(m²K), with values changed."""
+    return replace(_hand_written().sky_facing_surfaces[0], **changes)
+
+
 def _mockup_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Path:
     """Write a copy of the minimal mockup with its building entry replaced.
 
@@ -263,10 +268,19 @@ class TestADescriptionThatContradictsItself:
                 {"window": ElementDescription(area_in_m2=3.9, u_value_in_watt_per_m2_per_kelvin=1.0)},
                 r"add up to 10 m2, but window\.area_in_m2 is 3\.9\..* at most 2\.5 times",
             ),
+            ({"sky_facing_surfaces": ()}, r"wall\.area_in_m2 is 150 with the adjustment_factor 1, .* but sky_facing_surfaces is empty"),
+            (
+                {"sky_facing_surfaces": (_flat_roof(area_in_m2=276.0),)},
+                r"areas of sky_facing_surfaces add up to 276 m2, but those of wall and roof to 250 m2\..* at most 1\.1 times",
+            ),
+            (
+                {"sky_facing_surfaces": (_flat_roof(u_value_in_watt_per_m2_per_kelvin=2.5),)},
+                r"conductances \(area times U-value\) of sky_facing_surfaces add up to 250 W/K, but those of wall and roof to 55 W/K\.",
+            ),
             ({"conditioned_air_volume_in_m3": 179.0}, r"volume_in_m3 is 179 and conditioned_floor_area_in_m2 is 100, .* 1\.79 m high"),
             ({"conditioned_air_volume_in_m3": 3000.0}, r"volume_in_m3 is 3000 and conditioned_floor_area_in_m2 is 100, .* 30 m high"),
         ],
-        ids=["sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "low_rooms", "high_rooms"],
+        ids=["sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "outer_wall_without_sky", "more_surface_than_envelope", "leakier_surface_than_envelope", "low_rooms", "high_rooms"],
     )
     def test_the_refusal_names_the_building_and_both_values(self, changes: Dict[str, Any], both_values: str) -> None:
         """The hand-written house with one value changed is refused when its configuration is built."""
@@ -279,10 +293,13 @@ class TestADescriptionThatContradictsItself:
             {"window": ElementDescription(area_in_m2=4.0, u_value_in_watt_per_m2_per_kelvin=1.0)},
             {"window": ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=1.0), "solar_windows": ()},
             {"solar_windows": (replace(_hand_written().solar_windows[0], area_in_m2=0.0),)},
+            {"sky_facing_surfaces": (_flat_roof(area_in_m2=275.0, u_value_in_watt_per_m2_per_kelvin=0.22),)},
+            {"sky_facing_surfaces": (_flat_roof(area_in_m2=0.0),)},
+            {"sky_facing_surfaces": (), "wall": replace(_hand_written().wall, adjustment_factor=0.5)},
             {"conditioned_air_volume_in_m3": 180.0},
             {"conditioned_air_volume_in_m3": 600.0},
         ],
-        ids=["at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "lowest_rooms", "highest_rooms"],
+        ids=["at_the_window_margin", "no_window_at_all", "windows_stated_without_sun", "at_the_surface_margin", "surfaces_stated_without_sky", "wall_to_an_unheated_space", "lowest_rooms", "highest_rooms"],
     )
     def test_what_a_real_building_can_have_is_accepted(self, changes: Dict[str, Any]) -> None:
         """The ends of the margins pass, and so does a house whose windows get no sun because the file says so."""

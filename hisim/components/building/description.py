@@ -526,6 +526,10 @@ class BuildingDescription:
     #: columns of a TABULA row and differ there by a factor of 2 at most (the Swedish rows), so only more than that is
     #: a mistake.
     MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA: ClassVar[float] = 2.5
+    #: How many times the area and the conductance U · A of the wall and the roof together the sky-facing surfaces may have.
+    #: They are parts of the wall and the roof, so in every TABULA row the factor is 1 at most; a tenth more leaves room for
+    #: rounded values.
+    MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF: ClassVar[float] = 1.1
     #: The room heights an air volume per floor area can mean, in m: lower than 1.8 m nobody can stand in, and above 6 m
     #: is no home. Every TABULA row has 2.5 m.
     ROOM_HEIGHTS_IN_M: ClassVar[Range] = Range(1.8, 6.0)
@@ -587,13 +591,20 @@ class BuildingDescription:
         a word. A house that really gets none states its windows with 0 m², as the Norwegian rows of TABULA do, which name no
         orientation.
 
+        The sky-facing surfaces are the parts of the wall and the roof that see sun and sky. They may be less, because a roof
+        element can be the ceiling under an attic, but not more. An empty list beside a wall that faces the outdoor air
+        as a whole (adjustment factor 1) is refused like an empty list of windows; surfaces of 0 m² state that neither sun
+        nor sky counts.
+
         Args:
             building: The name of the building, for the message.
 
         Raises:
             ValueError: If solar windows have an area and the window element has none, the window element has an area
                 and no solar window is stated, the solar windows are much larger than the window element
-                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), or the air volume over the floor area is no room
+                (:attr:`MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA`), no sky-facing surface is stated beside a wall that faces
+                the outdoor air, the surfaces have more area or conductance than the wall and the roof
+                (:attr:`MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF`), or the air volume over the floor area is no room
                 height (:attr:`ROOM_HEIGHTS_IN_M`). The message names both values.
         """
         start = f"The description of the building {building!r} contradicts itself:"
@@ -610,6 +621,28 @@ class BuildingDescription:
                 f"{window_area_in_m2:g}. Both state the windows of the same house, so the sum may be at most "
                 f"{self.MAXIMUM_SOLAR_WINDOW_AREA_PER_WINDOW_AREA:g} times as large."
             )
+        if self.wall.area_in_m2 > 0 and self.wall.adjustment_factor == 1 and not self.sky_facing_surfaces:
+            raise ValueError(
+                f"{start} wall.area_in_m2 is {self.wall.area_in_m2:g} with the adjustment_factor 1, so the wall faces the outdoor "
+                "air, but sky_facing_surfaces is empty. State the walls and the roof by orientation; surfaces that get neither "
+                "sun nor sky have 0 m2 there."
+            )
+        elements, surfaces = (self.wall, self.roof), self.sky_facing_surfaces
+        for quantity, unit, of_elements, of_surfaces in (
+            ("areas", "m2", sum(element.area_in_m2 for element in elements), sum(surface.area_in_m2 for surface in surfaces)),
+            (
+                "conductances (area times U-value)",
+                "W/K",
+                sum(element.area_in_m2 * element.u_value_in_watt_per_m2_per_kelvin for element in elements),
+                sum(surface.area_in_m2 * surface.u_value_in_watt_per_m2_per_kelvin for surface in surfaces),
+            ),
+        ):
+            if of_surfaces > self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF * of_elements:
+                raise ValueError(
+                    f"{start} the {quantity} of sky_facing_surfaces add up to {of_surfaces:g} {unit}, but those of wall and roof "
+                    f"to {of_elements:g} {unit}. The surfaces are parts of the wall and the roof, so the sum may be at most "
+                    f"{self.MAXIMUM_SKY_FACING_SHARE_OF_WALL_AND_ROOF:g} times as large."
+                )
         room_height_in_m = self.conditioned_air_volume_in_m3 / self.conditioned_floor_area_in_m2
         lowest_in_m, highest_in_m = self.ROOM_HEIGHTS_IN_M.minimum, self.ROOM_HEIGHTS_IN_M.maximum
         if not self.ROOM_HEIGHTS_IN_M.contains(room_height_in_m):

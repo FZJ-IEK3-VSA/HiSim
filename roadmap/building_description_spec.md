@@ -375,7 +375,17 @@ building:
         - {area_in_m2: 6.0, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 180,
            frame_area_fraction_reduction_factor: 0.0, glass_solar_transmittance: 0.7,
            nonperpendicular_reduction_factor: 0.9, external_shading_vertical_reduction_factor: 1.0}
-      sky_facing_surfaces: []
+      sky_facing_surfaces:
+        - {area_in_m2: 9.6, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 180,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 16.2, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 90,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 21.6, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 0,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 16.2, u_value_in_watt_per_m2_per_kelvin: 0.5, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 270,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
+        - {area_in_m2: 48.0, u_value_in_watt_per_m2_per_kelvin: 0.3, tilt_angle_in_degrees: 0, azimuth_angle_in_degrees: null,
+           external_shading_reduction_factor: 1.0, solar_absorptance: 0.6}
       use_air_change_rate_per_hour: 0.0
       infiltration_air_change_rate_per_hour: 0.5
       conditioned_air_volume_in_m3: 129.6
@@ -412,11 +422,14 @@ Every rule names the field and the offending value and, where a closed set exist
   names none (D15), so its reader takes the areas from the description (§4.8).
 - **R9** an explicit description that contradicts itself (`BuildingDescription.refuse_contradictions`, called in
   `__post_init__` of the configuration): the window element has an area and `solar_windows` is empty; the solar windows
-  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the air
-  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2853 TABULA rows a building
+  add up to more than 2.5 times the window element, and so any solar window beside a window element of 0 m²; the wall has an
+  area and the adjustment factor 1, so all of it faces the outdoor air, and `sky_facing_surfaces` is empty; the areas or
+  the conductances U · A of the sky-facing surfaces add up to more than 1.1 times those of wall and roof together; the air
+  volume over the floor area is below 1.8 m or above 6 m. The message names both values. All 2832 TABULA rows a building
   can be derived from pass, since a record states them as descriptions: their solar windows reach 2.0 times the window
   element (108 Swedish rows), their rooms are 2.5 m high, and the 132 rows without an orientation of the windows state
-  five solar windows of 0 m². A `description` that is no `BuildingDescription` is refused by its type.
+  five solar windows of 0 m². Their sky-facing surfaces reach 1.0 times wall and roof, and the 12 rows without any (three
+  Austrian, nine English) have a wall against an unheated space, with a factor of 0 or 0.5. A `description` that is no `BuildingDescription` is refused by its type.
 
 ### 4.7 Consumers at the edges
 

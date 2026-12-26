@@ -1,14 +1,13 @@
 # Air conditioner that only cools, with its room-air controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
-# site's room thermostat. The controller decides on the room of the current step: it reads the air temperature and learns from
-# the passes of a step how far the unit moves it. The Building finds the heat drawn from the rooms by its tag
+# site's room thermostat. The controller is a room thermostat too: of the room it reads only the air temperature. The Building finds the heat drawn from the rooms by its tag
 # COOLING_OF_ROOM_AIR, which the site's Building observes, beside a heating assembly or alone, from one unit or several. The site's grid connection meters the electricity.
 
 schema_version: 6
 kind: assembly
 name: cooling/air_conditioner
 description: >-
-  Air conditioner that cools a building to its cooling set point, with a minimum power, a ramp and minimum run and idle times.
+  Air conditioner that cools a building to its cooling set point, with a minimum power and minimum run and idle times.
 
 parameters:
   cooling_points:

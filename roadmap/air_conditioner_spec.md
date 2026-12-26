@@ -153,6 +153,7 @@ request states neither the number of units nor their smallest power, so the mapp
   full power, which overstates it there until the efficiency follows the power share (Q1).
 - An efficiency above that of a loss-free refrigerant cycle (9.6 at 35 °C, 14.4 at 25 °C, 19.2 at 20 °C) is lowered to it.
   Data sheets state such values at part load, 20.3 at 20 °C for example.
+- An efficiency that is below 1 when converted to 35 °C is refused at every point, since every point is simulated.
 - The mapping report calls the points `approximated` where one was changed, and `used` otherwise.
 
 ## 5. What changes and what does not
@@ -291,8 +292,8 @@ Epic hisim-component-physics-4g9.
 | hisim-air-conditioner-simple-deleted-d9w2 (P2) | `SimpleAirConditioner` and its controller are deleted | the third |
 | hisim-air-conditioner-part-load-efficiency-c5r8 (P3) | Q1 | – |
 
-The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Two
-beads stay open:
+The first pull request settles hisim-air-conditioner-runs-into-heating-season-t5hd and hisim-component-physics-4g9.59. Besides
+the bead of Q1, two older ones stay open:
 
 - hisim-2pwg asks for more than the controller has. Its memory is one declared state, its next power share is a pure function
   and the tests cover the rows and boundaries of §4.3. The declared transition table, the check that every transition is taken

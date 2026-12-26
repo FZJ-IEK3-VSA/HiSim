@@ -14,7 +14,10 @@ class HeatingCapacity:
     @staticmethod
     def in_watt(config: AirConditionerConfig, outdoor_temperature_in_celsius: float) -> float:
         """Return the heat the unit delivers at full power at an outdoor temperature, in W."""
-        return RatingCurve.through(config.heating_points, config.heating_quality_grades()).capacity_in_watt_at(outdoor_temperature_in_celsius)
+        points = config.heating_points
+        return RatingCurve.value_at(
+            outdoor_temperature_in_celsius, [point.outdoor_temperature_in_celsius for point in points], [point.capacity_in_watt for point in points]
+        )
 
 
 @pytest.mark.base

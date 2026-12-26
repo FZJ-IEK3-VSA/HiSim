@@ -172,5 +172,6 @@ the translator's own build rather than a user's request.
 #: minimum power, a ramp and minimum run and idle times. In the energy-system file it is the component
 #: ``cooling-AirConditioner`` of the assembly ``cooling/air_conditioner``, whose parameters are ``cooling_points`` and
 #: ``minimum_power_share`` instead of ``nominal_cooling_power_in_watt`` and ``rated_energy_efficiency_ratio``. The size of a
-#: unit, its price, the cost subjects and the refused requests are unchanged.
+#: unit, its price and the cost subjects are unchanged. Because every cooling point is simulated, one whose efficiency converted
+#: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
 TRANSLATOR_VERSION: str = "7.10.0"

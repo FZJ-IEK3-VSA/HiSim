@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
 
 from scripts.pr_stack.checkout import Checkout, RealConflict
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success
+from scripts.pr_stack.checks import (
+    CI_WORKFLOWS, PANTS_WORKFLOWS, TESTS_WORKFLOW, PullRequestSnapshot, classify_pr, newest_checks, parse_pr_snapshot, workflows_without_success,
+)
 from scripts.pr_stack.client import StackClient
 from scripts.pr_stack.panel import PanelClient, PanelRule
 
@@ -38,6 +40,18 @@ class ReadyRule:
     NOT_PREPARED = "it was built on #{number}, which is merged; the command follow has to prepare it first"
     MAIN_CHANGED = "main changed the same files, and they were not tested together: "
 
+    @staticmethod
+    def missing_reviews(pull_request: PullRequestSnapshot) -> List[str]:
+        """Return what a pull request misses by its state and its labels alone, which the list of all open ones tells."""
+        missing = []
+        if pull_request.is_draft:
+            missing.append("it is a draft")
+        if not pull_request.is_reviewed:
+            missing.append("no review")
+        if PanelRule.LABEL in pull_request.labels:
+            missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set; run the command findings")
+        return missing
+
     @classmethod
     def missing(cls, pull_request: PullRequestSnapshot, mergeable: str) -> List[str]:
         """Return what a pull request that targets main still misses, in plain words; empty when it can be merged.
@@ -46,13 +60,7 @@ class ReadyRule:
             pull_request: The pull request with its checks.
             mergeable: What GitHub says about conflicts: ``MERGEABLE``, ``CONFLICTING`` or ``UNKNOWN``.
         """
-        missing = []
-        if pull_request.is_draft:
-            missing.append("it is a draft")
-        if not pull_request.is_reviewed:
-            missing.append("no review")
-        if PanelRule.LABEL in pull_request.labels:
-            missing.append(f"the review panel is not done, '{PanelRule.LABEL}' is still set; run the command findings")
+        missing = cls.missing_reviews(pull_request)
         not_run = workflows_without_success(pull_request, (*CI_WORKFLOWS, *PANTS_WORKFLOWS))
         evaluation = classify_pr(pull_request)
         if evaluation.phase == "FAILED":
@@ -125,7 +133,7 @@ def _missing_together_with_main(checkout: Checkout, pull_request: PullRequestSna
     return [ReadyRule.MAIN_CHANGED + ", ".join(both)] if both else []
 
 
-def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) -> dict[str, Any]:
+def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool, in_detail: bool = True) -> dict[str, Any]:
     """Report every open pull request that targets main and set or remove its label ``ready to merge``.
 
     A pull request that carries the label but targets another branch loses it as well. When all it misses is GitHub's
@@ -135,6 +143,8 @@ def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) ->
         client: The access to GitHub.
         checkout: A clone, to compare the changes of ``main`` with those of a pull request.
         dry_run: Report only, change nothing.
+        in_detail: Whether to ask GitHub also for the checks of a pull request that waits for a review. ``follow`` looks twice
+            a minute and does without them: the label cannot be set on it anyway.
 
     Returns:
         The pull requests that can be merged now, those that cannot with what they miss, and the changed labels.
@@ -149,6 +159,8 @@ def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) ->
             missing = [f"targets {listed.base_ref}"]
             if not labelled:
                 continue
+        elif not in_detail and ReadyRule.missing_reviews(listed):
+            missing = ReadyRule.missing_reviews(listed)
         else:
             checked, mergeable = client.with_checks(listed.number)
             missing = ReadyRule.missing(checked, mergeable) or _missing_together_with_main(checkout, checked)
@@ -161,7 +173,7 @@ def next_pull_requests(client: NextClient, checkout: Checkout, dry_run: bool) ->
         else:
             ready.append(entry)
             if not checked.shows_ci_result and not dry_run:  # before the label, so that a failed try is repeated
-                client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == CI_WORKFLOWS[0]))
+                client.show_ci_result(listed.head_sha, next(check.details_url for check in newest_checks(checked.checks) if check.workflow == TESTS_WORKFLOW))
         if labelled == (not missing) or missing == [ReadyRule.CONFLICTS_UNKNOWN]:
             continue
         changes.append(f"#{listed.number}: '{ReadyRule.LABEL}' {'removed' if missing else 'set'}")

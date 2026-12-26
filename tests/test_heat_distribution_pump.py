@@ -1,9 +1,10 @@
 """The heat distribution system's own pump stands while its controller's valve is shut.
 
-Where the heat distribution system pumps its design flow itself (a buffer in front of it, or a district-heating
+Where the heat distribution system pumps its design flow itself (a buffer in front of it, or a boiler or district-heating
 substation without a pump), it used to go on pumping with the valve shut and returned its inlet cooled by a hundredth
 of the difference to the room. The buffer then booked heat into a circuit that delivered none to the building. With
-the valve shut the circuit now moves no water and returns its inlet unchanged.
+the valve shut the circuit now moves no water; behind a buffer it returns its inlet unchanged, without one its standing
+pipe water.
 """
 
 from dataclasses import dataclass
@@ -155,8 +156,8 @@ def test_an_open_valve_pumps_the_design_flow(
 ) -> None:
     """With the valve open, for heating or cooling, the circuit pumps its design flow and delivers the EN 442 heat.
 
-    The delivered heat is read on the second step, since without a buffer the outputs lag one step. For cooling it is
-    negative: heat taken out of a room at 26 °C by water supplied at 16 °C.
+    The delivered heat is this step's in both positions. For cooling it is negative: heat taken out of a room at 26 °C
+    by water supplied at 16 °C.
     """
     rig = HdsRig(position, cooling_enabled=True)
     expected = HeatDistribution.exchange_with_the_building(
@@ -166,13 +167,7 @@ def test_an_open_valve_pumps_the_design_flow(
         mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
         is_heating=valve_state == 1,
     ).thermal_power_delivered_in_watt
-    inputs = {
-        "valve_state": valve_state,
-        "supply_in_celsius": supply_in_celsius,
-        "room_in_celsius": room_in_celsius,
-    }
-    rig.step(**inputs)
-    step = rig.step(**inputs)
+    step = rig.step(valve_state=valve_state, supply_in_celsius=supply_in_celsius, room_in_celsius=room_in_celsius)
     assert step.outputs[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert step.outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(expected)
 
@@ -372,7 +367,7 @@ def test_the_distribution_loop_is_tagged_whole_in_every_position_and_pumps_where
 
     The circuit tags its four channels in every position (stage 1b of ``roadmap/fluid_loops_spec.md``); it pumps where
     the position makes it pump its design flow, and a ``pumps_the_distribution_loop`` that says otherwise is refused
-    when the system is built, naming both. The energy balance books the loop only behind a buffer (hisim-pnw7).
+    when the system is built, naming both. The energy balance books the loop in every position.
     """
     pumps = position in HeatDistribution.POSITIONS_PUMPING_THE_DESIGN_FLOW
     config = heat_distribution_system.HeatDistributionConfig(

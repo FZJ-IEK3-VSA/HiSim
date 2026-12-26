@@ -54,7 +54,6 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-
 from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant
 
 __all__ = [

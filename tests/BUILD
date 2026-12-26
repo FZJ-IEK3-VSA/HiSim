@@ -270,7 +270,6 @@ python_tests(
         "test_room_thermostat.py": {"dependencies": ["energy_systems/gas_boiler_household.energy_system.yaml:yamls", "hisim/components/building", "hisim/components/electricity_meter.py", "hisim/components/gas_meter.py", "hisim/components/generic_boiler.py", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/weather", "simulation_parameters:files"]},
         "test_runner.py": {"dependencies": [".github/workflows:files", "energy_systems/parameters:files", "energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "scripts/golden_check.py", "scripts/golden_config.json:data", "scripts/golden_matrix.py", "scripts/runner.py", "simulation_parameters:files"]},
         "test_sankey_figure_renderer.py": {"dependencies": ["simulation_parameters:files"]},
-
         "test_simple_heat_source.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simple_hot_water_storage.py": {"dependencies": ["simulation_parameters:files"]},
         "test_simulation_parameters_library.py": {"dependencies": ["energy_systems/parameters:files", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},

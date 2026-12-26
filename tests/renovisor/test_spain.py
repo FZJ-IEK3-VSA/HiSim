@@ -58,7 +58,7 @@ class TestTheRefusal:
 
         (problem,) = caught.value.problems
         assert problem.code is ProblemCode.LOCATION_COUNTRY_UNSUPPORTED
-        assert "does not simulate closed shutters and air conditioning" in problem.message
+        assert "does not simulate closed roller shutters" in problem.message
         assert problem.accepted == ("IE", "NL")
 
 

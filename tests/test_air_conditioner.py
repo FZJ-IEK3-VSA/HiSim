@@ -16,7 +16,7 @@ from hisim.components.air_conditioner import (
     AirConditionerRatingPoint,
     RatingCurve,
 )
-from hisim.config import ComponentID
+from hisim.config import ComponentID, SizingContext
 from hisim.economics.adapter import FactsExtractors
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -96,11 +96,35 @@ def test_the_unit_that_only_cools_matches_the_data_sheet_it_is_taken_from() -> N
     Source: Daikin Europe, "FTXP-N + RXP-N Product flyer" ECPEN23-046 (01/2023), FTXP20N + RXP20N: 2.00 kW nominal cooling
     capacity, 0.530 kW nominal cooling power input. Catches a changed point, approach or law that no longer gives the unit.
     """
-    config = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
+    config = AirConditionerConfig.preset_cooling_only_split("AirConditioner").resolve(SizingContext())
     assert (config.evaporator_approach_in_kelvin, config.condenser_approach_in_kelvin, config.minimal_refrigerant_lift_in_kelvin) == (12.0, 10.0, 10.0)
     values = Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-1.0)
     assert values[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(2000.0)
     assert values[AirConditioner.ElectricalPowerConsumption] == pytest.approx(530.0, rel=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("cooling_points", "expected"),
+    [
+        ([AirConditionerRatingPoint(35.0, 2000.0, 3.75)], 1300.0 / 2000.0),
+        ([AirConditionerRatingPoint(35.0, 3500.0, 3.27)], 1300.0 / 3500.0),
+        # the size is the capacity nearest 35 °C, not the greatest one
+        ([AirConditionerRatingPoint(25.0, 5000.0, 5.0), AirConditionerRatingPoint(35.0, 3500.0, 3.27)], 1300.0 / 3500.0),
+    ],
+)
+def test_the_smallest_power_follows_from_the_size_when_none_is_stated(cooling_points: List[AirConditionerRatingPoint], expected: float) -> None:
+    """A configuration with cooling points only, and the preset with other points, both take the share of a unit of that size.
+
+    Catches a 3.5 kW unit that keeps the 65 % of the preset's 2 kW unit. A stated share stays.
+    """
+    configs = [
+        AirConditionerConfig(ComponentID("AirConditioner"), cooling_points=cooling_points),
+        dataclasses.replace(AirConditionerConfig.preset_cooling_only_split("AirConditioner"), cooling_points=cooling_points),
+    ]
+    assert [config.resolve(SizingContext()).minimum_power_share for config in configs] == [pytest.approx(expected)] * 2
+    stated = AirConditionerConfig(ComponentID("AirConditioner"), cooling_points=cooling_points, minimum_power_share=0.5)
+    assert stated.resolve(SizingContext()).minimum_power_share == 0.5
 
 
 @pytest.mark.base

@@ -177,7 +177,7 @@ cooling capacity and power input at minimum, nominal and maximum) gives:
 Full power in HiSim is the nominal capacity, so the share is the minimum over the nominal; the maximum is not used. The sheet
 states the three powers for cooling only, and the share of cooling is used for heating too.
 
-A unit whose request states no minimum takes the one of the size nearest to it. Several units simulated as one take the
+A unit whose request or energy-system file states no minimum takes the one of the size nearest to it. Several units simulated as one take the
 minimum share of one unit of the largest size. A scale factor on a catalogue unit leaves the share of that unit as it is.
 
 In a RenoVisor request a multi-split or VRF system counts as one

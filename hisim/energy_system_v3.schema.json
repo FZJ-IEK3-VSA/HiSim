@@ -589,7 +589,14 @@
                     }
                   },
                   "minimum_power_share": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "heating_points": {
                     "type": "array",

@@ -15,8 +15,8 @@ parameters:
     {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 3.75}],
      description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first."}
   minimum_power_share:
-    {type: float, unit: FRACTION, default: 0.65, range: {min: 0.1, max: 1.0},
-     description: "The smallest share of its greatest power the unit runs at without stopping. The default is that of 2 kW, so state it for another size."}
+    {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
+     description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes that of a common split unit of the size of cooling_points."}
   air_conditioner_type:
     {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
      description: The kind of unit. It decides the price; every kind is simulated as one unit that cools the whole house.}

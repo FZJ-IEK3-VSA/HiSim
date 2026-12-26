@@ -141,7 +141,8 @@ class TestCoolingUnit:
         """A house without a cooling load gets the unit the assembly describes when nothing is written into it."""
         parameters = default_assembly_resolver().resolve("cooling/air_conditioner", "test").model.parameters
         unit = CoolingUnit.for_load(0.0, AirConditionerType.SPLIT)
-        assert (parameters["cooling_points"].default, parameters["minimum_power_share"].default) == ([*unit.cooling_points], unit.minimum_power_share)
+        assert parameters["cooling_points"].default == [*unit.cooling_points]
+        assert (parameters["minimum_power_share"].default, unit.minimum_power_share) == ("AUTO", 0.65)
 
     @pytest.mark.parametrize(
         "kind, size_in_watt, expected_in_watt",

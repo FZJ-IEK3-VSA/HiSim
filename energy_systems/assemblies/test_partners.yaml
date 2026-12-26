@@ -158,7 +158,7 @@ partners:
     # The other end of a DHW cylinder's optional solar_dhw circuit: the collector of the solar twins, whose controller
     # reads the cylinder it charges through the port below. It reads the cylinder's secondary-coil return through the
     # circuit's bare name; the cylinder reads the collector's supply. Without a back-up generator, as SolarCylinder.
-    serves: {circuit: solar_dhw, other_end: [SimpleDHWStorage]}
+    serves: [{circuit: solar_dhw, other_end: [SimpleDHWStorage]}, {circuit: solar_dhw, other_end: [StratifiedDHWStorage]}]
     requires: [Weather, SolarThermalSystemController]
     component:
       class: hisim.components.solar_thermal_system.SolarThermalSystem
@@ -173,12 +173,12 @@ partners:
       preset: standard
       inputs: [SolarThermalSystem, {$port: cylinder_temperature}]
       ports:
-        cylinder_temperature: {partner: SimpleDHWStorage}
+        cylinder_temperature: {partner: [SimpleDHWStorage, StratifiedDHWStorage]}
 
   # ------------------------------------------------------------------- the heat pump of a cylinder
   HeatPump:
     # The other end of a cylinder's dhw circuit: the twin's heat pump with its controllers and its buffer.
-    serves: {circuit: dhw, other_end: [SimpleDHWStorage]}
+    serves: [{circuit: dhw, other_end: [SimpleDHWStorage]}, {circuit: dhw, other_end: [StratifiedDHWStorage]}]
     requires: [HeatPumpControllerDHW, HeatPumpControllerSH, Buffer, Weather]
     component:
       class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
@@ -207,7 +207,7 @@ partners:
       preset: standard
       inputs: [HeatPump, {$port: cylinder}, HeatPumpControllerSH]
       ports:
-        cylinder: {partner: SimpleDHWStorage}
+        cylinder: {partner: [SimpleDHWStorage, StratifiedDHWStorage]}
   HeatPumpControllerSH:
     # Reads the heat pump, whose delivered heat and minimum output its starts estimate takes, and the heat pump's
     # buffer; both join with the heat pump, so it reads them without requiring them.

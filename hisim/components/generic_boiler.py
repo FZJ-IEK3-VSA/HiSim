@@ -1269,6 +1269,7 @@ class GenericBoiler(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_controller_generic_boiler())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
         self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
     def get_default_connections_from_controller_generic_boiler(
         self,
@@ -1314,28 +1315,16 @@ class GenericBoiler(PhysicsComponent):
         )
         return connections
 
-    def get_default_connections_from_simple_dhw_storage(
-        self,
-    ):
-        """Get Simple dhw storage default connections."""
-        connections = []
-        hws_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.WaterInputTemperatureDhw,
-                hws_classname,
-                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
-            )
-        )
-        # the boiler's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
-        connections.append(
-            ComponentConnection(
-                GenericBoiler.WaterInputMassFlowDhw,
-                hws_classname,
-                "WaterMassFlowRateToHeatGenerator",
-            )
-        )
-        return connections
+    def get_default_connections_from_simple_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
+        """Get DHW storage default connections (return temperature and passed-through flow)."""
+        return [
+            ComponentConnection(GenericBoiler.WaterInputTemperatureDhw, storage_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
+            ComponentConnection(GenericBoiler.WaterInputMassFlowDhw, storage_classname, "WaterMassFlowRateToHeatGenerator"),
+        ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get stratified DHW storage default connections."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     def build(
         self,
@@ -2640,6 +2629,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
         # also without hot water: a hot-water storage beside such a controller is a wiring fault, and connecting it raises
         self.add_default_connections(self.get_default_connections_from_dhw_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_generic_boiler())
 
@@ -2699,16 +2689,17 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         )
         return connections
 
-    def get_default_connections_from_dhw_storage(
-        self,
-    ) -> List[ComponentConnection]:
+    def get_default_connections_from_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
         """Get default connections from DHW storage."""
-        storage_classname = "SimpleDHWStorage"
         return [
             ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
         ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get default connections from stratified DHW storage."""
+        return self.get_default_connections_from_dhw_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_generic_boiler(self) -> List[ComponentConnection]:
         """Return the default connections from the boiler: its two charges' actual part-load ratios and its space-heating actual signal.

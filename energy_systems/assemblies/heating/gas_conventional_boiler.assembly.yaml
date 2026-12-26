@@ -74,7 +74,7 @@ interface:
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
-    dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
     fuel:             {carrier: natural_gas, outputs: [Boiler.EnergyDemandSh, Boiler.EnergyDemandDhw]}
   provides:

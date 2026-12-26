@@ -418,6 +418,7 @@ class DistrictHeating(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_heat_distribution_system())
         if with_hot_water:
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
     def get_default_connections_from_district_heating_controller(
         self,
@@ -461,9 +462,7 @@ class DistrictHeating(PhysicsComponent):
         )
         return connections
 
-    def get_default_connections_from_simple_dhw_storage(
-        self,
-    ) -> List[ComponentConnection]:
+    def get_default_connections_from_simple_dhw_storage(self, hws_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
         """Return the default connections from the hot-water tank: the hot-water circuit's return and its flow back.
 
         The substation pumps the hot-water circuit itself and books its heat from its own flow; it reads the
@@ -472,28 +471,18 @@ class DistrictHeating(PhysicsComponent):
         substation, which heats that water to its hot-water supply temperature.
 
         Returns:
-            The connections from ``SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
-            ``WaterInputTemperatureDhw`` and from ``SimpleDHWStorage.WaterMassFlowRateToHeatGenerator`` to
+            The connections from ``<storage>.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
+            ``WaterInputTemperatureDhw`` and from ``<storage>.WaterMassFlowRateToHeatGenerator`` to
             ``WaterInputMassFlowRateReturningDhw``.
         """
+        return [
+            ComponentConnection(DistrictHeating.WaterInputTemperatureDhw, hws_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
+            ComponentConnection(DistrictHeating.WaterInputMassFlowRateReturningDhw, hws_classname, "WaterMassFlowRateToHeatGenerator"),
+        ]
 
-        connections = []
-        hws_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                DistrictHeating.WaterInputTemperatureDhw,
-                hws_classname,
-                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                DistrictHeating.WaterInputMassFlowRateReturningDhw,
-                hws_classname,
-                "WaterMassFlowRateToHeatGenerator",
-            )
-        )
-        return connections
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Return the default connections from the stratified hot-water tank."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
@@ -980,24 +969,17 @@ class DistrictHeatingController(L1ControllerComponent):
 
         if self.config.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
-    def get_default_connections_from_simple_dhw_storage(
-        self,
-    ):
-        """Get simple_water_storage default connections."""
+    def get_default_connections_from_simple_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
+        """Get DHW storage default connections."""
+        return [
+            ComponentConnection(DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+        ]
 
-        connections = []
-        storage_classname = "SimpleDHWStorage"
-        connections.append(
-            ComponentConnection(
-                DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage,
-                storage_classname,
-                # the tank's start-of-step temperature T0: the controller decides on a value the step's
-                # iteration does not move
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        return connections
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get stratified DHW storage default connections."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_heat_distribution(
         self,

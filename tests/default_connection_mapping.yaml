@@ -41,6 +41,7 @@ generated:
       - [PVSystem, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
       - [SimpleDHWStorage, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
       - [SimpleHotWaterStorage, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
+      - [StratifiedDHWStorage, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
   ElectricityMeter:
     standard:
       - [Battery, ChargingPower, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
@@ -137,6 +138,8 @@ static:
       - [HeatDistribution, WaterMassFlowHDS, WaterInputMassFlowRateFromHeatDistributionSystem]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
   DistrictHeatingController:
     standard:
       - [HeatDistribution, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromHeatDistributionSystem]
@@ -147,6 +150,7 @@ static:
       - [HeatingCurveController, SpaceHeatingSupplyTemperatureSetInCelsius, SpaceHeatingSupplyTemperatureSetInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
   ElectricHeating:
     resistive:
       - [ElectricHeatingController, HeatingMode, HeatingMode]
@@ -161,12 +165,15 @@ static:
       - [Building, TheoreticalHeatingEnergyDemand, TheoreticalHeatingEnergyDemand]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
   ElectricHeatingController:
     standard:
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
     'standard {''with_domestic_hot_water_preparation'': True}':
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
   GenericBoiler:
     condensing_gas:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
@@ -183,6 +190,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     condensing_gas_12kw:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -198,6 +207,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     hydrogen:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -213,6 +224,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     oil:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -228,6 +241,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     oil_12kw:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -243,6 +258,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     pellets:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -258,6 +275,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
     wood_chips:
       - [GenericBoilerController, ControlSignalToGenericBoiler, ControlSignal]
       - [GenericBoilerController, IsModulating, IsModulating]
@@ -273,6 +292,8 @@ static:
       - [SimpleHotWaterStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowSh]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowDhw]
   GenericBoilerController:
     modulating:
       - [SimpleHotWaterStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWaterStorage]
@@ -281,6 +302,9 @@ static:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
       - [HeatingCurveController, SpaceHeatingSupplyTemperatureSetInCelsius, SpaceHeatingSupplyTemperatureSetInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [GenericBoiler, ActualPartLoadRatioDhw, ActualPartLoadRatioDhw]
@@ -293,6 +317,9 @@ static:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
       - [HeatingCurveController, SpaceHeatingSupplyTemperatureSetInCelsius, SpaceHeatingSupplyTemperatureSetInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [GenericBoiler, ActualPartLoadRatioDhw, ActualPartLoadRatioDhw]
@@ -305,6 +332,9 @@ static:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
       - [HeatingCurveController, SpaceHeatingSupplyTemperatureSetInCelsius, SpaceHeatingSupplyTemperatureSetInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [GenericBoiler, ActualPartLoadRatioDhw, ActualPartLoadRatioDhw]
@@ -317,6 +347,9 @@ static:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius]
       - [HeatingCurveController, SpaceHeatingSupplyTemperatureSetInCelsius, SpaceHeatingSupplyTemperatureSetInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [GenericBoiler, ActualPartLoadRatioDhw, ActualPartLoadRatioDhw]
@@ -420,11 +453,18 @@ static:
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, ReturningMassFlowDHW]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, DHWStorageTemperatureAtStartOfStepInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, DHWStorageTemperatureAtEndOfStepInCelsius]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, TemperatureInputSecondaryDHW]
+      - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, ReturningMassFlowDHW]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, DHWStorageTemperatureAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, DHWStorageTemperatureAtEndOfStepInCelsius]
   MoreAdvancedHeatPumpHPLibControllerDHW:
     standard:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromDHWStorage]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, WaterTemperatureAtEndOfStepFromDHWStorageInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius]
       - [L2GenericEnergyManagementSystem, DomesticHotWaterStorageTemperatureModifier, DHWStorageTemperatureModifier]
       - [MoreAdvancedHeatPumpHPLibControllerSpaceHeating, State_SH, SpaceHeatingStateFromController]
       - [MoreAdvancedHeatPumpHPLib, ActualPartLoadRatioDhw, ActualPartLoadRatioDhw]
@@ -513,6 +553,9 @@ static:
       - [SimpleDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
       - [SimpleDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
+      - [StratifiedDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
       - [Weather, TemperatureOutside, TemperatureOutsideDegC]
       - [Weather, GlobalHorizontalIrradiance, GlobalHorizontalIrradianceWM2]
       - [Weather, DiffuseHorizontalIrradiance, DiffuseHorizontalIrradianceWM2]
@@ -525,5 +568,24 @@ static:
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
       - [SolarThermalSystem, CollectorSensorTemperatureAtStartOfStepInCelsius, CollectorSensorTemperatureAtStartOfStepInCelsius]
       - [SolarThermalSystem, ActualPartLoadRatio, ActualPartLoadRatio]
+  StratifiedDHWStorage:
+    standard:
+      - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, IndoorAirTemperatureInCelsius]
+      - [Building, TemperatureUnheatedCellarInCelsius, UnheatedCellarTemperatureInCelsius]
+      - [Weather, TemperatureOutside, OutsideAirTemperatureInCelsius]
+      - [MoreAdvancedHeatPumpHPLib, TemperatureOutputDHW, WaterTemperatureFromHeatGenerator]
+      - [MoreAdvancedHeatPumpHPLib, MassFlowOutputDHW, WaterMassFlowRateFromHeatGenerator]
+      - [GenericBoiler, WaterOutputTemperatureDhw, WaterTemperatureFromHeatGenerator]
+      - [GenericBoiler, WaterOutputMassFlowDhw, WaterMassFlowRateFromHeatGenerator]
+      - [DistrictHeating, WaterOutputDhwTemperature, WaterTemperatureFromHeatGenerator]
+      - [DistrictHeating, WaterOutputDhwMassFlowRate, WaterMassFlowRateFromHeatGenerator]
+      - [LpgHousehold, WaterConsumption, WaterConsumption]
+      - [SolarThermalSystem, WaterTemperatureOutput, WaterTemperatureFromSecondaryHeatGenerator]
+      - [SolarThermalSystem, WaterMassFlowOutput, WaterMassFlowRateFromSecondaryHeatGenerator]
+      - [ElectricHeating, WaterOutputDhwTemperature, WaterTemperatureFromHeatGenerator]
+      - [ElectricHeating, WaterOutputDhwMassFlowRate, WaterMassFlowRateFromHeatGenerator]

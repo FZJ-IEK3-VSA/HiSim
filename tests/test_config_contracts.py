@@ -203,6 +203,7 @@ class PilotWireFormat:
         "FuelMeterConfig": ("standard",),
         "HeatingMeterConfig": ("standard",),
         "SimpleDHWStorageConfig": ("standard",),
+        "StratifiedDHWStorageConfig": ("standard",),
         "SimpleHotWaterStorageConfig": ("buffer",),
         "MoreAdvancedHeatPumpHPLibConfig": ("air_water",),
         "ElectricHeatingConfig": ("resistive",),
@@ -271,6 +272,7 @@ class PilotWireFormat:
         "FuelMeterConfig": (),
         "HeatingMeterConfig": (),
         "SimpleDHWStorageConfig": (),
+        "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": (),
         "MoreAdvancedHeatPumpHPLibConfig": (),
         "ElectricHeatingConfig": (),
@@ -378,6 +380,7 @@ class PilotWireFormat:
         "FuelMeterConfig": (),
         "HeatingMeterConfig": (),
         "SimpleDHWStorageConfig": (),
+        "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("heating_reference_temperature_in_celsius",),
         "LpgHouseholdConfig": ("household_electricity_consumption_in_kwh_per_year",),
@@ -470,6 +473,7 @@ def test_the_scan_finds_the_converted_classes(scan):
         "FuelMeterConfig",
         "HeatingMeterConfig",
         "SimpleDHWStorageConfig",
+        "StratifiedDHWStorageConfig",
         "SimpleHotWaterStorageConfig",
     } <= names
 
@@ -736,6 +740,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.simple_air_conditioner import SimpleAirConditionerConfig, SimpleAirConditionerControllerConfig
     from hisim.components.simple_heat_source import SimpleHeatSourceConfig
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
+    from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorageConfig
     from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
     from hisim.components.sumbuilder import SumBuilderConfig
     from hisim.components.transformer_rectifier import TransformerConfig
@@ -757,6 +762,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "FuelMeterConfig": FuelMeterConfig,
         "HeatingMeterConfig": HeatingMeterConfig,
         "SimpleDHWStorageConfig": SimpleDHWStorageConfig,
+        "StratifiedDHWStorageConfig": StratifiedDHWStorageConfig,
         "SimpleHotWaterStorageConfig": SimpleHotWaterStorageConfig,
         "MoreAdvancedHeatPumpHPLibConfig": MoreAdvancedHeatPumpHPLibConfig,
         "ElectricHeatingConfig": ElectricHeatingConfig,

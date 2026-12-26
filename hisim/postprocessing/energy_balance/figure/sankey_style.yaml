@@ -22,6 +22,7 @@ kinds:
   # storages and distribution
   SimpleHotWaterStorage:     {title: "Buffer", color: "#f4a261"}
   SimpleDHWStorage:          {title: "Hot-water tank", color: "#f6bd60"}
+  StratifiedDHWStorage:      {title: "Hot-water tank", color: "#f6bd60"}
   HeatDistribution:          {title: "Heat distribution", color: "#d4a73a"}
   undeclared:                {title: "undeclared", color: "#c9c9c9"}
   # consumers

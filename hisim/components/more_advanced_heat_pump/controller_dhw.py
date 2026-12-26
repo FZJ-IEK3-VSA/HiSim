@@ -396,11 +396,11 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         self,
         dhw_classname: str = "SimpleDHWStorage",
     ) -> List[ComponentConnection]:
-        """Get DHW water storage default connections: its start-of-step, end-of-step and without-heat-pump temperatures."""
+        """Get DHW water storage default connections: upper pocket start temperature and smooth charge-control temperatures."""
         return [
             ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, dhw_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius, dhw_classname, "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"),
         ]
 
     def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:

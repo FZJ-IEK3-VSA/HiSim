@@ -205,6 +205,24 @@ and +8.6 % on the #94 case hp4, for heat within 0.3 %; at N = 20 it is +7.5 % at
 twin (§7.3). The tank's totals hold, so this is a controller matter: bead hisim-stratified-charge-end-signal-5e39
 (P2), on PR #1299's branch, not this one, looks for another signal (the charge front, the tank's energy). The gas
 boiler's rule, which stops the charge inside the step by its ratio, is within 1.3 % of 60 s on gas final energy.
+*Amendment (2026-12-26, bead `hisim-stratified-charge-end-signal-5e39`, Option A/D):* Both `SimpleDHWStorage` and
+`StratifiedDHWStorage` publish three shared smooth charge-control outputs (`ChargeControlTemperatureAtStartOfStepInCelsius`,
+`ChargeControlTemperatureAtEndOfStepInCelsius`, `ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`,
+pinned by T12). On `SimpleDHWStorage` they repeat `T0`, `T_end` and `T_end` without the primary circuit bit-for-bit,
+so mixed-cylinder runs are unchanged at every step length. On `StratifiedDHWStorage` they carry the equal-capacity
+mean over the backup charge-control zone spanning the primary coil outlet layer through the upper sensor pocket
+inclusive (`min(k_coil_out, k_upper) .. max(k_coil_out, k_upper)`, layers 5..7 at the default N = 10 layout). Because
+buoyancy merging keeps the layer profile monotone, this mean rises smoothly across charge-front crossings, stays at or
+below the upper pocket temperature (so landing inside the part-load target band guarantees the upper-pocket hysteresis
+switches cleanly off on the next step with no trickle cycling), and tracks the primary coil's coarse-step return
+trajectory. `MoreAdvancedHeatPumpHPLibControllerDHW` and `GenericBoilerController` wire their DHW `PartLoadControl`
+end-of-step and without-generator inputs to the smooth outputs while keeping on/off hysteresis on
+`WaterTemperatureAtStartOfStepInCelsius` (upper pocket, leaving 60 s runs bit-identical), and
+`MoreAdvancedHeatPumpHPLib` wires its coarse-step trajectory-COP start/end inputs to the same smooth outputs. Full-year
+2021 measurements at N = 10 (§7.7): heat-pump backup final energy drops from +5.46 % to +1.47 % at 900 s and from
++6.08 % to +0.64 % at 3600 s (forced steps 813 → 743 at 900 s); gas backup final energy moves from −1.80 % to −0.48 %
+at 900 s (forced steps 194 → 44) and −1.83 % to +1.81 % at 3600 s, with every tank-side total within 0.26 % at 900 s
+and closing energy balances throughout.
 
 **D14 — hisim-bq3h stays P2, and its gain is bounded** (owner, 2026-11-28; D10 confirmed). Measured on hp4 with the
 stratified cylinder (§7.2): the backup heat a summer morning puts in before the collector's first run is 97 kWh/a,
@@ -565,7 +583,8 @@ carries:
 | `WaterMassFlowRateToHeatGenerator`, `…ToSecondaryHeatGenerator` | the flow in, unchanged | the same | the loop's mass check (#1122) |
 | `WaterTemperatureFromHeatGenerator`, `…FromSecondaryHeatGenerator` (outputs) | the supply, echoed | the same | plots |
 | `WaterTemperatureAtStartOfStepInCelsius` | `T0` | the upper sensor pocket's `T0` (§4.6) | the backups' controllers (on/off, hysteresis) |
-| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | the backups' part-load controls |
+| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | diagnostics, KPIs (`STORAGE_TEMPERATURE`) |
+| `ChargeControlTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius`, `…AtEndOfStepWithoutHeatGeneratorInCelsius` (D13 amendment, both classes) | `T0`, `T_end`, `T_end` without primary | capacity-weighted mean of the backup charge-control zone (primary coil outlet through upper pocket, layers 5..7 at N = 10) at start, end, and end without primary | the backups' part-load controls (`MoreAdvancedHeatPumpHPLibControllerDHW`, `GenericBoilerController`) and `MoreAdvancedHeatPumpHPLib` coarse-step trajectory COP |
 | `LowerSensorWaterTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius` (new, both classes) | `T0`, `T_end` | the lower pocket's `T0` and `T_end` | the solar controller: the differential switch-on against the collector sensor, the full-tank stop, the pump's part-load target; the collector's inlet sensor |
 | `WaterTemperatureOfLayer<k>AtStartOfStepInCelsius`, k = 1 … N (stratified only) | – | N outputs, `T0_k` | plots, tests; no controller |
 | `NumberOfSubsteps` (stratified only) | – | `n` of the pass | the measurements of §6, plots; no controller |
@@ -789,12 +808,18 @@ met by the pockets. What a fraction does to the tank is what it does to the gene
 reduces the flow at the full-load supply (`hydronics.py:265-298`), the heat pump's (PR #1299) reduces the flow at the
 capped outlet, and the tank sees a smaller flow for the whole step, held over its sub-steps.
 
-Measured (§7.3): the boiler's rule, which stops the charge inside the step by its ratio, puts the gas twin within
-1.3 % of 60 s on gas final energy at 900 s and 0.5 % at 3600 s. The heat pump's rule aims at the upper pocket's end
-temperature, which jumps to the supply once the charge front passes the pocket (the 900 s worked step of §4.3 ends
-its upper pocket at 62.99 °C, past a 58 °C charge end), so its secant cannot land on the charge end and the
-electricity overshoots (D13, bead hisim-stratified-charge-end-signal-5e39). The tank publishes what a rule on
-another signal would need: the pockets' end temperatures, the layers' start temperatures and the stored energy.
+Measured (§7.3, pre-5e39): the boiler's rule, which stops the charge inside the step by its ratio, put the gas twin
+within 1.3 % of 60 s on gas final energy at 900 s and 0.5 % at 3600 s. The heat pump's rule aimed at the upper
+pocket's end temperature, which jumps to the supply once the charge front passes the pocket (the 900 s worked step of
+§4.3 ends its upper pocket at 62.99 °C, past a 58 °C charge end), and its coarse-step trajectory COP read the upper
+pocket rather than the lower ready volume, causing +5.46 % / +6.08 % hot-water electricity overshoot at N = 10 (§7.7).
+Under the D13 amendment (`hisim-stratified-charge-end-signal-5e39`), both cylinder classes publish
+`ChargeControlTemperatureAtStartOfStepInCelsius`, `ChargeControlTemperatureAtEndOfStepInCelsius` and
+`ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius` (equal to the single node on `SimpleDHWStorage` and
+to the equal-capacity mean over layers `primary_coil_outlet .. upper_sensor` on `StratifiedDHWStorage`); backup
+controllers wire their `PartLoadControl` to those outputs while keeping on/off hysteresis on the upper pocket, and
+`MoreAdvancedHeatPumpHPLib` reads them for its coarse-step trajectory COP, bringing 900 s hot-water final energy to
++1.47 % (heat pump) and −0.48 % (gas) and 3600 s to +0.64 % (heat pump) and +1.81 % (gas) (§7.7).
 
 ## 5. What changes and what does not
 
@@ -1145,6 +1170,20 @@ profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 w
   Compared with the mixed cylinder at 900 s, `StratifiedDHWStorage` raises collector heat by +58.9 % (heat pump) and
   +78.3 % (gas), cuts backup final energy by −35.8 % and −42.8 %, cuts standby loss by −15.3 % and −18.7 %, and cuts
   heat-pump unmet DHW from 12.5 to 2.9 kWh/a.
+
+**D13 amendment (`hisim-stratified-charge-end-signal-5e39`) — Smooth charge-control signal (`ChargeControlTemperature*`, layers 5..7 at N = 10; full year 2021, Aachen TRY 2021, 4 m², 250 l, predefined occupancy; % against stratified 60 s):**
+
+| Twin | Step | Collector | Backup heat | Backup final (before → after) | Tap | Unmet | Standby | Share | Collector inlet, °C | Residual, Wh/step | Passes mean / max | Forced steps (before → after) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| heat pump | 60 s (ref, bit-identical) | 1884.0 | 1208.6 | 399.3 | 2853.0 | 1.04 | 244.0 | 60.9 % | 40.25 | 4.3e-12 | 5.70 / 17 | 2223 |
+| heat pump | 900 s | 1880.4 (−0.19 %) | 1211.1 (+0.21 %) | 421.1 (+5.46 %) → **405.2 (+1.47 %)** | 2850.9 (−0.07 %) | 3.15 | 244.6 (+0.26 %) | 60.8 % | 40.16 | 1.5e-11 | 5.42 / 39 | 813 → **743** |
+| heat pump | 3600 s | 1854.0 (−1.59 %) | 1243.1 (+2.86 %) | 423.6 (+6.08 %) → **401.8 (+0.64 %)** | 2853.5 (+0.02 %) | 0.59 | 247.6 (+1.46 %) | 59.9 % | 40.47 | 2.6e-11 | 7.51 / 130 | 918 → **908** |
+| gas | 60 s (ref, bit-identical) | 1824.7 | 1290.4 | 1397.6 | 2854.0 | 0.00 | 265.1 | 58.6 % | 41.50 | 4.4e-12 | 5.85 / 17 | 10043 |
+| gas | 900 s | 1822.2 (−0.14 %) | 1293.7 (+0.26 %) | 1372.4 (−1.80 %) → **1390.9 (−0.48 %)** | 2854.0 (0.00 %) | 0.00 | 265.7 (+0.23 %) | 58.5 % | 41.41 | 1.7e-11 | 4.85 / 15 | 194 → **44** |
+| gas | 3600 s | 1789.3 (−1.94 %) | 1331.2 (+3.16 %) | 1372.1 (−1.83 %) → **1422.8 (+1.81 %)** | 2854.0 (0.00 %) | 0.00 | 269.8 (+1.77 %) | 57.3 % | 41.74 | 3.0e-11 | 6.62 / 28 | 1016 → **941** |
+
+Every run closes its energy balance (`verdict: closes`, 0 loop faults, 0 failing DHW steps, max residual ≤ 3.0e-11 Wh/step).
+Mixed-cylinder runs and 60 s stratified runs stay bit-identical on every existing column.
 
 **A3 — The six #94 RenoVisor cases at 900 s with N = 10 (Dublin Open-Meteo 2019, 250 l; kWh/a):**
 

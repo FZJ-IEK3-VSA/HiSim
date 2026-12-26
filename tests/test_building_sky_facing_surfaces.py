@@ -363,6 +363,10 @@ def test_the_producer_gets_each_surface_as_its_plane_and_shaded_collecting_area(
     doubled = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=0.08).opaque_surface_geometries()
     assert halved[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 / 2)
     assert doubled[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 * 2)
+    # What hides the sky from a wall does not shade it from the sun.
+    hidden = dataclasses.replace(model_parameters.description, sky_facing_surfaces=(dataclasses.replace(surfaces[0], sky_view_reduction_factor=0.5),))
+    [half_hidden] = BuildingModelParameters.opaque_surface_geometries_of_description(hidden, EnvelopeRadiationParameters())
+    assert half_hidden.shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2)
     renamed = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, component_id=ComponentID(name="AnotherHouse"))
     assert renamed.opaque_surface_geometries() == geometries
 

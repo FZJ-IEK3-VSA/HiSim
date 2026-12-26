@@ -21,7 +21,7 @@ import enum
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
@@ -34,6 +34,7 @@ from hisim.components.building.description import (
     SkyFacingSurfaceDescription,
     WindowDescription,
 )
+from hisim.components.building.summation import left_associated_float_sum
 from hisim.components.building.tabula_corrections import TabulaCorrections
 
 if TYPE_CHECKING:
@@ -446,7 +447,7 @@ class TabulaBuildingDerivation:
                         float(door_u_value)
                     )
             national_mean_door_u_values = {
-                key: cls._left_associated_float_sum(door_u_values) / len(door_u_values)
+                key: left_associated_float_sum(door_u_values) / len(door_u_values)
                 for key, door_u_values in door_u_values_by_key.items()
             }
             cls._national_mean_door_u_values = national_mean_door_u_values
@@ -906,22 +907,6 @@ class TabulaBuildingDerivation:
 
         return scaling_factor_according_to_conditioned_living_area, scaled_conditioned_floor_area_in_m2
 
-    @staticmethod
-    def _left_associated_float_sum(values: Iterable[float]) -> float:
-        """Add floats strictly left to right, like a chain of ``+`` operators does.
-
-        The built-in ``sum`` is NOT behavior-identical to chained ``+`` on floats: since
-        Python 3.12 it uses Neumaier compensated summation (CPython gh-100425), which can
-        differ from plain left-associated addition in the last mantissa bit — e.g. TABULA's
-        wall areas 255.95 + 38.48 + 52.92 give 347.35 chained but 347.34999999999997 via
-        ``sum``. The former per-element methods wrote the additions out as ``+`` chains and
-        the golden pins those exact bit patterns, so the shared helpers must sum this way.
-        """
-        total = 0.0
-        for value in values:
-            total = total + value
-        return total
-
     def _scaled_element_area_in_m2(self, element: EnvelopeElement) -> float:
         """Return the area [m2] of one envelope element, from the config or from TABULA.
 
@@ -939,7 +924,7 @@ class TabulaBuildingDerivation:
 
     def _tabula_reference_area_in_m2(self, element: EnvelopeElement) -> float:
         """Return the unscaled TABULA reference area [m2] of one element: its sub-areas summed left to right."""
-        return self._left_associated_float_sum(
+        return left_associated_float_sum(
             float(self.buildingdata_ref[area_column].values[0]) for area_column in element.area_columns
         )
 
@@ -958,7 +943,7 @@ class TabulaBuildingDerivation:
                 non-zero configured window area.
         """
         building_code = self.buildingconfig.building_code
-        per_direction_window_area_in_m2 = self._left_associated_float_sum(
+        per_direction_window_area_in_m2 = left_associated_float_sum(
             float(self.buildingdata_ref["A_Window_" + windows_direction].iloc[0])
             for windows_direction in self.WINDOWS_DIRECTIONS
         )
@@ -1130,13 +1115,13 @@ class TabulaBuildingDerivation:
         reference_areas_in_m2 = [
             float(self.buildingdata_ref[area_column].values[0]) for area_column in element.area_columns
         ]
-        total_reference_area_in_m2 = self._left_associated_float_sum(reference_areas_in_m2)
+        total_reference_area_in_m2 = left_associated_float_sum(reference_areas_in_m2)
 
         if element.keep_u_value_when_reference_area_is_zero and total_reference_area_in_m2 == 0:
             u_value = u_values[0]
         else:
             u_value = (
-                self._left_associated_float_sum(
+                left_associated_float_sum(
                     sub_u_value * sub_area_in_m2
                     for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2, strict=True)
                 )
@@ -1163,7 +1148,7 @@ class TabulaBuildingDerivation:
         ):
             return u_value, positive_area_sub_elements[0][2]
 
-        total_weight_in_watt_per_kelvin = self._left_associated_float_sum(
+        total_weight_in_watt_per_kelvin = left_associated_float_sum(
             sub_u_value * sub_area_in_m2
             for sub_u_value, sub_area_in_m2, _ in positive_area_sub_elements
         )
@@ -1174,7 +1159,7 @@ class TabulaBuildingDerivation:
                 f"columns {element.u_value_columns + element.area_columns + element.transmission_adjustment_columns} "
                 f"have U-values {u_values}, areas {reference_areas_in_m2} and adjustment factors {adjustment_factors}"
             )
-        weighted_adjustment_sum = self._left_associated_float_sum(
+        weighted_adjustment_sum = left_associated_float_sum(
             sub_u_value * sub_area_in_m2 * sub_adjustment_factor
             for sub_u_value, sub_area_in_m2, sub_adjustment_factor in positive_area_sub_elements
         )

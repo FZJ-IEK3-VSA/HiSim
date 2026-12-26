@@ -27,6 +27,7 @@ from hisim.components.building.description import (
     WindowDescription,
     require_a_number_in_range,
 )
+from hisim.components.building.summation import left_associated_float_sum
 
 
 @dataclass(frozen=True)
@@ -134,11 +135,11 @@ def building_sky_radiation_loss_in_watt(
     Returns:
         The heat the building loses to the sky, positive and constant over the run.
     """
-    surfaces_loss = sum(
+    surfaces_loss = left_associated_float_sum(
         sky_radiation_loss_in_watt(surface.area_in_m2, surface.u_value_in_watt_per_m2_per_kelvin, surface.tilt_angle_in_degrees, parameters)
         for surface in surfaces
     )
-    windows_loss = sum(
+    windows_loss = left_associated_float_sum(
         sky_radiation_loss_in_watt(solar_window.area_in_m2, window.u_value_in_watt_per_m2_per_kelvin, solar_window.tilt_angle_in_degrees, parameters)
         for solar_window in solar_windows
     )

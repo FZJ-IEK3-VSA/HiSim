@@ -16,9 +16,10 @@ import pytest
 
 from hisim import hydronics
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
-from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
+from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration
 from hisim.part_load import PartLoadRule
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
@@ -353,40 +354,62 @@ def test_a_space_heating_step_reports_no_hot_water_ratio() -> None:
     assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] == 0.0
 
 
+class CopAlongTheTank:
+    """The COP of a charge worked out from the air/water machine's published numbers, without its code."""
+
+    @staticmethod
+    def calibration_factor(outlet_in_celsius: float, at_w35: float, at_w55: float) -> float:
+        """The factor of two stated seasonal values: linear between the outlets 28.87 °C and 40.72 °C, constant outside."""
+        low, high = ScopCalibration.ANCHORS
+        share = min(1.0, max(0.0, (outlet_in_celsius - low) / (high - low)))
+        return at_w35 + (at_w55 - at_w35) * share
+
+    @classmethod
+    def expected(cls, start: float, end: float, limit: float, at_w35: float, at_w55: float) -> float:
+        """The inverse of the mean of 1 / COP at 2 °C outside and 5 K lift, over 20,000 temperatures."""
+        points = 20_000
+        total = 0.0
+        for point in range(points):
+            tank = start + (end - start) * (point + 0.5) / points
+            outlet = max(tank, min(tank + 5.0, limit))
+            total += (outlet - 2.0 + 4.45) / (0.451 * (outlet + 273.15)) / cls.calibration_factor(outlet, at_w35, at_w55)
+        return points / total
+
+
 @pytest.mark.parametrize(
-    "source_type, t_src, t_start, t_end, lift_k, cap_c",
+    ("start", "end", "limit", "at_w35", "at_w55"),
     [
-        (HeatSourceType.AIR, 2.0, 40.0, 52.0, 5.0, 60.0),  # uncapped normal lift
-        (HeatSourceType.AIR, 2.0, 40.0, 58.0, 5.0, 60.0),  # crosses outlet cap at 55 °C
-        (HeatSourceType.AIR, 25.0, 28.0, 58.0, 5.0, 60.0),  # crosses minimal-lift clamp AND outlet cap
-        (HeatSourceType.BRINE, 0.0, 45.0, 68.0, 5.0, 70.0),  # EMS-raised brine charge
-        (HeatSourceType.AIR, 7.0, 50.0, 50.0, 5.0, 60.0),  # degenerate zero-span step
+        (40.0, 50.0, 60.0, 1.0, 1.0),
+        (40.0, 58.0, 60.0, 1.0, 1.0),
+        (58.0, 70.0, 60.0, 1.0, 1.0),
+        (50.0, 50.0, 60.0, 1.0, 1.0),
+        (20.0, 55.0, 60.0, 1.2, 0.8),
     ],
+    ids=["below the limit", "through the limit", "a tank above the limit", "no rise", "two stated seasonal values"],
 )
-def test_harmonic_mean_cop_matches_fine_numerical_quadrature_across_all_regimes(
-    source_type: HeatSourceType, t_src: float, t_start: float, t_end: float, lift_k: float, cap_c: float
-) -> None:
-    """Closed-form harmonic-mean COP matches 10,000-point midpoint quadrature across lift-clamp and cap regimes."""
-    analytic = CarnotEfficiencyCop.harmonic_mean_cop_over_temperature_range(
-        source_type,
-        source_temperature_in_celsius=t_src,
-        start_return_temperature_in_celsius=t_start,
-        end_return_temperature_in_celsius=t_end,
-        lift_in_kelvin=lift_k,
-        maximal_outlet_temperature_in_celsius=cap_c,
+def test_the_cop_of_a_charge_follows_the_warming_tank(start: float, end: float, limit: float, at_w35: float, at_w55: float) -> None:
+    """Catches a COP taken at one temperature, a factor of the stated values taken at one outlet, and an outlet below the tank."""
+    cop = ScopCalibration({ScopApplication.W35: at_w35, ScopApplication.W55: at_w55}).cop_while_the_tank_warms(
+        HeatSourceType.AIR,
+        source_temperature_in_celsius=2.0,
+        start_temperature_in_celsius=start,
+        end_temperature_in_celsius=end,
+        lift_in_kelvin=5.0,
+        supply_limit_in_celsius=limit,
     )
-    if abs(t_end - t_start) <= 1e-9:
-        expected = CarnotEfficiencyCop.cop(source_type, t_src, min(t_start + lift_k, cap_c))
-    else:
-        n_pts = 10_000
-        step = (t_end - t_start) / n_pts
-        inv_cop_sum = 0.0
-        for idx in range(n_pts):
-            t_mid = t_start + (idx + 0.5) * step
-            outlet_c = min(t_mid + lift_k, cap_c)
-            inv_cop_sum += 1.0 / CarnotEfficiencyCop.cop(source_type, t_src, outlet_c)
-        expected = n_pts / inv_cop_sum
-    assert analytic == pytest.approx(expected, rel=1e-8)
+    assert cop == pytest.approx(CopAlongTheTank.expected(start, end, limit, at_w35, at_w55), rel=2e-4)
+
+
+@pytest.mark.parametrize(("seconds_per_timestep", "is_refused"), [(60, False), (900, True)])
+def test_long_steps_need_the_tank_s_temperatures(seconds_per_timestep: int, is_refused: bool) -> None:
+    """Without them the COP would silently be taken at one temperature; at 60 s nothing reads them."""
+    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
+    if is_refused:
+        with pytest.raises(ValueError, match="DHWStorageTemperatureAtStartOfStepInCelsius is not connected"):
+            heat_pump.i_prepare_simulation()
+        for channel in (heat_pump.t_in_secondary_dhw_start_channel, heat_pump.t_in_secondary_dhw_end_channel):
+            channel.src_object_name = "Tank"
+    heat_pump.i_prepare_simulation()
 
 
 def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rises() -> None:
@@ -424,6 +447,7 @@ def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rise
     assert coarse_rising[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] == pytest.approx(
         coarse_flat[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW], rel=1e-12
     )
+    # At 2 °C outside the outlet 59 °C has a COP of 2.4377, and the rise from 40 to 58 °C with the limit of 60 °C one of 2.6261.
     comp_rising = coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
     comp_flat = coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
-    assert comp_rising < 0.94 * comp_flat
+    assert comp_rising == pytest.approx(comp_flat * 2.437749 / 2.626126, rel=1e-4)

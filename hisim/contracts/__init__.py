@@ -2,7 +2,8 @@
 
 A contract is a plain data type or pure helper that one group fills and another reads, so that neither imports the
 other: port energies (:mod:`~hisim.contracts.port_energies`), energy-port and fluid-loop declarations
-(:mod:`~hisim.contracts.energy_ports`), frozen run records (:mod:`~hisim.contracts.run_record`), KPI structures
+(:mod:`~hisim.contracts.energy_ports`), frozen run records (:mod:`~hisim.contracts.run_record`), frozen
+economics inputs (:mod:`~hisim.contracts.economics_input`), KPI structures
 and addresses (:mod:`~hisim.contracts.kpi_structure`, :mod:`~hisim.contracts.kpi_address`), setup kinds
 (:mod:`~hisim.contracts.setup_kind`), saved chart resolution (:mod:`~hisim.contracts.chartbase`), cost facts, errors,
 carriers, uncertainty bands, tariff contracts and resolution protocols, evidence vocabularies, and provenance records

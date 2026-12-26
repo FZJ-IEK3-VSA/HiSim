@@ -16,30 +16,37 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
 from hisim import log
+from hisim.contracts.cost_facts import (
+    ComponentCostFacts,
+    CostRelevance,
+    describe_undeclared_class,
+    describe_undeclared_class_name,
+    missing_meter_column_error,
+)
+from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
 from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, describe_undeclared_class, missing_meter_column_error
 from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister
 from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
-from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, LoadTypes, Units
-from hisim.contracts.kpi_structure import KpiSource
 
 if TYPE_CHECKING:  # The renderer is imported lazily; only its record type is needed for typing.
     from hisim.economics.report_plots import SkippedPlot
@@ -259,7 +266,7 @@ class EconomicContext:
 
 
 def _output_column_and_unit(
-    component_name: str, field_name: str, all_outputs: List[Any], results: pd.DataFrame
+    component_name: str, field_name: str, all_outputs: Sequence[Any], results: pd.DataFrame
 ) -> Optional[Tuple[pd.Series, str]]:
     """Return one output's per-timestep column with the unit it was declared in, or None if there is no such output.
 
@@ -274,7 +281,7 @@ def _output_column_and_unit(
 
 
 def _output_column(
-    component_name: str, field_name: str, all_outputs: List[Any], results: pd.DataFrame
+    component_name: str, field_name: str, all_outputs: Sequence[Any], results: pd.DataFrame
 ) -> Optional[pd.Series]:
     """Return one output's per-timestep column, or None when the run declares no such output.
 
@@ -335,7 +342,7 @@ class EnergyUnitConversion:
 
 def _device_energy_flows(
     component: Any,
-    all_outputs: List[Any],
+    all_outputs: Sequence[Any],
     results: pd.DataFrame,
     seconds_per_timestep: int,
 ) -> Dict[str, float]:
@@ -403,22 +410,23 @@ def _device_energy_flows(
         # The same rule the annualization and the deserializer apply, stated once and checked here
         # first: a role is a direction, so a magnitude that comes out negative means the column
         # this row named runs the other way and the row is wrong about it.
+        class_name = component.class_name if isinstance(component, ComponentEconomicsRecord) else type(component).__name__
         validate_energy_attribution(
-            {component.component_name: flows}, f"Energy balance: {type(component).__name__}"
+            {component.component_name: flows}, f"Energy balance: {class_name}"
         )
     except ValueError as err:
         raise CostDataError(str(err)) from err
     return flows
 
 
-def _require_no_unplaced_electricity(component: Any, all_outputs: List[Any]) -> None:
+def _require_no_unplaced_electricity(component: Any, all_outputs: Sequence[Any]) -> None:
     """Refuse a component class that publishes electricity but has no row in the energy-balance table.
 
     `adapter.DeviceEnergySpecs` is complete only if every class outside it was left out on purpose; whether such a
     class's watts are a flow or a controller's instruction needs a maintainer's decision.
 
     Args:
-        component: The wrapped component; its class name and `component_name` are read.
+        component: The wrapped component or frozen record; its class name and `component_name` are read.
         all_outputs: The run's output declarations, scanned for this component's own.
 
     Raises:
@@ -434,8 +442,9 @@ def _require_no_unplaced_electricity(component: Any, all_outputs: List[Any]) -> 
     ]
     if not columns:
         return
+    class_name = component.class_name if isinstance(component, ComponentEconomicsRecord) else type(component).__name__
     raise CostDataError(
-        f"Component class {type(component).__name__} publishes electricity "
+        f"Component class {class_name} publishes electricity "
         f"({', '.join(sorted(columns))}) but has no row in adapter.DeviceEnergySpecs, so the "
         "household energy balance cannot say whether those kilowatt hours are a flow across a "
         "balance node or a control signal. Add a row: the roles it contributes, or an explicit "
@@ -446,7 +455,7 @@ def _require_no_unplaced_electricity(component: Any, all_outputs: List[Any]) -> 
 def _sum_output_column(
     component_name: str,
     field_name: str,
-    all_outputs: List[Any],
+    all_outputs: Sequence[Any],
     results: pd.DataFrame,
     seconds_per_timestep: int,
 ) -> Optional[float]:
@@ -478,7 +487,7 @@ def _sum_output_column(
 
 
 def _power_series(
-    component_name: str, field_name: str, all_outputs: List[Any], results: pd.DataFrame
+    component_name: str, field_name: str, all_outputs: Sequence[Any], results: pd.DataFrame
 ) -> Optional[pd.Series]:
     """Return the raw per-timestep power column of one output in W, or None if the run did not produce it.
 
@@ -535,23 +544,17 @@ def _peaks_from_power_series(
     return monthly_peaks, annual_peak
 
 
-def _capacity_billing_intervals(wrapped_components: List[Any]) -> Dict[EnergyCarrier, int]:
-    """Return the metering interval of each carrier's capacity charge, read from the run's tariff providers.
-
-    The interval belongs to the contract. A `TariffProvider` holds the `TariffContract` the billing engine bills
-    with, read duck-typed (`contract.capacity_charge.billing_interval_in_minutes`) so the bridge imports no component
-    class.
-
-    Args:
-        wrapped_components: The simulator's wrapped components, in registration order.
-
-    Returns:
-        Carrier -> billing interval in minutes, for every carrier a provider declares a contract for. A missing carrier
-            uses the default interval; if two providers declare the same carrier, the first registered wins.
-    """
+def _capacity_billing_intervals(wrapped_components: Sequence[Any]) -> Dict[EnergyCarrier, int]:
+    """Return the metering interval of each carrier's capacity charge, read from frozen records or tariff providers."""
     intervals: Dict[EnergyCarrier, int] = {}
-    for wrapper in wrapped_components:
-        contract = getattr(wrapper.my_component, "contract", None)
+    for entry in wrapped_components:
+        if isinstance(entry, ComponentEconomicsRecord):
+            if entry.capacity_billing_interval is not None:
+                record_carrier, record_minutes = entry.capacity_billing_interval
+                if record_carrier not in intervals:
+                    intervals[record_carrier] = int(record_minutes)
+            continue
+        contract = getattr(entry.my_component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
         carrier = getattr(contract, "carrier", None)
         minutes = getattr(capacity_charge, "billing_interval_in_minutes", None)
@@ -562,7 +565,7 @@ def _capacity_billing_intervals(wrapped_components: List[Any]) -> Dict[EnergyCar
 
 def _billing_determinants(
     component: Any,
-    all_outputs: List[Any],
+    all_outputs: Sequence[Any],
     postprocessing_results: pd.DataFrame,
     simulation_parameters: Any,
     billing_intervals: Optional[Dict[EnergyCarrier, int]] = None,
@@ -672,63 +675,47 @@ def _non_zero_energy_flows(determinants: Optional[BillingDeterminants]) -> Tuple
 
 
 def build_evaluation_inputs(
-    wrapped_components: List[Any],
-    all_outputs: List[Any],
-    postprocessing_results: pd.DataFrame,
-    simulation_parameters: Any,
+    wrapped_components: Any,
+    all_outputs: Optional[Sequence[Any]] = None,
+    postprocessing_results: Optional[pd.DataFrame] = None,
+    simulation_parameters: Any = None,
     *,
-    port_energies: Optional[PortEnergies],
+    port_energies: Optional[PortEnergies] = None,
 ) -> EvaluationInputs:
-    """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
-
-    Each component is asked, in order: its energy-balance flows (`_device_energy_flows`, always, since the balance is
-    physics); its cost relevance (`effective_cost_relevance`); its `ComponentCostFacts`; and, for meters, what crossed
-    the boundary (`_billing_determinants`). A meter with capex answers several. No prices are decided here.
-
-    These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
-    an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
-    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
-    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
-    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
-
-    Args:
-        wrapped_components: The simulator's `ComponentWrapper` list, in registration order.
-        all_outputs: The run's `ComponentOutput` declarations, in the order of the frame's columns.
-        postprocessing_results: The in-memory per-timestep results frame.
-        simulation_parameters: The run's `SimulationParameters`: year, timestep, simulated period and optional
-            `economic_context`.
-        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. Required
-            so a caller with a run cannot forget it and silently lose the delivered-heat denominator; pass an
-            explicit `PortEnergies()` when there is no run, or None for inputs that state no useful heat.
-
-    Returns:
-        The `EvaluationInputs` that gets written to `economic_inputs.json`.
-    """
+    """Collect cost facts and billing determinants from a frozen :class:`EconomicsInput` (or legacy test stubs)."""
+    if isinstance(wrapped_components, EconomicsInput):
+        components: Sequence[Any] = wrapped_components.components
+        outputs: Sequence[Any] = wrapped_components.outputs
+        results: pd.DataFrame = wrapped_components.results
+        run_params: Any = wrapped_components.run_parameters
+        resolved_port_energies: Optional[PortEnergies] = wrapped_components.port_energies
+        context: Optional[EconomicContext] = wrapped_components.economic_context
+        billing_intervals = _capacity_billing_intervals(wrapped_components.components)
+    else:
+        assert all_outputs is not None and postprocessing_results is not None
+        components = [wrapper.my_component for wrapper in wrapped_components]
+        outputs = all_outputs
+        results = postprocessing_results
+        run_params = simulation_parameters
+        resolved_port_energies = port_energies
+        context = getattr(simulation_parameters, "economic_context", None)
+        billing_intervals = _capacity_billing_intervals(wrapped_components)
     cost_facts: List[SubjectCostFacts] = []
     billing: List[BillingDeterminants] = []
     attribution: Dict[str, Dict[str, float]] = {}
     unresolved: List[UnresolvedSubject] = []
     not_installed: List[str] = []
-    billing_intervals = _capacity_billing_intervals(wrapped_components)
-    # Every simulated component's address, whatever the branches below make of it: the staged
-    # document's rows say which subject is a HiSim component by it, and only here are the live
-    # components (their ComponentID and DisplayConfig) at hand.
     component_sources: Dict[str, KpiSource] = {}
-    for wrapper in wrapped_components:
-        component = wrapper.my_component
+    for component in components:
         subject = component.component_name
-        component_sources[subject] = component.kpi_source()
+        component_sources[subject] = (
+            component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
+        )
         # The energy balance is a physical record: it is collected for every component, before
         # the cost-relevance branch, because a FREE_OF_COST PV system or an UNDECLARED load
         # profile still moves kilowatt hours.
         try:
-            energy_flows = _device_energy_flows(
-                component,
-                all_outputs,
-                postprocessing_results,
-                simulation_parameters.seconds_per_timestep,
-            )
+            energy_flows = _device_energy_flows(component, outputs, results, run_params.seconds_per_timestep)
         except CostDataError as err:
             # A flow that cannot be placed is treated like a cost that cannot be resolved: the
             # balance would come out incomplete.
@@ -741,15 +728,16 @@ def build_evaluation_inputs(
             if relevance == CostRelevance.UNDECLARED:
                 # §9.2 makes the declaration mandatory, so this is a defect in the component: it
                 # becomes an unresolved subject and the resolution check refuses to price the rest.
-                unresolved.append(
-                    UnresolvedSubject(subject=subject, reason=describe_undeclared_class(type(component)))
+                reason = (
+                    describe_undeclared_class_name(component.class_name, component.class_module)
+                    if isinstance(component, ComponentEconomicsRecord)
+                    else describe_undeclared_class(type(component))
                 )
+                unresolved.append(UnresolvedSubject(subject=subject, reason=reason))
                 continue
             if relevance == CostRelevance.FREE_OF_COST:
                 continue
-            determinants = _billing_determinants(
-                component, all_outputs, postprocessing_results, simulation_parameters, billing_intervals
-            )
+            determinants = _billing_determinants(component, outputs, results, run_params, billing_intervals)
             # Meters can also be PRICED devices (the meter hardware itself has capex).
             extraction = adapter.extract_cost_facts(component)
         except CostDataError as err:
@@ -791,7 +779,7 @@ def build_evaluation_inputs(
     # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
     # the energy balance rather than from an ideal demand or a class-name table.
     heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(
-        PortEnergies() if port_energies is None else port_energies
+        PortEnergies() if resolved_port_energies is None else resolved_port_energies
     )
     measured_heat = sum(heat_by_carrier.values())
     if not_installed:
@@ -810,7 +798,7 @@ def build_evaluation_inputs(
             "Lifecycle cost engine: no meter flows found — energy costs are missing from the "
             "lifecycle results (§3.4)."
         )
-    duration_seconds = (simulation_parameters.end_date - simulation_parameters.start_date).total_seconds()
+    duration_seconds = (run_params.end_date - run_params.start_date).total_seconds()
     fraction = min(1.0, duration_seconds / SECONDS_PER_YEAR)
     if duration_seconds > SECONDS_PER_YEAR * 1.001:
         log.warning(
@@ -831,7 +819,7 @@ def build_evaluation_inputs(
             f"{duration_seconds / 86400.0:.3g} day(s) happened to contain."
         )
     inputs = EvaluationInputs(
-        simulation_year=simulation_parameters.year,
+        simulation_year=run_params.year,
         simulated_period_fraction=fraction,
         cost_facts=cost_facts,
         billing=billing,
@@ -842,9 +830,8 @@ def build_evaluation_inputs(
         useful_heat_of_simulated_period_in_kwh=measured_heat if measured_heat > 0 else None,
         useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
-        port_energies=port_energies,
+        port_energies=resolved_port_energies,
     )
-    context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
     if context is not None:
         _merge_context(inputs, context)
     if inputs.heat_cost_omits_hot_water():
@@ -1009,16 +996,12 @@ def _remove_partial_exports(written: List[str]) -> None:
 
 
 def _resolve_economic_parameters(simulation_parameters: Any) -> EconomicParameters:
-    """Return the run's `EconomicParameters`: what the setup attached, else the country's defaults.
-
-    Shared by both entry points of this module so they read the same cost database and country.
-
-    Args:
-        simulation_parameters: The run's parameters, optionally carrying `economic_parameters`.
-
-    Returns:
-        The attached parameters, or defaults for the simulation's country (`DE` when it has none).
-    """
+    """Return the run's `EconomicParameters`: what the setup attached, else the country's defaults."""
+    if isinstance(simulation_parameters, EconomicsInput):
+        attached: Optional[EconomicParameters] = simulation_parameters.economic_parameters
+        if attached is not None:
+            return attached
+        return EconomicParameters(country=simulation_parameters.run_parameters.country)
     parameters: Optional[EconomicParameters] = getattr(simulation_parameters, "economic_parameters", None)
     if parameters is not None:
         return parameters
@@ -1026,61 +1009,46 @@ def _resolve_economic_parameters(simulation_parameters: Any) -> EconomicParamete
 
 
 def compute_lifecycle_costs(
-    wrapped_components: List[Any],
-    all_outputs: List[Any],
-    postprocessing_results: pd.DataFrame,
-    simulation_parameters: Any,
+    wrapped_components: Any,
+    all_outputs: Optional[Sequence[Any]] = None,
+    postprocessing_results: Optional[pd.DataFrame] = None,
+    simulation_parameters: Any = None,
     *,
-    port_energies: PortEnergies,
+    port_energies: Optional[PortEnergies] = None,
     generate_report: bool = False,
     audit_heatmap: bool = False,
 ) -> None:
-    """Run the lifecycle cost engine from postprocessing (option COMPUTE_LIFECYCLE_COSTS).
-
-    Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
-    `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
-    perspectives, evaluate them into one `EvaluationMatrix` and write the exports.
-
-    Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
-    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
-    with `audit_heatmap` also `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`;
-    with `generate_report` also `cost_summary.md`, `lifecycle_report.html`, the PNG set
-    (`lifecycle_<chart>_<perspective_id>.png` and `lifecycle_perspective_costs.png`); and, if a requested chart was not
-    drawn, `lifecycle_plots_not_drawn.txt`. No legacy file is touched. matplotlib is needed only with `audit_heatmap`
-    or `generate_report`, and is then checked before the first file is written; a heatmap that fails to render is
-    recorded as a skipped chart. On any failure the exports already written are removed, except `economic_inputs.json`.
-
-    Args:
-        wrapped_components: The simulator's wrapped components.
-        all_outputs: The run's output declarations (column order of the results frame).
-        postprocessing_results: The in-memory per-timestep results.
-        simulation_parameters: The run's parameters, optionally carrying `economic_parameters` and `economic_context`.
-        port_energies: The energy of every declared port, loop tag and meter exchange, as the run's energy balance
-            computed them; written into `economic_inputs.json` with the rest of the extract.
-        generate_report: Whether option LIFECYCLE_COST_REPORT is set too.
-        audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
-            heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
-
-    Raises:
-        CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
-            cannot be evaluated, or a cost subject is unresolvable.
-    """
+    """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` (or legacy test arguments)."""
+    if isinstance(wrapped_components, EconomicsInput):
+        economics_input: Optional[EconomicsInput] = wrapped_components
+        generate_report = wrapped_components.generate_report
+        audit_heatmap = wrapped_components.audit_heatmap
+        result_directory = wrapped_components.run_parameters.result_directory
+        parameters = _resolve_economic_parameters(wrapped_components)
+        context: Optional[EconomicContext] = wrapped_components.economic_context
+    else:
+        economics_input = None
+        result_directory = simulation_parameters.result_directory
+        parameters = _resolve_economic_parameters(simulation_parameters)
+        context = getattr(simulation_parameters, "economic_context", None)
     # First, before any file: a run that draws figures needs the renderer, and a missing one must
     # refuse the run rather than roll back files already written.
     if audit_heatmap or generate_report:
         _require_plot_layer()
-    result_directory = simulation_parameters.result_directory
-    parameters = _resolve_economic_parameters(simulation_parameters)
     # A database that will not load is a CostDataError and propagates: a run that asked for
     # lifecycle costs must fail, not finish without cost files.
     database = CostDatabase(parameters.cost_database_path)
-    inputs = build_evaluation_inputs(
-        wrapped_components,
-        all_outputs,
-        postprocessing_results,
-        simulation_parameters,
-        port_energies=port_energies,
-    )
+    if economics_input is not None:
+        inputs = build_evaluation_inputs(economics_input)
+    else:
+        assert all_outputs is not None and postprocessing_results is not None
+        inputs = build_evaluation_inputs(
+            wrapped_components,
+            all_outputs,
+            postprocessing_results,
+            simulation_parameters,
+            port_energies=port_energies,
+        )
     # The faithful extract goes to disk before anything economic touches it; its content depends
     # on the simulation only. It also records the country and the price basis year the run priced
     # at, which a consumer of this file alone (the staged evaluator) cannot learn otherwise; the
@@ -1127,7 +1095,6 @@ def compute_lifecycle_costs(
             written.extend(audit_plots.paths)
             plot_skips.extend(audit_plots.skipped)
         # Scenario analysis (§4.6) when the setup declared a scenario set.
-        context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
         scenario_cube = None
         if context is not None and context.scenario_set is not None:
             import os

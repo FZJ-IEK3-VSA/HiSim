@@ -388,14 +388,14 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
         Returns:
             True when the class implements the hook or the adapter table knows its name.
         """
-        # The adapter reads the KPI structures and the component layer, which collecting the rules must not import.
+        # Read the contract-level table of adapter-priced class names so setup_rules never imports hisim.economics.
         from hisim.component import Component  # pylint: disable=import-outside-toplevel
-        from hisim.economics.adapter import FactsExtractors  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES  # pylint: disable=import-outside-toplevel
 
         hook = getattr(component_class, "get_cost_facts", None)
         if hook is not None and hook is not Component.get_cost_facts:
             return True
-        return component_class.__name__ in FactsExtractors.BY_CLASS_NAME
+        return component_class.__name__ in ADAPTER_PRICED_CLASS_NAMES
 
     @classmethod
     def refusal(cls, component_class: type) -> Optional[Type[SetupRuleViolation]]:

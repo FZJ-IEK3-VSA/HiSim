@@ -126,10 +126,11 @@ class RunParameters:
     post_processing_options: Tuple[Any, ...] = ()
     multiple_buildings: bool = False
     lifecycle_costs_required: bool = False
+    country: str = "DE"
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
-        """Freeze the post-processing fields of a :class:`SimulationParameters` instance."""
+        """Freeze the post-processing and economics fields of a :class:`SimulationParameters` instance."""
         return cls(
             result_directory=str(params.result_directory or ""),
             figure_format=params.figure_format,
@@ -142,6 +143,7 @@ class RunParameters:
             post_processing_options=tuple(params.post_processing_options),
             multiple_buildings=bool(params.multiple_buildings),
             lifecycle_costs_required=bool(getattr(params, "lifecycle_costs_required", False)),
+            country=str(getattr(params, "country", "DE")),
         )
 
 

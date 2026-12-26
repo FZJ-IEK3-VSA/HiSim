@@ -59,7 +59,7 @@ class CarBatteryConfig(ConfigBase):
     e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
     #: Where the car battery stands: outdoors by default (a garage outside the building's thermal
     #: envelope), rather than following the building's technical room; may be pinned to
-    #: ``HEATED_ZONE`` for an integral garage or ``UNHEATED_SPACE``. Source: owner decision (2026-11-04).
+    #: ``HEATED_ZONE`` for an integral garage or ``UNHEATED_SPACE``.
     installation_location: InstallationLocation = InstallationLocation.OUTDOORS
 
     @preset

@@ -649,7 +649,7 @@ class SolarThermalSystem(PhysicsComponent):
         """
         return [
             ComponentConnection(SolarThermalSystem.TemperatureCollectorInletDegC, storage_classname, "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius"),
-            ComponentConnection(SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(SolarThermalSystem.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToSecondaryHeatGenerator"),
         ]
 
@@ -1217,8 +1217,8 @@ class SolarThermalSystemController(L1ControllerComponent):
     ) -> List[ComponentConnection]:
         """Get DHW storage default connections."""
         return [
-            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"),
         ]
 

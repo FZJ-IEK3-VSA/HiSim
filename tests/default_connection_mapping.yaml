@@ -551,10 +551,10 @@ static:
   SolarThermalSystem:
     flat_plate:
       - [SimpleDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
-      - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
+      - [SimpleDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
       - [SimpleDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
       - [StratifiedDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
-      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
       - [StratifiedDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
       - [Weather, TemperatureOutside, TemperatureOutsideDegC]
       - [Weather, GlobalHorizontalIrradiance, GlobalHorizontalIrradianceWM2]
@@ -565,11 +565,11 @@ static:
       - [SolarThermalSystemController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   SolarThermalSystemController:
     standard:
-      - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
-      - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
+      - [SimpleDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
+      - [SimpleDHWStorage, LowerSensorWaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
-      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
-      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
+      - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
       - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
       - [SolarThermalSystem, CollectorSensorTemperatureAtStartOfStepInCelsius, CollectorSensorTemperatureAtStartOfStepInCelsius]
       - [SolarThermalSystem, ActualPartLoadRatio, ActualPartLoadRatio]

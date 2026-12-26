@@ -102,6 +102,56 @@ class TestWhichHousesHaveOne:
         line = own.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.MEASURE}")
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
 
+    @pytest.mark.parametrize("in_plan", [True, False], ids=["planned", "in place"])
+    def test_an_energy_management_system_as_heating_control_is_simulated(self, in_plan: bool) -> None:
+        """Without the measure too: the house gets the energy manager, the control pays for it, and its effect is not missing."""
+        control = {"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": EnergyManagement.MANAGING_CONTROLS}}
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        if in_plan:
+            house["package"]["measures"] = [control]
+        else:
+            house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = control["options"]
+        system = translate(house)
+        report = system.report.to_json()
+
+        assert Houses.imports(system) == ["pv", "control"]
+        assert Houses.MANAGER in report["costless_subjects"]
+        assert not report["energy_effect_not_simulated"]
+        if in_plan:
+            [line] = report["measures"]
+            assert (line["status"], line["note"]) == (ReportStatus.APPROXIMATED.value, EnergyManagement.CONTROLS_NOTE)
+            assert report["subjects"][Houses.MANAGER] == EnergyManagement.CONTROLS_MEASURE
+        else:
+            stated = system.report.line(f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.CONTROLS_MEASURE}.type_of_system")
+            assert stated is not None and (stated.status, stated.note) == (ReportStatus.APPROXIMATED, EnergyManagement.CONTROLS_NOTE)
+
+    @pytest.mark.parametrize(
+        "generator, faces, kind",
+        [
+            (HeatGenerator.CONDENSING_GAS_HEATING, Houses.UNSTATED, "energy_management_system"),
+            (HeatGenerator.AIR_SOURCE_HEAT_PUMP, Houses.NO_ARRAY, "energy_management_system"),
+            (HeatGenerator.AIR_SOURCE_HEAT_PUMP, Houses.UNSTATED, "smart_heating_control_system"),
+        ],
+        ids=["gas", "without photovoltaics", "smart thermostat"],
+    )
+    def test_a_heating_control_with_nothing_to_shift_only_costs(
+        self, generator: HeatGenerator, faces: Optional[Tuple[Mapping[str, Any], ...]], kind: str
+    ) -> None:
+        """The energy system is the one without the control, and the report says that its effect is missing."""
+        house = Houses.house(generator, faces=faces)
+        without = translate(house)
+        house["package"]["measures"] = [{"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": kind}}]
+        planned = translate(house)
+        assert (planned.model.components, planned.model.imports) == (without.model.components, without.model.imports)
+        assert planned.report.to_json()["energy_effect_not_simulated"] == [EnergyManagement.CONTROLS_MEASURE]
+
+    def test_a_planned_thermostat_takes_the_energy_manager_away(self) -> None:
+        """A smart thermostat in the place of the energy management system leaves nothing that runs the heat pump on solar power."""
+        house = Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        house["home_inventory"][Houses.OCCURRENCES][EnergyManagement.CONTROLS_MEASURE] = {"type_of_system": EnergyManagement.MANAGING_CONTROLS}
+        house["package"]["measures"] = [{"id": EnergyManagement.CONTROLS_MEASURE, "options": {"type_of_system": "smart_heating_control_system"}}]
+        assert Houses.imports(translate(house)) == ["pv"]
+
     def test_a_house_that_says_it_has_none_is_understood(self) -> None:
         """``none`` in the inventory leaves the energy manager out and is ``used``."""
         system = translate(Houses.house(HeatGenerator.AIR_SOURCE_HEAT_PUMP, own="none"))
@@ -166,6 +216,7 @@ class TestTheReport:
             f"package.measures[id={EnergyManagement.MEASURE}].options": {},
             f"home_inventory.{Houses.OCCURRENCES}.heating_system": stated["heating_system"],
             f"home_inventory.{Houses.OCCURRENCES}.photovoltaic_system": stated["photovoltaic_system"],
+            f"home_inventory.{Houses.OCCURRENCES}.{EnergyManagement.CONTROLS_MEASURE}": stated.get(EnergyManagement.CONTROLS_MEASURE),
         }
 
     @pytest.mark.parametrize("faces", [Houses.EIGHT_KILOWATT, Houses.NO_ARRAY], ids=["photovoltaics", "no photovoltaics"])
@@ -176,7 +227,7 @@ class TestTheReport:
         assert "no surplus" not in entry["rule"]
 
     @pytest.mark.parametrize(
-        "battery, reason", [(None, "the household has the measure"), (Houses.BATTERY, "the house has a battery")], ids=["no battery", "battery"]
+        "battery, reason", [(None, "the house has a heat pump, photovoltaics and the measure"), (Houses.BATTERY, "the house has a battery")], ids=["no battery", "battery"]
     )
     def test_a_present_energy_manager_is_explained_by_what_brings_it(self, battery: Optional[Mapping[str, Any]], reason: str) -> None:
         """The rule names the battery where the house has one, and else the measure."""

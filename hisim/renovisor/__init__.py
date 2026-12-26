@@ -181,4 +181,7 @@ the translator's own build rather than a user's request.
 #: or buying a new one. ``facade_surface``, a repair itself, still may.
 #: ``7.13.0`` in the heating season the occupants no longer air out the heat that the energy manager stored in the house: they
 #: air down to 1 K above the highest heating set temperature of the season, no longer to 1 K above the one of the moment.
-TRANSLATOR_VERSION: str = "7.13.0"
+#: ``7.14.0`` a heating control that is an energy management system (``temperature_control_system``), planned or in place, is
+#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, only its
+#: price counted. The names and the price of the measure are unchanged.
+TRANSLATOR_VERSION: str = "7.14.0"

@@ -160,7 +160,7 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
 
 @pytest.mark.parametrize("number_of_layers", [2, 5, 10, 20, 40])
 def test_charge_control_weights_scale_smoothly_with_layer_count(number_of_layers: int) -> None:
-    """The fractional backup charge-control weights stay normalized and satisfy ``T(0.5) <= T_cc <= T(0.7)`` across ``N``."""
+    """The fractional backup charge-control weights stay normalized and satisfy ``T(0.60) <= T_cc <= T(0.70)`` across ``N``."""
     storage = _build_stratified(seconds_per_timestep=900, number_of_layers=number_of_layers)
     weights = storage.charge_control_weights
     assert sum(w for _, w in weights) == pytest.approx(1.0, abs=1e-13)
@@ -168,12 +168,12 @@ def test_charge_control_weights_scale_smoothly_with_layer_count(number_of_layers
     # Linear profile T(h) = 15 + 40 * h evaluated at layer centres c_k = (k - 0.5) / N.
     monotone_profile = tuple(15.0 + 40.0 * (k - 0.5) / number_of_layers for k in range(1, number_of_layers + 1))
     cc = storage.charge_control_temperature_in_celsius(monotone_profile)
-    t_out = StratifiedLayers.read_height(monotone_profile, 0.5)
-    t_up = StratifiedLayers.read_height(monotone_profile, 0.7)
+    t_out = StratifiedLayers.read_height(monotone_profile, 0.60)
+    t_up = StratifiedLayers.read_height(monotone_profile, 0.70)
     assert t_out <= cc <= t_up + 1e-12
-    # For N >= 5 both 0.5 and 0.7 lie inside [0.5/N, 1 - 0.5/N], so the blend has exact mean height 0.55.
+    # For N >= 5 both 0.60 and 0.70 lie inside [0.5/N, 1 - 0.5/N], so the blend has exact mean height 0.625.
     if number_of_layers >= 5:
-        assert cc == pytest.approx(15.0 + 40.0 * 0.55, abs=1e-12)
+        assert cc == pytest.approx(15.0 + 40.0 * 0.625, abs=1e-12)
 
 
 def test_mixed_dhw_storage_charge_control_outputs_are_bit_identical_to_node_temperatures() -> None:

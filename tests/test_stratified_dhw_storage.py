@@ -520,7 +520,7 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
         assert link["verdict"] == "closes"
         assert link["sent_kwh"] == link["received_kwh"]
 
-    # Pocket outputs match linearly interpolated layer centres (at N=10: lower 0.1 = 0.5*(L1+L2), upper 0.7 = 0.5*(L7+L8)).
+    # Pocket outputs match linearly interpolated layer centres (at N=10: lower 0.14 = 0.1*L1 + 0.9*L2, upper 0.70 = 0.5*(L7+L8)).
     frame: pd.DataFrame = built.simulator.results_data_frame
     layer1 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(1))
     layer2 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(2))
@@ -528,7 +528,7 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
     layer8 = _column(frame, "DHWStorage", StratifiedDHWStorage.layer_temperature_output_name(8))
     lower_t0 = _column(frame, "DHWStorage", StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius)
     upper_t0 = _column(frame, "DHWStorage", StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius)
-    assert ((lower_t0 - 0.5 * (layer1 + layer2)).abs() <= 1e-12).all()
+    assert ((lower_t0 - (0.1 * layer1 + 0.9 * layer2)).abs() <= 1e-12).all()
     assert ((upper_t0 - 0.5 * (layer7 + layer8)).abs() <= 1e-12).all()
 
 
@@ -539,16 +539,16 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
 
 def test_t13_build_time_refusals_and_preset_sizing() -> None:
     """T13: build-time refusals (D6, §4.7), ``preset_standard`` defaults, sizing law and temperature check."""
-    # Preset defaults (D8).
+    # Preset defaults (D8, sourced in bead hisim-stratified-cylinder-defaults-1eff).
     preset = StratifiedDHWStorageConfig.preset_standard("DHWStorage")
     assert preset.number_of_layers == 10
-    assert preset.primary_coil_inlet_height_as_fraction_of_height == 1.0
-    assert preset.primary_coil_outlet_height_as_fraction_of_height == 0.5
-    assert preset.secondary_coil_inlet_height_as_fraction_of_height == 0.25
-    assert preset.secondary_coil_outlet_height_as_fraction_of_height == 0.0
-    assert preset.upper_sensor_height_as_fraction_of_height == 0.7
-    assert preset.lower_sensor_height_as_fraction_of_height == 0.1
-    assert preset.effective_vertical_conductivity_in_watt_per_meter_kelvin == 1.0
+    assert preset.primary_coil_inlet_height_as_fraction_of_height == 0.82
+    assert preset.primary_coil_outlet_height_as_fraction_of_height == 0.60
+    assert preset.secondary_coil_inlet_height_as_fraction_of_height == 0.32
+    assert preset.secondary_coil_outlet_height_as_fraction_of_height == 0.10
+    assert preset.upper_sensor_height_as_fraction_of_height == 0.70
+    assert preset.lower_sensor_height_as_fraction_of_height == 0.14
+    assert preset.effective_vertical_conductivity_in_watt_per_meter_kelvin == 1.5
 
     # Sizing law matches SimpleDHWStorageConfig (250 l/apartment, at least 1 apartment).
     for apartments, expected_liters in ((0, 250.0), (1, 250.0), (3, 750.0)):

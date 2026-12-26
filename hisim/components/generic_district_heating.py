@@ -353,11 +353,12 @@ class DistrictHeating(PhysicsComponent):
             output_description="Water output temperature for space heating.",
             fluid_loop=self.space_heating_loop.temperature_out,
         )
-        dh_rated_w = float(concrete(self.config.connected_load_in_w))
-        dh_stat = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=dh_rated_w) if dh_rated_w > 0.0 else None
+        connected_load_in_watt = float(concrete(self.config.connected_load_in_w))
+        # A connection of 0 W carries no heat and has no full-load hours; the tag refuses a negative or non-finite load.
+        substation_statistic = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=connected_load_in_watt) if connected_load_in_watt != 0.0 else None
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
             self.component_name, self.ThermalOutputShPower, LoadTypes.HEATING, Units.WATT,
-            output_description="Thermal power output for space heating", statistic=dh_stat,
+            output_description="Thermal power output for space heating", statistic=substation_statistic,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -387,7 +388,7 @@ class DistrictHeating(PhysicsComponent):
         )
         self.thermal_output_power_dhw_channel: ComponentOutput = self.add_output(
             self.component_name, self.ThermalOutputDhwPower, LoadTypes.WARM_WATER, Units.WATT,
-            output_description="Thermal power output for domestic hot water.", statistic=dh_stat,
+            output_description="Thermal power output for domestic hot water.", statistic=substation_statistic,
         )
         self.district_heat_drawn_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,

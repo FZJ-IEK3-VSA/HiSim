@@ -16,11 +16,11 @@ from __future__ import annotations
 from collections import Counter
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.staged_years import StageYears
-from hisim.contracts.uncertainty import UncertainValue
 
 
 class PlanSideFigures:

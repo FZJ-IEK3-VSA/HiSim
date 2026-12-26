@@ -11,10 +11,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
-from hisim.economics.carriers import EnergyCarrier
 from hisim.contracts.provenance import StatedProvenance
-from hisim.economics.timeline import discount_factor
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.timeline import discount_factor
 from hisim.loadtypes import ComponentType
 
 

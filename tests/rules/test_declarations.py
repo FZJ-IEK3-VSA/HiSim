@@ -18,8 +18,8 @@ from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.loader import load_energy_system
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.contracts.setup_kind import SetupKind
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.rule import UndeclaredSetupKindError
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -124,4 +124,4 @@ def test_the_post_processing_refuses_results_without_a_kind(tmp_path: Path) -> N
     )
 
     with pytest.raises(UndeclaredSetupKindError):
-        PostProcessor().run(ppdt)
+        RuleHooks.judge_results(ppdt)

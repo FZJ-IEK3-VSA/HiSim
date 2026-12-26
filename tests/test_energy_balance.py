@@ -26,12 +26,12 @@ from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.check import RoleTotals
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts, LoopColumns, Peer, PeerKind, Wiring
 from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
-from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.energy_ports import EnergyPortWiringError, InputPortPairs
-from hisim.contracts.setup_kind import SetupKind
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.results import EnergyBalanceError
-from hisim.setup_rules.subjects import BuiltSystem
 from tests import functions_for_testing as fft
 
 CONSUMPTION, PRODUCTION, LOSS, STORED = lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION, lt.EnergyRole.LOSS, lt.EnergyRole.STORED_CHANGE
@@ -580,7 +580,7 @@ def test_a_balance_that_does_not_close_fails_the_run_naming_what_and_where(tmp_p
     """The report is written first when asked; the error names component, carrier, residual and worst step."""
     leaking = report(vessel(4000.0, 300.0, 200.0, 150.0))
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(leaking))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(leaking))
     message = str(raised.value)
     assert "component Tank" in message
     assert "residual 0.5 kWh (50 % of 1 kWh throughput)" in message
@@ -594,7 +594,7 @@ def test_a_balance_that_does_not_close_fails_the_run_naming_what_and_where(tmp_p
 def test_without_a_result_directory_nothing_is_written_and_the_run_still_fails(tmp_path: Path) -> None:
     """The check is independent of the files: no directory, no report, the same error."""
     with pytest.raises(EnergyBalanceError, match="Tank"):
-        PostProcessor.judge_the_results(
+        RuleHooks.judge_results(
             fft.AfterRunRules.post_processing(str(tmp_path), export=False), fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0)))
         )
     closing = report(vessel(4000.0, 700.0, 200.0, 250.0))
@@ -624,7 +624,7 @@ def test_the_post_processor_fails_the_run_whatever_the_options(tmp_path: Path) -
         directory.mkdir()
         ppdt = fft.AfterRunRules.post_processing(str(directory), export=bool(options))
         with pytest.raises(EnergyBalanceError, match="Tank"):
-            PostProcessor.judge_the_results(ppdt, fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0))))
+            RuleHooks.judge_results(ppdt, fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0))))
         assert (directory / "balance_report.json").exists() is written
 
 
@@ -639,7 +639,7 @@ def test_a_port_that_is_not_finite_fails_the_run_naming_the_port_and_its_first_s
         ("Pipe", "Out", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [1.0, 1.0, 1.0]),
     ]
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(report(columns)))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(report(columns)))
     assert "energy port Pipe.In (consumption, space_heating_heat)" in str(raised.value)
     assert "at step 1 (2021-01-01T00:15:00), in 2 steps in all" in str(raised.value)
     assert "Pipe.Out" not in str(raised.value)
@@ -879,7 +879,7 @@ def test_a_booking_only_the_receiver_declares_fails_the_run_naming_both_the_carr
     (link,) = balance_report.failing_links
     assert (link.sender, link.receiver, link.carrier, link.sent) == ("Tank", "Loop", "space_heating_heat", None)
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(balance_report))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(balance_report))
     assert (
         "link Tank -> Loop (space_heating_heat): Loop books 0.7 kWh of space_heating_heat from Tank, "
         "but Tank declares nothing sent to Loop"

@@ -35,7 +35,7 @@ from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.setup_rules.components import MandatoryInputConnected
-from hisim.setup_rules.subjects import BuiltSystem
+from hisim.component_system import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column

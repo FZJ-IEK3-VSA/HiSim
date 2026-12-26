@@ -44,7 +44,7 @@ from hisim.setup_rules.components import (
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft

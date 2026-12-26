@@ -71,10 +71,6 @@ from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.results import EnergyBalanceError
-from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import RunResults
 
 if TYPE_CHECKING:
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
@@ -246,7 +242,11 @@ class PostProcessor:
 
     @utils.measure_execution_time
     @utils.measure_memory_leak
-    def run(self, ppdt: PostProcessingDataTransfer) -> None:
+    def run(
+        self,
+        ppdt: PostProcessingDataTransfer,
+        energy_balance: Optional["EnergyBalanceReport"] = None,
+    ) -> None:
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -291,18 +291,9 @@ class PostProcessor:
         log.information(f"Selected {len(ppdt.post_processing_options)} post processing options:")
         for option in ppdt.post_processing_options:
             log.information(f"Selected post processing option: {option}")
-        # The setup rules after the run judge the results, and the energy balance read from them, before anything else
-        # reads the table; the same balance is written at the end.
-        energy_balance = self.judge_the_results(
-            ppdt,
-            RunResults(
-                results=ppdt.results,
-                outputs=tuple(ppdt.all_outputs),
-                components=tuple(wrapped.my_component for wrapped in ppdt.wrapped_components),
-                timesteps=ppdt.simulation_parameters.timesteps,
-                read_energy_balance=lambda: self.check_energy_balance(ppdt),
-            ),
-        )
+        # Reuse the energy balance already computed and judged by the AFTER_RUN hook, or compute it when
+        # post-processing is invoked standalone without the simulator's hooks.
+        resolved_energy_balance = energy_balance if energy_balance is not None else self.check_energy_balance(ppdt)
         building_objects_in_district_list = self.get_building_objects_in_district(ppdt)
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
@@ -370,7 +361,7 @@ class PostProcessor:
         # Lifecycle cost engine (roadmap/cost_spec.md): opt-in via COMPUTE_LIFECYCLE_COSTS.
         # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
         if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
-            self.compute_lifecycle_costs(ppdt, energy_balance)
+            self.compute_lifecycle_costs(ppdt, resolved_energy_balance)
 
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
             log.information("Computing KPIs.")
@@ -412,8 +403,8 @@ class PostProcessor:
             log.information("Write all KPIs to json file.")
             self.write_kpis_to_json_file(ppdt)
 
-        # The balance the setup rules judged first thing (judge_the_results), written when asked
-        self.export_sankeys(ppdt, energy_balance)
+        # The balance already judged before post-processing (or computed above), written when asked
+        self.export_sankeys(ppdt, resolved_energy_balance)
 
         log.information("Finished main post processing function.")
 
@@ -716,38 +707,21 @@ class PostProcessor:
             log.information("Not on Windows. Can't open explorer.")
 
     @staticmethod
-    def judge_the_results(ppdt: PostProcessingDataTransfer, subject: RunResults) -> "EnergyBalanceReport":
-        """Run the setup rules after the run on the results, and return the energy balance they judged.
+    def export_failed_energy_balance(ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
+        """Write ``balance_report.json`` and draw Sankeys for a failing balance when the run's options ask for them.
 
-        The registry runs every rule of the stage ``AFTER_RUN`` the run's kind does not waive
-        (``hisim/setup_rules/results.py``, ``hisim/setup_rules/meters.py``) and raises one violation listing every
-        fault. A run whose energy balance the rules refuse (:class:`~hisim.setup_rules.results.EnergyBalanceError`)
-        first writes ``balance_report.json`` and the Sankeys when ``EXPORT_ENERGY_BALANCE`` asks for them, since the
-        report is what tells where the balance breaks, unless a declared port is not finite: no balance can be read
-        from it, and nothing is written. A run whose result columns are not finite fails before its balance is read.
+        Called by the AFTER_RUN rule hook (:meth:`hisim.setup_rules.hooks.RuleHooks.judge_results`) when an
+        energy-balance rule refuses the run, so that the report showing where the balance broke is written
+        before the refusal propagates, unless a declared port is not finite.
 
         Args:
-            ppdt: The finished run: its options, its result directory and its setup kind.
-            subject: The run's results, which read the energy balance when a rule first asks for it.
-
-        Returns:
-            The run's energy balance, for :meth:`export_sankeys`.
-
-        Raises:
-            UndeclaredSetupKindError: If the run carries no setup kind.
-            SetupRuleViolation: Listing every fault of the enforced rules after the run, as the family's error
-                (``NonFiniteResultsError``, ``EnergyBalanceError``) when one family found them all.
+            ppdt: The finished run: its options and its result directory.
+            energy_balance: The energy balance that failed validation.
         """
-        try:
-            SetupRuleRegistry.collect().run(RuleStage.AFTER_RUN, subject, ppdt.setup_kind)
-        except EnergyBalanceError:
-            # Every rule of this error read the balance, so it is there; written when asked, unless it is not finite
-            if PostProcessor.writes_energy_balance(ppdt) and not subject.energy_balance.nonfinite:
-                report_path = subject.energy_balance.write(ppdt.simulation_parameters.result_directory)
-                log.error(f"The energy balance of this run does not close; its report is {report_path}.")
-                PostProcessor.plot_sankey(ppdt)
-            raise
-        return subject.energy_balance
+        if PostProcessor.writes_energy_balance(ppdt) and not energy_balance.nonfinite:
+            report_path = energy_balance.write(ppdt.simulation_parameters.result_directory)
+            log.error(f"The energy balance of this run does not close; its report is {report_path}.")
+            PostProcessor.plot_sankey(ppdt)
 
     @staticmethod
     def check_energy_balance(ppdt: PostProcessingDataTransfer) -> "EnergyBalanceReport":

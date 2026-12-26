@@ -22,9 +22,7 @@ class TestWriteProvenance:
     """Every written field carries origin, sources, rule, and written value; fields[] carries sent values."""
 
     #: The kinds of edit the report explains at the very place they are written to, e.g. ``imports.heating.installation_year``.
-    REPORTED_WHERE_WRITTEN = (
-        EditKind.IMPORT_PARAMETER, EditKind.IMPORT_ASSEMBLY, EditKind.IMPORT_INSTALLATION_YEAR, EditKind.IMPORT_PRESENCE, EditKind.VARIANT_SELECTION, EditKind.GROUP_FLAG,
-    )
+    REPORTED_WHERE_WRITTEN = (EditKind.IMPORT_PARAMETER, EditKind.IMPORT_ASSEMBLY, EditKind.IMPORT_INSTALLATION_YEAR, EditKind.IMPORT_PRESENCE)
 
     def test_every_edit_has_a_matching_provenance_entry_in_mapping_report(self) -> None:
         """Every config value, constructor argument and value written into an import appears in mapping_report.writes.

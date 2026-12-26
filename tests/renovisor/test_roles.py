@@ -8,16 +8,13 @@ from typing import List
 import pytest
 
 from hisim.energy_system.loader import load_energy_system
-from hisim.renovisor.economics_assets import DeviceAssets
 from hisim.renovisor.roles import (
     ComposedNames,
-    TwinNames,
     ComposedRoleTable,
     FieldTarget,
     ProvenanceSpec,
     RoleWriter,
     SystemNames,
-    TwinRoleTable,
     WriteOrigin,
     WriteRole,
 )
@@ -46,24 +43,23 @@ class GasHouse:
 
 
 class TestRoleTablesAndNames:
-    """TwinRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
+    """ComposedRoleTable and SystemNames stay complete and consistent with BaseFiles."""
 
-    def test_twin_role_table_maps_every_write_role_exactly_once(self) -> None:
-        """Every WriteRole enum member is covered by both TwinRoleTable and ComposedRoleTable."""
-        for table in (TwinRoleTable(TwinNames.SHARED), ComposedRoleTable(ComposedNames.SHARED)):
-            mapped = table.all_roles()
-            assert len(mapped) == len(set(mapped))
-            assert set(mapped) == set(WriteRole)
+    def test_the_table_maps_every_write_role_exactly_once(self) -> None:
+        """Every WriteRole member has one place in the table."""
+        mapped = ComposedRoleTable(ComposedNames.SHARED).all_roles()
+        assert len(mapped) == len(set(mapped))
+        assert set(mapped) == set(WriteRole)
 
     def test_element_role_helpers_cover_every_thermal_element(self) -> None:
         """Building U-value and area helpers resolve every ThermalElement."""
         for element in ThermalElement:
             u_role = WriteRole.element_u_value(element)
             a_role = WriteRole.element_area(element)
-            assert TwinRoleTable.twin_report_target(u_role) == f"Building.config.{element.value}_u_value_in_watt_per_m2_per_kelvin"
-            assert TwinRoleTable.twin_report_target(a_role) == f"Building.config.{element.value}_area_in_m2"
+            assert ComposedRoleTable.composed_report_target(u_role) == f"Building.config.{element.value}_u_value_in_watt_per_m2_per_kelvin"
+            assert ComposedRoleTable.composed_report_target(a_role) == f"Building.config.{element.value}_area_in_m2"
 
-    def test_system_names_for_twin_matches_base_files_table(self) -> None:
+    def test_system_names_match_the_base_files_table(self) -> None:
         """Every base file in BaseFiles resolves to the exact same generator name via SystemNames."""
         stems = set(BaseFiles.BY_GENERATOR.values()) | set(BaseFiles.WITH_SOLAR_THERMAL.values())
         assert stems == set(SystemNames.COMPOSED_GENERATOR_BY_STEM.keys())
@@ -71,16 +67,8 @@ class TestRoleTablesAndNames:
             file_name = stem + BaseFiles.SUFFIX
             names = SystemNames.for_composed(file_name)
             assert names.generator == BaseFiles.generator_component(file_name)
-            assert SystemNames.for_base(file_name) == names
         with pytest.raises(KeyError):
-            SystemNames.for_twin("nonexistent_twin.grouped.energy_system.yaml")
-
-    def test_system_names_device_component_matches_device_assets(self) -> None:
-        """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
-        for device in DeviceAssets.ALL:
-            assert ComposedNames.SHARED.device_component(device.measure_id) == device.component
-        with pytest.raises(KeyError):
-            ComposedNames.SHARED.device_component("unknown_device")
+            SystemNames.for_composed("no_such_house.composed.energy_system.yaml")
 
     @pytest.mark.parametrize(
         ("generator_class", "expected_field"),
@@ -92,8 +80,8 @@ class TestRoleTablesAndNames:
         ],
     )
     def test_rated_power_target_depends_on_generator_class(self, generator_class: str, expected_field: str) -> None:
-        """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown."""
-        table = TwinRoleTable(SystemNames(generator="TestGenerator"))
+        """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown; a role that is no rating fails too."""
+        table = ComposedRoleTable(SystemNames(generator="TestGenerator"))
         assert table.field_target(WriteRole.HEATING_RATED_POWER, generator_class=generator_class) == FieldTarget(
             "TestGenerator", expected_field
         )
@@ -101,10 +89,12 @@ class TestRoleTablesAndNames:
             table.field_target(WriteRole.HEATING_RATED_POWER)
         with pytest.raises(KeyError):
             table.field_target(WriteRole.HEATING_RATED_POWER, generator_class="UnknownGenerator")
+        with pytest.raises(KeyError):
+            table.field_target(WriteRole.SOLAR_AREA)
 
 
 class TestRoleWriter:
-    """RoleWriter routes config writes, constructor swaps, variant selections, and target strings."""
+    """RoleWriter routes config writes, constructor swaps, import presence, and target strings."""
 
     def test_write_and_absent_component_handling(self) -> None:
         """Writing a present role updates the config and logs one edit; absent imports return False."""
@@ -157,9 +147,10 @@ class TestRoleWriter:
         with pytest.raises(KeyError):
             writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "present"
+        kept = writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE)
         assert editor.has_import("battery") and editor.has_import("control")
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "absent"
+        dropped = writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE)
         assert not editor.has_import("battery") and not editor.has_import("control")
+        assert kept != dropped and [edit.value for edit in edits[-2:]] == [kept, dropped]
         assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
         assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

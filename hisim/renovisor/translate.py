@@ -47,14 +47,13 @@ from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
-from hisim.renovisor.roles import RoleWriter, SystemNames, TwinNames, Targets, WriteRole
+from hisim.renovisor.roles import ComposedNames, RoleWriter, SystemNames, Targets, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus, RetrofitStatus, ThermalElement
 from hisim.renovisor.weather_regions import WeatherSite
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 from hisim.renovisor.translate_editor import (
     ConstructorSwaps,
-    DiffRule,
     Edit,
     EditKind,
     ImportRule,
@@ -116,9 +115,6 @@ class BaseFiles:
         HeatGenerator.CONDENSING_OIL_HEATING: "CONDENSING",
     }
 
-    #: base stem -> the expanded address of its heat generator.
-    GENERATOR_COMPONENT: ClassVar[Mapping[str, str]] = SystemNames.COMPOSED_GENERATOR_BY_STEM
-
     #: The generators whose twin is a heat pump, which alone has a flow temperature to write.
     HEAT_PUMPS: ClassVar[Tuple[HeatGenerator, ...]] = HeatGenerator.heat_pumps()
 
@@ -150,14 +146,9 @@ class BaseFiles:
         return cls.BY_GENERATOR[generator] + cls.SUFFIX
 
     @classmethod
-    def stem(cls, file_name: str) -> str:
-        """Return a file name without the format's suffix, for the generator lookup."""
-        return file_name[: -len(cls.SUFFIX)] if file_name.endswith(cls.SUFFIX) else file_name
-
-    @classmethod
     def generator_component(cls, file_name: str) -> str:
-        """Return the expanded address or recorded key of one base file's heat generator."""
-        return SystemNames.for_base(file_name).generator
+        """Return the address of one base file's heat generator."""
+        return SystemNames.for_composed(file_name).generator
 
     @classmethod
     def has_solar_thermal_wiring(cls, generator: HeatGenerator) -> bool:
@@ -286,12 +277,7 @@ class TranslatedSystem:
 
     def assert_only_permitted_edits(self, base: EnergySystemFile) -> None:
         """Raise when the translation changed something the structural rule does not permit."""
-        base_doc = EnergySystemEmitter.to_document(base)
-        trans_doc = EnergySystemEmitter.to_document(self.model)
-        if base.imports:
-            ImportRule.check(base_doc, trans_doc)
-        else:
-            DiffRule.check(base_doc, trans_doc)
+        ImportRule.check(EnergySystemEmitter.to_document(base), EnergySystemEmitter.to_document(self.model))
 
 
 class Translator:
@@ -339,12 +325,12 @@ class Translator:
             applied: What the package came to, from :func:`hisim.renovisor.apply.apply`.
 
         Returns:
-            The translated system, its diff rule already asserted and its text already loaded
+            The translated system, already compared with its base file and its text already loaded
             back as a structural self-check.
 
         Raises:
             TranslatorError: When a request leaf has no target and ``not_implemented_yet.yaml``
-                does not list it, when the diff rule is broken, or when the dumped text does not
+                does not list it, when the file changes what no translation may, or when the dumped text does not
                 load. All three are exit 3.
         """
         # The house before any measure is written first: its heating load rates the emitters a
@@ -382,14 +368,14 @@ class Translator:
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
         plan_twin = RealizedTwin.of(model)
-        names = SystemNames.for_base(base_file_name)
+        names = SystemNames.for_composed(base_file_name)
         built = EconomicContextBuilder(
             request, applied,
             _building_config(model, names),
             generator_component=names.generator,
             heating_reference_temperature_in_celsius=_design_temperature(model, names),
             baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
-            plan_twin=plan_twin, whitelist=self._whitelist, names=names,
+            plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
         # have no row for it (renovisorissues #58).
@@ -576,7 +562,7 @@ class Translator:
             ) from error
 
 
-def _building_config(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Mapping[str, Any]:
+def _building_config(model: EnergySystemFile, names: SystemNames = ComposedNames.SHARED) -> Mapping[str, Any]:
     """Every ``Building`` configuration field of a translated model, however it is written.
 
     Two things read this. The envelope cost subjects are sized in square metres of the element
@@ -603,7 +589,7 @@ def _building_config(model: EnergySystemFile, names: SystemNames = TwinNames.SHA
     return _config_with_constructor_args_of(entry)
 
 
-def _design_temperature(model: EnergySystemFile, names: SystemNames = TwinNames.SHARED) -> Optional[float]:
+def _design_temperature(model: EnergySystemFile, names: SystemNames = ComposedNames.SHARED) -> Optional[float]:
     """The outside design temperature the translated ``Weather`` carries, or ``None``.
 
     The design condition belongs to the place the building stands in, so ``WeatherConfig`` states
@@ -628,7 +614,7 @@ class _Stages:
     """What :meth:`Translator._run_stages` leaves behind: the twin chosen and the house written.
 
     Args:
-        base: The recorded twin as it was loaded, for the diff rule.
+        base: The recorded twin as it was loaded, for the comparison with the file written.
         base_file_name: Its file name.
         editor: The working copy the stages wrote the house into.
         report: The mapping report the stages filled in.
@@ -770,7 +756,7 @@ def _envelope(state: _TranslationState) -> None:
     _set_point(state)
 
 
-def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = TwinNames.SHARED) -> Tuple[Any, bool]:
+def _heating_set_point_of_twin(editor: SystemEditor, names: SystemNames = ComposedNames.SHARED) -> Tuple[Any, bool]:
     """Return the heating set point the twin's room thermostat runs with, in °C, and whether the twin records it.
 
     The value is the one the editor holds now: after :func:`_set_point` has run, a heating setpoint the request
@@ -2589,7 +2575,7 @@ def translate(
         The translated system.
 
     Raises:
-        TranslatorError: For an unmapped and unlisted leaf, a broken diff rule or a file that
+        TranslatorError: For an unmapped and unlisted leaf, a change no translation may make or a file that
             does not load back.
     """
     return Translator(base_files_directory, whitelist).translate(request, applied)

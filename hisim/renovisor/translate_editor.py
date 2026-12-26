@@ -1,4 +1,4 @@
-"""Energy-system document editor, structural diff rule, and constructor swap definitions for RenoVisor."""
+"""Energy-system document editor, the rule of permitted changes, and constructor swap definitions for RenoVisor."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -11,9 +11,6 @@ from hisim.energy_system.model import (
     ComponentEntry,
     ConstructorCall,
     EnergySystemFile,
-    Group,
-    Variant,
-    VariantOption,
 )
 from hisim.renovisor.whitelist import TranslatorError
 
@@ -31,8 +28,6 @@ class EditKind(str, Enum):
     which carry no simulated meaning.
     """
 
-    VARIANT_SELECTION = "VARIANT_SELECTION"
-    GROUP_FLAG = "GROUP_FLAG"
     CONSTRUCTOR_SWAP = "CONSTRUCTOR_SWAP"
     CONFIG_VALUE = "CONFIG_VALUE"
     IMPORT_PARAMETER = "IMPORT_PARAMETER"
@@ -67,7 +62,7 @@ class Edit:
 
 
 class TranslateError(TranslatorError):
-    """A translation that produced a file the diff rule or the loader will not accept.
+    """A translation that produced a file :class:`ImportRule` or the loader will not accept.
 
     It is a bug in this package, not in the request: exit 3 like every other translator error.
     """
@@ -83,16 +78,11 @@ class DocumentPaths:
     #: The top-level blocks.
     COMPONENTS: ClassVar[str] = "components"
     IMPORTS: ClassVar[str] = "imports"
-    GROUPS: ClassVar[str] = "groups"
-    VARIANTS: ClassVar[str] = "variants"
 
     #: The keys of one component entry.
     CONFIG: ClassVar[str] = "config"
     PRESET: ClassVar[str] = "preset"
     CONSTRUCTOR: ClassVar[str] = "constructor"
-
-    #: The entry keys the translator must never touch: they are the base file's reviewed wiring.
-    IMMUTABLE_ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("class", "inputs", "sizing_sources")
 
     @classmethod
     def config_field(cls, component: str, field_name: str) -> str:
@@ -103,16 +93,6 @@ class DocumentPaths:
     def constructor_of(cls, component: str) -> str:
         """Return the dotted location of one component's constructor call."""
         return f"{cls.COMPONENTS}.{component}.{cls.CONSTRUCTOR}"
-
-    @classmethod
-    def variant_selection(cls, variant: str) -> str:
-        """Return the dotted location of one variant's selection."""
-        return f"{cls.VARIANTS}.{variant}.selected"
-
-    @classmethod
-    def group_flag(cls, group: str) -> str:
-        """Return the dotted location of one group's flag."""
-        return f"{cls.GROUPS}.{group}.enabled"
 
     @classmethod
     def import_parameter(cls, import_key: str, parameter: str, instance_key: Optional[str] = None) -> str:
@@ -143,13 +123,13 @@ class DocumentPaths:
 class ConstructorSwap:
     """One component whose recorded preset is replaced by a named constructor.
 
-    Three components of every twin are parameterised by an identifier out of an open space -- a
+    Three components of every base file are parameterised by an identifier out of an open space -- a
     TABULA code, a weather station, a LoadProfileGenerator household -- rather than by a handful
     of variants, which is why HiSim gives each of them a named constructor and why a preset
     cannot express what a particular dwelling needs.
 
     Args:
-        component_key: The recorded key in the twin, e.g. ``"Building"``.
+        component_key: The key in the base file, e.g. ``"Building"``.
         constructor: The constructor's name, e.g. ``"for_tabula_code"``.
         removed_config_keys: Recorded ``config`` keys the constructor now supplies, which are
             dropped so that a recorded value cannot override the value this dwelling needs.
@@ -206,120 +186,37 @@ class ConstructorSwaps:
 
 
 class SystemEditor:
-    """A loaded energy-system file, with the four kinds of permitted edit applied to a copy.
+    """A base file being edited: its components outside the assemblies, its imports, its name and description.
 
-    The model is a frozen pydantic document, which is right for everything that reads it and
-    awkward for the one stage that writes it, so this class keeps the mutable working copy in one
-    place and rebuilds the frozen model once at the end. It also knows *where* a component lives —
-    at the top level, inside a group, or inside one option of one variant — which is what lets the
-    parametriser ask "does the selected file have a ``HeatDistributionController``?" without
-    caring how the file is organised.
+    The model is a frozen pydantic document, so this class keeps the mutable working copy in one place and builds the
+    frozen model once at the end.
 
     Args:
         model: The base file as :func:`~hisim.energy_system.loader.load_energy_system` returned it.
     """
 
     def __init__(self, model: EnergySystemFile) -> None:
-        """Take a mutable working copy of the document's three component containers."""
+        """Take a mutable working copy of the document's components and imports."""
         self._model = model
         self._components: Dict[str, ComponentEntry] = dict(model.components)
         self._imports: Dict[str, ImportEntry] = dict(model.imports)
-        self._groups: Dict[str, Tuple[bool, Dict[str, ComponentEntry]]] = {
-            name: (group.enabled, dict(group.components)) for name, group in model.groups.items()
-        }
-        self._variants: Dict[str, Tuple[str, Dict[str, Dict[str, ComponentEntry]]]] = {
-            name: (
-                variant.selected,
-                {option: dict(body.components) for option, body in variant.options.items()},
-            )
-            for name, variant in model.variants.items()
-        }
         self._name = model.name
         self._description = model.description
 
-    def selected_component_names(self) -> Tuple[str, ...]:
-        """Return the names of every component of the world the file currently selects, sorted.
-
-        Returns:
-            The top-level components, those of the enabled groups and those of the selected
-            option of every variant.
-        """
-        return tuple(sorted(self._selected().keys()))
-
     def has(self, component: str) -> bool:
-        """Return whether the currently selected world carries a component of that name."""
-        return component in self._selected()
-
-    def variant_names(self) -> Tuple[str, ...]:
-        """Return the file's variant names, sorted."""
-        return tuple(sorted(self._variants))
-
-    def group_names(self) -> Tuple[str, ...]:
-        """Return the file's group names, sorted."""
-        return tuple(sorted(self._groups))
-
-    def variant_selection(self, variant: str) -> str:
-        """Return which option a variant currently selects.
-
-        Args:
-            variant: The variant's name.
-
-        Returns:
-            The selected option's name.
-
-        Raises:
-            KeyError: When the file has no such variant.
-        """
-        return self._variants[variant][0]
-
-    def variant_options(self, variant: str) -> Tuple[str, ...]:
-        """Return the option names of one variant, sorted.
-
-        Raises:
-            KeyError: When the file has no such variant.
-        """
-        return tuple(sorted(self._variants[variant][1]))
-
-    def select_variant(self, variant: str, option: str) -> None:
-        """Select one option of one variant.
-
-        Args:
-            variant: The variant's name.
-            option: The option to select.
-
-        Raises:
-            KeyError: When the variant or the option does not exist; the parametriser turns that
-                into a refusal naming the base file.
-        """
-        selected, options = self._variants[variant]
-        del selected
-        if option not in options:
-            raise KeyError(option)
-        self._variants[variant] = (option, options)
-
-    def enable_group(self, group: str, enabled: bool) -> None:
-        """Set one group's flag.
-
-        Args:
-            group: The group's name.
-            enabled: Whether its components take part in the run.
-
-        Raises:
-            KeyError: When the file has no such group.
-        """
-        _, components = self._groups[group]
-        self._groups[group] = (enabled, components)
+        """Return whether the house has a component of that name outside its assemblies."""
+        return component in self._components
 
     def entry(self, component: str) -> ComponentEntry:
-        """Return the entry of one component of the selected world.
+        """Return the entry of one component of the house.
 
         Raises:
-            KeyError: When the selected world has no component of that name.
+            KeyError: When the house has no component of that name.
         """
-        return self._selected()[component]
+        return self._components[component]
 
     def set_config(self, component: str, field: str, value: Any) -> None:
-        """Write one configuration value onto one component of the selected world.
+        """Write one configuration value onto one component of the house.
 
         A value already present under that key is replaced; a new key is appended, which keeps
         the emitted order stable because the parametriser writes leaves in a fixed order.
@@ -330,12 +227,12 @@ class SystemEditor:
             value: The value, as the inventory carries it.
 
         Raises:
-            KeyError: When the selected world has no component of that name.
+            KeyError: When the house has no component of that name.
         """
-        entry = self._selected()[component]
+        entry = self._components[component]
         config = dict(entry.config)
         config[field] = value
-        self._replace(component, entry.model_copy(update={"config": config}))
+        self._components[component] = entry.model_copy(update={"config": config})
 
     def swap_constructor(
         self,
@@ -354,19 +251,12 @@ class SystemEditor:
                 not stay behind: a leftover value would override the constructor's own.
 
         Raises:
-            KeyError: When the selected world has no component of that name.
+            KeyError: When the house has no component of that name.
         """
-        entry = self._selected()[component]
+        entry = self._components[component]
         config = {key: value for key, value in entry.config.items() if key not in set(removed_config_keys)}
-        self._replace(
-            component,
-            entry.model_copy(
-                update={
-                    "preset": None,
-                    "constructor": ConstructorCall(name=constructor, arguments=dict(arguments)),
-                    "config": config,
-                }
-            ),
+        self._components[component] = entry.model_copy(
+            update={"preset": None, "constructor": ConstructorCall(name=constructor, arguments=dict(arguments)), "config": config}
         )
 
     def has_import(self, import_key: str) -> bool:
@@ -450,152 +340,8 @@ class SystemEditor:
                 "description": self._description,
                 "components": dict(self._components),
                 "imports": dict(self._imports),
-                "groups": {
-                    name: Group(name=name, enabled=enabled, components=dict(components))
-                    for name, (enabled, components) in self._groups.items()
-                },
-                "variants": {
-                    name: Variant(
-                        name=name,
-                        selected=selected,
-                        options={
-                            option: VariantOption(name=option, components=dict(members))
-                            for option, members in options.items()
-                        },
-                    )
-                    for name, (selected, options) in self._variants.items()
-                },
             }
         )
-
-    def _selected(self) -> Dict[str, ComponentEntry]:
-        """Return the components of the currently selected world, by name."""
-        merged: Dict[str, ComponentEntry] = dict(self._components)
-        for enabled, components in self._groups.values():
-            if enabled:
-                merged.update(components)
-        for selected, options in self._variants.values():
-            merged.update(options.get(selected, {}))
-        return merged
-
-    def _replace(self, component: str, entry: ComponentEntry) -> None:
-        """Put an edited entry back wherever the component lives."""
-        if component in self._components:
-            self._components[component] = entry
-            return
-        for name, (enabled, components) in self._groups.items():
-            if component in components:
-                components[component] = entry
-                self._groups[name] = (enabled, components)
-                return
-        for name, (selected, options) in self._variants.items():
-            members = options.get(selected, {})
-            if component in members:
-                members[component] = entry
-                options[selected] = members
-                self._variants[name] = (selected, options)
-                return
-        raise KeyError(component)
-
-
-class DiffRule:
-    """The mechanical form of requirement R4: which differences a translated file may carry.
-
-    It is written as a walk over two rendered documents rather than as a text diff because the
-    question is structural — "did anything author an input item?" — and a text diff would answer
-    it only as accurately as the formatting allows. The first difference that is not permitted
-    raises, naming its place, so a bug in the parametriser reads as one sentence.
-    """
-
-    #: The top-level keys a translated document may differ in.
-    MUTABLE_TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = ("name", "description")
-
-    #: The entry keys a translated entry may differ in, for the three swapped components.
-    SWAPPABLE_ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("preset", "constructor", "config")
-
-    @classmethod
-    def check(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two rendered documents and raise on the first forbidden difference.
-
-        Args:
-            base: The base file as :meth:`~hisim.energy_system.emitter.EnergySystemEmitter.
-                to_document` renders it.
-            translated: The translated file, rendered the same way.
-
-        Raises:
-            TranslateError: On the first difference requirement R4 does not permit.
-        """
-        cls.same_keys(base, translated, "the document's top level")
-        for key in base:
-            if key in cls.MUTABLE_TOP_LEVEL_KEYS:
-                continue
-            if key == DocumentPaths.COMPONENTS:
-                cls._components(base[key], translated[key], DocumentPaths.COMPONENTS)
-            elif key == DocumentPaths.GROUPS:
-                cls._groups(base[key], translated[key])
-            elif key == DocumentPaths.VARIANTS:
-                cls._variants(base[key], translated[key])
-            elif base[key] != translated[key]:
-                raise TranslateError(f"the top-level key '{key}'")
-
-    @classmethod
-    def _components(
-        cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str
-    ) -> None:
-        """Compare two component mappings: the same names, each entry differing only where allowed."""
-        cls.same_keys(base, translated, location)
-        for name in base:
-            cls._entry(base[name], translated[name], f"{location}.{name}", name)
-
-    @classmethod
-    def _entry(
-        cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str, name: str
-    ) -> None:
-        """Compare two rendered entries of one component."""
-        swappable = name in ConstructorSwaps.component_keys()
-        for key in sorted(set(base) | set(translated)):
-            immutable = key in DocumentPaths.IMMUTABLE_ENTRY_KEYS
-            if not immutable and key == DocumentPaths.CONFIG:
-                continue
-            if not immutable and key in cls.SWAPPABLE_ENTRY_KEYS and swappable:
-                continue
-            if base.get(key) != translated.get(key):
-                raise TranslateError(f"'{location}.{key}'")
-
-    @classmethod
-    def _groups(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two group mappings: the same names, only the flags free to differ."""
-        cls.same_keys(base, translated, DocumentPaths.GROUPS)
-        for name in base:
-            cls._components(
-                base[name]["components"],
-                translated[name]["components"],
-                f"{DocumentPaths.GROUPS}.{name}.components",
-            )
-
-    @classmethod
-    def _variants(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two variant mappings: the same names and options, only the selection free."""
-        cls.same_keys(base, translated, DocumentPaths.VARIANTS)
-        for name in base:
-            options_location = f"{DocumentPaths.VARIANTS}.{name}.options"
-            cls.same_keys(base[name]["options"], translated[name]["options"], options_location)
-            for option in base[name]["options"]:
-                cls._components(
-                    base[name]["options"][option]["components"],
-                    translated[name]["options"][option]["components"],
-                    f"{options_location}.{option}.components",
-                )
-
-    @classmethod
-    def same_keys(cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str) -> None:
-        """Raise when two mappings do not carry exactly the same keys."""
-        added = sorted(set(translated) - set(base))
-        removed = sorted(set(base) - set(translated))
-        if added:
-            raise TranslateError(f"{location}: it adds {', '.join(added)}")
-        if removed:
-            raise TranslateError(f"{location}: it removes {', '.join(removed)}")
 
 
 def _strip_optional_binds(entry: Any, dropped: AbstractSet[str]) -> Any:
@@ -614,10 +360,11 @@ def _strip_optional_binds(entry: Any, dropped: AbstractSet[str]) -> Any:
 class ImportRule:
     """What a translated composed file may change of its base file.
 
-    Permitted are the configuration values and the three constructor swaps of the base file's own components, leaving out
-    the import ``pv`` or the imports ``battery`` and ``control`` with the ``optional-bind`` lines that name them, the
-    names and the number of the solar arrays, the other type of the same boiler, the installation year of ``heating``, and
-    other values for the parameters of the assemblies and their instances within the declared ranges.
+    Permitted are the file's name and description, the configuration values and the three constructor swaps of the base
+    file's own components, leaving out the import ``pv`` or the imports ``battery`` and ``control`` with the
+    ``optional-bind`` lines that name them, the names and the number of the solar arrays with the installation year of
+    each, the other type of the same boiler, the installation year of ``heating``, and other values for the parameters of
+    the assemblies and their instances within the declared ranges.
     """
 
     #: The imports a house may be without.
@@ -632,10 +379,26 @@ class ImportRule:
         "heating/oil_boiler": frozenset({"heating/oil_boiler", "heating/oil_condensing_boiler"}),
     }
 
+    #: The top-level keys a translated document may differ in.
+    MUTABLE_TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = ("name", "description")
+
+    #: What a constructor swap replaces in a component's entry.
+    SWAPPABLE_ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("preset", "constructor", "config")
+
+    @classmethod
+    def same_keys(cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str) -> None:
+        """Raise when two mappings do not carry exactly the same keys."""
+        added = sorted(set(translated) - set(base))
+        removed = sorted(set(base) - set(translated))
+        if added:
+            raise TranslateError(f"{location}: it adds {', '.join(added)}")
+        if removed:
+            raise TranslateError(f"{location}: it removes {', '.join(removed)}")
+
     @classmethod
     def check(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
         """Raise :class:`TranslateError` on the first difference between two rendered documents that is not permitted."""
-        DiffRule.same_keys(base, translated, "the document's top level")
+        cls.same_keys(base, translated, "the document's top level")
         base_imports = base.get(DocumentPaths.IMPORTS, {})
         trans_imports = translated.get(DocumentPaths.IMPORTS, {})
         dropped = frozenset(set(base_imports) - set(trans_imports))
@@ -649,7 +412,7 @@ class ImportRule:
             raise TranslateError("imports: battery and control must be dropped or kept together")
 
         for key in base:
-            if key in DiffRule.MUTABLE_TOP_LEVEL_KEYS:
+            if key in cls.MUTABLE_TOP_LEVEL_KEYS:
                 continue
             if key == DocumentPaths.COMPONENTS:
                 cls._components(base[key], translated[key], dropped)
@@ -663,14 +426,14 @@ class ImportRule:
         cls, base: Mapping[str, Any], translated: Mapping[str, Any], dropped: AbstractSet[str]
     ) -> None:
         """Check site components: same keys, allowed config/constructor edits, only dropped optional-binds."""
-        DiffRule.same_keys(base, translated, DocumentPaths.COMPONENTS)
+        cls.same_keys(base, translated, DocumentPaths.COMPONENTS)
         for name in base:
             swappable = name in ConstructorSwaps.component_keys()
             b_entry, t_entry = base[name], translated[name]
             for key in sorted(set(b_entry) | set(t_entry)):
                 if key == DocumentPaths.CONFIG:
                     continue
-                if key in DiffRule.SWAPPABLE_ENTRY_KEYS and swappable:
+                if key in cls.SWAPPABLE_ENTRY_KEYS and swappable:
                     continue
                 if key == "optional-bind":
                     cls._check_optional_bind(b_entry.get(key, {}), t_entry.get(key, {}), dropped, f"components.{name}")
@@ -718,7 +481,7 @@ class ImportRule:
         cls, base: Mapping[str, Any], translated: Mapping[str, Any], declared: Mapping[str, Any], location: str
     ) -> None:
         """Require the base file's instances, neither more nor fewer, each with permitted parameters and its own installation year and quote."""
-        DiffRule.same_keys(base, translated, location)
+        cls.same_keys(base, translated, location)
         for name, body in translated.items():
             for key in ImportEntry.RESERVED_KEYS:
                 if base[name].get(key) != body.get(key):
@@ -777,7 +540,7 @@ def config_with_constructor_args_of(entry: Optional[ComponentEntry]) -> Mapping[
     A constructor argument wins, because it is what the constructor will put on the config.
 
     Args:
-        entry: The component entry, or ``None`` when the twin has none.
+        entry: The component entry, or ``None`` when the house has none.
 
     Returns:
         The merged mapping, or ``{}`` for no entry.
@@ -797,7 +560,7 @@ def design_temperature_of(entry: Optional[ComponentEntry]) -> Optional[float]:
     """The outside design temperature one ``Weather`` entry's constructor carries, or ``None``.
 
     Args:
-        entry: The ``Weather`` entry, or ``None`` when the twin has none.
+        entry: The ``Weather`` entry, or ``None`` when the house has none.
 
     Returns:
         The temperature in degrees Celsius, or ``None`` when the entry states none.

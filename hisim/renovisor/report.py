@@ -136,7 +136,7 @@ class MappingReport:
     MEASURES_FIELD: ClassVar[str] = "measures"
 
     #: The key of the write-provenance table, one entry per written config field, constructor
-    #: argument, or variant selection, sorted by target field name.
+    #: argument or import, sorted by target field name.
     WRITES_FIELD: ClassVar[str] = "writes"
 
     #: The statuses of a measure line the translation acts on. A measure whose line reads
@@ -344,10 +344,6 @@ class MappingReport:
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
-
-    def writes(self) -> Tuple[WriteProvenance, ...]:
-        """Return one :class:`WriteProvenance` per written energy-system field, sorted by field."""
-        return self._writes
 
     def write_entry(self, field: str) -> Optional[WriteProvenance]:
         """Return the write provenance entry for one target field, or ``None``."""

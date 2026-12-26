@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 import pytest
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.config import ComponentID
 from hisim.economics.bridge import _merge_context
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
@@ -29,6 +29,7 @@ from hisim.renovisor.simulation import Period
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests.renovisor.test_translate import baseline, config_of, translate
 
 
@@ -141,7 +142,8 @@ class TestCoolingUnit:
         """A house without a cooling load gets the unit the assembly describes when nothing is written into it."""
         parameters = default_assembly_resolver().resolve("cooling/air_conditioner", "test").model.parameters
         unit = CoolingUnit.for_load(0.0, AirConditionerType.SPLIT)
-        assert (parameters["cooling_points"].default, parameters["minimum_power_share"].default) == ([*unit.cooling_points], unit.minimum_power_share)
+        assert parameters["cooling_points"].default == [*unit.cooling_points]
+        assert (parameters["minimum_power_share"].default, unit.minimum_power_share) == ("AUTO", 0.65)
 
     @pytest.mark.parametrize(
         "kind, size_in_watt, expected_in_watt",
@@ -166,6 +168,7 @@ class TestCoolingUnit:
         simulated = CoolingUnit.stated(options).cooling_points
         assert [point["capacity_in_watt"] for point in simulated] == [2500.0] * 4
         assert [point["efficiency"] for point in simulated] == pytest.approx([288.15 / 15.0, 12.7, 8.0, 5.15])
+        assert [point.get("power_share", 1.0) for point in simulated] == pytest.approx([0.44, 0.44, 0.72, 1.0])
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.CAPACITY) == [20.0, 25.0, 30.0]
         assert CoolingUnit.changed_temperatures(options, CoolingUnit.EFFICIENCY) == [20.0]
 
@@ -450,7 +453,7 @@ class TestTheTranslatedHouse:
 
         system.report.assert_complete(document)
         line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points")
-        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 2000.0)
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, [Units.point(35.0, 3.75, 2000.0)])
         assert "heating points do not say how much a unit cools" in str(line.note)
 
     @pytest.mark.parametrize(

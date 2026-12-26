@@ -122,12 +122,12 @@
   deliberate: A past assessment carries neither a cost nor an energy flow.
 
 # The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
-# control as an addition. The kind in place is read for one thing: an energy management system spares the measure
-# optimize_behaviour_for_self_consumption_of_pv the purchase of one.
+# control as an addition. The kind in place is read for one thing: an energy management system is the energy manager of a
+# house with a heat pump and photovoltaics (EnergyManagement), and there this entry does not apply.
 - path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
   note: >-
-    The heating control in place is not simulated and not priced; the simulated energy system carries its own. An energy
-    management system in place saves the purchase of one for the use of surplus solar power.
+    The heating control in place is not simulated and not priced; the simulated energy system carries its own. Only an energy
+    management system in a house with a heat pump and photovoltaics is simulated.
   tracked: hisim-renovisor-translator-epc.4
 
 # The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The

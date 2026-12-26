@@ -4,7 +4,7 @@
 # A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
-- {file: "hisim/components/building/building.py", count: 1425, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/building/building.py", count: 1394, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1153, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_boiler.py", count: 2015, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 842, bead: "hisim-repo-cleanup-o6a"}
@@ -23,10 +23,10 @@ files:
 - {file: "hisim/postprocessing/energy_balance/ports.py", count: 851, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 809, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/apply.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/capabilities.py", count: 1612, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/capabilities.py", count: 1610, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/economics.py", count: 980, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/request.py", count: 2003, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/translate.py", count: 1493, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/request.py", count: 1971, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/translate.py", count: 1492, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/setup_rules/inventory.py", count: 1247, bead: "hisim-repo-cleanup-o6a"}
 - {file: "scripts/ci_usage_report.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/assemblies/test_harness.py", count: 1043, bead: "hisim-repo-cleanup-o6a"}

@@ -1,6 +1,7 @@
 # `hisim.economics` — the lifecycle cost engine
 
-This package is the only place where HiSim computes costs and emissions.
+This package is the only place where HiSim computes the costs and emissions of a simulated house. The RenoVisor
+translator (`hisim.renovisor`) hands it the price and the embodied CO2 of the insulation a plan adds.
 It computes **lifecycle costs over a configurable horizon** (default 20 years, annuity method
 per VDI 2067-1 / DIN EN 15459-1) from three kinds of inputs: *facts* declared by components
 (what am I, how big), *energy flows* measured by the meters (what crossed the system boundary),

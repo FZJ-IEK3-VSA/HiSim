@@ -27,14 +27,14 @@ touches.
 ## 2. Markers: which one a test carries
 
 Every marker is declared in `pytest.ini`, and `--strict-markers` refuses an undeclared one. Each job of
-`.github/workflows/tests.yml`, the pull-request test CI selected by `scripts/ci_changes.py`, runs one job marker,
-except the catch-all `pytest (others)`, which runs every test that carries none of the other jobs' markers. So the
-marker decides where and how often a test runs. Metadata-only pull requests (for example root or roadmap Markdown, `.github` Markdown, or beads) run only
-the ~10 always-on path-gate and summary jobs and zero simulation, test, or linter jobs, so the
-branch-protection checks still report success. `tests (pants)` runs in full on them too: nearly all of its results
-come from the cache, and some tests check exactly these texts. `docs/**` still starts the Sphinx build, and `system_docs/**`
-still starts the pytest matrix because tests read those documents. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
-split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
+`.github/workflows/tests.yml` runs one job marker, except the catch-all `pytest (others)`, which runs every test that
+carries none of the other jobs' markers. That workflow runs on `main` every night, and for a pull request only when it
+comes from a fork. The tests of every other pull request run in `tests (pants)`, whichever job marker they carry. It
+always runs in full: what the change cannot affect comes from the cache. The other workflows start only what the changed
+paths can affect (`scripts/ci_changes.py`), so a pull request that changes only metadata (root or roadmap Markdown,
+`.github` Markdown, or beads) runs no simulation and no linter, and `docs/**` starts the Sphinx build. `.gitlab-ci.yml`
+runs the same markers on demand only, one job per marker and none split, and has no `renovisor_probes` job: its
+`pytest-others` takes those tests.
 
 | Marker | What belongs there | CI job |
 |---|---|---|
@@ -201,7 +201,6 @@ runs many times a day.
 - **In a fix loop, run the targeted test files**, not the full suite and not `base` after every edit. The `base`
   set runs once before pushing (§1).
 - **The full suite, the slow markers and whole simulations are not run "to be safe".** They take long and need
-  much memory; CI runs them for every code pull request against `main`, while metadata-only pull requests skip
-  them through `scripts/ci_changes.py`.
+  much memory; CI runs them for every pull request against `main`.
 - **A pull request's Result section lists the tests that ran** (`coding_style.md` §10), so a reviewer knows what
   did not run.

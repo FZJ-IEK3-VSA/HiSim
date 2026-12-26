@@ -23,7 +23,7 @@ LOGGER = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 ENERGY_SYSTEMS = ROOT / "energy_systems"
 MIXED_CLASS_PATH = SimpleDHWStorage.get_full_classname()
-STRATIFIED_CLASS_PATH = StratifiedDHWStorage.get_full_classname()
+STRATIFIED_CLASS_PATH = "hisim.components.stratified_dhw_storage.StratifiedDHWStorage"
 
 SOLAR_COMPOSED_TWINS: Tuple[str, ...] = (
     "household_gas_solar_thermal_building_sizer.composed.energy_system.yaml",

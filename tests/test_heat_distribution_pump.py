@@ -33,8 +33,8 @@ class HdsStep:
 class HdsRig:
     """A heat distribution system on fake inputs, simulated for single steps.
 
-    The rig wires the four inputs a circuit that pumps its own design flow reads (the controller's valve state, the
-    supply temperature, the building's theoretical demand and the indoor temperature) to fake outputs, through
+    The rig wires the five inputs a circuit that pumps its own design flow reads (the controller's valve state, valve
+    opening and fraction of the step, the supply temperature and the indoor temperature) to fake outputs, through
     :class:`tests.part_load_rigs.AllInputsRig`, and runs ``i_simulate`` once per call. It serves both such positions:
     behind a buffer (``PARALLEL``) and at a district-heating substation without a pump (``NO_STORAGE_MASS_FLOW_FIX``).
     """
@@ -203,6 +203,29 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("opening", [-0.1, 1.5, 50.0, float("nan")])
+def test_a_valve_opening_outside_0_to_1_is_refused(opening: float) -> None:
+    """Catches a percentage, a sign for cooling or a missing number that is quietly taken for a shut or an open valve."""
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    with pytest.raises(ValueError, match=r"the valve opening in timestep \d+ is .*, but it must lie from 0 to 1"):
+        rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=opening)
+
+
+@pytest.mark.base
+def test_what_the_emitters_could_give_does_not_depend_on_the_valve() -> None:
+    """Catches a shut or half-open valve that makes the emitters look too small in the KPIs of their shortfall."""
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    capacities_in_watt = [
+        rig.step(valve_state=state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=opening).outputs[
+            HeatDistribution.EmitterCapacityAtFullFlowInWatt
+        ]
+        for state, opening in ((1, 1.0), (1, 0.5), (0, 0.0))
+    ]
+    assert capacities_in_watt[0] > 0.0
+    assert capacities_in_watt == [capacities_in_watt[0]] * 3
+
+
+@pytest.mark.base
 def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
     """A helper around the valve-state comparison would split off what the circuit reads at a glance."""
     assert not hasattr(HeatDistribution, "pump_stopped_by_the_valve")
@@ -210,7 +233,7 @@ def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
 
 @pytest.mark.base
 def test_behind_a_buffer_the_circuit_runs_the_commanded_fraction_of_its_flow_and_heat() -> None:
-    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, delivers 0.4 of the demand and reports 0.4.
+    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, delivers 0.4 of a whole step's heat and reports 0.4.
 
     Its return is that of the whole step, so the heat the buffer books, the flow times ``c`` times the drop, is the
     delivered heat.

@@ -306,12 +306,16 @@ class TestADescriptionThatContradictsItself:
                 {"sky_facing_surfaces": (_flat_roof(u_value_in_watt_per_m2_per_kelvin=2.5), *_walls())},
                 r"conductances \(area times U-value\) of sky_facing_surfaces add up to 280 W/K, but those of wall and roof to 55 W/K\.",
             ),
+            (
+                {"sky_facing_surfaces": (_flat_roof(u_value_in_watt_per_m2_per_kelvin=0.025), *_walls())},
+                r"conductances \(area times U-value\) of sky_facing_surfaces add up to 32\.5 W/K, but those of wall and roof to 55 W/K\..* 0\.9 to 1\.1 times",
+            ),
             ({"conditioned_air_volume_in_m3": 179.0}, r"volume_in_m3 is 179 and conditioned_floor_area_in_m2 is 100, .* 1\.79 m high"),
             ({"conditioned_air_volume_in_m3": 3000.0}, r"volume_in_m3 is 3000 and conditioned_floor_area_in_m2 is 100, .* 30 m high"),
         ],
         ids=[
             "sun_without_windows", "windows_without_sun", "much_more_sun_than_windows", "only_the_roof",
-            "no_surface", "a_missing_wall", "more_surface_than_envelope", "leakier_surface_than_envelope", "low_rooms", "high_rooms",
+            "no_surface", "a_missing_wall", "more_surface_than_envelope", "leakier_surface_than_envelope", "tighter_surface_than_envelope", "low_rooms", "high_rooms",
         ],
     )
     def test_the_refusal_names_the_building_and_both_values(self, changes: Dict[str, Any], both_values: str) -> None:

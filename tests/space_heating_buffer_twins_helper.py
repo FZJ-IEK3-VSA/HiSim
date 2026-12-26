@@ -42,51 +42,41 @@ class BufferTwins:
         "household_wood_chips_building_sizer",
     )
 
-    #: The kinds of derived file run beside the recorded twins: the grouped twins and the composed files.
-    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("grouped", "composed")
+    #: The kinds of derived file run beside the recorded twins: the composed files.
+    DERIVED_KINDS: ClassVar[Tuple[str, ...]] = ("composed",)
 
     #: Partition of every recorded and derived buffer file across the split test modules.
     SPLIT_FILES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "gas": (
             "basic_household_only_heating",
             "household_gas_building_sizer",
-            "household_gas_building_sizer.grouped",
             "household_gas_building_sizer.composed",
         ),
         "gas_solar_thermal": (
             "household_gas_solar_thermal",
-            "household_gas_solar_thermal.grouped",
             "household_gas_solar_thermal_building_sizer",
-            "household_gas_solar_thermal_building_sizer.grouped",
             "household_gas_solar_thermal_building_sizer.composed",
         ),
         "solid_and_liquid_boilers": (
             "household_hydrogen_boiler_building_sizer",
-            "household_hydrogen_boiler_building_sizer.grouped",
             "household_hydrogen_boiler_building_sizer.composed",
             "household_oil_building_sizer",
-            "household_oil_building_sizer.grouped",
             "household_oil_building_sizer.composed",
             "household_pellets_building_sizer",
-            "household_pellets_building_sizer.grouped",
             "household_pellets_building_sizer.composed",
             "household_wood_chips_building_sizer",
-            "household_wood_chips_building_sizer.grouped",
             "household_wood_chips_building_sizer.composed",
         ),
         "heatpump": (
             "automatic_default_connections",
             "household_heatpump_building_sizer",
-            "household_heatpump_building_sizer.grouped",
             "household_heatpump_building_sizer.composed",
         ),
         "heatpump_car": (
             "household_heatpump_car_building_sizer",
-            "household_heatpump_car_building_sizer.grouped",
         ),
         "heatpump_solar_thermal": (
             "household_heatpump_solar_thermal_building_sizer",
-            "household_heatpump_solar_thermal_building_sizer.grouped",
             "household_heatpump_solar_thermal_building_sizer.composed",
         ),
     }
@@ -138,7 +128,7 @@ class BufferTwins:
 
     @classmethod
     def derived_files(cls) -> List[str]:
-        """Return the grouped twins and composed files of the recorded twins that exist."""
+        """Return the composed files of the recorded twins that exist."""
         return [
             f"{stem}.{kind}"
             for stem in cls.TWINS

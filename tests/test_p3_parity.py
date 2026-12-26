@@ -349,7 +349,7 @@ class Rig:
 
         The walk is structural rather than schema-bound: any mapping whose value carries an
         ``inputs`` list is a component, wherever the file nests it, so the collection survives a
-        grouped file that puts components inside groups and variants.
+        file that puts components inside groups and variants.
 
         Returns:
             The set of ``(component name, derived port name)`` pairs found in all twins.

@@ -80,8 +80,8 @@ def test_every_selectable_twin_passes_the_cost_declaration_check(file_name: str)
 @pytest.mark.parametrize(
     "stem, refused",
     [
-        ("household_heatpump_car_building_sizer.grouped", {"Car", "CarBattery"}),
-        ("simple_air_conditioner_household_building_sizer.grouped", {"SimpleAirConditioner"}),
+        ("household_heatpump_car_building_sizer", {"Car", "CarBattery"}),
+        ("simple_air_conditioner_household_building_sizer", {"SimpleAirConditioner"}),
     ],
 )
 def test_the_two_unselected_twins_are_the_ones_the_check_refuses(stem: str, refused: Set[str]) -> None:

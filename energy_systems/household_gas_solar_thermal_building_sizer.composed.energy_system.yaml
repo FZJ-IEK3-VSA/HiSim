@@ -1,7 +1,7 @@
 # The composed file of the gas-plus-solar-thermal twin (assemblies_spec.md §8, §13 step 5): the site with the twin's
 # site values plus the eight imports from energy_systems/assemblies/ that reproduce
 # household_gas_solar_thermal_building_sizer.energy_system.yaml, the recorded twin of
-# system_setups/household_gas_solar_thermal_building_sizer.py (the option ems_with_battery of its grouped file).
+# system_setups/household_gas_solar_thermal_building_sizer.py.
 # tests/assemblies/test_twin_gates.py expands it, renames the members to the twin's names and asserts the twin
 # outside the intended differences, and runs both for one day: every result column equal.
 #

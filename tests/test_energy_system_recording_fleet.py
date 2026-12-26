@@ -20,7 +20,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import ClassVar, List, Optional, Sequence, Tuple
+from typing import ClassVar, List, Sequence, Tuple
 
 import pytest
 
@@ -151,9 +151,7 @@ class StubRecorder:
         self.failing = set(failing)
         self.asked: List[str] = []
 
-    def record(
-        self, setup: Path, parameters: Path, out_dir: Path, python: str, grouping: Optional[Path] = None
-    ) -> SetupOutcome:
+    def record(self, setup: Path, parameters: Path, out_dir: Path, python: str) -> SetupOutcome:
         """Pretends to record one setup, remembering that it was asked.
 
         Args:
@@ -161,14 +159,12 @@ class StubRecorder:
             parameters: Ignored.
             out_dir: Ignored.
             python: Ignored.
-            grouping: The decision of a grouped twin, which the remembered name carries as the
-                ``.grouped`` mark; ``None`` for a twin.
 
         Returns:
             A successful outcome, or a failure for a stem this stub refuses.
         """
         del parameters, out_dir, python  # a stub records nothing, it only remembers being asked
-        stem = Recording(setup, grouping).stem
+        stem = Recording(setup).stem
         self.asked.append(stem)
         if stem in self.failing:
             return SetupOutcome(stem=stem, ok=False, message="stub refusal", log="EF-R5")
@@ -315,7 +311,7 @@ def test_the_driver_records_every_setup_and_has_no_skip_list(monkeypatch: pytest
 
     assert main([]) == 0
     twins = sorted(path.stem for path in Fleet.SETUPS.glob("*.py") if path.name != "__init__.py")
-    assert sorted(stem for stem in stub.asked if not stem.endswith(Paths.GROUPED_MARK)) == twins
+    assert sorted(stub.asked) == twins
     assert [path.stem for path in SetupDiscovery.all_setups()] == twins
 
 
@@ -530,9 +526,7 @@ class CopyingStubRecorder:
         self.altered = set(altered)
         self.silent = set(silent)
 
-    def record(
-        self, setup: Path, parameters: Path, out_dir: Path, python: str, grouping: Optional[Path] = None
-    ) -> SetupOutcome:
+    def record(self, setup: Path, parameters: Path, out_dir: Path, python: str) -> SetupOutcome:
         """Pretends to record one setup by copying (or perturbing) its committed twin.
 
         Args:
@@ -540,14 +534,12 @@ class CopyingStubRecorder:
             parameters: Ignored.
             out_dir: Where the pretended recording goes.
             python: Ignored.
-            grouping: The decision of a grouped twin, whose committed grouped file is copied
-                instead; ``None`` copies the twin.
 
         Returns:
             The outcome a real child with this behavior would produce.
         """
         del parameters, python
-        stem = Recording(setup, grouping).stem
+        stem = Recording(setup).stem
         if stem in self.failing:
             return SetupOutcome(stem=stem, ok=False, message="stub refusal", log="EF-R5")
         if stem not in self.silent:
@@ -634,6 +626,22 @@ def test_a_clean_check_run_passes_and_says_so(
 
 
 @pytest.mark.base
+def test_a_check_run_with_a_moved_twin_fails_and_names_it(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Catches a --check that finds a twin out of date and still ends with exit code zero.
+
+    Every recording succeeds here and one of them differs from the committed file, the case the check exists for.
+    """
+    monkeypatch.setattr(Recorder, "record", CopyingStubRecorder(altered=["basic_household"]).record)
+
+    exit_code = main(["--check"])
+    printed = capsys.readouterr().out
+
+    assert exit_code == 1
+    assert "The committed twin of basic_household is out of date:" in printed and "+# moved" in printed
+    assert "Every committed twin is exactly what recording produces." not in printed
+
+
+@pytest.mark.base
 def test_two_parallel_writers_of_the_same_new_parameters_converge_on_one_file(tmp_path: Path) -> None:
     """Catches the race the parallel fleet run would otherwise hit on a new parameter file.
 
@@ -667,45 +675,6 @@ def test_a_parallel_fleet_run_reports_outcomes_in_the_setups_order(monkeypatch: 
 
     outcomes = Recorder.record_all(setups, Fleet.ONE_DAY, Fleet.ENERGY_SYSTEMS, sys.executable, jobs=4)
 
-    assert [outcome.stem for outcome in outcomes][: len(setups)] == [setup.stem for setup in setups]
     assert [outcome.stem for outcome in outcomes] == [
         recording.stem for recording in SetupDiscovery.recordings(setups)
     ]
-
-
-@pytest.mark.base
-def test_the_driver_records_every_grouped_twin_and_a_check_run_fails_on_a_moved_one(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Catches a freshness gate that never re-records the grouped twins.
-
-    Every setup with a committed ``*.grouping.yaml`` has a grouped twin, the file RenoVisor's
-    translator starts from. The gate once recorded the twins only, so the grouping pass of the
-    heat-pump sizer refused every re-recording with EF-R10 from 2026-09-14 on, and no job failed.
-    Two halves: every committed grouping decision is
-    recorded (through ``--grouping``, named ``<stem>.grouped``), and a grouped twin whose fresh
-    recording differs from the committed one fails ``--check`` with its diff.
-    """
-    decisions = sorted(path.name[: -len(Paths.GROUPING_SUFFIX)] for path in Fleet.ENERGY_SYSTEMS.glob(
-        f"*{Paths.GROUPING_SUFFIX}"
-    ))
-    assert decisions, "the repository commits grouping decisions; an empty list would make this test vacuous"
-    asking = StubRecorder()
-    monkeypatch.setattr(Recorder, "record", asking.record)
-
-    assert main([]) == 0
-    assert sorted(stem for stem in asking.asked if stem.endswith(Paths.GROUPED_MARK)) == [
-        f"{stem}{Paths.GROUPED_MARK}" for stem in decisions
-    ]
-
-    moved = f"{decisions[0]}{Paths.GROUPED_MARK}"
-    copying = CopyingStubRecorder(altered=[moved])
-    monkeypatch.setattr(Recorder, "record", copying.record)
-    capsys.readouterr()
-
-    exit_code = main(["--check"])
-    printed = capsys.readouterr().out
-
-    assert exit_code == 1
-    assert f"The committed twin of {moved} is out of date:" in printed
-    assert f"+++ recorded/{moved}{Paths.RECORDED_SUFFIX}" in printed

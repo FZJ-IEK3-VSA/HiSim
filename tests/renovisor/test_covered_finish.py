@@ -201,7 +201,7 @@ class TestThePackage:
         insulation = subject("warm_roof_insulation", ComponentType.ROOF_INSULATION_OVER_JOISTS, insulation_is_priced)
         covering = subject("roof_covering", ComponentType.ROOF_COVERING_SLATE, covering_is_priced)
         database, notes = UnknownAge.database(), {}  # type: Any, Dict[str, str]
-        monkeypatch.setattr(database, "has_device_entry", lambda asset_class, country: has_a_row)
+        monkeypatch.setattr(CostDatabase, "has_device_entry", lambda _database, asset_class, country: has_a_row)
 
         kept = CoveredFinish.without_upkeep_of_the_finish([insulation], [covering], "NL", database, notes)[0]
 

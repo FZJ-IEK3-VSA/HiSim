@@ -528,8 +528,9 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     """Catches a heat pump whose COP or capacity input is wired to the daily mean instead of the hour's temperature.
 
     The defrost already reads Weather.TemperatureOutside; the COP and capacity laws read TemperatureInputPrimary and
-    TemperatureAmbient, which must carry the same hourly outdoor air in every twin, grouped twin, air-source assembly
-    and the class's default weather connections. The space-heating controller and heating curve keep the daily mean on
+    TemperatureAmbient, which must carry the same hourly outdoor air in every recorded twin, every air-source assembly
+    and the class's default weather connections. A composed file names no input itself: it takes its heat pump from one of
+    those assemblies. The space-heating controller and heating curve keep the daily mean on
     purpose, so only the heat pump's own inputs are checked.
     """
     heat_pump = MoreAdvancedHeatPumpHPLib(
@@ -557,8 +558,11 @@ def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> No
     ) + [root / "energy_systems" / "automatic_default_connections.energy_system.yaml"]
     assembly_files = sorted((root / "energy_systems" / "assemblies" / "heating").glob("*heat_pump*.assembly.yaml"))
     partner_file = root / "energy_systems" / "assemblies" / "test_partners.yaml"
-    assert len(energy_system_files) == 7
-    assert len(assembly_files) == 2
+    composed_files = sorted((root / "energy_systems").glob("*heatpump*.composed.energy_system.yaml"))
+    assert (len(energy_system_files), len(composed_files), len(assembly_files)) == (4, 2, 2)
+    assemblies = {f"heating/{path.name.removesuffix('.assembly.yaml')}" for path in assembly_files}
+    for path in composed_files:
+        assert yaml.safe_load(path.read_text(encoding="utf-8"))["imports"]["heating"]["assembly"] in assemblies, path
 
     def check_mapping(path: Path, mapping: dict[str, str]) -> None:
         """Assert the heat pump's source and ambient inputs map to the hourly outdoor temperature."""

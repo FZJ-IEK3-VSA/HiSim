@@ -114,11 +114,6 @@ class RecordedFileWriter:
         MARKER + "{setup} with {parameters} by the HiSim energy-system recorder v{version}."
     )
 
-    #: The extra line a probe recording carries, naming the module configuration it was recorded
-    #: under. The baseline probe never carries it: it is recorded with no module configuration at
-    #: all, so its file has to be the very twin the plain recorder writes, header included.
-    PROBE_LINE: ClassVar[str] = "# Probe configuration '{probe}' of {probes}."
-
     #: What every comment line of the header starts with, which is how the body is found again.
     COMMENT_PREFIX: ClassVar[str] = "#"
 
@@ -131,8 +126,6 @@ class RecordedFileWriter:
         setup: str,
         parameters: str,
         out_dir: Path,
-        probe: str = "",
-        probes: str = "",
     ) -> str:
         """Builds the comment header of one recorded file.
 
@@ -140,9 +133,6 @@ class RecordedFileWriter:
             setup: The setup module, spelled as the file should name it.
             parameters: The simulation-parameters file, likewise.
             out_dir: Where the file is written, which is what the schema reference is relative to.
-            probe: The probe column this recording is one of, empty for an ordinary recording and
-                for the baseline probe, whose file is the ordinary recording.
-            probes: The probe list the column comes from, named beside it.
 
         Returns:
             The header, ending in a newline.
@@ -152,8 +142,6 @@ class RecordedFileWriter:
             cls.SCHEMA_LINE.format(schema=schema),
             cls.ORIGIN_LINE.format(setup=setup, parameters=parameters, version=cls.RECORDER_VERSION),
         ]
-        if probe:
-            lines.append(cls.PROBE_LINE.format(probe=probe, probes=probes))
         return "\n".join(lines) + "\n"
 
     @classmethod
@@ -206,7 +194,7 @@ class RecordingSession:
 
     #: Files that mark the repository root, used to spell the two input paths relatively and to
     #: find the directory recorded files belong in. Taken from the shared layout so that the
-    #: recorder, the probe list and the command line all find the same checkout.
+    #: recorder and the command line find the same checkout.
     ROOT_MARKERS: ClassVar[Tuple[str, ...]] = RepositoryLayout.ROOT_MARKERS
 
     #: Where recorded files go unless a caller says otherwise: beside the hand-written exemplar,
@@ -225,8 +213,6 @@ class RecordingSession:
         library: Optional[ParameterFileLibrary] = None,
         *,
         module_config: Optional[Path] = None,
-        probe: str = "",
-        probes: str = "",
     ) -> None:
         """Prepares one recording.
 
@@ -241,21 +227,14 @@ class RecordingSession:
                 One library shared across a fleet-wide run is what lets two setups needing the
                 same new parameters share a single file; the default library searches both the
                 repository's own directory and the output directory.
-            module_config: A module-configuration file handed to the setup, which is how one probe
-                of a grouping pass differs from another. Omitted for an ordinary recording and for
-                the baseline probe, both of which record the setup's own class defaults.
-            probe: The probe column this recording fills, which becomes part of the file's name and
-                of its header so that several probes can live in one directory and be told apart.
-                Empty for an ordinary recording and for the baseline, whose file is that recording.
-            probes: The probe list the column comes from, named in the header beside the column.
+            module_config: A module-configuration file handed to the setup; without one the recording
+                states the setup's own class defaults.
         """
         self.module_path = Path(module_path).resolve()
         self.out_dir = Path(out_dir)
         self.stem = self.module_path.stem
         self.library = library if library is not None else self.default_library(self.module_path, self.out_dir)
         self.module_config = Path(module_config) if module_config is not None else None
-        self.probe = probe
-        self.probes = probes
 
     @classmethod
     def default_library(cls, near: Path, out_dir: Path) -> ParameterFileLibrary:
@@ -384,11 +363,9 @@ class RecordingSession:
         """Where this recording's file goes.
 
         Returns:
-            ``<out dir>/<setup stem>.energy_system.yaml``, with the probe column inserted before
-            the suffix when this recording is one probe of several sharing a directory.
+            ``<out dir>/<setup stem>.energy_system.yaml``.
         """
-        label = f".{self.probe}" if self.probe else ""
-        return self.out_dir / f"{self.stem}{label}{RecordedFileWriter.SUFFIX}"
+        return self.out_dir / f"{self.stem}{RecordedFileWriter.SUFFIX}"
 
     #: Suffix of the file a recording is verified from before it is renamed onto :attr:`path`. It
     #: sits in the output directory rather than a temporary one, because a rename is only atomic
@@ -403,11 +380,10 @@ class RecordingSession:
         """Where the text sits while it is being verified.
 
         Returns:
-            The output directory's ``<setup stem><probe label>.recording-check.yaml``, beside
+            The output directory's ``<setup stem>.recording-check.yaml``, beside
             :attr:`path` and never equal to it.
         """
-        label = f".{self.probe}" if self.probe else ""
-        return self.out_dir / f"{self.stem}{label}{self.STAGING_SUFFIX}"
+        return self.out_dir / f"{self.stem}{self.STAGING_SUFFIX}"
 
     def render(
         self,
@@ -433,9 +409,7 @@ class RecordingSession:
         Returns:
             The complete text, header included.
         """
-        header = RecordedFileWriter.header(
-            setup_name, self.relative(parameters_path), self.out_dir, self.probe, self.probes
-        )
+        header = RecordedFileWriter.header(setup_name, self.relative(parameters_path), self.out_dir)
         return header + render_record(model, notes=notes)
 
     def write(
@@ -714,8 +688,6 @@ def record_setup(
     *,
     library: Optional[ParameterFileLibrary] = None,
     module_config: Optional[Path] = None,
-    probe: str = "",
-    probes: str = "",
 ) -> RecordingResult:
     """Records one Python setup as an energy-system file and proves the file builds.
 
@@ -737,8 +709,6 @@ def record_setup(
             passes one library to all of them so that they can share a newly written file.
         module_config: A module-configuration file handed to the setup; ``None`` records the
             setup's own class defaults, which is what an ordinary recording does.
-        probe: The probe column this recording fills, empty for an ordinary recording.
-        probes: The probe list the column comes from.
 
     Returns:
         The recording, carrying the file, its text and the observation it was built from.
@@ -751,7 +721,5 @@ def record_setup(
         Path(out_dir),
         library,
         module_config=module_config,
-        probe=probe,
-        probes=probes,
     )
     return session.record(parameters)

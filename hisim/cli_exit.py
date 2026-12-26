@@ -1,9 +1,8 @@
 """What the ``hisim`` command line returns to the shell.
 
 One class, in a module of its own, because every part of the command line needs it and the parts
-otherwise import each other: the verbs, the renderers that answer two of them and the grouping
-workflow all decide an exit code, and putting the codes in any one of those modules would make the
-other two import it for that alone.
+otherwise import each other: the verbs and the renderers that answer two of them decide an exit code, and
+putting the codes in one of those modules would make the other import it for that alone.
 """
 
 from __future__ import annotations

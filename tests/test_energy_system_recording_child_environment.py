@@ -1,15 +1,15 @@
 """Tests for recording-child bytecode caching, CLI lazy imports, and parser help defaults.
 
-A fleet or grouped recording spawns one child interpreter per setup/probe, so child start-up is
-repeated dozens of times. These tests pin:
+A fleet recording spawns one child interpreter per setup, so child start-up is repeated dozens of
+times. These tests pin:
 1. ``ChildRecorder.environment`` reuses a per-user bytecode cache outside the checkout (even when
    ``PYTHONDONTWRITEBYTECODE=1`` is inherited from the test container), respects an explicit
    operator ``PYTHONPYCACHEPREFIX``, treats a blank ``PYTHONPYCACHEPREFIX`` as unset, and refuses
    to enable bytecode writing if the temporary directory points inside the repository tree.
 2. Importing ``hisim.cli`` does not eagerly import heavy plotting, workbook, executor, or
    setup-rule packages.
-3. The CLI parser help strings continue to match the canonical schema, output-directory, and
-   grouping-overview constants.
+3. The CLI parser help strings continue to match the canonical schema and output-directory
+   constants.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ import pytest
 from hisim.cli import build_parser
 from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder
 from hisim.energy_system.recording.child_recorder import ChildRecorder
-from hisim.energy_system.recording.grouping_overview import OverviewPage
 from hisim.energy_system.recording.session import RecordingSession
 from hisim.energy_system.schema_export import default_schema_path
 
@@ -151,7 +150,3 @@ def test_cli_help_defaults_match_canonical_constants() -> None:
 
     record_help = str(getattr(es_verbs["record"], "format_help")())
     assert f"{RecordingSession.DEFAULT_OUTPUT_DIRECTORY}/" in record_help
-
-    grouping_actions = _subparser_choices(es_verbs["grouping"])
-    overview_help = str(getattr(grouping_actions["overview"], "format_help")())
-    assert OverviewPage.DEFAULT_OUTPUT in overview_help

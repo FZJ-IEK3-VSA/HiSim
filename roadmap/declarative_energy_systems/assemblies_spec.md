@@ -503,9 +503,9 @@ an `OUT` port as production), with or without an EMS, so the grid import stays a
 its own decisions. The double-count check of §3.3 stays: a meter written to read the balance and a flow is refused.
 The rest of this section describes the design before that decision.
 
-Without an EMS the meter computes the exchange from the flows (twin `metered_directly`, `:145-171` of
-`household_heatpump_building_sizer.grouped.energy_system.yaml`); with one, `control/ems_self_consumption` observes the
-flows and outputs their sum, `TotalElectricityToOrFromGrid`, which the meter reads (`ems_with_battery`, `:105-109`).
+Without an EMS the meter computes the exchange from the flows (the option `metered_directly` of the
+grouped heat-pump file, since removed); with one, `control/ems_self_consumption` observes the flows and outputs their
+sum, `TotalElectricityToOrFromGrid`, which the meter reads (the option `ems_with_battery` of the same file).
 Adding a `control` import changes the `grid` import only if its author edits `observes:`; left at the default, the
 double-count check of §3.3 fails the file, once the meter declares a dynamic default connection from the EMS (†, dry
 run G6). The only "exactly once" rule is actuation (D21). A second meter (`hp_tariff_meter`, §4.1) is one more
@@ -1550,8 +1550,7 @@ and cannot name the per-array subjects D38 needs.
   (storeys; the roof area bounds the arrays' share, `roadmap/renovisor/implementation/storeys_geometry.md`).
 - PRs **#872** (closed; salvageable: own subject and register entry for an added unit, recorder fixes in
   `recording/matrix.py` and `regrouping.py`, commit eb2be815), **#878** (hydronic coupling spec).
-- `roadmap/kpi_address_spec.md` (KPI keys, §2.4); `roadmap/declarative_energy_systems/p2_file_format_requirements.md`,
-  `grouping_overview.md`.
+- `roadmap/kpi_address_spec.md` (KPI keys, §2.4); `roadmap/declarative_energy_systems/p2_file_format_requirements.md`.
 
 ### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
 

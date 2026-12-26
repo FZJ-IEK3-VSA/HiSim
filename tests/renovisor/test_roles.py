@@ -38,7 +38,7 @@ pytestmark = pytest.mark.base
 class GasHouse:
     """The base file of a gas-heated house, which the writer tests edit."""
 
-    NAME = "household_gas_building_sizer.grouped.energy_system.yaml"
+    NAME = "household_gas_building_sizer.composed.energy_system.yaml"
     PATH = Path(__file__).resolve().parents[2] / "energy_systems" / NAME
 
     #: Where the values the tests write come from; the writer only passes it on.
@@ -107,7 +107,7 @@ class TestRoleWriter:
     """RoleWriter routes config writes, constructor swaps, variant selections, and target strings."""
 
     def test_write_and_absent_component_handling(self) -> None:
-        """Writing a present role updates the config and logs one edit; absent components return False."""
+        """Writing a present role updates the config and logs one edit; absent imports return False."""
         editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
         writer = RoleWriter(editor, GasHouse.NAME, edits)
@@ -118,26 +118,26 @@ class TestRoleWriter:
         assert edits[0].kind is EditKind.CONFIG_VALUE
         assert edits[0].location == DocumentPaths.config_field("Building", "roof_area_in_m2")
 
-        # The gas twin without solar thermal has no SolarThermalSystem component.
-        assert writer.write(WriteRole.SOLAR_AREA, 6.0, source="solar.area", note="no solar collector in twin", provenance=GasHouse.PROVENANCE) is False
+        # The gas file without solar thermal has no solar import.
+        assert writer.write(WriteRole.SOLAR_AREA, 6.0, source="solar.area", note="no solar collector in the base file", provenance=GasHouse.PROVENANCE) is False
         assert len(edits) == 1
 
     def test_write_or_fail_resolves_rated_power_and_raises_when_missing(self) -> None:
-        """write_or_fail resolves HEATING_RATED_POWER from the generator class and raises on missing components."""
+        """write_or_fail writes HEATING_RATED_POWER onto the heating import and raises on missing imports."""
         editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
         writer = RoleWriter(editor, GasHouse.NAME, edits)
 
         target = writer.write_or_fail(WriteRole.HEATING_RATED_POWER, 15000.0, option="rated_power", note="rated", provenance=GasHouse.PROVENANCE)
-        assert target == "CondensingGasBoiler.config.maximal_thermal_power_in_watt"
-        assert editor.entry("CondensingGasBoiler").config["maximal_thermal_power_in_watt"] == 15000.0
+        assert target == "imports.heating.parameters.power_in_watt"
+        assert editor.import_entry("heating").parameters["power_in_watt"] == 15000.0
         assert writer.rating_written_by(WriteRole.HEATING_RATED_POWER) == "rated_power"
 
         with pytest.raises(TranslateError):
             writer.write_or_fail(WriteRole.SOLAR_AREA, 5.0, option="area", note="missing solar collector", provenance=GasHouse.PROVENANCE)
 
     def test_swap_set_present_and_target_of(self) -> None:
-        """Constructor swaps, variant toggles, and report targets route through the role table."""
+        """Constructor swaps, import presence drops, and report targets route through the role table."""
         editor = SystemEditor(load_energy_system(GasHouse.PATH))
         edits: List[Edit] = []
         writer = RoleWriter(editor, GasHouse.NAME, edits)
@@ -157,7 +157,9 @@ class TestRoleWriter:
         with pytest.raises(KeyError):
             writer.swap(WriteRole.SITE_WEATHER_CONSTRUCTOR, {"location": "DE_Aachen"}, source="address.country", note="says nothing", provenance={})
 
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="enable", provenance=GasHouse.PROVENANCE) == "ems_with_battery"
-        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="disable", provenance=GasHouse.PROVENANCE) == "metered_directly"
-        assert writer.target_of(WriteRole.BATTERY_PRESENT) == DocumentPaths.variant_selection("electricity_management")
-        assert writer.target_of(WriteRole.PV_POWER) == "PVSystem.config.power_in_watt"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="keep", provenance=GasHouse.PROVENANCE) == "present"
+        assert editor.has_import("battery") and editor.has_import("control")
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="drop", provenance=GasHouse.PROVENANCE) == "absent"
+        assert not editor.has_import("battery") and not editor.has_import("control")
+        assert writer.target_of(WriteRole.BATTERY_PRESENT) == "imports.battery"
+        assert writer.target_of(WriteRole.PV_POWER) == "imports.pv.instances.pv_system.power_in_watt"

@@ -93,7 +93,7 @@ groups:
     may_import: [leaves, physics_constants, config, parameters, components]
   cli:
     description: the entry points
-    modules: [hisim.cli, hisim.cli_exit, hisim.cli_grouping, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
+    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, energy_system, setup_rules, postprocessing, economics]
   renovisor:
     description: the RenoVisor translation layer; nothing else imports it
@@ -121,9 +121,6 @@ registries:
   hisim.energy_system.schema_classes:
     may_load: [components]
     reason: the schema export walks the component package to list every configuration class
-  hisim.energy_system.recording.probes:
-    may_load: [components]
-    reason: a recorded builder is named by its dotted path in the recording
   hisim.caching:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access

@@ -54,8 +54,8 @@ supply side at every integration boundary of the modular-household framework:
   :class:`~hisim.building_sizer_utils.interface_configs.modular_household_config.ModularHouseholdConfig`;
   HiSim reads it back and runs the matching simulation.
   The :mod:`hisim.renovisor` translation layer used to build an
-  :class:`EnergySystemConfig` this way too; since its rewrite it parametrises
-  the recorded grouped energy-system files instead.
+  :class:`EnergySystemConfig` this way too; it writes the house into a base file
+  composed of assemblies instead.
 * **Modular-household system setups** (``system_setups/*_building_sizer.py``)
   -- consume the config in-process to wire the concrete HiSim components.
 

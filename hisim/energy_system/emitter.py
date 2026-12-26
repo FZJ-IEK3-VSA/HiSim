@@ -227,10 +227,8 @@ class EnergySystemEmitter:
     def render(cls, document: Dict[str, Any]) -> str:
         """Renders an already-built document in the canonical style.
 
-        The two steps are separable because more than one producer builds the document itself: the
-        run record annotates it, and the grouping pass assembles one column's realization out of a
-        grouped file and the knobs that column sets. All of them have to come out in the same
-        bytes as an ordinary dump, which they only do if there is one renderer.
+        The two steps are separable because the run record annotates the document before it is rendered, and has to
+        come out in the same bytes as an ordinary dump, which it only does if there is one renderer.
 
         Args:
             document: The plain nested mapping mirroring the file, keys already in canonical order.

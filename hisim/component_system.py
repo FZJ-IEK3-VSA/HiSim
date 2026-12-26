@@ -1,18 +1,20 @@
-"""Plain system-level records shared across the component model, simulator, and setup rules.
+"""Plain system-level records and neutral simulator hooks shared across component_model, simulator, and setup_rules.
 
 ``AddedSystem`` describes a simulation's components as they were added to the simulator, before
 preparation or input connection. ``BuiltSystem`` describes the components with their inputs
-connected, before the first timestep. Both live in the ``component_model`` module group so that
-both ``hisim.simulator`` and ``hisim.setup_rules`` can exchange them without importing each other.
+connected, before the first timestep. ``SimulationHooks`` defines the neutral callbacks a driver
+installs on :class:`~hisim.simulator.Simulator` so that the simulator invokes setup-rule checks
+without importing ``hisim.setup_rules``. All three live in the ``component_model`` module group.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, FrozenSet, Tuple
+from typing import TYPE_CHECKING, Any, Callable, FrozenSet, Optional, Tuple
 
 if TYPE_CHECKING:
     from hisim.component import Component, ComponentOutput
+    from hisim.contracts.setup_kind import SetupKind
 
 
 @dataclass(frozen=True)
@@ -46,3 +48,30 @@ class BuiltSystem:
     components: Tuple[Component, ...]
     outputs: Tuple[ComponentOutput, ...] = ()
     connects_automatically: FrozenSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class SimulationHooks:
+    """Neutral lifecycle callbacks attached to a :class:`~hisim.simulator.Simulator` by its driver.
+
+    The simulator invokes these hooks without importing ``hisim.setup_rules``:
+    - ``on_system_added(added, setup_kind)`` runs first in ``run_all_timesteps`` before preparing anything;
+    - ``on_system_built(built, setup_kind)`` runs after preparation and input connection, before step 0;
+    - ``on_results_ready(ppdt)`` runs after the timestep loop and ``prepare_post_processing`` and before
+      ``PostProcessor.run``, returning an optional precomputed energy-balance report for post-processing.
+
+    Use :meth:`unchecked` only when opting out of setup rules deliberately.
+    """
+
+    on_system_added: Callable[[AddedSystem, Optional[SetupKind]], None]
+    on_system_built: Callable[[BuiltSystem, Optional[SetupKind]], None]
+    on_results_ready: Callable[[Any], Any]
+
+    @classmethod
+    def unchecked(cls) -> SimulationHooks:
+        """Return hooks that perform no checks; use only when explicitly opting out of setup rules."""
+        return cls(
+            on_system_added=lambda _added, _kind: None,
+            on_system_built=lambda _built, _kind: None,
+            on_results_ready=lambda _ppdt: None,
+        )

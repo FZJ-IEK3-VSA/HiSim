@@ -794,7 +794,7 @@ def test_connect_inputs_raises_for_unconnected_mandatory() -> None:
     from hisim.setup_rules.components import MandatoryInputConnected
     from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.rule import RuleStage
-    from hisim.setup_rules.subjects import BuiltSystem
+    from hisim.component_system import BuiltSystem
 
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     config = fft.sized_example_component_config()

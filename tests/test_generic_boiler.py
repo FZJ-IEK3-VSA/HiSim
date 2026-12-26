@@ -1917,7 +1917,7 @@ class ControllerBuild:
         from hisim.setup_rules.components import MandatoryInputConnected  # pylint: disable=import-outside-toplevel
         from hisim.contracts.setup_kind import SetupKind  # pylint: disable=import-outside-toplevel  # as above
         from hisim.setup_rules.rule import RuleStage  # pylint: disable=import-outside-toplevel  # as above
-        from hisim.setup_rules.subjects import BuiltSystem  # pylint: disable=import-outside-toplevel  # as above
+        from hisim.component_system import BuiltSystem  # pylint: disable=import-outside-toplevel  # as above
         from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel  # as above
 
         boiler_config = generic_boiler.GenericBoilerConfig.preset_condensing_gas("Boiler")

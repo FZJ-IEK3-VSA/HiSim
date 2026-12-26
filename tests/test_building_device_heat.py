@@ -32,7 +32,7 @@ from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind
 from hisim.setup_rules.energy_ports import RoomHeatNeedsReceiver
-from hisim.setup_rules.subjects import BuiltSystem
+from hisim.component_system import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles

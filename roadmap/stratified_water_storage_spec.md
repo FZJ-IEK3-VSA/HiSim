@@ -1110,6 +1110,76 @@ with the heat pump; gas never exceeds the floor. The largest `n` under the combi
 sub-steps' (35 to 113), which may let `n` fall back to `ceil(Co)` within a step; that is where the convergence
 guarantee comes from, at about 0.1 point on the totals.
 
+### 7.7 Implementation measurements at N = 10 (PR 5, A1 to A5, 2026-12-26)
+
+Measured on the implemented `StratifiedDHWStorage` (N = 10, combined rule, port mapping `k = max(1, ceil(h N))` of
+§4.2, full years, no post-processing). Because `RENOVISOR_LPG_KEY` was unavailable locally, all runs used the
+predefined occupancy profile (`USE_PREDEFINED_PROFILE`, 2,854.0 kWh/a tap demand vs 3,044 kWh/a in the computed
+profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather file (D15 amendment of
+2026-12-22) rather than the old NSRDB 2019 file of §7.2.
+
+**A1 and A2 — Convergence, tank-side totals and balance residual (Aachen TRY 2021, 4 m², 250 l; kWh/a, % against stratified 60 s):**
+
+| Twin | Cylinder | Step | Collector | Backup heat | Backup final | Tap | Unmet | Standby | Share | Collector inlet, °C | Residual, Wh/step | Passes mean / max | Forced steps |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| heat pump | stratified N = 10 | 60 s | 1884.0 | 1208.6 | 399.3 | 2853.0 | 1.04 | 244.0 | 60.9 % | 40.25 | 4.3e-12 | 5.70 / 17 | 2223 |
+| heat pump | stratified N = 10 | 900 s | 1876.5 (−0.40 %) | 1215.4 (+0.56 %) | 421.1 (+5.46 %) | 2851.1 (−0.07 %) | 2.90 | 245.2 (+0.49 %) | 60.7 % | 40.25 | 1.7e-11 | 5.44 / 39 | 813 |
+| heat pump | stratified N = 10 | 3600 s | 1854.1 (−1.59 %) | 1243.2 (+2.86 %) | 423.6 (+6.08 %) | 2853.5 (+0.02 %) | 0.51 | 247.5 (+1.45 %) | 59.9 % | 40.47 | 2.7e-11 | 7.52 / 130 | 918 |
+| heat pump | mixed | 900 s | 1181.2 | 1947.2 | 655.5 | 2841.5 | 12.54 | 289.6 | 37.8 % | 60.56 | 7.0e-12 | 5.26 / 24 | 873 |
+| heat pump | mixed | 3600 s | 1144.9 | 1976.9 | 662.8 | 2834.0 | 20.00 | 290.3 | 36.7 % | 60.49 | 2.2e-11 | 8.38 / 93 | 857 |
+| gas | stratified N = 10 | 60 s | 1824.7 | 1290.4 | 1397.6 | 2854.0 | 0.00 | 265.1 | 58.6 % | 41.50 | 4.4e-12 | 5.85 / 17 | 10043 |
+| gas | stratified N = 10 | 900 s | 1829.6 (+0.27 %) | 1283.1 (−0.57 %) | 1372.4 (−1.80 %) | 2854.0 (0.00 %) | 0.00 | 262.7 (−0.94 %) | 58.8 % | 41.30 | 1.6e-11 | 4.88 / 22 | 194 |
+| gas | stratified N = 10 | 3600 s | 1812.6 (−0.66 %) | 1299.3 (+0.69 %) | 1372.1 (−1.83 %) | 2854.0 (0.00 %) | 0.00 | 261.8 (−1.25 %) | 58.2 % | 41.35 | 2.6e-11 | 6.74 / 32 | 1016 |
+| gas | mixed | 900 s | 1026.2 | 2152.7 | 2401.0 | 2854.0 | 0.00 | 323.2 | 32.3 % | 64.87 | 3.4e-12 | 4.70 / 14 | 28 |
+| gas | mixed | 3600 s | 999.4 | 2176.7 | 2431.5 | 2854.0 | 0.00 | 320.5 | 31.5 % | 64.76 | 6.4e-12 | 6.23 / 15 | 601 |
+
+- **A1**: all 6 stratified full-year runs (both twins at 60, 900 and 3600 s) converged with zero pass-limit aborts and
+  zero energy-balance or fluid-loop faults. Forced steps (steps executing a forced pass, `passes >= 13`) on the
+  heat-pump twin are 813 vs 873 mixed (−6.9 %) at 900 s and 918 vs 857 (+7.1 %) at 3600 s; on the gas twin 194 vs 28
+  at 900 s and 1016 vs 601 at 3600 s.
+- **A2**: at 900 s every tank-side total on both twins holds within **0.94 %** of the 60 s run (target about 1 %):
+  heat pump −0.40 % collector, +0.56 % backup heat, −0.07 % tap, +0.49 % standby; gas +0.27 % collector, −0.57 %
+  backup heat, 0.00 % tap, −0.94 % standby. At 3600 s the gas twin holds within 1.25 % on every total; the heat-pump
+  twin is −1.59 % collector, +2.86 % backup heat, +0.02 % tap, +1.45 % standby (same mechanism noted in §6 A2 and
+  §7.3). Every run's maximum per-step balance residual is at most **2.7e-11 Wh/step** (target ≤ 1e-10 Wh/step).
+  Compared with the mixed cylinder at 900 s, `StratifiedDHWStorage` raises collector heat by +58.9 % (heat pump) and
+  +78.3 % (gas), cuts backup final energy by −35.8 % and −42.8 %, cuts standby loss by −15.3 % and −18.7 %, and cuts
+  heat-pump unmet DHW from 12.5 to 2.9 kWh/a.
+
+**A3 — The six #94 RenoVisor cases at 900 s with N = 10 (Dublin Open-Meteo 2019, 250 l; kWh/a):**
+
+| Case | Collector, m² | Cylinder | Collector | Yield, kWh/(m² a) | Share | Backup heat | Backup final | Standby | Collector inlet, °C | Residual, Wh/step |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hp4 | 4 | stratified N = 10 | 1849.9 | 462 | 60.7 % | 1200.0 | 407.7 | 199.3 | 37.4 | 1.5e-11 |
+| hp10 | 10 | stratified N = 10 | — | — | — | — | — | — | — | tripped 90 °C guard at 90.23 °C |
+| gas0 | – | mixed (D12) | – | – | – | 3114.6 | 3482.3 | 259.3 | – | 4.5e-12 |
+| gas4 | 4 | stratified N = 10 | 1787.1 | 447 | 58.2 % | 1281.5 | 1363.2 | 218.3 | 38.8 | 1.5e-11 |
+| gas6 | 6 | stratified N = 10 | 2073.1 | 346 | 67.0 % | 1022.5 | 1087.3 | 245.0 | 43.6 | 1.5e-11 |
+| gas10 | 10 | stratified N = 10 | — | — | — | — | — | — | — | tripped 90 °C guard at 90.23 °C |
+
+With Open-Meteo 2019 Dublin weather (D15 amendment) and N = 10, the 4 m² and 6 m² cases land directly inside
+renovisorissues #94's targets: `hp4` gives 462 kWh/(m² a) and 60.7 % share, `gas4` 447 kWh/(m² a) and 58.2 %, `gas6`
+346 kWh/(m² a) and 67.0 %, with `gas0` kept on `SimpleDHWStorage` per D12. On the oversized 10 m² / 250 l cases
+(`hp10`, `gas10`), bright spring irradiance warms upper layers above the solar coil inlet (layer 3) to 90.23 °C before
+layer 1 (the lower pocket) reaches the controller's 80 °C stop, tripping `check_converged_mean_water_temperature`'s
+90 °C ceiling (§4.6).
+
+**A4 and A5 — Sub-step `n` distribution and simulation-loop cost at N = 10 (combined rule, uncontended 900 s and 3600 s runs):**
+
+| Run | Floor | Largest Co | Mean n | Steps at n = 1 | Largest n | Raised by Courant / n_max | Sub-steps / pass | Loop s (cyl s, share) | Mixed loop s (cyl s) | Stratified / mixed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| heat-pump twin, 60 s | 1 | 0.89 | 1.00 | 100.0 % | 1 | 0 / 0 | 1.00 | 1116.4 (180.4, 16.2 %) | — | — |
+| heat-pump twin, 900 s | 15 | 13.42 | 2.99 | 85.8 % | 15 | 0 / 0 | 3.70 | 74.0 (29.8, 40.2 %) | 46.7 (4.4) | 1.58 |
+| heat-pump twin, 3600 s | 60 | 53.67 | 19.04 | 69.4 % | 60 | 0 / 0 | 21.36 | 56.8 (40.7, 71.7 %) | 18.0 (2.4) | 3.16 |
+| gas twin, 60 s | 1 | 0.70 | 1.00 | 100.0 % | 1 | 0 / 0 | 1.00 | 870.4 (173.7, 20.0 %) | — | — |
+| gas twin, 900 s | 15 | 6.76 | 2.99 | 85.8 % | 15 | 0 / 0 | 3.27 | 57.5 (24.7, 43.0 %) | 31.8 (3.9) | 1.81 |
+| gas twin, 3600 s | 60 | 28.54 | 19.43 | 68.8 % | 60 | 0 / 0 | 22.27 | 48.4 (37.7, 77.9 %) | 9.8 (1.6) | 4.96 |
+
+At N = 10 on both twins with predefined occupancy, `max(Co)` stays below the 60 s floor at every step length
+(0.89 / 13.42 / 53.67 heat pump; 0.70 / 6.76 / 28.54 gas), so neither the Courant term nor `n_max` needed to raise `n`
+above the floor. Loop cost at 900 s is 1.58× (heat pump) and 1.81× (gas) the mixed cylinder's loop, with the
+cylinder taking 40 to 43 % of the loop (72 to 78 % at 3600 s).
+
 ## 8. Decisions of 2026-11-25, 2026-11-26 and 2026-11-28
 
 The eight open questions of the draft of 2026-11-25 were decided by the owner the same day and are D5 to D11 of

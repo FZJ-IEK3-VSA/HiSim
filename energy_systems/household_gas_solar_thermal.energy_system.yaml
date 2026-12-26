@@ -49,7 +49,7 @@ components:
       - Weather
       - RoomThermostat
   DHWStorage:
-    class: hisim.components.simple_water_storage.SimpleDHWStorage
+    class: hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage
     preset: standard
     inputs:
       - Building

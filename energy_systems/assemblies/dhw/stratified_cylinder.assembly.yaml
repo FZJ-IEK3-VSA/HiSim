@@ -1,0 +1,100 @@
+# Stratified bivalent DHW cylinder (roadmap/stratified_water_storage_spec.md, D5, D8, D12): N = 10 explicit layers
+# sub-stepped inside each simulation step by the combined rule. Charged through its upper coil by the space-heating
+# generator over the `dhw` circuit, through its lower solar coil by the optional solar collector over `solar_dhw`,
+# and drained from the top layer by the occupancy. Interchangeable with `dhw/indirect_cylinder` on the same ports
+# and parameters so solar houses switch by assembly name alone.
+
+schema_version: 6
+kind: assembly
+name: dhw/stratified_cylinder
+description: Stratified bivalent DHW cylinder charged by the heating assembly's dhw circuit and an optional solar collector.
+
+parameters:
+  volume_in_liter:
+    {type: float, unit: LITER, default: AUTO, range: {min: 5, max: 1000},
+     description: Usable volume; AUTO is the class law per apartment.}
+     # range: widened down to the request's 5 l lower edge (D35) up to a multi-apartment 1000 l one
+  heat_transfer_coefficient_in_watt_per_m2_per_kelvin:
+    {type: float, unit: WATT_PER_SQUARE_METER_PER_KELVIN, default: 0.36, range: {min: 0.1, max: 2.0},
+     description: Heat-transfer coefficient of the cylinder surface to its surroundings.}
+     # range: margin below a well-insulated cylinder (0.18 W/(m² K), half the class default) to an uninsulated buffer (2.0)
+
+components:
+  DHWStorage:
+    class: hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage
+    preset: standard
+    config:
+      volume_heating_water_storage_in_liter: {$param: volume_in_liter}
+      heat_transfer_coefficient_in_watt_per_m2_per_kelvin: {$param: heat_transfer_coefficient_in_watt_per_m2_per_kelvin}
+    inputs:
+      - {$port: surroundings}                               # IndoorAirTemperatureInCelsius, UnheatedCellarTemperatureInCelsius
+      - {$port: outside_air}                                # OutsideAirTemperatureInCelsius
+      - {$port: hot_water_demand}                           # WaterConsumption
+      - {$port: circuit}                                    # the generator's supply temperature and mass flow
+      - {$port: solar_dhw}                                  # the optional solar collector's supply temperature and mass flow
+
+interface:
+  needs:
+    surroundings:     {into: [DHWStorage], partner: Building}
+                      # the house's air at the start of the step and its unheated cellar: the cylinder loses its standby
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
+    outside_air:      {into: [DHWStorage], partner: Weather}
+                      # the outside air the cylinder loses against when it stands outdoors; wired in every location
+    hot_water_demand: {into: [DHWStorage], partner: LpgHousehold}
+    circuit:          {circuit: dhw, member: DHWStorage}
+                      # binds heating.dhw: supply leg and pump are the generator's, the return leg this cylinder's
+  provides:
+    solar_dhw:        {circuit: solar_dhw, member: DHWStorage, optional: true}
+                      # binds heating/solar_thermal: the collector's pump and supply leg, this cylinder's secondary coil
+                      # as its default connections wire it; optional, so a house without solar thermal leaves it unbound (D20)
+
+tests:
+  # One day at 900 s beside the occupancy and the other end of the dhw circuit, the twin's heat pump (at most about
+  # 40 kW). Water stays liquid in every layer; energies per step are at most 40 kW x 0.25 h.
+  bounds:
+    - {output: DHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureFromHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer1AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer2AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer3AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer4AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer5AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer6AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer7AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer8AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer9AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.WaterTemperatureOfLayer10AtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}          # a drop per step, well below 1 K
+    - {output: DHWStorage.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 150000}    # 1000 l at 100 °C: 116 kWh
+    - {output: DHWStorage.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}
+    - {output: DHWStorage.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}
+    - {output: DHWStorage.ThermalEnergyConsumptionDHW, unit: WATT_HOUR, min: 0, max: 15000}
+      # the heat the tap draws, positive: a 60 kW shower peak x 0.25 h
+    - {output: DHWStorage.ThermalEnergyUnmetDHWInWattHour, unit: WATT_HOUR, min: 0, max: 15000}
+      # at most the whole demand of the step, the same shower peak
+    - {output: DHWStorage.ThermalEnergyIncreaseInStorage, unit: WATT_HOUR, min: -25000, max: 25000}
+    - {output: DHWStorage.HeatLossInWatt, unit: WATT, min: 0, max: 700}                    # 1000 l x 2.0 W/(m² K) corner
+    - {output: DHWStorage.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 700}
+    - {output: DHWStorage.SurroundingTemperatureInCelsius, unit: CELSIUS, min: -30, max: 40}
+      # the temperature of the place it stands in, in the test house its unheated cellar
+    - {output: DHWStorage.ThermalPowerConsumptionDHW, unit: WATT, min: 0, max: 60000}      # below a 60 kW shower peak
+    - {output: DHWStorage.ThermalPowerFromHeatGenerator, unit: WATT, min: -40000, max: 40000}
+    - {output: DHWStorage.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -40000, max: 40000}
+  monotone:
+    - {parameter: volume_in_liter, kpi: Standby heat loss of DHW storage, member: DHWStorage, direction: increasing}
+      # a larger cylinder has more surface
+    - {parameter: heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
+       kpi: Standby heat loss of DHW storage, member: DHWStorage, direction: increasing}
+      # a poorer insulated surface loses more heat
+  expect:
+    - {kpi: Standby heat loss of DHW storage, member: DHWStorage, min: 0.2, max: 1.0}
+      # measured on the test day at the defaults (250 l for one apartment, N = 10 layers)

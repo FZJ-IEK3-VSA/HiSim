@@ -1505,9 +1505,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_every_equipment_row_names_a_class_the_cost_adapter_extracts(self) -> None:
         """The register reads sizes through the adapter's own table, so every row must be in it."""
         for equipment in TwinEquipment.ALL:
-            assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
-            if equipment.measure_id is not None:
-                assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
+            assert all(c in FactsExtractors.BY_CLASS_NAME for c in equipment.all_component_classes()), equipment
+            assert all(MeasureRegistry.function_for(m) is not None for m in equipment.all_measure_ids()), equipment
             if equipment.part_of is not None:
                 assert MeasureRegistry.function_for(equipment.part_of) is not None, equipment
                 assert equipment.part_of in TwinEquipment.PART_OF_NOTES, equipment

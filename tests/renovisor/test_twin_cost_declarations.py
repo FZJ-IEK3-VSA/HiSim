@@ -121,9 +121,10 @@ def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter()
         for component_class in classes_of(file_name)
     }
     for equipment in TwinEquipment.ALL:
-        assert equipment.component_class in twin_classes, equipment
-        assert issubclass(twin_classes[equipment.component_class], Component), equipment
-        assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
+        for class_name in equipment.all_component_classes():
+            assert class_name in twin_classes, (equipment, class_name)
+            assert issubclass(twin_classes[class_name], Component), (equipment, class_name)
+            assert class_name in FactsExtractors.BY_CLASS_NAME, (equipment, class_name)
 
 
 @pytest.mark.parametrize("file_name", BaseFiles.file_names())
@@ -139,7 +140,7 @@ def test_every_priced_class_of_a_selectable_twin_is_in_the_register(file_name: s
     covered = {components[BaseFiles.generator_component(file_name)].__name__}
     covered |= {components[device.component].__name__ for device in DeviceAssets.ALL if device.component in components}
     covered |= {components[PvArray.COMPONENT.format(name=PvArray.UNKNOWN_FACE_NAME)].__name__}
-    covered |= {equipment.component_class for equipment in TwinEquipment.ALL}
+    covered |= {class_name for equipment in TwinEquipment.ALL for class_name in equipment.all_component_classes()}
     priced = {
         component_class.__name__
         for component_class in classes_of(file_name)

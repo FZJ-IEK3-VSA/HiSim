@@ -230,9 +230,15 @@ def every_file_with_a_tank_is_listed() -> None:
     """Fail when an energy-system file builds a hot-water tank and is not listed."""
     listed = set(DhwTwins.TWINS)
     found = set()
+    markers = (
+        SimpleDHWStorage.get_full_classname(),
+        "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage",
+        "dhw/indirect_cylinder",
+        "dhw/stratified_cylinder",
+    )
     for path in sorted((DhwTwins.ROOT / "energy_systems").glob("*.energy_system.yaml")):
         text = path.read_text(encoding="utf-8")
-        if SimpleDHWStorage.get_full_classname() in text or "dhw/indirect_cylinder" in text:
+        if any(marker in text for marker in markers):
             found.add(path.name[: -len(".energy_system.yaml")])
     assert found <= listed, sorted(found - listed)
 

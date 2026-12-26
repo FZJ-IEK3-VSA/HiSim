@@ -810,6 +810,8 @@ def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path:
     setup_file = ROOT / "energy_systems" / "household_gas_solar_thermal.energy_system.yaml"
     base_text = setup_file.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
 
+    mixed_overrides = {"DHWStorage": SimpleDHWStorage.get_full_classname()}
+
     # Run A: default (lower-pocket) wiring on SimpleDHWStorage.
     results_lower, built_lower = _run_solar_setup(
         tmp_path / "lower",
@@ -817,7 +819,7 @@ def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path:
         start="2021-06-01",
         end="2021-06-03",
         seconds_per_timestep=900,
-        class_overrides={},
+        class_overrides=mixed_overrides,
     )
     del results_lower
 
@@ -876,7 +878,7 @@ def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path:
         "post_processing_options: [EXPORT_ENERGY_BALANCE]\n",
         encoding="utf-8",
     )
-    built_upper = ClassOverrideExecutor.run_file(upper_es, upper_params, upper_dir / "results", {})
+    built_upper = ClassOverrideExecutor.run_file(upper_es, upper_params, upper_dir / "results", mixed_overrides)
 
     frame_lower: pd.DataFrame = built_lower.simulator.results_data_frame
     frame_upper: pd.DataFrame = built_upper.simulator.results_data_frame

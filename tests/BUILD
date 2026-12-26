@@ -244,6 +244,7 @@ python_tests(
         "test_start_of_step_part_load_controllers.py": {"dependencies": ["simulation_parameters:files"]},
         "test_storage_circuit_wiring.py": {"dependencies": ["simulation_parameters:files"]},
         "test_storage_start_values.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_stratified_cylinder_solar_twins.py": {"dependencies": ["energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_stratified_dhw_storage.py": {"dependencies": ["energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_subcomponent_import_lint.py": {"dependencies": ["hisim/components:all_components"]},
         "test_sumbuilder.py": {"dependencies": ["simulation_parameters:files"]},

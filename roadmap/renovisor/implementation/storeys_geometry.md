@@ -357,10 +357,10 @@ The rules of §14.3 need none of this and are done.
 - **Q1. Does §4 apply to every house or only where geometry is stated?** D3 decided the second. Then the 4 types keep walls that are too
   short until somebody states the storeys, the attic or the basement (§1). The first is one rule for all, but moves the heating demand of Irish houses by −20 to
   +18 % (§8). Recommendation: decide in step 4, when the effect on the costs is measured too.
-- **Q2. Which slope has a roof nobody described?** 45° or 30°. Recommendation: one value for simulation, costs and solar panels, with a source
-  per country.
-- **Q3. How large is an assumed basement?** Today it lies under the whole ground floor and is 2.2 m high. Recommendation: keep it, and let the
-  frontend ask for its size.
+- **Q2. Which slope has a roof nobody described?** Settled (owner, 2026-12-26): 35° for simulation, costs and solar panels, the average of the
+  34 TABULA houses with a pitched roof that state one (hisim-one-roof-slope-35-m4c8). None of them is in Ireland, the Netherlands or Spain.
+- **Q3. How large is an assumed basement?** Settled (owner, 2026-12-26): as large as the ground floor and 2.2 m high, as today. The report says
+  that it is assumed.
 - **Q4. Do solar panels go by the roof plane** instead of the ceiling under a cold attic (hisim-envelope-geometry-4vho.8)? Recommendation: yes, with
   the usable share of a real roof (hisim-pv-sizing-plausible-c620).
 - **Q5. For Nicolai Gölz: does the building description take the added dimensions,** or do they stand beside it? Recommendation: in it, so

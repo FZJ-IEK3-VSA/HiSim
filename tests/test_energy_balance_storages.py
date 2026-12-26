@@ -36,30 +36,30 @@ class Expected:
 
     #: The households with a buffer, and the generator that charges their buffer and, with the collector, their tank.
     TWINS: ClassVar[Dict[str, Tuple[str, Tuple[str, ...]]]] = {
-        "household_gas_building_sizer": ("CondensingGasBoiler", ("CondensingGasBoiler",)),
-        "household_heatpump_building_sizer": ("MoreAdvancedHeatPumpHPLib", ("MoreAdvancedHeatPumpHPLib",)),
+        "household_gas_building_sizer": ("heating-Boiler", ("heating-Boiler",)),
+        "household_heatpump_building_sizer": ("heating-HeatPump", ("heating-HeatPump",)),
         "household_gas_solar_thermal_building_sizer": (
-            "CondensingGasBoiler",
-            ("SolarThermalSystem", "CondensingGasBoiler"),
+            "heating-Boiler",
+            ("solar-Collector", "heating-Boiler"),
         ),
         "household_heatpump_solar_thermal_building_sizer": (
-            "MoreAdvancedHeatPumpHPLib",
-            ("SolarThermalSystem", "MoreAdvancedHeatPumpHPLib"),
+            "heating-HeatPump",
+            ("solar-Collector", "heating-HeatPump"),
         ),
     }
 
     #: The space-heating circuit of each generator, named by its mass flow.
     SPACE_HEATING_LOOP: ClassVar[Dict[str, str]] = {
-        "CondensingGasBoiler": "loop CondensingGasBoiler.WaterOutputMassFlowSh",
-        "MoreAdvancedHeatPumpHPLib": "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH",
+        "heating-Boiler": "loop heating-Boiler.WaterOutputMassFlowSh",
+        "heating-HeatPump": "loop heating-HeatPump.MassFlowOutputSH",
     }
 
     #: The hot-water circuit of each generator, named by its mass flow.
     HOT_WATER_LOOP: ClassVar[Dict[str, str]] = {
-        "CondensingGasBoiler": "loop CondensingGasBoiler.WaterOutputMassFlowDhw",
-        "MoreAdvancedHeatPumpHPLib": "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW",
-        "SolarThermalSystem": "loop SolarThermalSystem.WaterMassFlowOutput",
-        "DistrictHeating": "loop DistrictHeating.WaterOutputDhwMassFlowRate",
+        "heating-Boiler": "loop heating-Boiler.WaterOutputMassFlowDhw",
+        "heating-HeatPump": "loop heating-HeatPump.MassFlowOutputDHW",
+        "solar-Collector": "loop solar-Collector.WaterMassFlowOutput",
+        "heating-Generator": "loop heating-Generator.WaterOutputDhwMassFlowRate",
     }
 
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
@@ -97,7 +97,7 @@ def test_the_buffer_declares_its_loops_loss_and_stored_heat_and_closes(twin: Tup
     """The generator's loop in, the distribution loop out, the standby loss and the stored change (§5.1)."""
     setup, results = twin
     generator, _ = Expected.TWINS[setup]
-    entry = balance_entry(results, "SimpleHotWaterStorage")
+    entry = balance_entry(results, "heating-Buffer")
     closes_in_every_step(entry)
     # A loop can declare two faces at once. An air-source heat pump that defrosts draws heat back out of the buffer,
     # so the generator loop declares its cooling face beside its space-heating face; port_roles collapses the two
@@ -109,7 +109,7 @@ def test_the_buffer_declares_its_loops_loss_and_stored_heat_and_closes(twin: Tup
         ("HeatLossInWatt", "loss", "space_heating_heat"),
         ("ThermalEnergyIncreaseInStorage", "stored_change", "space_heating_heat"),
     }
-    if generator == "MoreAdvancedHeatPumpHPLib":
+    if generator == "heating-HeatPump":
         expected_faces.add((Expected.SPACE_HEATING_LOOP[generator], "production", "cooling"))
     assert {(port["output"], port["role"], port["carrier"]) for port in entry["ports"]} == expected_faces
     peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
@@ -128,7 +128,7 @@ def test_the_hot_water_tank_declares_its_loops_taps_loss_and_stored_heat_and_clo
     """Every charging loop in, the hot water drawn at the taps out to its boundary node, loss and stored change."""
     setup, results = twin
     _, charging = Expected.TWINS[setup]
-    entry = balance_entry(results, "DHWStorage")
+    entry = balance_entry(results, "dhw-DHWStorage")
     closes_in_every_step(entry)
     expected = {Expected.HOT_WATER_LOOP[generator]: ("consumption", "domestic_hot_water_heat") for generator in charging}
     expected.update(
@@ -165,7 +165,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
     peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
     # the building reads both directions through its input ports HeatReceivedInWatt and HeatRemovedByCoolingInWatt
     assert peers == {
-        Expected.DISTRIBUTION_LOOP: ("component", "SimpleHotWaterStorage"),
+        Expected.DISTRIBUTION_LOOP: ("component", "heating-Buffer"),
         "HeatDeliveredInWatt": ("component", "Building"),
         "HeatDrawnForCoolingInWatt": ("component", "Building"),
     }
@@ -179,7 +179,7 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     loops = report_of(results)["statistics"]["loops"]
     entry = loops[Expected.DISTRIBUTION_LOOP]
     assert (entry["supplier"], entry["receiver"], entry["carrier"]) == (
-        "SimpleHotWaterStorage",
+        "heating-Buffer",
         "HeatDistributionSystem",
         "space_heating_heat",
     )
@@ -203,9 +203,9 @@ def test_every_loop_is_one_link_whose_ends_book_the_same_heat(twin: Tuple[str, P
     generator, charging = Expected.TWINS[setup]
     links = {(link["sender"], link["receiver"], link["carrier"]): link for link in report_of(results)["links"]}
     loops: List[Tuple[str, str, str]] = [
-        (generator, "SimpleHotWaterStorage", "space_heating_heat"),
-        ("SimpleHotWaterStorage", "HeatDistributionSystem", "space_heating_heat"),
-    ] + [(name, "DHWStorage", "domestic_hot_water_heat") for name in charging]
+        (generator, "heating-Buffer", "space_heating_heat"),
+        ("heating-Buffer", "HeatDistributionSystem", "space_heating_heat"),
+    ] + [(name, "dhw-DHWStorage", "domestic_hot_water_heat") for name in charging]
     for key in loops:
         link = links[key]
         assert link["verdict"] == "closes" and link["sent_kwh"] == link["received_kwh"], link
@@ -219,21 +219,21 @@ def test_the_connected_diagram_runs_from_the_generators_through_the_storages(twi
     generator, charging = Expected.TWINS[setup]
     links = overall_links(results)
     expected: Set[Tuple[str, str, str]] = {
-        ("space_heating_heat", generator, "SimpleHotWaterStorage"),
-        ("space_heating_heat", "SimpleHotWaterStorage", "HeatDistributionSystem"),
+        ("space_heating_heat", generator, "heating-Buffer"),
+        ("space_heating_heat", "heating-Buffer", "HeatDistributionSystem"),
         ("space_heating_heat", "HeatDistributionSystem", "Building"),
-        ("space_heating_heat", "SimpleHotWaterStorage", "SimpleHotWaterStorage · HeatLossInWatt"),
-        ("space_heating_heat", "SimpleHotWaterStorage · HeatLossInWatt", "heat loss to outdoors"),
-        ("domestic_hot_water_heat", "DHWStorage", "hot water drawn at the taps"),
-        ("domestic_hot_water_heat", "DHWStorage", "DHWStorage · HeatLossInWatt"),
-        ("domestic_hot_water_heat", "DHWStorage · HeatLossInWatt", "heat loss to outdoors"),
+        ("space_heating_heat", "heating-Buffer", "heating-Buffer · HeatLossInWatt"),
+        ("space_heating_heat", "heating-Buffer · HeatLossInWatt", "heat loss to outdoors"),
+        ("domestic_hot_water_heat", "dhw-DHWStorage", "hot water drawn at the taps"),
+        ("domestic_hot_water_heat", "dhw-DHWStorage", "dhw-DHWStorage · HeatLossInWatt"),
+        ("domestic_hot_water_heat", "dhw-DHWStorage · HeatLossInWatt", "heat loss to outdoors"),
     }
-    expected |= {("domestic_hot_water_heat", name, "DHWStorage") for name in charging if name != "SolarThermalSystem"}
+    expected |= {("domestic_hot_water_heat", name, "dhw-DHWStorage") for name in charging if name != "solar-Collector"}
     assert expected <= links, sorted(expected - links)
     nodes = {node for _, source, target in links for node in (source, target)}
     assert not {
-        "undeclared: SimpleHotWaterStorage",
-        "undeclared: DHWStorage",
+        "undeclared: heating-Buffer",
+        "undeclared: dhw-DHWStorage",
         "undeclared: HeatDistributionSystem",
     } & nodes
     assert "unaccounted" not in nodes
@@ -257,7 +257,7 @@ def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_clo
     distribution = "hds" if setup == "gas_boiler_household" else "HeatDistributionSystem"
     assert distribution in {item["component"] for item in report["undeclared"]}
     assert not report["loop_faults"]
-    generator = "boiler" if setup == "gas_boiler_household" else "DistrictHeating"
+    generator = "boiler" if setup == "gas_boiler_household" else "heating-Generator"
     links = overall_links(results)
     assert ("space_heating_heat", generator, f"undeclared: {distribution}") in links
     entry = report["statistics"]["loops"][f"loop {distribution}.WaterMassFlowHDS"]
@@ -266,5 +266,5 @@ def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_clo
     assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     if setup == "household_district_heating_building_sizer":
-        closes_in_every_step(balance_entry(results, "DHWStorage"))
-        assert ("domestic_hot_water_heat", "DistrictHeating", "DHWStorage") in links
+        closes_in_every_step(balance_entry(results, "dhw-DHWStorage"))
+        assert ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage") in links

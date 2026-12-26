@@ -1,43 +1,25 @@
 """Solar thermal system for DHW."""
 
-import math
-from typing import ClassVar, List, Optional, Tuple
 import dataclasses
+import math
 from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 import pvlib
-from hisim.component import (
-    CapexCostDataClass,
-    L1ControllerComponent,
-    PhysicsComponent,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
+from dataclasses_json import dataclass_json
+
 from hisim import hydronics, loadtypes
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import PartLoadCommand, PartLoadControl
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 def plane_of_array_irradiance_w_m2(
@@ -304,18 +286,6 @@ class SolarThermalSystemConfig(ConfigBase):
     #: it runs, a new one 10 W (the estimates of SolarThermalSystem.OLD_PUMP_POWER_IN_WATT and
     #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
-
-    #: CO2 footprint of investment in kg. Left None, so that the capex computation derives it
-    #: from the collector area.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: Cost for investment in Euro. Left None, as the footprint above.
-    investment_costs_in_euro: Optional[float] = None
-    #: Lifetime in years. Left None, as the footprint above.
-    lifetime_in_years: Optional[float] = None
-    #: Maintenance cost in Euro per year. Left None, as the footprint above.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     #: Weight of the component, which defines its place in the control hierarchy. Source: an
     #: implementation convention, not a physical quantity -- 1 is the default rank of
@@ -643,7 +613,6 @@ class SolarThermalSystem(PhysicsComponent):
             load_type=loadtypes.LoadTypes.HEATING,
             unit=loadtypes.Units.WATT_HOUR,
             output_description="Thermal energy output [Wh]",
-            postprocessing_flag=[loadtypes.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.water_mass_flow_kg_s_output_channel: ComponentOutput = self.add_output(
@@ -719,193 +688,61 @@ class SolarThermalSystem(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_controller())
 
-    @staticmethod
-    def get_cost_capex(
-        config: SolarThermalSystemConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = loadtypes.ComponentType.SOLAR_THERMAL_SYSTEM
-        kpi_tag = KpiTagEnumClass.SOLAR_THERMAL
-        unit = loadtypes.Units.SQUARE_METER
-        size_of_energy_system = concrete(config.area_m2)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX."""
-        electricity_consumption_in_kilowatt_hour: Optional[float] = None
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.ElectricityConsumptionOutput
-                and output.unit == loadtypes.Units.WATT
-            ):
-                electricity_consumption_in_kilowatt_hour = round(
-                    postprocessing_results.iloc[:, index].sum()
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-                break
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        assert electricity_consumption_in_kilowatt_hour is not None
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=electricity_consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=electricity_consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=electricity_consumption_in_kilowatt_hour,
-            consumption_for_domestic_hot_water_in_kwh=electricity_consumption_in_kilowatt_hour,
-            loadtype=loadtypes.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[ComponentOutput],
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
         dhw_thermal_energy_delivered_in_kilowatt_hour = None
+        electricity_consumption_in_kilowatt_hour: Optional[float] = None
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if output.field_name == self.ThermalEnergyOutput and output.unit == loadtypes.Units.WATT_HOUR:
                     dhw_thermal_energy_delivered_in_kilowatt_hour = round(
                         postprocessing_results.iloc[:, index].sum() * 1e-3, 1
                     )
+                elif output.field_name == self.ElectricityConsumptionOutput and output.unit == loadtypes.Units.WATT:
+                    electricity_consumption_in_kilowatt_hour = round(
+                        postprocessing_results.iloc[:, index].sum()
+                        * self.my_simulation_parameters.seconds_per_timestep
+                        / 3.6e6,
+                        1,
+                    )
 
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
+        assert electricity_consumption_in_kilowatt_hour is not None
         total_thermal_energy_delivered_in_kilowatt_hour = dhw_thermal_energy_delivered_in_kilowatt_hour
-        thermal_energy_delivered_entry = KpiEntry(
-            name="Total thermal energy delivered",
-            unit="kWh",
-            value=total_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(thermal_energy_delivered_entry)
-
-        dhw_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for domestic hot water",
-            unit="kWh",
-            value=dhw_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_thermal_energy_delivered_entry)
-
-        energy_consumption = KpiEntry(
-            name="Total consumption (energy)",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name="Energy consumption for doemstic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Fuel costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total thermal energy delivered",
+                unit="kWh",
+                value=total_thermal_energy_delivered_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for domestic hot water",
+                unit="kWh",
+                value=dhw_thermal_energy_delivered_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Total consumption (energy)",
+                unit="kWh",
+                value=electricity_consumption_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for doemstic hot water",
+                unit="kWh",
+                value=electricity_consumption_in_kilowatt_hour,
+                tag=KpiTagEnumClass.SOLAR_THERMAL,
+                description=self.component_name,
+            ),
+        ]
 
     def get_default_connections_from_simple_hot_water_storage(
         self,
@@ -1235,7 +1072,7 @@ class SolarThermalSystem(PhysicsComponent):
         # of oemof.thermal's flat_plate_precalc without its first stage, the sun's position, which the
         # weather publishes -- see i_prepare_simulation.
         # Some more info on the equation:
-        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters #noqa
+        # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
         # The irradiance on the collector plane needs the weather and the sun only, so it is worked
         # out once per timestep and shared by the timestep's convergence iterations.
         plane_of_array_key = (
@@ -1700,24 +1537,6 @@ class SolarThermalSystemController(L1ControllerComponent):
             least_difference_in_kelvin = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
         difference_in_kelvin = collector_sensor_temperature_in_celsius - storage_temperature_at_start_in_celsius
         return difference_in_kelvin > least_difference_in_kelvin
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: SolarThermalSystemControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

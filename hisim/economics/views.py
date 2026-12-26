@@ -16,21 +16,7 @@ from __future__ import annotations
 import enum
 from collections.abc import Hashable
 from dataclasses import dataclass, field
-from typing import (
-    Any,
-    Callable,
-    Dict,
-    Iterable,
-    List,
-    Mapping,
-    Optional,
-    Protocol,
-    Sequence,
-    Set,
-    Tuple,
-    TypeVar,
-    Union,
-)
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Protocol, Sequence, Set, Tuple, TypeVar, Union
 
 from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
@@ -42,23 +28,14 @@ from hisim.economics.results import (
     EvaluationMatrix,
     LifecycleCostResult,
     ModernizationLevySummary,
+    PaybackEnvelope,
     RateOrigin,
     ResolvedRate,
     VariantComparison,
-    PaybackEnvelope,
     discounted_payback_year,
 )
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidySchemeLabels
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CategoryRules,
-    CategorySpecs,
-    CostCategory,
-    FlowCounterparty,
-    SubjectKind,
-    discount_factor,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, FlowCounterparty, SubjectKind, discount_factor
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 
@@ -913,7 +890,7 @@ class FlowCounterparties:
 
     #: Cost category -> counterparty node, derived from `timeline.CategorySpecs.BY_CATEGORY`. The one transfer
     #: category has no external counterparty and is listed in `TRANSFER_CATEGORIES` instead.
-    BY_CATEGORY: Dict[CostCategory, str] = {
+    BY_CATEGORY: ClassVar[Dict[CostCategory, str]] = {
         category: spec.actor_flow_counterparty
         for category, spec in CategorySpecs.BY_CATEGORY.items()
         if spec.actor_flow_counterparty is not None
@@ -1020,7 +997,7 @@ class ActorFlowMatrix:
 
         Equals the nominal sum of the entries the timeline books on that payer; `actor_flow_matrix` checks this.
         """
-        nets: Dict[str, float] = {actor: 0.0 for actor in self.actors}
+        nets: Dict[str, float] = dict.fromkeys(self.actors, 0.0)
         for flow in self.flows:
             if flow.source in nets:
                 nets[flow.source] += flow.amount_in_euro
@@ -1128,7 +1105,7 @@ class LandlordStatementCategories:
     )
     #: Labels for the statement rows, derived from `timeline.CategorySpecs.BY_CATEGORY`, so the table reads
     #: as a statement rather than as an enum dump.
-    LABELS = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
+    LABELS: ClassVar = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
     #: The node id of the party the income Sankey centres on, and of the terminal node the
     #: leftover ribbon runs into.
     LANDLORD_NODE = "landlord"
@@ -1996,7 +1973,7 @@ def _effective_annual_rate(
     inflow = amortization.disbursement_in_euro + grants_in_euro
     service = [
         interest + principal
-        for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro)
+        for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
     ]
 
     def present_value(rate: float) -> float:
@@ -2088,7 +2065,7 @@ class EventStripRow:
                 f"Subject {self.subject!r} has {len(self.spans)} service span(s) for "
                 f"{len(self.events)} event(s); a span starts at every event and only there."
             )
-        for index, (event, span) in enumerate(zip(self.events, self.spans)):
+        for index, (event, span) in enumerate(zip(self.events, self.spans, strict=True)):
             following = self.spans[index + 1].start_year if index + 1 < len(self.spans) else None
             if span.start_year != event.year or span.end_year < span.start_year or (
                 following is not None and span.end_year != following
@@ -2510,7 +2487,7 @@ def lifecycle_lanes(
         service_years = [
             year
             for year, (interest, principal) in enumerate(
-                zip(amortization.interest_in_euro, amortization.principal_in_euro)
+                zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
             )
             if interest or principal
         ]
@@ -2902,7 +2879,7 @@ class EnergyBalanceLayout:
     CONSUMPTION_ROLES = (EnergyFlowRole.HEAT_PUMP_ELECTRICITY, EnergyFlowRole.HOUSEHOLD_ELECTRICITY)
     MINIMUM_DEVICE_FLOWS = 2
 
-    LABELS = {
+    LABELS: ClassVar = {
         EnergyFlowRole.PV_GENERATION: "PV generation",
         EnergyFlowRole.GRID_IMPORT: "grid import",
         EnergyFlowRole.BATTERY_DISCHARGE: "battery discharge",
@@ -3366,7 +3343,7 @@ def _terminal_zero_crossings(terminal_by_rate: Mapping[float, float]) -> List[fl
     """
     rates = sorted(terminal_by_rate)
     crossings: List[float] = []
-    for left, right in zip(rates, rates[1:]):
+    for left, right in zip(rates, rates[1:], strict=False):
         low, high = terminal_by_rate[left], terminal_by_rate[right]
         if low == 0.0:
             crossings.append(left)
@@ -3551,7 +3528,7 @@ def asset_debt_series(
     schedule = amortization if amortization is not None else loan_amortization_series(result)
     balance = schedule.outstanding_balance_in_euro or [0.0] * (horizon + 1)
     debt = [max(owed, 0.0) for owed in balance]
-    equity = [book - owed for book, owed in zip(book_value, debt)]
+    equity = [book - owed for book, owed in zip(book_value, debt, strict=True)]
     if abs(book_value[horizon] - residual_total) > max(
         ViewTolerances.RECONCILIATION_EPSILON, abs(residual_total) * 1e-9
     ):
@@ -4328,7 +4305,7 @@ class ScenarioValueKinds:
     `PERCENT_LEAVES` names the leaf fields that are fractions of one; everything else prints as a plain number.
     """
 
-    BY_PARAMETER = {
+    BY_PARAMETER: ClassVar = {
         "observation_period_in_years": AssumptionKinds.YEARS,
         "interest_rate": AssumptionKinds.PERCENT,
         "general_price_escalation_rate": AssumptionKinds.PERCENT,
@@ -4648,7 +4625,7 @@ def _inert_axis_cause(field_name: str, billed: Tuple[str, ...], co2_priced: bool
     """Return the observed cause for one overridden field, or "" when it cannot be named."""
     if field_name == ZeroSwingCauses.CO2_PRICE_FIELD:
         return _co2_axis_cause(billed, co2_priced)
-    if field_name.split(".")[0] == ZeroSwingCauses.ENERGY_ESCALATION_STEM and "." in field_name:
+    if field_name.split(".", maxsplit=1)[0] == ZeroSwingCauses.ENERGY_ESCALATION_STEM and "." in field_name:
         carrier = field_name.split(".", 1)[1]
         if carrier.upper() not in billed:
             return f"the run books no {carrier.lower()} bill for the rate to escalate"

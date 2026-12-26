@@ -52,12 +52,12 @@ class Expected:
     PORTS: ClassVar[Dict[str, Tuple[str, str, str, str]]] = {
         "HeatReceivedInWatt": ("consumption", "space_heating_heat", "component", "HeatDistributionSystem"),
         "HeatRemovedByCoolingInWatt": ("production", "cooling", "component", "HeatDistributionSystem"),
-        "HeatingByResidents": ("consumption", "room_heat", "component", "UTSPConnector"),
-        "HeatingByDevices": ("consumption", "room_heat", "component", "UTSPConnector"),
-        "HeatToHeatedZoneInWattFromBattery": ("consumption", "room_heat", "component", "Battery"),
-        "HeatToHeatedZoneInWattFromSimpleHotWaterStorage": ("consumption", "room_heat", "component", "SimpleHotWaterStorage"),
-        "HeatToHeatedZoneInWattFromDHWStorage": ("consumption", "room_heat", "component", "DHWStorage"),
-        "HeatToHeatedZoneInWattFromPVSystem": ("consumption", "room_heat", "component", "PVSystem"),
+        "HeatingByResidents": ("consumption", "room_heat", "component", "Household"),
+        "HeatingByDevices": ("consumption", "room_heat", "component", "Household"),
+        "HeatToHeatedZoneInWattFrombattery_battery_Battery": ("consumption", "room_heat", "component", "battery-battery-Battery"),
+        "HeatToHeatedZoneInWattFromheating_Buffer": ("consumption", "room_heat", "component", "heating-Buffer"),
+        "HeatToHeatedZoneInWattFromdhw_DHWStorage": ("consumption", "room_heat", "component", "dhw-DHWStorage"),
+        "HeatToHeatedZoneInWattFrompv_pv_system_PVSystem": ("consumption", "room_heat", "component", "pv-pv_system-PVSystem"),
         "SolarGainThroughWindows": ("consumption", "solar", "boundary", "sun"),
         "VentilationLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "AiringLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
@@ -72,11 +72,11 @@ class Expected:
     INPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (
         ("HeatDistributionSystem", "HeatDeliveredInWatt"),
         ("Building", "SolarGainThroughWindows"),
-        ("UTSPConnector", "HeatingByResidents"),
-        ("UTSPConnector", "HeatingByDevices"),
-        ("Battery", "HeatToHeatedZoneInWatt"),
-        ("SimpleHotWaterStorage", "HeatToHeatedZoneInWatt"),
-        ("DHWStorage", "HeatToHeatedZoneInWatt"),
+        ("Household", "HeatingByResidents"),
+        ("Household", "HeatingByDevices"),
+        ("battery-battery-Battery", "HeatToHeatedZoneInWatt"),
+        ("heating-Buffer", "HeatToHeatedZoneInWatt"),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt"),
     )
     OUTPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (("HeatDistributionSystem", "HeatDrawnForCoolingInWatt"),)
     LOSSES: ClassVar[Tuple[str, ...]] = (
@@ -96,7 +96,7 @@ class Expected:
     #: both weeks because their flows are positive in both.
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
         ("solar", "sun", "Building"),
-        ("room_heat", "UTSPConnector", "Building"),
+        ("room_heat", "Household", "Building"),
         ("room_heat", "Building", "Building · VentilationLossInWatt"),
         ("room_heat", "Building · VentilationLossInWatt", "heat loss to outdoors"),
         ("room_heat", "Building", "Building · TransmissionLossWindowsAndDoorsInWatt"),
@@ -136,7 +136,7 @@ def fixture_cooling_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     Cooling is off in every preset and twin, so this run sets ``cooling_enabled`` in the heat distribution
     controller's configuration; the distribution system copies it as a sizing fact. The occupants of a cooled house
-    keep the windows shut.
+    keep the windows shut outside the heating season.
 
     Returns:
         The result directory.
@@ -148,7 +148,7 @@ def fixture_cooling_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
         start=start,
         end=end,
         post_processing_options=("EXPORT_ENERGY_BALANCE", "EXPORT_TO_CSV"),
-        config_overrides={"HeatDistributionController": {"cooling_enabled": True}, "Building": {"enable_opening_windows": False}},
+        config_overrides={"HeatDistributionController": {"cooling_enabled": True}, "Building": {"heating_device_also_cools": True}},
     )
 
 
@@ -244,7 +244,7 @@ def test_the_building_is_linked_to_the_occupancy_the_distribution_system_and_out
     _, week_name, results = week
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     links = {(link["sender"], link["receiver"], link["carrier"]): link for link in report["links"]}
-    assert links[("UTSPConnector", "Building", "room_heat")]["verdict"] == "closes"
+    assert links[("Household", "Building", "room_heat")]["verdict"] == "closes"
     if week_name == "january":
         assert links[("HeatDistributionSystem", "Building", "space_heating_heat")]["verdict"] == "closes"
     # the balance books a hot-water loop whose supplier takes heat back in a step as cooling (§3.4 of the fluid loops
@@ -272,7 +272,7 @@ def test_no_component_is_undeclared_so_the_meter_check_is_enforced(week: Tuple[s
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     assert report["undeclared"] == []
     assert {entry["component"]: entry["class"] for entry in report["exempt"]}["Weather"] == "Weather"
-    meter = {meter["meter"]: meter for meter in report["meters"]}["ElectricityMeter"]
+    meter = {meter["meter"]: meter for meter in report["meters"]}["grid-ElectricityMeter"]
     assert meter["verdict"] == "agrees" and meter["enforced"] is True
     assert report["unmetered"]["enforced"] is True and report["unmetered"]["ports"] == []
 

@@ -18,7 +18,7 @@
 # (an on/off add-on, R14) and in a variant option (one of several exclusive worlds,
 # R15).
 # ---------------------------------------------------------------------------
-schema_version: 3
+schema_version: 6
 name: Household with heat pump, two PV strings, battery and EMS
 setup_kind: residential
 description: >
@@ -48,9 +48,9 @@ components:
     # source_path -> "${inputs}/weather/dwd_15min/berlin"
 
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
-      for_household:                        # UtspLpgConnectorConfig.for_household(...)
+      for_household:                        # LpgHouseholdConfig.for_household(...)
         household: CHR03_Family_1_child_both_at_work
         energy_intensity: EnergySaving
 

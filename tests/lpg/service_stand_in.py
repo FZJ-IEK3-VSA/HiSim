@@ -7,6 +7,7 @@ reaches through its real ``unix`` address.
 
 import contextlib
 import enum
+import fnmatch
 import hashlib
 import http.client
 import http.server
@@ -186,15 +187,16 @@ class PylpgServiceStandIn:
         return self.content(200, {**self.description(seed, "failed" if job.error else "completed"), **job.description})
 
     def result(self, seed: int, query: str) -> Tuple[int, bytes]:
-        """Give a job's zip or its manifest. The zip also holds a file the reader does not read."""
+        """Give a job's zip or its manifest. The zip holds the files the request names, and one the reader does not read."""
         job = self.jobs[seed]
         folder = self.folder / f"job-{seed}"
         SyntheticResultFolder.write(folder)
+        requested = next(request["ResultFiles"] for request in self.submitted if request["CalcSpec"]["RandomSeed"] == seed)
         packed = io.BytesIO()
         with zipfile.ZipFile(packed, "w") as archive:
             for path in sorted(path for path in folder.rglob("*") if path.is_file()):
                 name = path.relative_to(folder).as_posix()
-                if name not in job.files_left_out:
+                if name not in job.files_left_out and any(fnmatch.fnmatchcase(name, pattern) for pattern in requested):
                     archive.writestr(zipfile.ZipInfo(name), path.read_bytes())
             archive.writestr(zipfile.ZipInfo("Results.HH1/TransportationDeviceStates.json"), "[]")
         zipped = packed.getvalue()
@@ -240,7 +242,7 @@ class PylpgServiceStandIn:
             do_GET = respond  # noqa: N815  # the name the base class calls
             do_POST = respond  # noqa: N815  # likewise
 
-            def log_message(self, format: str, *args: Any) -> None:  # pylint: disable=redefined-builtin  # the base class's name
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002  # BaseHTTPRequestHandler names this parameter 'format'
                 """Print nothing."""
 
             def address_string(self) -> str:

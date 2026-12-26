@@ -539,6 +539,39 @@ class BuildingRcNetwork:
             total_thermal_mass_heat_flux_in_watt,
         )
 
+    def indoor_air_response_in_kelvin_per_watt(self, ventilation_conductance_in_watt_per_kelvin: float) -> float:
+        """Return how far one watt given to the indoor air node warms the indoor air of the same step, in K/W.
+
+        The step's temperatures are linear in the heat delivered to the air node, so the response is the derivative of
+        :meth:`calc_crank_nicolson`'s indoor air temperature, and a watt taken from the room cools it by the same amount.
+        For example, with a response of 0.0008 K/W a unit that takes 2000 W from the room ends the step 1.6 K cooler than
+        the room would be without it. It is larger with shut than with open windows and, because the thermal mass has
+        more time to follow, in a long step than in a short one.
+
+        Args:
+            ventilation_conductance_in_watt_per_kelvin: The conductance of the step's ventilation, open windows included,
+                in W/K.
+
+        Returns:
+            The response, in K/W, above 0.
+        """
+        coefficient_1, coefficient_2, coefficient_3 = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
+        opaque_inside = self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        opaque_outside = self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        air_to_surface = self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
+        stored_in_watt_per_kelvin = (
+            self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin / self.seconds_per_timestep
+        )
+        # each line is the derivative of one node equation: the mean temperature of the thermal mass, the surface, the air
+        share_reaching_the_mass = coefficient_3 * coefficient_1 / (ventilation_conductance_in_watt_per_kelvin * coefficient_2)
+        mass_in_kelvin_per_watt = 0.5 * share_reaching_the_mass / (stored_in_watt_per_kelvin + 0.5 * (coefficient_3 + opaque_outside))
+        surface_in_kelvin_per_watt = (
+            opaque_inside * mass_in_kelvin_per_watt + coefficient_1 / ventilation_conductance_in_watt_per_kelvin
+        ) / (opaque_inside + coefficient_2)
+        return (air_to_surface * surface_in_kelvin_per_watt + 1.0) / (air_to_surface + ventilation_conductance_in_watt_per_kelvin)
+
     def heat_losses_to_outside_in_watt(
         self,
         *,

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Pattern, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Pattern, Tuple, Union
 
 import yaml
 
@@ -234,6 +234,43 @@ class RawDocument:
         elif isinstance(node, yaml.SequenceNode):
             for index, child in enumerate(node.value):
                 cls._reject_duplicate_keys(child, f"{location}[{index}]")
+
+    @classmethod
+    def check_schema_version(cls, document: Mapping[str, Any], origin: str, supported: int) -> int:
+        """Refuses a document whose ``schema_version`` is not the one this package reads.
+
+        The energy-system file and the assembly file share the check. For example, a document with
+        ``schema_version: 3`` is refused with the number it states, the supported number and the
+        reason: names it uses were renamed since.
+
+        Args:
+            document: The top-level mapping.
+            origin: Label of the document, prefixing the key path in the message.
+            supported: The schema version this package reads.
+
+        Returns:
+            The declared version, which is the supported one.
+
+        Raises:
+            EnergySystemFormatError: ``EF-01`` if the key is missing or holds another value.
+        """
+        version = document.get("schema_version")
+        if version == supported and not isinstance(version, bool):
+            return supported
+        written = f"schema_version {version!r}" if "schema_version" in document else "no schema_version"
+        older = isinstance(version, int) and not isinstance(version, bool) and version < supported
+        raise EnergySystemFormatError(
+            EnergySystemErrorId.SCHEMA_VERSION,
+            f"{origin}.schema_version",
+            f"the document declares {written}, but this HiSim reads schema_version {supported}.",
+            remedy=(
+                "Fields and component names were renamed or deleted since that version, so the file has to be written anew: "
+                "run or translate the input it was made from again, or, if it was written by hand, rewrite it with the "
+                "present names."
+                if older
+                else None
+            ),
+        )
 
     @classmethod
     def malformed(cls, location: str, value: Any, expected: str) -> EnergySystemFormatError:

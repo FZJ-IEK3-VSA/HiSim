@@ -18,7 +18,6 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.vocabulary import PartialReason, Provenance
-
 from tests.renovisor.cost_inputs_example import CostInputsExample
 
 pytestmark = pytest.mark.base
@@ -146,7 +145,13 @@ class TestTheExcerpt:
 
     ECONOMICS: ClassVar[Dict[str, Any]] = {
         "plan": {
-            "by_subject": [{"subject": subject} for subject in ("PVSystem", "PVSystem", "external_insulation", "hot_water_tank_and_pipe_insulation", "envelope_floor")],
+            "by_subject": [
+                {"subject": subject}
+                for subject in (
+                    "pv-azimuth_180_tilt_30-PVSystem", "pv-azimuth_180_tilt_30-PVSystem", "external_insulation",
+                    "hot_water_tank_and_pipe_insulation", "envelope_floor",
+                )
+            ],
             "subsidies": [{"scheme": "OTHER"}, {"scheme": CostInputsExample.SCHEME}, {"scheme": CostInputsExample.SCHEME}],
         },
     }

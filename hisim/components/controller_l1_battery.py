@@ -5,10 +5,9 @@ from typing import List
 
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.component import CostRelevance
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -80,7 +79,7 @@ class BatteryController(cp.StatelessComponent, cp.L1ControllerComponent):
         Args:
             my_simulation_parameters: The run's parameters.
             config: The controller's configuration, which holds its name.
-            my_display_config: Whether the result columns appear in the webtool and report.
+            my_display_config: the name under which the results show this component.
         """
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config

@@ -9,11 +9,10 @@ cache directory. They also pin what the key says about the profile: it is identi
 the same profile is one entry and a different one is another.
 """
 
-import dataclasses
 import pathlib
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 import pandas as pd
 import pytest
@@ -94,24 +93,21 @@ def calculation_inputs(**overrides: Any) -> CarProfileInputs:
         CarProfileInputs: the inputs.
     """
     minutes = 2 * 24 * 60
-    car_location: List[Optional[str]] = ["Home"] * minutes
+    location_codes = [1] * minutes
     distances = [0.0] * minutes
     for minute in range(8 * 60, 8 * 60 + 30):
-        car_location[minute] = None
+        location_codes[minute] = 0
         distances[minute] = 500.0
     for minute in range(8 * 60 + 30, 17 * 60):
-        car_location[minute] = "Workplace"
+        location_codes[minute] = 2
     fields: Dict[str, Any] = {
-        "lpg_time_resolution": "00:01:00",
-        "car_location": tuple(car_location),
-        "driven_distance_per_minute_in_meters": tuple(distances),
+        "location_code_per_minute": tuple(location_codes),
+        "driven_distance_per_minute_in_meter": tuple(distances),
     }
     fields.update(overrides)
-    content_hash = CarProfileInputs.content_hash(
-        fields["lpg_time_resolution"], fields["car_location"], fields["driven_distance_per_minute_in_meters"]
-    )
     arguments: Dict[str, Any] = {
-        "profile_content_hash": content_hash,
+        "lpg_result_key": "a" * 64,
+        "car_name": "Car 1",
         "profile_start": "2021-01-01T00:00:00",
         "seconds_per_timestep": 3600,
         "timesteps": 48,
@@ -141,19 +137,18 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.lpg.local_time",
         "hisim.window_offset",
     }
-    assert "hisim.sim_repository" not in closure.package_modules
-    assert "hisim.components.shared.lpg_car_information" not in closure.package_modules
+    assert "hisim.components.car_driving" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
 
 
 @pytest.mark.base
-def test_importing_the_producer_does_not_load_the_repository() -> None:
-    """Importing the producer loads neither the simulation repository nor the car handover module.
+def test_importing_the_producer_does_not_load_the_component() -> None:
+    """Importing the producer does not load the component that publishes the series.
 
     The LPG time conversion lives in :mod:`hisim.lpg`, whose ``__init__`` imports nothing, so importing it
-    does not execute the car handover's ``hisim.sim_repository`` import. Checked in a fresh
-    interpreter because this test process has already imported the package for other tests.
+    loads nothing else. Checked in a fresh interpreter because this test process has already imported the package
+    for other tests.
     """
     probe = (
         "import hisim.components.generic_car_profile, sys; "
@@ -162,8 +157,7 @@ def test_importing_the_producer_does_not_load_the_repository() -> None:
     loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()
 
     assert "hisim.components.generic_car_profile" in loaded
-    assert "hisim.sim_repository" not in loaded
-    assert "hisim.components.shared.lpg_car_information" not in loaded
+    assert "hisim.components.car_driving" not in loaded
 
 
 @pytest.mark.base
@@ -206,30 +200,22 @@ def test_an_edit_to_the_producer_or_the_conversion_misses_the_cache(
 
 
 @pytest.mark.base
-def test_the_profile_enters_the_key_by_its_hash() -> None:
-    """The same profile is one key; a profile differing in one minute, another span or another window is another.
+def test_the_record_enters_the_key_by_its_household_and_its_name() -> None:
+    """Another household, car, span or window is another key, and the minute series are not in it.
 
-    Catches: the profile left out of the key (two households sharing an entry) or the payload itself in
+    Catches: the household or the car left out of the key (two cars sharing an entry) or the payload itself in
     the key (a key of half a million numbers).
     """
     base = calculation_inputs()
-    same = calculation_inputs()
-    distances = list(base.driven_distance_per_minute_in_meters)
-    distances[600] = 1.0
-    other_profile = calculation_inputs(driven_distance_per_minute_in_meters=tuple(distances))
+    key = CanonicalJson.dumps(base)
 
-    assert CanonicalJson.dumps(base) == CanonicalJson.dumps(same)
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_profile)
-    locations = list(base.car_location)
-    locations[600] = "Shopping"
-    other_place = calculation_inputs(car_location=tuple(locations))
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_place)
-    assert "driven_distance_per_minute_in_meters" not in CanonicalJson.dumps(base)
-    assert "car_location" not in CanonicalJson.dumps(base)
-    one_day = dataclasses.replace(base, timesteps=24)
-    assert CanonicalJson.dumps(one_day) != CanonicalJson.dumps(base)
-    july = dataclasses.replace(base, window_start="2021-07-01T00:00:00")
-    assert CanonicalJson.dumps(july) != CanonicalJson.dumps(base)
+    assert key == CanonicalJson.dumps(calculation_inputs())
+    for other in (
+        {"lpg_result_key": "b" * 64}, {"car_name": "Car 2"}, {"timesteps": 24}, {"window_start": "2021-07-01T00:00:00"}, {"seconds_per_timestep": 900},
+    ):
+        assert CanonicalJson.dumps(calculation_inputs(**other)) != key, other
+    assert "driven_distance_per_minute_in_meter" not in key
+    assert "location_code_per_minute" not in key
 
 
 @pytest.mark.base
@@ -260,38 +246,22 @@ def test_the_produced_profile_is_hourly_and_in_standard_time() -> None:
     [
         ({"seconds_per_timestep": 30, "timesteps": 5760}, "whole multiple"),
         ({"seconds_per_timestep": 90, "timesteps": 1920}, "whole multiple"),
-        ({"lpg_time_resolution": "00:05:00", "seconds_per_timestep": 900, "timesteps": 192}, "one value per 60 s"),
     ],
     ids=[
         "sub-minute-timestep",
         "timestep-not-a-whole-number-of-minutes",
-        "profile-not-minutely",
     ],
 )
 def test_a_run_the_producer_cannot_cut_a_profile_for_is_refused_when_the_inputs_are_built(
     overrides: Dict[str, Any], refusal: str
 ) -> None:
-    """A timestep shorter than or not a multiple of the profile's minute, or a coarser profile, is refused.
+    """A timestep shorter than or not a multiple of the profile's minute is refused.
 
     Catches: such a run reaching the producer, where it fails as a pandas length error that names
     neither the car nor the cause.
     """
     with pytest.raises(ValueError, match=refusal):
         calculation_inputs(**overrides)
-
-
-@pytest.mark.base
-def test_a_missing_distance_is_hashed_instead_of_stopping_the_key() -> None:
-    """A minute without a distance hashes as such, as the producer's own numeric conversion reads it.
-
-    Catches: ``float(None)`` raising a ``TypeError`` while the key is built, for a profile the producer
-    itself would turn into a number.
-    """
-    distances: List[Optional[float]] = [0.0, None, 2.0]
-    with_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, distances)  # type: ignore[arg-type]
-    without_gap = CarProfileInputs.content_hash("00:01:00", ["Home"] * 3, [0.0, 0.0, 2.0])
-
-    assert with_gap != without_gap
 
 
 @pytest.mark.base

@@ -14,10 +14,7 @@ from typing import List
 import pytest
 from pylpg.lpgdata import Households
 
-from hisim.components.loadprofilegenerator_utsp_connector import (
-    LpgDataAcquisitionMode,
-    UtspLpgConnectorConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.simulationparameters import SimulationParameters
 
@@ -72,7 +69,7 @@ def test_a_request_names_the_whole_year_in_iso_8601(
     """
     parameters = parameters_of(start, days, tmp_path)
 
-    assert UtspLpgConnectorConfig.lpg_request_days(parameters) == requested
+    assert LpgHouseholdConfig.lpg_request_days(parameters) == requested
 
 
 @pytest.mark.base
@@ -87,13 +84,13 @@ def test_every_window_of_one_year_names_the_same_request_in_the_calcspec(tmp_pat
     year = parameters_of(datetime.datetime(2021, 1, 1), 365, tmp_path)
     next_year = parameters_of(datetime.datetime(2022, 1, 1), 7, tmp_path)
 
-    config = UtspLpgConnectorConfig.for_household(
-        "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    config = LpgHouseholdConfig.for_household(
+        "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     )
 
     def calcspecs_of(parameters: SimulationParameters) -> List[LpgCalcSpec]:
         """Return the occupancy's calcspecs for a run with ``parameters``."""
-        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
+        return list(LpgHouseholdConfig.calcspecs_of_the_households(config, parameters))
 
     [calcspec] = calcspecs_of(week)
     assert (calcspec.first_day, calcspec.last_day) == ("2021-01-01", "2022-01-01")

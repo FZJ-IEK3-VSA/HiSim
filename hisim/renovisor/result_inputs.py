@@ -2,14 +2,15 @@
 
 ``economics_result.json`` lists the inputs of every cost figure since its schema 14; ``result.json`` lists them for its
 two KPIs that are computed from recorded inputs: the operational CO2 (per billed carrier the emission factor of the
-cost database and the energy bought) and the embodied carbon (per insulation layer the material's footprint and the
-element's area, both request values). The shape is the economics document's, defined once in the interface bundle's
+cost database and the energy bought) and the embodied carbon (per insulation layer the material's footprint, the
+thickness it holds for, the installed thickness and the area it covers: request values, except an area or a thickness
+the request leaves open). The shape is the economics document's, defined once in the interface bundle's
 ``cost-inputs.schema.json``, so one reader handles both::
 
     "input_values": [{"id": 0, "parameter": "simulation.ELECTRICITY.energy_bought", "label": "Electricity bought per
                       year", ...}, ...],
     "input_sources": [{"id": "src_ai_estimates", ...}],
-    "value_inputs": {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
+    "value_inputs": {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]}
 
 The records come from two ledgers, the cost engine's and the KPI block's own, whose ids overlap, so the ids here are the
 document's own: 0, 1, 2, ... in the order of first citation, the fields in the order of the ``kpis`` block. They cannot be
@@ -26,6 +27,7 @@ from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.interface import InterfaceFiles
+from hisim.renovisor.layers import BasementInsulationArea
 from hisim.renovisor.request import MaterialTable
 
 
@@ -66,7 +68,9 @@ class ResultInputs:
             self.KPI_POINTER.format(field=StagedInputs.escaped(field)): sorted(numbered[record] for record in records)
             for field, records in self._inputs.items()
         }
-        labels = InputLabels(InputNames.load(), SubjectNaming({}, {}), {}, self.material_names())
+        # The only inputs named after a measure are the assumed areas of the basement measures.
+        subjects = SubjectNaming({}, {measure_id: measure_id for measure_id in BasementInsulationArea.COVERS_THE_FLOOR})
+        labels = InputLabels(InputNames.load(), subjects, {}, self.material_names())
         input_values = [StagedInputs.input_entry(record_id, record, labels.label(record)) for record, record_id in numbered.items()]
         sections = {"input_values": input_values, "input_sources": self._sources(input_values), "value_inputs": value_inputs}
         self.validate(sections)

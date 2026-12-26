@@ -19,8 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID
 from hisim.energy_port import FluidLoop, FluidLoopChannel, LoopFluid, LoopQuantity
@@ -325,25 +324,26 @@ class RecordedSystems:
     def expected(cls) -> Dict[str, Tuple[str, ...]]:
         """Every recorded file's stem with its loop ids; a file without a fluid loop has none."""
         heat_pump = ("MoreAdvancedHeatPumpHPLib.space_heating", "MoreAdvancedHeatPumpHPLib.dhw", "HeatDistributionSystem.distribution")
-        expected: Dict[str, Tuple[str, ...]] = {
-            stem: ()
-            for stem in (
+        expected: Dict[str, Tuple[str, ...]] = dict.fromkeys(
+            (
                 "air_conditioned_house",
                 "basic_household",
                 "default_connections",
                 "dynamic_components",
                 "electrolyzer_with_renewables",
-                "simple_air_conditioner_household_building_sizer",
-                "simple_air_conditioner_household_building_sizer.grouped",
+                "air_conditioner_household_building_sizer.composed",
                 "simple_system_setup_one",
                 "simple_system_setup_two",
-            )
-        }
+                "two_electric_cars",
+            ),
+            (),
+        )
         expected.update(
             {
                 "automatic_default_connections": heat_pump,
                 "basic_household_only_heating": cls.boiler_house("CondensingGasBoiler", hot_water=False),
                 "gas_boiler_household": ("hds.distribution",),
+                "household_gas_solar_thermal": (*cls.boiler_house("CondensingGasBoiler"), "SolarThermalSystem.solar_dhw"),
                 "energy_system_mockup_minimal": ("hds.distribution",),
                 "uc1.realized": ("hds.distribution",),
                 "household_district_heating_building_sizer.composed": (
@@ -365,25 +365,6 @@ class RecordedSystems:
                 ),
             }
         )
-        for kind in ("", ".grouped"):
-            expected[f"household_district_heating_building_sizer{kind}"] = (
-                "HeatDistributionSystem.distribution",
-                "DistrictHeating.dhw",
-            )
-            expected[f"household_electric_heating_building_sizer{kind}"] = ("ElectricHeating.dhw",)
-            for stem in ("household_gas_solar_thermal", "household_gas_solar_thermal_building_sizer"):
-                expected[stem + kind] = (*cls.boiler_house("CondensingGasBoiler"), "SolarThermalSystem.solar_dhw")
-            for stem in ("household_heatpump_building_sizer", "household_heatpump_car_building_sizer"):
-                expected[stem + kind] = heat_pump
-            expected[f"household_heatpump_solar_thermal_building_sizer{kind}"] = (*heat_pump, "SolarThermalSystem.solar_dhw")
-            for stem, boiler in (
-                ("household_gas_building_sizer", "CondensingGasBoiler"),
-                ("household_hydrogen_boiler_building_sizer", "CondensingHydrogenBoiler"),
-                ("household_oil_building_sizer", "ConventionalOilBoiler"),
-                ("household_pellets_building_sizer", "ConventionalPelletBoiler"),
-                ("household_wood_chips_building_sizer", "ConventionalWoodChipBoiler"),
-            ):
-                expected[stem + kind] = cls.boiler_house(boiler)
         for stem, generator in (
             ("household_gas_building_sizer", "Boiler"),
             ("household_hydrogen_boiler_building_sizer", "Boiler"),
@@ -391,6 +372,8 @@ class RecordedSystems:
             ("household_pellets_building_sizer", "Boiler"),
             ("household_wood_chips_building_sizer", "Boiler"),
             ("household_heatpump_building_sizer", "HeatPump"),
+            ("household_heatpump_car_building_sizer", "HeatPump"),
+            ("household_heatpump_without_energy_manager", "HeatPump"),
         ):
             expected[f"{stem}.composed"] = (
                 f"heating-{generator}.space_heating",
@@ -416,18 +399,15 @@ def test_every_recorded_file_is_listed_with_its_loops() -> None:
 
 
 @pytest.mark.parametrize("stem", sorted(RecordedSystems.expected()))
-def test_every_recorded_file_builds_and_each_loop_gets_its_id(stem: str, tmp_path: Path) -> None:
+def test_every_recorded_file_builds_and_each_loop_gets_its_id(stem: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """D22: every recorded system builds, and the walk finds exactly the loops listed, each named after its pump owner.
 
     Catches a forgotten tag in a shipped system (its loop is refused as untagged at one end, or is missing), a pumping
     flag on the wrong member (refused or named after the wrong member) and a fourth wire a default connection fails
-    to make. The occupancy reads its predefined profile, as the build alone needs no new load profile.
+    to make. A household the LoadProfileGenerator would compute gets the stand-in's profile, as the build alone needs no real one.
     """
     path = RecordedSystems.paths()[stem]
-    text = path.read_text(encoding="utf-8")
-    if "USE_LOCAL_LPG" in text:
-        path = tmp_path / path.name
-        path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    fft.LocalLpgStandIn.install(monkeypatch, 3_000.0)
     parameters = SimulationParameters.one_day_only(2021, 900)
     parameters.result_directory = str(tmp_path / "results")
     with CalculationScope.open(label=str(path), run_directory=parameters.result_directory):

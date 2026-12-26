@@ -12,13 +12,8 @@ from typing import ClassVar, List, Tuple
 import pytest
 from pylpg.lpgdata import ChargingStationSets
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components import (
-    advanced_ev_battery_bslib,
-    controller_l1_generic_ev_charge,
-    controller_l2_energy_management_system,
-)
+from hisim import component as cp, loadtypes as lt
+from hisim.components import advanced_ev_battery_bslib, controller_l1_generic_ev_charge, controller_l2_energy_management_system
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

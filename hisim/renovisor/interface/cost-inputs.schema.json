@@ -114,7 +114,7 @@
         "parameter": {
           "type": "string",
           "minLength": 1,
-          "description": "HiSim's dotted name of the input, e.g. `devices_IE.PV@2026.specific_investment` (file, row, the year the row is valid from, field) or `PVSystem.size` (cost item, field). A stable identifier, not a display label."
+          "description": "HiSim's dotted name of the input, e.g. `devices_IE.PV@2026.specific_investment` (file, row, the year the row is valid from, field) or `pv-pv_system-PVSystem.size` (cost item, field). A stable identifier, not a display label."
         },
         "label": {
           "type": "string",
@@ -737,7 +737,7 @@
       }
     },
     "energyEffectNotSimulated": {
-      "description": "Which figures leave out the effect on energy use of a measure HiSim does not simulate, or null when the plan carries out none. A measure that changes energy use but has no physics in HiSim yet (hydraulic balancing lowers the use, an air conditioner raises it) is priced, so its investment, maintenance and replacements are in every figure, while the energy the plan is priced with is simulated without it. Nothing is withheld: each figure is the price of the plan with its energy as simulated, and `figures` and `series` mark exactly those that simulating the effect would change. The by_subject rows of the measures state energy_effect_not_simulated true.",
+      "description": "Which figures leave out the effect on energy use of a measure HiSim does not simulate, or null when the plan carries out none. A measure that changes energy use but has no physics in HiSim yet (hydraulic balancing lowers the use, a dehumidifier raises it) is priced, so its investment, maintenance and replacements are in every figure, while the energy the plan is priced with is simulated without it. Nothing is withheld: each figure is the price of the plan with its energy as simulated, and `figures` and `series` mark exactly those that simulating the effect would change. The by_subject rows of the measures state energy_effect_not_simulated true.",
       "type": ["object", "null"],
       "required": ["code", "measure_ids", "figures", "series", "note"],
       "additionalProperties": false,

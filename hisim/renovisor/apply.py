@@ -42,44 +42,19 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
-from hisim.renovisor.constants import (
-    BatteryLaw,
-    LayerDefaults,
-    OpeningUValues,
-    Placement,
-)
+from hisim.renovisor.apply_types import AddedLayer, GeneratorRatings, HousePaths, MeasureLine, OptionLine, RoomSetPoint, SelectsNothing
+from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues, Placement
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics_only import EconomicsOnly
+from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.envelope import LayerNote, UValueComposer
+from hisim.renovisor.grant_thickness import GrantDoor, GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import (
-    AccessLevel,
-    CatalogueTable,
-    FaceRecords,
-    Material,
-    Measure,
-    Request,
-    SemanticChecks,
-    _as_float,
-    emitter_type_written_by_plan,
-)
+from hisim.renovisor.pv_arrays import PvInstallation
+from hisim.renovisor.request import AccessLevel, CatalogueTable, FaceRecords, Material, Measure, Request, _as_float, emitter_type_written_by_plan
+from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
-from hisim.renovisor.vocabulary import (
-    HeatGenerator,
-    HotWaterSupply,
-    ReportStatus,
-    SolarThermalSupplies,
-    TemperatureControl,
-    ThermalElement,
-    VentilationType,
-)
-from hisim.renovisor.apply_types import (
-    AddedLayer,
-    GeneratorRatings,
-    HousePaths,
-    MeasureLine,
-    OptionLine,
-    SelectsNothing,
-)
+from hisim.renovisor.vocabulary import HeatGenerator, HotWaterSupply, ReportStatus, SolarThermalSupplies, TemperatureControl, ThermalElement, VentilationType
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
 
 
@@ -113,16 +88,17 @@ class Effects:
         self._house = house
         self._archetype = archetype
         self._layers: List[AddedLayer] = []
-        self._original_u_values: Dict[ThermalElement, float] = {}
+        #: Each element's U-value in the house as it is, before any layer of the package.
+        self.original_u_values: Dict[ThermalElement, float] = {}
         self._original_origins: Dict[ThermalElement, str] = {}
         self._written: List[str] = []
         self._removed: List[str] = []
         for element in ThermalElement:
             value = self.read(HousePaths.u_value(element))
             if isinstance(value, (int, float)) and not isinstance(value, bool):
-                self._original_u_values[element] = float(value)
+                self.original_u_values[element] = float(value)
             elif archetype is not None:
-                self._original_u_values[element] = archetype.u_value(element)
+                self.original_u_values[element] = archetype.u_value(element)
                 self._original_origins[element] = (
                     f"not in the request: TABULA {archetype.code}, {archetype.elements[element].origin}"
                 )
@@ -144,9 +120,10 @@ class Effects:
         """Return every house path a measure removed, in removal order."""
         return tuple(self._removed)
 
-    def original_u_value(self, element: ThermalElement) -> float:
-        """Return one element's U-value before any layer: the request's, else the TABULA row's."""
-        return self._original_u_values[element]
+    def u_value(self, element: ThermalElement) -> float:
+        """Return one element's U-value as the measures applied so far have left it."""
+        current = self.read(HousePaths.u_value(element))
+        return float(current) if _is_number(current) else self.original_u_values[element]
 
     def read(self, path: str) -> Any:
         """Return the value at one dotted house path, or ``None`` when the house lacks it."""
@@ -226,11 +203,8 @@ class Effects:
             existing = [existing]
         existing.append(layer.to_house())
         element[HousePaths.ADDED_INSULATION] = existing
-        current = element.get(HousePaths.U_VALUE)
-        if not isinstance(current, (int, float)) or isinstance(current, bool):
-            current = self._original_u_values[layer.element]
         composed = UValueComposer.compose(
-            float(current),
+            self.u_value(layer.element),
             [UValueComposer.resistance(layer.thickness_in_mm, layer.material.thermal_conductivity_w_mk)],
         )
         element[HousePaths.U_VALUE] = composed
@@ -245,7 +219,7 @@ class Effects:
             The sentence showing the starting U-value, every layer and the result, as
             :class:`hisim.renovisor.envelope.LayerNote` builds it.
         """
-        existing = self._original_u_values[element]
+        existing = self.original_u_values[element]
         layers = [
             (layer.measure_id, float(layer.thickness_in_mm), layer.material.asp_id,
              layer.material.thermal_conductivity_w_mk)
@@ -273,6 +247,8 @@ class MeasureContext:
         unmapped: The items it could not map, asked of the whitelist once the package is done.
         no_target_declared: Whether the function said that this occurrence leaves every HiSim
             target as it was (:meth:`declare_no_target`).
+        open_layers: The thickness of the insulation layers the package leaves open; ``None`` for an
+            occurrence the building already has, which adds no layer.
     """
 
     measure: Measure
@@ -280,6 +256,7 @@ class MeasureContext:
     line: MeasureLine
     unmapped: List[Tuple[Unmapped, OptionLine]] = field(default_factory=list)
     no_target_declared: bool = False
+    open_layers: Optional[GrantThickness] = None
 
     def option(self, name: str) -> Any:
         """Return one option value the request carried, or ``None`` when it did not."""
@@ -303,8 +280,8 @@ class MeasureContext:
 
         A measure that records no target fails the build unless the list carries it at measure
         level (:func:`_resolve`), so that a forgotten target cannot drop a measure silently. Some
-        occurrences change no target by design: a ``temperature_setpoints`` entry without a heating
-        setpoint keeps the setpoint by the catalogue's own rule, and a hot-water type the house
+        occurrences change no target by design: a ``temperature_setpoints`` entry without a
+        setpoint keeps those in place by the catalogue's own rule, and a hot-water type the house
         block has no supply value for has its option line narrowed by the list. Their functions
         call this instead of naming a target they did not write; the option lines say why.
         """
@@ -429,13 +406,13 @@ class MeasureRegistry:
 
     #: The note every ``material`` option carries: the row's conductivity is physics, the rest is data.
     MATERIAL_NOTE: ClassVar[str] = (
-        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint and lifespan recorded only"
+        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint with its thickness and lifespan recorded only"
     )
 
     #: The note of a ``material`` option beside a declared conductivity, which overrides the row's.
     DECLARED_MATERIAL_NOTE: ClassVar[str] = (
-        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint and lifespan "
-        "of the materials.yaml row recorded only"
+        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint with its thickness and "
+        "lifespan of the materials.yaml row recorded only"
     )
 
     #: The heating facts that described the generator a heating_system measure replaces: its flow
@@ -514,7 +491,7 @@ class MeasureRegistry:
         measure_id = context.measure.id
         spec = cls.INSULATION[measure_id]
         material = cls._material_of(context)
-        thickness, defaulted = cls._thickness_of(context, measure_id)
+        thickness, defaulted = cls._thickness_of(context, spec.element, material)
         layer = AddedLayer(
             element=spec.element,
             placement=spec.placement,
@@ -524,7 +501,7 @@ class MeasureRegistry:
             thickness_defaulted=defaulted,
         )
         context.effects.add_layer(layer)
-        context.target(f"Building.config.{spec.element.value}_u_value_in_watt_per_m2_per_kelvin")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.element_u_value(spec.element)))
         if spec.stand_in_note is not None:
             context.line.status = ReportStatus.APPROXIMATED
             context.line.note = spec.stand_in_note
@@ -570,28 +547,27 @@ class MeasureRegistry:
     MINIMUM_FILL_IN_MM: ClassVar[int] = 1
 
     @classmethod
-    def _thickness_of(cls, context: MeasureContext, measure_id: str) -> Tuple[int, bool]:
+    def _thickness_of(cls, context: MeasureContext, element: ThermalElement, material: Material) -> Tuple[int, bool]:
         """Return the layer's thickness and whether the translator supplied it.
 
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
         using a default silently. Every insulation measure but the cavity fill offers
         ``thickness_in_mm`` as an ``advanced`` option, so the line is the ordinary used/defaulted
         pair for them; an ``advanced`` option never changes the measure's own status
-        (:class:`MeasureStatusRules`). A default the specification proposes for review
-        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line. A cavity fill states no
+        (:class:`MeasureStatusRules`). The supplied thickness is the usual one, or what the country's grant needs where that is
+        more and the material can be built so thick (:class:`hisim.renovisor.grant_thickness.GrantThickness`). A cavity fill states no
         thickness since contract ``7df3b02``: its layer is the cavity's width times its extent
         (:meth:`_cavity_fill_of`).
         """
+        measure_id = context.measure.id
         if measure_id == "cavity_wall_insulation":
             return cls._cavity_fill_of(context), True
         given = context.option("thickness_in_mm")
         if isinstance(given, int) and not isinstance(given, bool):
             context.record("thickness_in_mm", ReportStatus.USED)
             return given, False
-        default = LayerDefaults.thickness_of(measure_id)
-        note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
-        if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
-            note = f"{note} ({LayerDefaults.PROPOSED_FOR_REVIEW[measure_id]})"
+        assert context.open_layers is not None, f"{measure_id} is planned, so apply() has to state the thickness rule"
+        default, note = context.open_layers.default_for(measure_id, material, context.effects.original_u_values[element])
         context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
         return default, True
 
@@ -698,14 +674,15 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), value)
             context.record("low_emissivity_coating", ReportStatus.APPROXIMATED, note)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
-        context.target("Building.config.window_u_value_in_watt_per_m2_per_kelvin")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_BUILDING_WINDOW_U_VALUE))
 
     @classmethod
     def external_doors(cls, context: MeasureContext) -> None:
         """Replace the door: panes, frame, and the U-value the panes imply.
 
         Every pane count the catalogue offers has a row in :class:`OpeningUValues`, the single-glazed
-        door (``glazing_panes`` 1, a value of contract ``12da9bb``) included. Example:
+        door (``glazing_panes`` 1, a value of contract ``12da9bb``) included; in Ireland a new door is no worse than its
+        grant needs (:class:`GrantDoor`). Example:
         ``glazing_panes: 1`` writes the door U-value 4.8 W/(m2K), approximated.
         """
         if context.stage_zero:
@@ -721,14 +698,12 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
         else:
-            value = OpeningUValues.door(panes)
+            assert context.open_layers is not None, f"{context.measure.id} is planned, so apply() has to state the country's rules"
+            value, origin = GrantDoor.u_value_of(context.open_layers.country, panes)
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), value)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
-            context.line.note = (
-                f"no expert U-value was given, so the whole-door U-value of a {panes}-pane door, "
-                f"{value:g} W/(m2K), comes from the translator's table"
-            )
-        context.target("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
+            context.line.note = f"no expert U-value was given, so {origin}"
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_BUILDING_DOOR_U_VALUE))
 
     @classmethod
     def _building_opening(cls, context: MeasureContext, element: ThermalElement) -> None:
@@ -799,9 +774,7 @@ class MeasureRegistry:
             "the storage's heat transfer coefficient is halved; the pipe losses have no HiSim "
             "parameter and are not modelled"
         )
-        context.target(
-            "DHWStorage.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
-        )
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT))
 
     # ------------------------------------------------------------------ heating
 
@@ -828,7 +801,7 @@ class MeasureRegistry:
         generator = context.option("type_of_system")
         context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
         context.record("type_of_system", ReportStatus.USED)
-        context.target("the base file selected by heating.type_of_system")
+        context.target("the starting energy system selected by heating.type_of_system")
         if context.stage_zero:
             for name, path in cls.STAGE_ZERO_HEATING.items():
                 if context.option(name) is not None:
@@ -880,7 +853,7 @@ class MeasureRegistry:
         )
         context.effects.set(HousePaths.EMITTER_TYPE, emitter)
         context.record("type_of_system", ReportStatus.USED)
-        context.target("HeatDistributionController.config.heating_system")
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.SITE_EMITTER_HEATING_SYSTEM))
         flow = context.option("design_flow_temperature_in_celsius")
         if context.stage_zero and flow is not None:
             context.effects.set("heating.flow_temperature_in_celsius", flow)
@@ -938,7 +911,7 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_control_system(cls, context: MeasureContext) -> None:
-        """Record the heating control in the house; the recorded base files have no night-setback group.
+        """Record the heating control in the house; the composed houses have no night setback.
 
         A type the house block has no word for (``energy_management_system``) is not written. The measure is
         economics-only, whose handler reports the type.
@@ -954,20 +927,12 @@ class MeasureRegistry:
         """Replace the large appliances; the precomputed profile has a fixed intensity."""
         context.effects.set("appliances.white_appliances", "new_efficient")
 
-    #: The fields of a PV face record the house model takes: the power is summed, and the largest record
-    #: that names a face orients the system; the building's oldest year dates the asset.
+    #: The fields of a PV face record an array is simulated with.
     PV_RECORD_FIELDS: ClassVar[Tuple[str, ...]] = ("power_in_watt", "azimuth_in_degree", "tilt_in_degree")
 
-    #: The note on ``faces`` when several records become one PV system (§3.3.6, until the twins carry
-    #: one ``PVSystem`` per face, bead hisim-pv-system-per-array-3e71); ``faces`` names each record's face.
-    FACES_SUMMED_NOTE: ClassVar[str] = (
-        "{count} face records ({faces}) are simulated as one PV system of their summed power, {power}, oriented as the "
-        "largest record that names a face; one PVSystem per face is not implemented yet"
-    )
-
-    #: The note on ``faces`` when the one record names no face: the orientation is the default one.
+    #: The note on ``faces`` when a record names no face: the orientation of its array is the default one.
     UNKNOWN_FACE_NOTE: ClassVar[str] = (
-        "the record names no face, so the PV system is simulated facing due south at the tilt of the roof's shape"
+        "the record that names no face is simulated as an array facing due south at the tilt of the roof's shape"
     )
 
     #: The record fields that decide between face records of equal size, compared in this order
@@ -976,53 +941,51 @@ class MeasureRegistry:
 
     @classmethod
     def photovoltaic_system(cls, context: MeasureContext) -> None:
-        """Write the photovoltaic installation the occurrence describes, replacing any existing one.
+        """Write the photovoltaic installation the occurrence describes: one array per face record.
 
-        The records of ``faces`` are the whole installation (contract ``a2dc2f4``): their summed power
-        pins the PV system, and the largest record that names a face orients it (owner decision of
-        2026-12-14) -- for one record on a face, exactly that face's modules. A record that names no
-        face (an installation known only by its kWp) joins the sum and orients nothing; alone, it
-        leaves the orientation to the translator's default, due south at the roof's tilt. A building's
-        occurrence without records (``{}``) leaves the power to HiSim's roof-area law. A record's
-        share of its face, remaining performance and condition have no target, nor has the face's
-        shading; the building's oldest record year dates the asset.
+        The records of ``faces`` are the whole installation. A plan's are compared with the building's face by face
+        (:class:`~hisim.renovisor.pv_arrays.PvInstallation`), and what happens to each array is said where it is written. A
+        record that names no face is an array facing due south at the roof's tilt. A building's occurrence without
+        records leaves the power to HiSim's roof-area law. A record's share of its face, its remaining performance and
+        its condition have no target.
         Example: ``faces: [{azimuth_in_degree: 180, tilt_in_degree: 35, used_area_in_percent: 60, power_in_watt: 4000}]``
-        writes ``pv_system: {power_in_watt: 4000, azimuth: 180, tilt: 35}``.
+        is one array of 4000 W on that face.
         """
         records = [record for record in (context.option("faces") or []) if isinstance(record, Mapping)]
-        block = cls._pv_faces(context, records) if records else {}
+        block: Dict[str, Any] = {"faces": [dict(record) for record in records]} if records else {}
+        building = block if context.stage_zero else context.effects.read(HousePaths.PV_SYSTEM)
+        installation = PvInstallation.of(building, None if context.stage_zero else block)
         context.effects.replace_block(HousePaths.PV_SYSTEM, block)
-        context.target("PVSystem.config.power_in_watt")
+        roles = (WriteRole.PV_POWER, WriteRole.PV_AZIMUTH, WriteRole.PV_TILT) if records else (WriteRole.PV_POWER,)
+        context.target(*(ComposedRoleTable.composed_report_target(role, instance=array.name) for array in installation.after for role in roles))
         if records:
-            context.target("PVSystem.config.azimuth", "PVSystem.config.tilt")
+            cls._record_faces(context, installation)
+            cls._defer_record_fields(context, records, cls.PV_RECORD_FIELDS)
 
     @classmethod
-    def power_of(cls, record: Mapping[str, Any]) -> float:
-        """Return the ``power_in_watt`` one face record states, 0 when it states none.
-
-        Example: ``power_of({"power_in_watt": 2500})`` is 2500.0, ``power_of({"tilt_in_degree": 30})`` is 0.0.
-        """
-        power = record.get("power_in_watt")
-        return float(cast(float, power)) if _is_number(power) else 0.0
+    def _record_faces(cls, context: MeasureContext, installation: PvInstallation) -> None:
+        """Add the option line of ``faces``: whether every record names its face."""
+        unknown = [array for array in installation.after if array.face is None]
+        status = ReportStatus.USED if not unknown else ReportStatus.APPROXIMATED if len(unknown) < len(installation.after) else ReportStatus.DEFAULTED
+        context.record("faces", status, cls.UNKNOWN_FACE_NOTE if unknown else None)
 
     @classmethod
-    def largest_record_index(cls, records: Sequence[Any], size: Optional[Callable[[Mapping[str, Any]], float]] = None) -> int:
-        """Return the position of the largest face record: the one that orients the summed system.
+    def largest_record_index(cls, records: Sequence[Any], size: Callable[[Mapping[str, Any]], float]) -> int:
+        """Return the position of the largest face record of a collector: the one that orients it.
 
-        That is the record with the largest *size* -- its power (:meth:`power_of`) unless another
-        measure of size is given, such as a collector record's area. Among records of equal size it is
+        That is the record with the largest *size*. Among records of equal size it is
         the one with the smallest azimuth, then the smallest tilt, then the earliest installation year;
         a record that does not state one of these values comes after every record that does. An entry
         that is not a mapping counts as a record stating nothing.
-        Example: ``[{power_in_watt: 4000, azimuth_in_degree: 270}, {power_in_watt: 4000,
-        azimuth_in_degree: 90}]`` gives 1, the east-facing record; listed the other way round, it gives 0,
+        Example: ``[{used_area_in_percent: 40, azimuth_in_degree: 270}, {used_area_in_percent: 40,
+        azimuth_in_degree: 90}]``, on faces of one area, gives 1, the east-facing record; listed the other way round, it gives 0,
         the same record.
         The contract declares ``faces`` unordered, so the choice must not depend on the order of the
         list: the same records in another order are the same home inventory and give the same system.
 
         Args:
             records: The face records, at least one.
-            size: How large one record is; :meth:`power_of` when omitted.
+            size: How large one record is, such as its area.
 
         Returns:
             The index of the largest record in ``records``.
@@ -1030,26 +993,23 @@ class MeasureRegistry:
         Raises:
             ValueError: When ``records`` is empty.
         """
-        measure = size if size is not None else cls.power_of
-
         def rank(index: int) -> Tuple[Any, ...]:
             """Return the sort key of the record at ``index``: the smallest key is the largest record."""
             record = records[index] if isinstance(records[index], Mapping) else {}
             stated = [record.get(name) for name in cls.RECORD_TIE_BREAK_FIELDS]
-            return (-measure(record), *((0, float(cast(float, value))) if _is_number(value) else (1, 0.0) for value in stated))
+            return (-size(record), *((0, float(cast(float, value))) if _is_number(value) else (1, 0.0) for value in stated))
 
         return min(range(len(records)), key=rank)
 
     @classmethod
     def orienting_record(
-        cls, records: Sequence[Mapping[str, Any]], size: Optional[Callable[[Mapping[str, Any]], float]] = None
+        cls, records: Sequence[Mapping[str, Any]], size: Callable[[Mapping[str, Any]], float]
     ) -> Optional[int]:
-        """Return the position of the record that orients the summed system, or ``None`` when no record names a face.
+        """Return the position of the record that orients a collector, or ``None`` when no record names a face.
 
         It is the largest (:meth:`largest_record_index`) of the records that name a face: a record
-        whose face is unknown joins the sum and never orients it (owner decision of 2026-12-14), even
-        when it is the largest. Example: ``[{power_in_watt: 5000}, {azimuth_in_degree: 90,
-        tilt_in_degree: 30, power_in_watt: 2000}]`` gives 1.
+        whose face is unknown never orients it. Example: ``[{power_in_watt: 5000}, {azimuth_in_degree: 90,
+        tilt_in_degree: 30, used_area_in_percent: 20}]`` gives 1.
         """
         named = [index for index, record in enumerate(records) if FaceRecords.face_of(record) is not None]
         if not named:
@@ -1063,41 +1023,11 @@ class MeasureRegistry:
         return "no face named" if named is None else f"azimuth {named[0]:g}°, tilt {named[1]:g}°"
 
     @classmethod
-    def _pv_faces(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-        """Return the house model's PV system for the records of ``faces``, recording the option's line.
-
-        Args:
-            context: The occurrence's context.
-            records: The records, each a mapping of the catalogue's record fields, at least one.
-
-        Returns:
-            ``power_in_watt`` (the records' summed power; every record states one, which
-            :meth:`hisim.renovisor.request.SemanticChecks._record_powers` enforces), ``azimuth`` and
-            ``tilt`` (of the record :meth:`orienting_record` picks, where one names a face) and, for the
-            building, ``installation_year``.
-        """
-        block: Dict[str, Any] = {"power_in_watt": float(sum(cls.power_of(record) for record in records))}
-        orienting = cls.orienting_record(records)
-        if orienting is not None:
-            block["azimuth"] = records[orienting]["azimuth_in_degree"]
-            block["tilt"] = records[orienting]["tilt_in_degree"]
-        years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
-        if context.stage_zero and years:
-            block["installation_year"] = min(years)
-        if len(records) > 1:
-            faces = ", ".join(cls.describe_face(record) for record in records)
-            power = f"{block['power_in_watt']:g} W"
-            context.record("faces", ReportStatus.APPROXIMATED, cls.FACES_SUMMED_NOTE.format(count=len(records), faces=faces, power=power))
-        elif orienting is None:
-            context.record("faces", ReportStatus.DEFAULTED, cls.UNKNOWN_FACE_NOTE)
-        else:
-            context.record("faces", ReportStatus.USED)
-        cls._defer_record_fields(context, records, cls.PV_RECORD_FIELDS)
-        return block
-
-    @classmethod
     def _defer_record_fields(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]], read: Tuple[str, ...]) -> None:
-        """Defer every face-record field the translator does not read to the list, one item per field name.
+        """Defer every face-record field that is not simulated to the list, one item per field name.
+
+        Some of them still decide something, as the notes of the list say: the condition of a solar array is compared to
+        tell a kept array from a new one.
 
         The building's records keep their year, which dates the asset, so a stage-0 ``installation_year``
         is read rather than deferred.
@@ -1180,10 +1110,7 @@ class MeasureRegistry:
                 "kWh), which is also HiSim's battery's own",
             )
         context.effects.replace_block(HousePaths.BATTERY, block)
-        context.target(
-            "Battery.config.custom_battery_capacity_generic_in_kilowatt_hour",
-            "Battery.config.custom_pv_inverter_power_generic_in_watt",
-        )
+        context.target(ComposedRoleTable.composed_report_target(WriteRole.BATTERY_CAPACITY), ComposedRoleTable.composed_report_target(WriteRole.BATTERY_POWER))
 
     #: The note of a stated ``state_of_health_in_percent``: what it scales, and what it leaves alone.
     HEALTH_NOTE: ClassVar[str] = (
@@ -1237,14 +1164,14 @@ class MeasureRegistry:
             written, status, note = cls.collector_faces(records, faces if isinstance(faces, list) else [])
             block.update(written)
             context.record("faces", status, note)
-            context.target(*(f"SolarThermalSystem.config.{key}" for key in written))
+            context.target(*(ComposedRoleTable.SOLAR_FIELD_TARGETS[key] for key in written))
             if context.stage_zero:
                 years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
                 if years:
                     block["installation_year"] = min(years)
             cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        context.target("groups.solar_thermal.enabled")
+        context.target("imports.solar")
 
     @classmethod
     def record_area_in_m2(cls, record: Mapping[str, Any], faces: Sequence[Mapping[str, Any]]) -> Optional[float]:
@@ -1293,7 +1220,7 @@ class MeasureRegistry:
             written["tilt"] = records[orienting]["tilt_in_degree"]
         notes: List[str] = []
         status = ReportStatus.USED
-        unknown = [cls.describe_face(record) for record, area in zip(records, areas) if area is None]
+        unknown = [cls.describe_face(record) for record, area in zip(records, areas, strict=True) if area is None]
         if "area_m2" not in written:
             status = ReportStatus.DEFAULTED
             notes.append(cls.COLLECTOR_AREA_UNKNOWN_NOTE)
@@ -1334,44 +1261,22 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_setpoints(cls, context: MeasureContext) -> None:
-        """Change the heating setpoint on the house's room thermostat.
+        """Change the heating and the cooling setpoint of the house's room thermostat, each when the measure states it.
 
-        The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
-        is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
-        the catalogue says: nothing is written, no target is named, and the option is reported
-        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave it out
-        as well: the ``RoomThermostat``'s own then stands, which the translator reports ``defaulted``.
+        A plan that leaves a setpoint unset keeps the one in place, as the catalogue says: the option is reported
+        ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave one out as well: the
+        thermostat's own then stands, which the translator reports.
         """
-        _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        setpoint = context.option(option)
-        if setpoint is None and not context.stage_zero:
-            kept_in_celsius = context.effects.read(HousePaths.SET_HEATING_TEMPERATURE)
-            note = cls.SETPOINT_KEPT_NOTE.format(kept=kept_in_celsius) if kept_in_celsius is not None else cls.SETPOINT_UNSTATED_NOTE
-            context.record(option, ReportStatus.DEFAULTED, note)
+        stated = [point for point in RoomSetPoint if context.option(point.option) is not None]
+        for point in RoomSetPoint:
+            if point in stated:
+                context.effects.set(point.house_path, context.option(point.option))
+                context.record(point.option, ReportStatus.USED)
+            elif not context.stage_zero:
+                context.record(point.option, ReportStatus.DEFAULTED, point.kept_note(context.effects.read(point.house_path)))
+        context.target(*(f"RoomThermostat.config.{point.field_name}" for point in (list(RoomSetPoint) if context.stage_zero else stated)))
+        if not stated:
             context.declare_no_target()
-            return
-        if setpoint is not None:
-            context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
-            context.record(option, ReportStatus.USED)
-        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
-    SETPOINT_KEPT_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, "
-        "the house's {kept} °C"
-    )
-
-    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset on a
-    #: building that states none either.
-    SETPOINT_UNSTATED_NOTE: ClassVar[str] = (
-        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, and the "
-        "building states none, so the thermostat's own stands"
-    )
-
-    @classmethod
-    def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
-        """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
-        context.effects.set("occupancy.pv_self_consumption_optimised", True)
 
     #: The target an economics-only measure's line names, which the translator's economics-only leaves name too.
     ECONOMICS_TARGET: ClassVar[str] = EconomicsOnly.TARGET
@@ -1398,9 +1303,9 @@ MeasureRegistry.BY_ID = EconomicsOnly.bind({
     "photovoltaic_system": MeasureRegistry.photovoltaic_system,
     "battery_system": MeasureRegistry.battery_system,
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
+    "air_conditioners": AirConditioning.apply,
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
-    "optimize_behaviour_for_self_consumption_of_pv":
-        MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
+    EnergyManagement.MEASURE: EnergyManagement.apply,
 })
 
 
@@ -1584,6 +1489,7 @@ def apply(
     MeasureRegistry.assert_complete()
     original = copy.deepcopy(dict(request.house_document))
     selected = list(enumerate(measures))
+    open_layers = GrantThickness.of(request.country, measures, Effects(original, archetype).read(HousePaths.EMITTER_TYPE))
     lines: Dict[int, MeasureLine] = {}
     if not selected:
         working = copy.deepcopy(original)
@@ -1596,7 +1502,7 @@ def apply(
             contexts: List[Tuple[int, Measure, MeasureContext]] = []
             for index, measure in selected:
                 line = MeasureLine(id=measure.id)
-                context = MeasureContext(measure=measure, effects=effects, line=line)
+                context = MeasureContext(measure=measure, effects=effects, line=line, open_layers=open_layers)
                 MeasureRegistry.function_for(measure.id)(context)
                 _record_unseen_options(context)
                 line.status = MeasureStatusRules.of(line, line.status)

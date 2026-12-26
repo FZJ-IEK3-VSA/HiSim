@@ -14,22 +14,10 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.actors import (
-    DE2024Ruleset,
-    ModernizationLevyParameters,
-    ModernizationLevySubjectBasis,
-    AllocationContext,
-    OwnerOccupierRuleset,
-)
+from hisim.economics.actors import AllocationContext, DE2024Ruleset, ModernizationLevyParameters, ModernizationLevySubjectBasis, OwnerOccupierRuleset
 from hisim.economics.calculators.co2 import build_co2_damage_entries
 from hisim.economics.calculators.energy import CarrierEmissions
-from hisim.economics.calculators.financing_application import (
-    LoanTerm,
-    LoanTermRecords,
-    Year0NetInvestment,
-    build_financing_flows,
-    resolve_loan_plan,
-)
+from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords, Year0NetInvestment, build_financing_flows, resolve_loan_plan
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
@@ -48,7 +36,6 @@ from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyCatalog, 
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import TestTheRepaymentGrantFollowsTheLoanPrincipal, make_catalog
 

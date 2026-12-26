@@ -17,23 +17,10 @@ from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Seque
 
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import (
-    ParameterProvenance,
-    ProvenanceLedger,
-    ProvenanceReport,
-    ProvenanceReportEntry,
-    ResolvedSource,
-)
+from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
 from hisim.economics.subsidies import SubsidyDecision
 from hisim.economics.tariffs import FeedInKind, TariffContract
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-    discount_factor,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind, discount_factor
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
@@ -1096,7 +1083,7 @@ def _cumulative_savings_curve(
     """
     cumulative = 0.0
     curve: List[float] = []
-    for year in range(0, horizon + 1):
+    for year in range(horizon + 1):
         reference_amount = reference_series[year].slot(slot) if year < len(reference_series) else 0.0
         variant_amount = variant_series[year].slot(slot) if year < len(variant_series) else 0.0
         cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)
@@ -1227,9 +1214,7 @@ def compare(
             perspective is a rented one.
     """
     # Imported here because the aggregation calculator imports this module for its record types.
-    from hisim.economics.calculators.aggregation import (  # pylint: disable=import-outside-toplevel
-        TimelineAggregation,
-    )
+    from hisim.economics.calculators.aggregation import TimelineAggregation  # pylint: disable=import-outside-toplevel
 
     months_per_year = TimelineAggregation.MONTHS_PER_YEAR
     npv_delta = variant.total_npv_in_euro - reference.total_npv_in_euro

@@ -30,10 +30,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
-from hisim.components.controller_l2_energy_management_system import (
-    EMSConfig,
-    L2GenericEnergyManagementSystem,
-)
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.config import SizingContext
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemWiringError
@@ -99,7 +96,7 @@ class Household:
         Returns:
             The complete energy-system text.
         """
-        return f"""schema_version: 3
+        return f"""schema_version: 6
 name: pv battery ems household
 setup_kind: demo
 components:
@@ -107,13 +104,12 @@ components:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   pv:
     class: hisim.components.generic_pv_system.PVSystem
     config:
       time: 2019
-      location: Aachen
       module_name: Trina Solar TSM-435NE09RC.05
       integrate_inverter: true
       inverter_name: "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
@@ -125,14 +121,6 @@ components:
       tilt: 30
       share_of_maximum_pv_potential: 1.0
       load_module_data: false
-      source_weight: 0
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      predictive_control: false
-      prediction_horizon: null
     inputs:
       - weather
   battery:
@@ -142,14 +130,6 @@ components:
       system_id: SG1
       custom_pv_inverter_power_generic_in_watt: 5000.0
       custom_battery_capacity_generic_in_kilowatt_hour: 10
-      charge_in_kwh: 0
-      discharge_in_kwh: 0
-      device_co2_footprint_in_kg: null
-      investment_costs_in_euro: null
-      lifetime_in_years: null
-      maintenance_costs_in_euro_per_year: null
-      subsidy_as_percentage_of_investment_costs: null
-      lifetime_in_cycles: 5000.0
       installation_location: OUTDOORS
 {battery_inputs}  ems:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
@@ -557,7 +537,7 @@ def test_a_chp_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Pat
         1,
     )
     path = tmp_path / "chp_without_offer.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))
@@ -606,11 +586,11 @@ def test_a_chp_without_its_controller_is_refused_at_build(tmp_path: Path) -> Non
         dispatch: {}
 """,
     ]
-    for old, new in zip(entries, replacements):
+    for old, new in zip(entries, replacements, strict=True):
         assert old in text
         text = text.replace(old, new, 1)
     path = tmp_path / "chp_without_controller.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))
@@ -667,7 +647,7 @@ def test_two_swapped_dispatch_targets_are_refused(tmp_path: Path) -> None:
     text = text.replace("target_component: BatteryController2", "target_component: BatteryController1")
     text = text.replace("target_component: SWAPPED", "target_component: BatteryController2")
     path = tmp_path / "two_batteries.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))

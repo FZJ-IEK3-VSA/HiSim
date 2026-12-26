@@ -4,7 +4,7 @@
 # so the energy manager's DHW modifier is the heating import's `ems_modifier_dhw`, not a port of this assembly.
 # The volume law reads the number of apartments from the site by the engine's bare-fact rule, as in the twin.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: dhw/indirect_cylinder
 description: Indirectly heated DHW cylinder charged by the heating assembly's dhw circuit.
@@ -41,7 +41,7 @@ interface:
                       # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [DHWStorage], partner: Weather}
                       # the outside air the cylinder loses against when it stands outdoors; wired in every location
-    hot_water_demand: {into: [DHWStorage], partner: UtspLpgConnector}
+    hot_water_demand: {into: [DHWStorage], partner: LpgHousehold}
     circuit:          {circuit: dhw, member: DHWStorage}
                       # binds heating.dhw: supply leg and pump are the generator's, the return leg this cylinder's
   provides:

@@ -1,7 +1,6 @@
 """Compatibility adapter: reads cost facts and meter flows from components by class name.
 
-The engine never calls the legacy `get_cost_capex`/`get_cost_opex` methods, because they write back into the
-component's config. Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
+Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
 class-name tables here, so `hisim.economics` imports no component module. `bridge.py` is the only
 caller; an entry becomes dead once its component implements the hook. Energy stays in kWh for every
 carrier; fuels quoted per ton or liter are converted on the price side (`database.get_energy_price`).
@@ -10,10 +9,9 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-from hisim import log
-from hisim import loadtypes as lt
+from hisim import loadtypes as lt, log
 from hisim.config import concrete
 from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError
@@ -105,6 +103,21 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
     )
 
 
+def _air_conditioner_facts(air_conditioner_type: lt.AirConditionerType, nominal_cooling_power_in_watt: float) -> ComponentCostFacts:
+    """Return the cost facts of an air conditioner, whose asset class is that of its kind, in kW of nominal cooling power."""
+    asset_class_by_type = {
+        lt.AirConditionerType.SPLIT: ComponentType.AIR_CONDITIONER_SPLIT,
+        lt.AirConditionerType.MULTI_SPLIT: ComponentType.AIR_CONDITIONER_MULTI_SPLIT,
+        lt.AirConditionerType.VRF: ComponentType.AIR_CONDITIONER_VRF,
+    }
+    return ComponentCostFacts(
+        asset_class=asset_class_by_type[air_conditioner_type],
+        size=nominal_cooling_power_in_watt / 1000.0,
+        size_unit=Units.KILOWATT,
+        kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
+    )
+
+
 class FactsExtractors:
     """Component class name -> function turning that component's config into `ComponentCostFacts`.
 
@@ -115,7 +128,7 @@ class FactsExtractors:
     `get_cost_facts()`.
     """
 
-    BY_CLASS_NAME: Dict[str, Callable[[Any], Optional[ComponentCostFacts]]] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, Callable[[Any], Optional[ComponentCostFacts]]]] = {
         # HeatPumpHplib has no entry: it is not a class in hisim.components, and the
         # contract test refuses such a key. The heat pump is MoreAdvancedHeatPumpHPLib below.
         "MoreAdvancedHeatPumpHPLib": lambda config: ComponentCostFacts(
@@ -132,6 +145,7 @@ class FactsExtractors:
             size_unit=Units.KWH,
             kpi_tag=KpiTagEnumClass.BATTERY,
         ),
+        "AirConditioner": lambda config: _air_conditioner_facts(config.air_conditioner_type, config.nominal_cooling_power_in_watt),
         "PVSystem": lambda config: ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=config.power_in_watt * 1e-3,
@@ -154,8 +168,7 @@ class FactsExtractors:
         "HeatDistribution": _hds_facts,
         # The two vessels are two asset classes, priced alike, because the existing-asset register
         # matches by class: a RenoVisor heating_system measure replaces the buffer and keeps the
-        # hot-water cylinder, and with one class the register could not say which was kept. The
-        # components' own legacy capex path keeps THERMAL_ENERGY_STORAGE.
+        # hot-water cylinder, and with one class the register could not say which was kept.
         "SimpleHotWaterStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.SPACE_HEATING_STORAGE,
             size=concrete(config.volume_heating_water_storage_in_liter),
@@ -211,13 +224,15 @@ class FactsExtractors:
 
 
 def _gas_meter_carrier(config: Any) -> EnergyCarrier:
-    """Return the pricing carrier a `GasMeter` bills against: natural gas, or hydrogen if it meters hydrogen.
+    """Return the pricing carrier a `GasMeter` bills against: natural gas, hydrogen if it meters hydrogen, LPG if the house has a tank.
 
     `EnergyCarrier` is the pricing vocabulary, separate from the simulation's `LoadTypes`; a gas meter without an
     explicit load type is a natural-gas meter.
     """
     if getattr(config, "gas_loadtype", None) == lt.LoadTypes.GREEN_HYDROGEN:
         return EnergyCarrier.HYDROGEN
+    if getattr(config, "gas_supply", lt.GasSupply.NETWORK) == lt.GasSupply.LPG_TANK:
+        return EnergyCarrier.LPG
     return EnergyCarrier.NATURAL_GAS
 
 
@@ -279,7 +294,7 @@ class MeterOutputContracts:
     column constant against the real classes.
     """
 
-    BY_CLASS_NAME: Dict[str, MeterOutputContract] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, MeterOutputContract]] = {
         "ElectricityMeter": MeterOutputContract(
             carrier_of=lambda _component: EnergyCarrier.ELECTRICITY,
             bought_constant="ElectricityFromGrid",
@@ -447,7 +462,7 @@ class DeviceEnergySpecs:
     classes.
     """
 
-    BY_CLASS_NAME: Dict[str, Tuple[DeviceEnergySpec, ...]] = {
+    BY_CLASS_NAME: ClassVar[Dict[str, Tuple[DeviceEnergySpec, ...]]] = {
         # ---------------------------------------------------------------- drawn terminals
         "PVSystem": (DeviceEnergySpec(EnergyFlowRole.PV_GENERATION, "ElectricityEnergyOutput"),),
         "Battery": (
@@ -467,7 +482,7 @@ class DeviceEnergySpecs:
         "GenericHeatPump": (
             DeviceEnergySpec(EnergyFlowRole.HEAT_PUMP_ELECTRICITY, "ElectricityOutput"),
         ),
-        "UtspLpgConnector": (
+        "LpgHousehold": (
             DeviceEnergySpec(EnergyFlowRole.HOUSEHOLD_ELECTRICITY, "ElectricalEnergyConsumption"),
         ),
         "ElectricityMeter": (
@@ -509,7 +524,6 @@ class DeviceEnergySpecs:
         # household base load nor a heat pump's electricity.
         "ElectricHeating": (),
         "AirConditioner": (),
-        "SimpleAirConditioner": (),
         # The idealized heater holds a building at its set points to measure its demand; its electricity
         # (equal to its heat, since the energy balance needs it as the heat's source) is no device's consumption.
         "IdealizedElectricHeater": (),
@@ -660,7 +674,7 @@ def _resolved_or_not_installed(component: Any, facts: ComponentCostFacts) -> Fac
 def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     """Return just the facts of `extract_cost_facts`, dropping any reason, for callers that only inspect.
 
-    For parity tooling and interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
+    For interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
     would let a component vanish from the cost results silently.
     """
     return extract_cost_facts(component).facts

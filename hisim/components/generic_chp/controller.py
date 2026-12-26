@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 
 """ Generic CHP controller with minimal runtime.
 
@@ -6,20 +5,18 @@ Heat is transfered to the drain hot water storage and either the buffer storage 
 CHP is controlled by both (i) thermal demand and (ii) electricity demand - it is only activated when both electricity and heat are needed.
 """
 
-# Owned
 import dataclasses
 import datetime
 from dataclasses import dataclass
 from typing import ClassVar, List
+
 from dataclasses_json import dataclass_json
 
-# Generic/Built-in
-from hisim import component as cp
-from hisim import utils
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.loadtypes import LoadTypes, Units
-from hisim.simulationparameters import SimulationParameters
+from hisim import component as cp, utils
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.loadtypes import LoadTypes, OutputAggregation, Units
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -370,6 +367,7 @@ class L1CHPController(cp.L1ControllerComponent):
             LoadTypes.ON_OFF,
             Units.BINARY,
             output_description="On off signal from CHP controller.",
+            aggregation=OutputAggregation.MEAN,
         )
 
         self.chp_heatingmode_signal_channel: cp.ComponentOutput = self.add_output(
@@ -378,6 +376,7 @@ class L1CHPController(cp.L1ControllerComponent):
             LoadTypes.ANY,
             Units.BINARY,
             output_description="Heating mode signal from CHP controller.",
+            aggregation=OutputAggregation.MEAN,
         )
 
         # Component Inputs

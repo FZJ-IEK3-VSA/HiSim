@@ -1,7 +1,7 @@
 """The store of LoadProfileGenerator household results: one cache entry per calcspec, the misses computed and saved one by one.
 
 :meth:`LpgProfileStore.results_of` answers a batch of calcspecs (:class:`hisim.lpg.calcspec.LpgCalcSpec`) with one
-minute profile each (:class:`hisim.lpg.household_result.LpgMinuteProfile`). It removes duplicates, reads the cache
+household result each (:class:`hisim.lpg.household_result.LpgHouseholdResult`). It removes duplicates, reads the cache
 hits and hands every miss to the source at once. Each computed household is written to the cache and counted in
 ``<cache>/lpg/newly_computed/<process id>.jsonl`` before the next one is taken; one that could not be computed is answered
 with its failure. Processes that share a cache directory compute a household once: whoever misses it holds the
@@ -17,6 +17,7 @@ their files.
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 import signal
@@ -30,7 +31,7 @@ from hisim.caching.locations import CacheLocations
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultReader
 from hisim.lpg.service import LpgServiceClient, PylpgServiceSource
 from hisim.lpg.sources import LocalPylpgSource, LpgSource, ShippedProfileRequest
@@ -96,7 +97,7 @@ class LpgProfileStore:
         """
         return CacheClient.from_environment().lookup_producer(self.key_of(calcspec), self.cache_locations)
 
-    def results_of(self, calcspecs: Sequence[LpgCalcSpec]) -> List[Union[LpgMinuteProfile, FailedRequest]]:
+    def results_of(self, calcspecs: Sequence[LpgCalcSpec]) -> List[Union[LpgHouseholdResult, FailedRequest]]:
         """Return the minute profile of every calcspec, in their order: cached ones read, the others computed.
 
         Equal calcspecs are looked up and computed once. For the misses the store waits until no other process
@@ -109,11 +110,11 @@ class LpgProfileStore:
             calcspecs: the households, in any order, duplicates allowed.
 
         Returns:
-            List[Union[LpgMinuteProfile, FailedRequest]]: per calcspec, in the order given, its profile or the failure
+            List[Union[LpgHouseholdResult, FailedRequest]]: per calcspec, in the order given, its profile or the failure
             of its computation.
         """
         entries: Dict[LpgCalcSpec, CacheEntry] = {calcspec: self.entry_of(calcspec) for calcspec in calcspecs}
-        answers: Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]] = {}
+        answers: Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]] = {}
         for calcspec, entry in entries.items():
             if entry.exists:
                 log.information(f"LPG data taken from cache. Lpg cache filepath {entry.path}")
@@ -169,7 +170,7 @@ class LpgProfileStore:
     @classmethod
     def produce_household_results(
         cls, requests: Sequence[Union[LpgCalcSpec, ShippedProfileRequest]], simulation_parameters: Any
-    ) -> List[Union[LpgMinuteProfile, FailedRequest]]:
+    ) -> List[Union[LpgHouseholdResult, FailedRequest]]:
         """Return the minute profile of every request, in their order: the preparation phase's producer of household results.
 
         The calcspecs are answered together by a store on the run's cache directories (:meth:`results_of`), whose
@@ -185,10 +186,10 @@ class LpgProfileStore:
             simulation_parameters: the run's ``SimulationParameters``, for its cache directories and its source.
 
         Returns:
-            List[Union[LpgMinuteProfile, FailedRequest]]: per request, in the order given, its profile or its failure.
+            List[Union[LpgHouseholdResult, FailedRequest]]: per request, in the order given, its profile or its failure.
         """
         calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
-        computed: Iterator[Union[LpgMinuteProfile, FailedRequest]] = iter(())
+        computed: Iterator[Union[LpgHouseholdResult, FailedRequest]] = iter(())
         if calcspecs:
             store = cls(simulation_parameters.cache_locations(), cls.source_for(simulation_parameters))
             answers = store.results_of(calcspecs)
@@ -196,7 +197,7 @@ class LpgProfileStore:
                 log.error(store.source.FAILURE_GUIDANCE)
             computed = iter(answers)
         return [
-            next(computed) if isinstance(request, LpgCalcSpec) else LpgResultReader.minute_profile(request.result_files)
+            next(computed) if isinstance(request, LpgCalcSpec) else LpgResultReader.household_result(request.result_files)
             for request in requests
         ]
 
@@ -218,7 +219,7 @@ class LpgProfileStore:
             return PylpgServiceSource(LpgServiceClient(simulation_parameters.lpg_service_address))
         return LocalPylpgSource(PylpgWorkspace.default_base_index())
 
-    def compute(self, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]]:
+    def compute(self, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]]:
         """Have the source compute the missing households and save each one as soon as its answer is there.
 
         A household is read, written to the cache and counted before the source is asked for the next answer, so a
@@ -229,16 +230,16 @@ class LpgProfileStore:
             cache_directory: the cache directory the source computes below.
 
         Returns:
-            Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]]: each household's profile or its failure.
+            Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]]: each household's profile or its failure.
         """
         log.information(f"LPG data is not in the cache; {len(missing)} profiles are asked of {self.source.NAME}.")
-        answers: Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]] = {}
+        answers: Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]] = {}
         with self.leaving_on_termination(), self.source.result_files_of(list(missing), cache_directory) as answers_of_the_source:
-            for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source):
+            for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source, strict=True):
                 if isinstance(answer, FailedRequest):
                     answers[calcspec] = answer
                     continue
-                profile = LpgResultReader.minute_profile(answer)
+                profile = LpgResultReader.household_result(answer)
                 self.write_entry(entry, profile)
                 self.count_household(cache_directory, calcspec)
                 answers[calcspec] = profile
@@ -300,8 +301,8 @@ class LpgProfileStore:
         return path
 
     @staticmethod
-    def write_entry(entry: CacheEntry, profile: LpgMinuteProfile) -> None:
-        """Write one minute profile into its cache entry, as a JSON object of its fields.
+    def write_entry(entry: CacheEntry, profile: LpgHouseholdResult) -> None:
+        """Write one household's result into its cache entry, as a JSON object of its fields, each record in it as another one.
 
         The entry lands atomically, with its ``.meta`` file recording the key it was looked up under
         (:meth:`hisim.caching.CacheEntry.writing`). JSON keeps every float exact, so :meth:`read_entry` gives back the
@@ -313,24 +314,30 @@ class LpgProfileStore:
         """
         with entry.writing() as temporary_path:
             with open(temporary_path, "w", encoding="utf-8") as file:
-                json.dump(vars(profile), file)
+                json.dump(profile, file, default=vars)
         log.information(f"Caching of LoadProfileGenerator results finished. Cache filepath is {entry.path}.")
 
     @staticmethod
-    def read_entry(path: str) -> LpgMinuteProfile:
-        """Read one minute profile from its cache entry, as :meth:`write_entry` wrote it.
+    def read_entry(path: str) -> LpgHouseholdResult:
+        """Read one household's result from its cache entry, as :meth:`write_entry` wrote it.
 
         Args:
             path: the path of a validated entry.
 
         Returns:
-            LpgMinuteProfile: the profile.
+            LpgHouseholdResult: the result.
 
         Raises:
-            TypeError: if the entry's fields are not those of :class:`LpgMinuteProfile`, or it holds no JSON object.
+            TypeError: if the entry's fields are not those of :class:`LpgHouseholdResult` and its records, or it holds no JSON
+                object.
         """
         with open(path, encoding="utf-8") as file:
             fields = json.load(file)
         if not isinstance(fields, dict):
-            raise TypeError(f"The cache entry {path} holds a {type(fields).__name__}, not the fields of one minute profile.")
-        return LpgMinuteProfile(**fields)
+            raise TypeError(f"The cache entry {path} holds a {type(fields).__name__}, not the fields of one household result.")
+        result = LpgHouseholdResult(**fields)
+        return dataclasses.replace(
+            result,
+            cars=[LpgCarRecord(**car) for car in fields["cars"]],
+            flexibility_events=[LpgFlexibilityEvent(**event) for event in fields["flexibility_events"]],
+        )

@@ -9,23 +9,24 @@ within the horizon, ``OPERATIONAL`` per kWh sold for the award's duration. Witho
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import annualize
-from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
+from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import BillingDeterminants
+from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import SubsidyMode
+from hisim.economics.perspectives import InstallationContext, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import (
     LoanTermsBenefit,
     MeasureForSubsidy,
     OperationalBenefit,
     PayoutKind,
+    StagePurchases,
     SubsidyAward,
     SubsidyCatalog,
     SubsidyContext,
@@ -35,6 +36,10 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
+
+if TYPE_CHECKING:
+    from hisim.economics.evaluator import SubjectCostFacts
 
 
 @dataclass
@@ -181,6 +186,31 @@ def _record_maxima(
         )
 
 
+def stage_purchases_of(
+    cost_facts: Iterable["SubjectCostFacts"], context: InstallationContext, existing_assets: Optional[ExistingAssetRegister]
+) -> StagePurchases:
+    """Return what is bought of each asset class; a unit the house keeps is not in it.
+
+    Args:
+        cost_facts: Every subject of the evaluation.
+        context: Whether the house is new or already has equipment.
+        existing_assets: What the house has.
+    """
+    bought: Dict[Tuple[ComponentType, Units], float] = {}
+    paid: Dict[Tuple[ComponentType, Units], float] = {}
+    for item in cost_facts:
+        facts = item.facts
+        if facts.is_not_installed():
+            continue
+        if not installation_verdict(facts.asset_class, context, existing_assets, item.subject, facts.own_register_entry).is_new_investment:
+            continue
+        key = (facts.asset_class, facts.size_unit)
+        bought[key] = bought.get(key, 0.0) + facts.size * facts.count
+        if not StagePurchases.costs_nothing(facts):
+            paid[key] = paid.get(key, 0.0) + facts.size * facts.count
+    return StagePurchases(bought, paid)
+
+
 def build_subsidy_flows(
     costing: DeviceCosting,
     subsidy_catalog: Optional[SubsidyCatalog],
@@ -195,6 +225,7 @@ def build_subsidy_flows(
     cost_level_ids: Tuple[int, ...] = (),
     financed_share: float = 1.0,
     financing: Optional[FinancingPlan] = None,
+    stage_purchases: Optional[StagePurchases] = None,
 ) -> SubsidyApplicationResult:
     """Return the SUBSIDY flows of one measure.
 
@@ -228,6 +259,7 @@ def build_subsidy_flows(
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when the
             perspective buys for cash, so the solver values a repayment grant on the whole net measure cost.
         financing: The perspective's financing plan, whose financed share a soft loan's maximum cites; None for cash.
+        stage_purchases: What the evaluation buys of each asset class, for a scheme all of it shares.
 
     Returns:
         The result: negative, revenue-mirrored SUBSIDY entries in nominal euros of their year, and the solver's
@@ -277,6 +309,7 @@ def build_subsidy_flows(
         params.discount_factor,
         admits=subsidy_mode.admits,
         financed_share=financed_share,
+        stage_purchases=stage_purchases,
     )
     result.decision = decision
     _record_maxima(decision, subsidy_catalog, costing, subsidy_context, ledger, (installation_energy_sold, simulated_period_fraction), financing, cost_level_ids)

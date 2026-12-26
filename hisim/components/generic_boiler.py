@@ -10,48 +10,18 @@ The Generic boiler controller can be set as modulating controller (which is ofte
 and as non-modulating on_off controller (which is used especially for pellet and wood chip heating).
 """
 
-# Owned
-from dataclasses import dataclass, field
 import math
-from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
+from dataclasses import dataclass, field
 from enum import Enum, unique
+from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
+
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import hydronics
-from hisim import log
-from hisim import loadtypes as lt
-from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
-from hisim.components.configuration import (
-    PhysicsConfig,
-)
-from hisim.component import (
-    L1ControllerComponent,
-    PhysicsComponent,
-    ComponentConnection,
-    SingleTimeStepValues,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Self,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    concrete,
-    law,
-    preset,
-    sized_field,
-)
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim import hydronics, loadtypes as lt, log
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
+from hisim.components.configuration import PhysicsConfig
+from hisim.components.dual_circuit_system import DiverterValve, HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
     BoilerFiring,
     BoilerVintage,
@@ -62,24 +32,16 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
     EfficiencyTestPoints,
     InstallationYearBands,  # noqa: F401
 )
-from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
-from hisim.components.dual_circuit_system import (
-    DiverterValve,
-    HotWaterPriorityLimit,
-    HotWaterPriorityTimer,
-)
 from hisim.components.shared import SetTemperatureConfig
-from hisim.loadtypes import HeatingMode
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.loadtypes import HeatingMode
+from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
 
 
 @unique
@@ -263,12 +225,6 @@ class GenericBoilerConfig(ConfigBase):
     #: through ``WaterInputMassFlowSh`` and passes it on. The build refuses a loop with no or two pump owners, so a
     #: wrong value is named there.
     pumps_space_heating_loop: bool = True
-    device_co2_footprint_in_kg: Optional[float] = None
-    investment_costs_in_euro: Optional[float] = None
-    lifetime_in_years: Optional[float] = None
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
-    consumption_in_kilowatt_hour: float = 0.0
 
     def __post_init__(self) -> None:
         """Refuse an impossible seasonal efficiency or installation year, and an unusable maximum flow or lift.
@@ -1042,7 +998,7 @@ class GenericBoiler(PhysicsComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: GenericBoilerConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Construct all the neccessary attributes."""
         self.config = config
@@ -1203,7 +1159,6 @@ class GenericBoiler(PhysicsComponent):
             self.config.energy_carrier,
             lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.EnergyDemandSh} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
@@ -1212,7 +1167,6 @@ class GenericBoiler(PhysicsComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT,
             output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1220,7 +1174,6 @@ class GenericBoiler(PhysicsComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalOutputEnergySh} will follow.",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         # DHW
@@ -1262,7 +1215,6 @@ class GenericBoiler(PhysicsComponent):
             self.config.energy_carrier,
             lt.Units.WATT_HOUR,
             output_description="Energy demand",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
         self.thermal_output_power_dhw_channel: ComponentOutput = self.add_output(
@@ -1271,7 +1223,6 @@ class GenericBoiler(PhysicsComponent):
             load_type=lt.LoadTypes.WARM_WATER,
             unit=lt.Units.WATT,
             output_description="Thermal power output",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1279,7 +1230,6 @@ class GenericBoiler(PhysicsComponent):
             load_type=lt.LoadTypes.WARM_WATER,
             unit=lt.Units.WATT_HOUR,
             output_description="Thermal energy output",
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.combustion_heat_loss_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -2145,303 +2095,118 @@ class GenericBoiler(PhysicsComponent):
             ),
         )
 
-    @staticmethod
-    def get_cost_capex(
-        config: GenericBoilerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-
-        if config.energy_carrier == lt.LoadTypes.GAS:
-            kpi_tag = KpiTagEnumClass.GAS_BOILER
-            component_type = lt.ComponentType.GAS_HEATER
-        elif config.energy_carrier == lt.LoadTypes.OIL:
-            kpi_tag = KpiTagEnumClass.OIL_BOILER
-            component_type = lt.ComponentType.OIL_HEATER
-        elif config.energy_carrier == lt.LoadTypes.GREEN_HYDROGEN:
-            kpi_tag = KpiTagEnumClass.HYDROGEN_BOILER
-            component_type = lt.ComponentType.HYDROGEN_HEATER
-        elif config.energy_carrier == lt.LoadTypes.PELLETS:
-            kpi_tag = KpiTagEnumClass.PELLET_BOILER
-            component_type = lt.ComponentType.PELLET_HEATER
-        elif config.energy_carrier == lt.LoadTypes.WOOD_CHIPS:
-            kpi_tag = KpiTagEnumClass.WOOD_CHIP_BOILER
-            component_type = lt.ComponentType.WOOD_CHIP_HEATER
-        else:
-            raise ValueError(f"Energy carrier {config.energy_carrier} for generic_boiler not implemented yet.")
-
-        unit = lt.Units.KILOWATT
-        size_of_energy_system = concrete(config.maximal_thermal_power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs.
-
-        The total fuel consumption is rounded once from the unrounded sum of both parts; each part is
-        rounded separately for its own KPI. Fuel volume, mass, carrier cost and CO2 are derived from
-        the unrounded total, so they stay aligned with the fuel meter and the goldens.
-        """
-        sh_consumption_in_kilowatt_hour = None
-        dhw_consumption_in_kwh = None
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.EnergyDemandSh
-                and output.unit == lt.Units.WATT_HOUR
-            ):
-                sh_consumption_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.EnergyDemandDhw
-                and output.unit == lt.Units.WATT_HOUR
-            ):
-                dhw_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        assert sh_consumption_in_kilowatt_hour is not None
-        assert dhw_consumption_in_kwh is not None
-        unrounded_total_consumption_in_kwh = sh_consumption_in_kilowatt_hour + dhw_consumption_in_kwh
-        sh_consumption_in_kilowatt_hour = round(sh_consumption_in_kilowatt_hour, 1)
-        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
-        self.config.consumption_in_kilowatt_hour = round(unrounded_total_consumption_in_kwh, 1)
-
-        self.fuel_consumption_in_liter = round(unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1)
-        self.fuel_consumption_in_kg = round(self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        if self.energy_carrier == lt.LoadTypes.GAS:
-            kpi_tag = KpiTagEnumClass.GAS_BOILER
-            co2_per_unit = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
-            euro_per_unit = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
-
-        elif self.energy_carrier == lt.LoadTypes.OIL:
-            kpi_tag = KpiTagEnumClass.OIL_BOILER
-            co2_per_unit = emissions_and_cost_factors.oil_footprint_in_kg_per_l
-            euro_per_unit = emissions_and_cost_factors.oil_costs_in_euro_per_l
-            co2_per_simulated_period_in_kg = self.fuel_consumption_in_liter * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = self.fuel_consumption_in_liter * euro_per_unit
-
-        elif self.energy_carrier == lt.LoadTypes.GREEN_HYDROGEN:
-            kpi_tag = KpiTagEnumClass.HYDROGEN_BOILER
-            co2_per_unit = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
-            euro_per_unit = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
-
-        elif self.energy_carrier == lt.LoadTypes.PELLETS:
-            kpi_tag = KpiTagEnumClass.PELLET_BOILER
-            co2_per_unit = emissions_and_cost_factors.pellet_footprint_in_kg_per_kwh
-            euro_per_unit = emissions_and_cost_factors.pellet_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = self.fuel_consumption_in_kg / 1000 * euro_per_unit
-
-        elif self.energy_carrier == lt.LoadTypes.WOOD_CHIPS:
-            kpi_tag = KpiTagEnumClass.WOOD_CHIP_BOILER
-            co2_per_unit = emissions_and_cost_factors.wood_chip_footprint_in_kg_per_kwh
-            euro_per_unit = emissions_and_cost_factors.wood_chip_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = self.fuel_consumption_in_kg / 1000 * euro_per_unit
-
-        else:
-            raise ValueError(f"Energy carrier {self.energy_carrier} not implemented for Generic boiler.")
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=self.config.consumption_in_kilowatt_hour,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=sh_consumption_in_kilowatt_hour,
-            loadtype=self.energy_carrier,
-            kpi_tag=kpi_tag,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        assert isinstance(self.config, GenericBoilerConfig)
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
+        kpi_tags_by_carrier = {
+            lt.LoadTypes.GAS: KpiTagEnumClass.GAS_BOILER,
+            lt.LoadTypes.OIL: KpiTagEnumClass.OIL_BOILER,
+            lt.LoadTypes.GREEN_HYDROGEN: KpiTagEnumClass.HYDROGEN_BOILER,
+            lt.LoadTypes.PELLETS: KpiTagEnumClass.PELLET_BOILER,
+            lt.LoadTypes.WOOD_CHIPS: KpiTagEnumClass.WOOD_CHIP_BOILER,
+        }
+        kpi_tag = kpi_tags_by_carrier.get(self.energy_carrier)
+        if kpi_tag is None:
+            raise ValueError(f"Energy carrier {self.energy_carrier} not implemented for Generic boiler.")
 
         # Energy related KPIs
         sh_thermal_energy_delivered_in_kilowatt_hour = None
         dhw_thermal_energy_delivered_in_kilowatt_hour = None
+        sh_consumption_in_kilowatt_hour = None
+        dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.ThermalOutputEnergySh and output.unit == lt.Units.WATT_HOUR:
+            if output.component_name == self.component_name and output.unit == lt.Units.WATT_HOUR:
+                if output.field_name == self.ThermalOutputEnergySh:
                     sh_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
-                if output.field_name == self.ThermalOutputEnergyDhw and output.unit == lt.Units.WATT_HOUR:
+                elif output.field_name == self.ThermalOutputEnergyDhw:
                     dhw_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                elif output.field_name == self.EnergyDemandSh:
+                    sh_consumption_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
+                elif output.field_name == self.EnergyDemandDhw:
+                    dhw_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
 
         assert sh_thermal_energy_delivered_in_kilowatt_hour is not None
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
+        assert sh_consumption_in_kilowatt_hour is not None
+        assert dhw_consumption_in_kwh is not None
         total_thermal_energy_delivered_in_kilowatt_hour = round(
             sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour, 1
         )
         sh_thermal_energy_delivered_in_kilowatt_hour = round(sh_thermal_energy_delivered_in_kilowatt_hour, 1)
         dhw_thermal_energy_delivered_in_kilowatt_hour = round(dhw_thermal_energy_delivered_in_kilowatt_hour, 1)
-        thermal_energy_delivered_entry = KpiEntry(
-            name="Total thermal energy delivered",
-            unit="kWh",
-            value=total_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(thermal_energy_delivered_entry)
 
-        sh_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for space heating",
-            unit="kWh",
-            value=sh_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kilowatt_hour + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
+        sh_consumption_in_kilowatt_hour = round(sh_consumption_in_kilowatt_hour, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
+        self.fuel_consumption_in_liter = round(
+            unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
         )
-        list_of_kpi_entries.append(sh_thermal_energy_delivered_entry)
-        dhw_thermal_energy_delivered_entry = KpiEntry(
-            name="Thermal energy delivered for domestic hot water",
-            unit="kWh",
-            value=dhw_thermal_energy_delivered_in_kilowatt_hour,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
+        self.fuel_consumption_in_kg = round(
+            self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1
         )
-        list_of_kpi_entries.append(dhw_thermal_energy_delivered_entry)
 
-        energy_consumption = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (energy)",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        sh_energy_consumption = KpiEntry(
-            name=f"Energy {self.energy_carrier.value} consumption for space heating",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_space_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(sh_energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name=f"Energy {self.energy_carrier.value} consumption for doemstic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        fuel_consumption_l = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (volume)",
-            unit="l",
-            value=self.fuel_consumption_in_liter,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(fuel_consumption_l)
-
-        fuel_consumption_kg = KpiEntry(
-            name=f"Total {self.energy_carrier.value} consumption (mass)",
-            unit="kg",
-            value=self.fuel_consumption_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(fuel_consumption_kg)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Fuel costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total thermal energy delivered",
+                unit="kWh",
+                value=total_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for space heating",
+                unit="kWh",
+                value=sh_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Thermal energy delivered for domestic hot water",
+                unit="kWh",
+                value=dhw_thermal_energy_delivered_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (energy)",
+                unit="kWh",
+                value=total_consumption_in_kwh,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Energy {self.energy_carrier.value} consumption for space heating",
+                unit="kWh",
+                value=sh_consumption_in_kilowatt_hour,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Energy {self.energy_carrier.value} consumption for doemstic hot water",
+                unit="kWh",
+                value=dhw_consumption_in_kwh,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (volume)",
+                unit="l",
+                value=self.fuel_consumption_in_liter,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name=f"Total {self.energy_carrier.value} consumption (mass)",
+                unit="kg",
+                value=self.fuel_consumption_in_kg,
+                tag=kpi_tag,
+                description=self.component_name,
+            ),
+        ]
 
 
 @dataclass_json
@@ -3567,24 +3332,6 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             return percentage  # type: ignore
 
         return minimal_percentage
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: GenericBoilerControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

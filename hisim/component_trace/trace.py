@@ -34,8 +34,6 @@ carry its own state and compares the outputs only. Replaying a trace on the comp
 component depends on something the snapshot does not hold (an attribute whose name starts with ``_``, a container the
 snapshot leaves out, a value outside the component), so the simulator's save/restore premise may not hold for it; or
 the target does not call the component as the run did, for example one that feeds an input the run left unconnected.
-A ``Building`` cannot be replayed after its run at all: the simulator clears the simulation repository the building
-reads in its step.
 
 **Diff** (:func:`first_divergence`, ``python -m hisim.component_trace diff-traces A B``) finds the first call where two
 traces of the same component disagree, for example two runs before and after a change to the component.
@@ -438,8 +436,10 @@ class PythonReplayTarget(ReplayTarget):
             unconnected_inputs: The inputs to leave unconnected, by name; by default those the component has
                 unconnected now. A trace's header names those of its run (:meth:`for_trace`).
         """
-        from hisim import component as cp  # pylint: disable=import-outside-toplevel
-        from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+        from hisim import (
+            component as cp,  # pylint: disable=import-outside-toplevel
+            loadtypes as lt,  # pylint: disable=import-outside-toplevel
+        )
         from hisim.config import ComponentID  # pylint: disable=import-outside-toplevel
 
         self.component = component
@@ -515,7 +515,7 @@ class PythonReplayTarget(ReplayTarget):
 def agree(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bool:
     """:func:`same_float` that also compares lists and dicts element by element."""
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(agree(x, y, rel_tol, abs_tol) for x, y in zip(a, b))
+        return len(a) == len(b) and all(agree(x, y, rel_tol, abs_tol) for x, y in zip(a, b, strict=True))
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(agree(a[key], b[key], rel_tol, abs_tol) for key in a)
     return same_float(a, b, rel_tol, abs_tol)

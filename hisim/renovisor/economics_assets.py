@@ -1,12 +1,16 @@
 """Static asset-class lookup tables mapping RenoVisor vocabulary to HiSim cost-database classes."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
+from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, GasSupply, Units
+from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import Placement
+from hisim.renovisor.energy_management import EnergyManagement, EnergyManagerOwner
 from hisim.renovisor.request import SemanticChecks
+from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.vocabulary import HeatGenerator, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError
 
@@ -43,15 +47,55 @@ class GeneratorAssets:
         HeatGenerator.HYDROGEN_HEATING: (ComponentType.HYDROGEN_HEATER, EnergyCarrier.HYDROGEN),
         HeatGenerator.CONVENTIONAL_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
         HeatGenerator.CONVENTIONAL_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        # The engine has no LPG carrier; LPG is billed as the gas it is, which is the closest
-        # priced carrier HiSim ships.
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
+        # An LPG boiler is a gas boiler on a tank; its bill is LPG's where HiSim has a price (:meth:`gas_supply`).
+        HeatGenerator.CONVENTIONAL_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.LPG),
         HeatGenerator.CONDENSING_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
         HeatGenerator.CONDENSING_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        HeatGenerator.CONDENSING_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
+        HeatGenerator.CONDENSING_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.LPG),
         # solid_fuel_heating has no row: HiSim has no coal or peat carrier, so the request
         # validation refuses it by name (SemanticChecks.UNSUPPORTED_GENERATORS).
     }
+
+    #: Generator -> why its price is another generator's, for the note on its row of the result. A hybrid
+    #: heat pump keeps the price of a full one and is flagged.
+    STAND_IN_NOTES: ClassVar[Dict[HeatGenerator, str]] = {
+        HeatGenerator.HYBRID_HEAT_PUMP: (
+            "HiSim has no hybrid heat pump: this one is priced and simulated as a full air-source heat pump. A real one costs several "
+            "thousand euro less and burns gas on cold days, so its price, its electricity and its CO2 here are not a hybrid's"
+        ),
+        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: (
+            "HiSim has no ground-source heat pump yet: this one is priced and simulated as an air-source heat pump. The ground loop, "
+            "5,000 to 25,000 euro by the sources read so far, is missing from the price"
+        ),
+        HeatGenerator.HVO_HEATING: "HVO is billed with the price and the CO2 of heating oil, because HiSim has no figures for it",
+    }
+
+    #: The note on an LPG boiler in a country without an LPG price.
+    LPG_AS_GAS_NOTE: ClassVar[str] = (
+        "the LPG this boiler burns is billed as natural gas, its price, its connection to the network and its CO2 included, because HiSim has no "
+        "LPG price for {country}"
+    )
+
+    @classmethod
+    def gas_supply(cls, generator: HeatGenerator, country: str) -> GasSupply:
+        """Return where a generator's gas comes from: a tank for an LPG boiler in a country with an LPG price, else the network.
+
+        Example: ``conventional_lpg_heating`` in Ireland is ``LPG_TANK``, so its bill and CO2 are LPG's; in the Netherlands,
+        which has no price yet, it is ``NETWORK`` and the result carries `LPG_AS_GAS_NOTE`.
+        """
+        burns_lpg = cls.of(generator)[1] is EnergyCarrier.LPG
+        return GasSupply.LPG_TANK if burns_lpg and UnknownAge.database().has_energy_price(EnergyCarrier.LPG, country) else GasSupply.NETWORK
+
+    @classmethod
+    def stand_in_note(cls, subject: str, generator: HeatGenerator, country: str) -> Dict[str, str]:
+        """Return the note on a generator that is priced or billed as another kind, keyed by its cost subject; empty for every other one.
+
+        Example: a hybrid heat pump of the component ``MoreAdvancedHeatPumpHPLib`` gives that subject the sentence that it is
+        priced as a full air-source heat pump; an air-source heat pump gives nothing.
+        """
+        if cls.of(generator)[1] is EnergyCarrier.LPG and cls.gas_supply(generator, country) is GasSupply.NETWORK:
+            return {subject: cls.LPG_AS_GAS_NOTE.format(country=country)}
+        return {subject: cls.STAND_IN_NOTES[generator]} if generator in cls.STAND_IN_NOTES else {}
 
     @classmethod
     def of(cls, generator: HeatGenerator) -> Tuple[ComponentType, EnergyCarrier]:
@@ -170,10 +214,10 @@ class EnvelopeAssets:
 
 
 class DeviceAssets:
-    """The three non-heating devices a request's inventory can carry, and what replaces them.
+    """The two non-heating devices with one unit a request's inventory can carry, and what replaces them.
 
     Keeping the component name, the asset class and the measure that supersedes each device in
-    one row is what lets the register be built by iterating a table rather than by three
+    one row is what lets the register be built by iterating a table rather than by two
     near-identical blocks, and is where a reader looks to see whether a device is in the register
     at all.
     """
@@ -192,12 +236,8 @@ class DeviceAssets:
             asset_class: What the cost database prices it as.
             measure_id: The catalogue measure that replaces it, so the register can say so.
             size_key: The request field holding its size, when it has one.
-            size_unit: The unit the register records the size in, which is the unit the cost
+            size_unit: The unit of the request's field and of the register, which is the unit the cost
                 database prices that asset class per.
-            to_register_size: What the request's field has to be multiplied by to become
-                ``size_unit``. One where the request already states the register's unit, and
-                ``1/1000`` for the array, whose request field is in watts while the database
-                prices photovoltaics per kilowatt.
         """
 
         house_block: str
@@ -206,26 +246,12 @@ class DeviceAssets:
         measure_id: str
         size_key: Optional[str]
         size_unit: Units
-        to_register_size: float = 1.0
 
-    #: Watts per kilowatt: the array's request field is ``power_in_watt`` and the register's unit
-    #: is the kilowatt the cost database prices photovoltaics per.
-    WATT_PER_KILOWATT: ClassVar[float] = 1000.0
-
-    #: The devices the register carries besides the generator and the envelope.
+    #: The devices the register carries besides the generator, the envelope and the solar arrays (:class:`SolarArrayCosts`).
     ALL: ClassVar[Tuple["DeviceAssets.Device", ...]] = (
         Device(
-            house_block="pv_system",
-            component="PVSystem",
-            asset_class=ComponentType.PV,
-            measure_id="photovoltaic_system",
-            size_key="power_in_watt",
-            size_unit=Units.KILOWATT,
-            to_register_size=1.0 / WATT_PER_KILOWATT,
-        ),
-        Device(
             house_block="battery",
-            component="Battery",
+            component=ComposedNames.SHARED.battery,
             asset_class=ComponentType.BATTERY,
             measure_id="battery_system",
             size_key="custom_battery_capacity_generic_in_kilowatt_hour",
@@ -233,7 +259,7 @@ class DeviceAssets:
         ),
         Device(
             house_block="solar_thermal_system",
-            component="SolarThermalSystem",
+            component=ComposedNames.SHARED.solar_thermal,
             asset_class=ComponentType.SOLAR_THERMAL_SYSTEM,
             measure_id="solar_thermal_system",
             size_key="area_m2",
@@ -278,13 +304,16 @@ class TwinEquipment:
     it. The meters have no block that dates them. Every row without a stated year is at mid-life
     (:class:`UnknownAge`, for its own asset class), never before the construction year.
 
-    Owner decision of 2026-09-28 (renovisorissues #77): the energy-management controller is part
-    of the battery system (``part_of``). It stays a cost subject of its own, but a costless one --
+    The energy-management controller is part of the battery system where the house has a battery
+    (:meth:`owner_of`). It stays a cost subject of its own, but a costless one --
     no investment, maintenance or renewal cost of its own
     (:attr:`~hisim.economics.bridge.EconomicContext.costless_subjects`), for a kept battery as for
     a new one -- and it carries the battery's measure where the package installs the battery. It
     follows the battery's life: dated with the battery's installation year, renewed on the
     battery's service life and replaced when the battery is, so it has no due years of its own.
+    A heating control that is an energy management system (``temperature_control_system``) brings the controller too.
+    Without either it is a device of its own, bought by the measure
+    ``optimize_behaviour_for_self_consumption_of_pv`` at the price of the class ``ENERGY_MANAGEMENT_SYSTEM``.
     """
 
     @dataclass(frozen=True)
@@ -298,25 +327,11 @@ class TwinEquipment:
             dated_by: The ``house`` block whose ``installation_year`` it shares when the request
                 states one, or ``None`` when no block dates it; either way an unstated year is the
                 :class:`UnknownAge` mid-life year.
-            part_of: The device measure whose system the equipment is part of, or ``None``: such
-                equipment costs nothing of its own and carries that measure's id where the
-                package carries the measure out.
         """
 
         component_class: str
         measure_id: Optional[str]
         dated_by: Optional[str]
-        part_of: Optional[str] = None
-
-    #: The note a piece of equipment that is part of a device's system carries, by that device's
-    #: measure (renovisorissues #77).
-    PART_OF_NOTES: ClassVar[Dict[str, str]] = {
-        "battery_system": (
-            "part of the battery system: the energy-management controller comes with the battery, "
-            "is renewed with it and costs nothing of its own (no investment, maintenance or renewal "
-            "cost); its row states its dates and no money"
-        ),
-    }
 
     #: Every row, in the order the register lists them.
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
@@ -325,10 +340,39 @@ class TwinEquipment:
         Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
-        Equipment(
-            component_class="L2GenericEnergyManagementSystem",
-            measure_id=None,
-            dated_by="battery",
-            part_of="battery_system",
-        ),
+        Equipment(component_class=EnergyManagement.COMPONENT_CLASS, measure_id=EnergyManagement.MEASURE, dated_by=None),
     )
+
+    @staticmethod
+    def owner_of(equipment: Equipment, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Optional[EnergyManagerOwner]:
+        """Return the system that brings a piece of equipment with it, or None when the equipment is a purchase of its own.
+
+        Only the energy manager can be part of another system (:meth:`EnergyManagement.owner`).
+
+        Args:
+            equipment: The row.
+            house: The house model of the twin the equipment is in.
+            controls: The options of that house's ``temperature_control_system``, or None without one.
+        """
+        return EnergyManagement.owner(house, controls) if equipment.component_class == EnergyManagement.COMPONENT_CLASS else None
+
+    @classmethod
+    def costless_parts(cls, twin: Any, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Dict[str, CostlessPart]:
+        """Return the equipment of a twin that another system brings with it, each with why it costs nothing.
+
+        The energy manager is one where a battery or a heating control brings it, whether the house keeps that system or the
+        package installs it. The engine sets its costs to zero and renews it on the life of the system it is part of, so it has
+        no due years of its own. A battery itself is priced as bought: only its controller is costless.
+
+        Args:
+            twin: The realized twin of the calculation, or None in a test without twins, which has no such part.
+            house: The house model of the twin.
+            controls: The options of the house's ``temperature_control_system``, or None without one.
+        """
+        parts: Dict[str, CostlessPart] = {}
+        for equipment in cls.ALL if twin is not None else ():
+            owner = cls.owner_of(equipment, house, controls)
+            installed = None if owner is None else twin.cost_facts(equipment.component_class)
+            if owner is not None and installed is not None:
+                parts[installed[0]] = CostlessPart(reason=owner.note, lifetime_of_asset_class=owner.asset_class)
+        return parts

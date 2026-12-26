@@ -131,7 +131,7 @@ Report:       min, best_estimate, max; the sources you read (URL and retrieval d
    `hisim/cost_database/plausibility_checks.json` (effective carrier prices, equivalent annual cost per m2, cost per
    unit of heat, maintenance-to-investment ratio, band width) is compared with the panel on the shipped database. The
    panel needs evaluated results, so it is not part of `validate`: simulate each reference setup once with the
-   lifecycle costs on (the German and the Irish economic example of `system_setups/economic_example/` and the RenoVisor
+   lifecycle costs on (the German and the Irish economic example of `examples/economics/` and the RenoVisor
    mockup), then re-price each result directory with
    `python -m hisim.economics report <results_dir> --parameters <parameters.json>`, where the parameters file is the
    run's stored parameters with `cost_database_path` pointing to a copy of `hisim/cost_database/` that holds the new

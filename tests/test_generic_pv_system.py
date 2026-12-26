@@ -1,20 +1,18 @@
 """Test for generic pv system."""
 
 import dataclasses
-import os
-from typing import Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
-from tests import functions_for_testing as fft
-from hisim import sim_repository
-from hisim import component
-from hisim import loadtypes as lt
-from hisim.components import weather
-from hisim.components import generic_pv_system
+
+from hisim import component, loadtypes as lt, log, simulator as sim
+from hisim.components import generic_pv_system, weather
+from hisim.components.generic_pv_system import calculation
 from hisim.config import ConfigSizingError, SizingContext, concrete
 from hisim.energy_port import EnergyPort
-from hisim import simulator as sim
-from hisim import log
+from tests import functions_for_testing as fft
+from tests.test_pv_preparation import Given
 
 
 def _run_pv_at_timestep_655(
@@ -24,7 +22,7 @@ def _run_pv_at_timestep_655(
 ) -> None:
     """Build a PVSystem + Aachen weather harness and assert power/energy at ts 655.
 
-    Constructs the shared SimRepository, full-year SimulationParameters, Aachen
+    Constructs full-year SimulationParameters, Aachen
     Weather, and PVSystem from ``pvs_config``; wires the eight weather outputs to
     the PV system's inputs; assigns global indices; simulates timestep 655 with
     the weather component running before the PV system (see KB-4375); and asserts
@@ -39,7 +37,6 @@ def _run_pv_at_timestep_655(
     Returns:
         None
     """
-    repo = sim_repository.SimRepository()
 
     mysim = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=seconds_per_timestep
@@ -52,15 +49,11 @@ def _run_pv_at_timestep_655(
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=mysim
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
 
-    pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
         config=pvs_config, my_simulation_parameters=mysim
     )
-    my_pvs.set_sim_repo(repo)
-    my_pvs.i_prepare_simulation()
+    fft.prepare_together(my_weather, my_pvs)
     number_of_outputs = fft.get_number_of_outputs([my_weather, my_pvs])
     stsv: component.SingleTimeStepValues = component.SingleTimeStepValues(
         number_of_outputs
@@ -110,8 +103,9 @@ def test_photovoltaic_sandia() -> None:
 
     Configures a PVSystem using a Hanwha HSL60P6-PA-4-250T module and an ABB
     MICRO-0.25 inverter from the SANDIA databases, wires it to an Aachen weather
-    component, and asserts the electricity output (~334.88 W) and energy output
-    at timestep 655.
+    component, and asserts the electricity output and energy output at timestep 655. The
+    modules give 417.52 W DC, of which the default system loss of 14 % leaves 359.07 W for
+    the inverters, which make 277.82 W AC of it.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.module_name = "Hanwha HSL60P6-PA-4-250T [2013]"
@@ -121,7 +115,7 @@ def test_photovoltaic_sandia() -> None:
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=334.8800144821672
+        pvs_config=my_pvs_config, expected_power_w=277.8189390170622
     )
 
 
@@ -130,16 +124,16 @@ def test_photovoltaic_cec() -> None:
     """Test the generic PV system with the default CEC module/inverter databases.
 
     Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
-    wires it to an Aachen weather component, and asserts the electricity output
-    (~326.22 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
-    340.55 W here (-4.21 %): at this low-light step the array's DC power is about 3.9 % of its peak,
-    where the PVWatts curve's part-load efficiency is lower than the microinverter's.
+    wires it to an Aachen weather component, and asserts the electricity output and energy
+    output at timestep 655. The modules give 385.92 W DC, of which the default system loss of
+    14 % leaves 331.89 W for the inverter. That is 3.3 % of the array's peak power, a low load at
+    which the PVWatts curve's efficiency is only 82 %, so the output is 272.79 W AC.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=326.22140586672265
+        pvs_config=my_pvs_config, expected_power_w=272.78954030755034
     )
 
 
@@ -151,23 +145,18 @@ def _prepare_rooftop_array(
     integrate_inverter: bool = True,
 ) -> generic_pv_system.PVSystem:
     """Prepare a rooftop array of the given power on one Aachen day at 900 s using an isolated cache."""
-    repo = sim_repository.SimRepository()
     parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     parameters.cache_directories = [cache_dir]
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = power_in_watt
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    config.weather_identity = weather_config.identity()
     config.integrate_inverter = integrate_inverter
     if inverter_name is not None:
         config.inverter_name = inverter_name
     my_pvs: generic_pv_system.PVSystem = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
-    my_pvs.set_sim_repo(repo)
-    my_pvs.i_prepare_simulation()
+    fft.prepare_together(my_weather, my_pvs)
     return my_pvs
 
 
@@ -210,12 +199,12 @@ def test_a_peak_power_no_array_can_have_is_refused_by_name(tmp_path, impossible_
 
 
 @pytest.mark.extendedbase
-def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
+def test_photovoltaic_cache_roundtrip(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that the PV cache is written at prepare time and read back identically.
 
     Builds an Aachen weather component and a default (CEC) PV system with an
-    isolated cache directory, runs both i_prepare_simulation calls, and asserts
-    that the PV cache file exists immediately after preparation — before a
+    isolated cache directory, runs the preparation phase, and asserts
+    that the PV cache file exists immediately afterwards — before a
     single i_simulate call — so that even interrupted simulations populate the
     cache. Then prepares a second PV system with the identical configuration
     and asserts that it takes the cache-hit path and yields exactly the same
@@ -227,48 +216,36 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     )
     my_sim_params.cache_dir_path = str(tmp_path)
 
-    repo = sim_repository.SimRepository()
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_sim_params
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
 
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    my_pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
-    my_pvs.set_sim_repo(repo)
+    assert not list(tmp_path.glob("pv_series_*.cache")), "The isolated cache directory must start out empty."
 
-    # The entry the run will look for, derived the way the component derives it: from the producer's
-    # code and inputs (roadmap/cache_service_spec.md §3), the weather's artifact key among them.
-    entry = my_pvs.cache_entry(my_pvs.build_calculation_inputs())
-    assert not entry.exists, "The isolated cache directory must start out empty."
+    fft.prepare_components(my_weather, my_pvs)
 
-    my_pvs.i_prepare_simulation()
-
-    # The cache must be written during preparation, not at the end of the
+    # The cache must be written in the preparation phase, not at the end of the
     # simulation loop, so that interrupted runs still populate it.
-    assert os.path.exists(entry.path)
-    assert (
-        len(my_pvs.ac_power_ratios_for_all_timesteps_output)
-        == my_sim_params.timesteps
-    )
+    assert len(list(tmp_path.glob("pv_series_*.cache"))) == 1
+    fft.prepare_together(my_weather, my_pvs)
+    assert len(my_pvs.power_ratio_series.ac_power_ratio) == my_sim_params.timesteps
 
-    my_pvs_config.weather_identity = my_weather_config.identity()
     my_pvs_cached = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
-    my_pvs_cached.set_sim_repo(repo)
-    my_pvs_cached.i_prepare_simulation()
+    monkeypatch.delattr(calculation, "produce_pv_series")
+    fft.prepare_together(my_weather, my_pvs_cached)
 
-    assert my_pvs_cached.ac_power_ratios_for_all_timesteps_output == my_pvs.ac_power_ratios_for_all_timesteps_output
-    assert my_pvs_cached.dc_power_ratios_for_all_timesteps == my_pvs.dc_power_ratios_for_all_timesteps
-    assert my_pvs_cached.solar_power_ratios_for_all_timesteps == my_pvs.solar_power_ratios_for_all_timesteps
+    for name in ("ac_power_ratio", "dc_power_ratio", "solar_power_on_modules_ratio"):
+        cached, computed = getattr(my_pvs_cached.power_ratio_series, name), getattr(my_pvs.power_ratio_series, name)
+        assert cached is not computed and cached.tobytes() == computed.tobytes(), name
 
 
 @pytest.mark.base
@@ -289,10 +266,10 @@ def test_a_rooftop_array_records_the_share_it_was_sized_with() -> None:
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
     half_config = half.resolve(
-        SizingContext(roof_area_in_m2=rooftop_area_in_m2, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=rooftop_area_in_m2, technical_room_location=PvBalance.UNHEATED)
     )
     full_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=rooftop_area_in_m2, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=rooftop_area_in_m2, technical_room_location=PvBalance.UNHEATED)
     )
 
     assert half_config.share_of_maximum_pv_potential == 0.5
@@ -319,7 +296,7 @@ def test_a_rooftop_record_re_executes_to_the_same_power() -> None:
     """
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
-    scaled_config = half.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    scaled_config = half.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
     re_executed = fft.round_trip_config_block(
         scaled_config, generic_pv_system.PVSystemConfig, "PVSystem"
@@ -340,7 +317,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     for digit, or every recorded twin in the fleet moved.
     """
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=168.9, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=168.9, technical_room_location=PvBalance.UNHEATED)
     )
 
     assert config.power_in_watt == 22272.28
@@ -348,8 +325,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
     assert config.inverter_name == generic_pv_system.GenericInverter.PVWATTS.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
-    assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
-    assert config.location == "Aachen"
+    assert (config.azimuth, config.tilt, config.time) == (180, 30, 2019)
     assert config.integrate_inverter is True
     assert config.load_module_data is False
 
@@ -366,7 +342,7 @@ def test_a_pinned_power_survives_the_rooftop_law() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
 
-    resolved = config.resolve(SizingContext(weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    resolved = config.resolve(SizingContext(technical_room_location=PvBalance.UNHEATED))
 
     assert resolved.power_in_watt == 10000.0
 
@@ -381,7 +357,7 @@ def test_the_rooftop_law_contributes_the_resolved_peak_power() -> None:
     """
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
-    resolved = half.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    resolved = half.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
     contribution = generic_pv_system.PVSystemConfig.SIZING_CONTRIBUTIONS[0]
     assert contribution.facts == ("pv_peak_power_in_watt",)
@@ -401,7 +377,7 @@ def test_the_rooftop_law_refuses_a_context_without_a_roof() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
 
     with pytest.raises(ConfigSizingError, match="roof_area_in_m2"):
-        config.resolve(SizingContext(weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+        config.resolve(SizingContext(technical_room_location=PvBalance.UNHEATED))
 
 
 @pytest.mark.base
@@ -417,7 +393,7 @@ def test_the_rooftop_law_refuses_a_module_it_has_no_area_for() -> None:
     config.module_name = "No Such Module [2099]"
 
     with pytest.raises(ConfigSizingError, match="No Such Module"):
-        config.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+        config.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
 
 @pytest.mark.base
@@ -453,31 +429,19 @@ class PvBalance:
 
     @classmethod
     def outputs_per_step(
-        cls, installation_location: lt.InstallationLocation, integrate_inverter: bool = True
+        cls, installation_location: lt.InstallationLocation, integrate_inverter: bool = True, **fields: Any
     ) -> List[Dict[str, float]]:
         """Simulate a 10 kWp default rooftop array and return its outputs, by field name, in every step read.
 
         Args:
             installation_location: Where the array's inverter stands.
             integrate_inverter: Whether the inverter is simulated.
+            fields: Other fields of the configuration, by name.
 
         Returns:
             One mapping from output field name to value, in W, per step.
         """
-        repo = sim_repository.SimRepository()
-        parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
-        weather_config = weather.WeatherConfig.preset_aachen("Weather")
-        my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-        my_weather.set_sim_repo(repo)
-        my_weather.i_prepare_simulation()
-        config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
-        config.power_in_watt = 10000.0
-        config.integrate_inverter = integrate_inverter
-        config.installation_location = installation_location
-        config.weather_identity = weather_config.identity()
-        my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
-        my_pvs.set_sim_repo(repo)
-        my_pvs.i_prepare_simulation()
+        my_weather, my_pvs = cls.prepared(installation_location, integrate_inverter=integrate_inverter, **fields)
         fft.add_global_index_of_components([my_weather, my_pvs])
         stsv = component.SingleTimeStepValues(fft.get_number_of_outputs([my_weather, my_pvs]))
         steps: List[Dict[str, float]] = []
@@ -486,6 +450,27 @@ class PvBalance:
             my_pvs.i_simulate(timestep, stsv, False)
             steps.append({output.field_name: stsv.values[output.global_index] for output in my_pvs.outputs})
         return steps
+
+    @staticmethod
+    def prepared(installation_location: lt.InstallationLocation, **fields: Any) -> Tuple[weather.Weather, generic_pv_system.PVSystem]:
+        """Return the Aachen weather and a 10 kWp default rooftop array over the year 2021 at 900 s, both prepared.
+
+        Args:
+            installation_location: Where the array's inverter stands.
+            fields: Other fields of the configuration, by name.
+
+        Returns:
+            The weather and the array.
+        """
+        parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
+        weather_config = weather.WeatherConfig.preset_aachen("Weather")
+        my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
+        config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+        config.power_in_watt = 10000.0
+        config.installation_location = installation_location
+        my_pvs = generic_pv_system.PVSystem(config=dataclasses.replace(config, **fields), my_simulation_parameters=parameters)
+        fft.prepare_together(my_weather, my_pvs)
+        return my_weather, my_pvs
 
 
 @pytest.mark.base
@@ -512,6 +497,87 @@ def test_the_array_closes_with_the_sun_the_ac_power_and_both_losses_in_every_ste
         idle = pv.HeatLossInWatt if installation_location.releases_into_heated_zone else pv.HeatToHeatedZoneInWatt
         assert values[idle] == 0.0
     assert max(values[pv.HeatToHeatedZoneInWatt] + values[pv.HeatLossInWatt] for values in steps) > 100.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("mode", [mode for mode in Given.MODES if mode != "parameters fetched online"])
+def test_the_system_loss_reduces_the_power_the_inverter_receives_in_every_mode(mode: str) -> None:
+    """With 14 % loss every step gives 86 % of the DC power without it, on the same sun, and the balance still closes.
+
+    Without an inverter the AC power falls by the same share. The fifth mode differs only in where the parameters come
+    from, and needs the internet. Catches: a loss applied in one pvlib model only, to the sun, or twice.
+    """
+    pv = generic_pv_system.PVSystem
+    fields = Given.MODES[mode]
+    lossless = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, system_loss_in_percent=0.0, **fields)
+    default = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **fields)
+
+    assert max(values[pv.ElectricityOutput] for values in lossless) > 5000.0
+    for without, with_loss in zip(lossless, default, strict=True):
+        assert with_loss[pv.DcPowerInWatt] == pytest.approx(0.86 * without[pv.DcPowerInWatt], abs=1e-9)
+        if mode == "no inverter":
+            assert with_loss[pv.ElectricityOutput] == with_loss[pv.DcPowerInWatt]
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(without[pv.SolarPowerOnModulesInWatt], rel=1e-12)
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(
+            with_loss[pv.ElectricityOutput] + with_loss[pv.ModuleLossInWatt] + with_loss[pv.HeatLossInWatt], abs=1e-9
+        )
+
+
+@pytest.mark.base
+def test_an_array_behind_a_small_inverter_delivers_the_inverters_full_rating() -> None:
+    """One 250 W microinverter per 435.16 W module limits a 10 kWp array to 5,745 W AC, with the default system loss too.
+
+    On the clear June days the modules give more than the inverter takes even after the loss, so the loss does not lower
+    the highest output. Catches: a loss taken off the AC power, which would end at 86 % of the rating.
+    """
+    pv = generic_pv_system.PVSystem
+    rating_in_watt = 250.0 / 435.16 * 10000.0
+
+    steps = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **Given.MODES["named row, CEC modules"])
+    assert max(values[pv.ElectricityOutput] for values in steps) == pytest.approx(rating_in_watt, rel=1e-9)
+
+
+@pytest.mark.base
+def test_an_array_its_inverter_hardly_limits_yields_less_by_about_the_system_loss() -> None:
+    """Over the year in Aachen the default array yields 14 % less with the default loss, within half a percentage point.
+
+    The generic inverter limits it in 8 hours without the loss and in none with it, and works a little less efficiently
+    at the lower load. Catches: a prepared series without the loss, or one that takes it off twice.
+    """
+    yields = []
+    for loss_in_percent in (0.0, 14.0):
+        _, my_pvs = PvBalance.prepared(lt.InstallationLocation.OUTDOORS, system_loss_in_percent=loss_in_percent)
+        yields.append(float(my_pvs.power_ratio_series.ac_power_ratio.sum()))
+
+    assert yields[1] / yields[0] == pytest.approx(0.86, abs=0.005)
+
+
+@pytest.mark.base
+def test_the_default_system_loss_is_the_product_of_its_sourced_parts() -> None:
+    """The eight parts of PVWatts V5, Table 6, in percent, multiplied as Eqn. 9 says and rounded, give 14 %."""
+    parts_in_percent = {
+        "soiling": 2.0,
+        "shading": 3.0,
+        "mismatch": 2.0,
+        "wiring": 2.0,
+        "connections": 0.5,
+        "light-induced degradation": 1.5,
+        "nameplate rating": 1.0,
+        "availability": 3.0,
+    }
+    total_in_percent = 100.0 * (1.0 - math.prod(1.0 - part / 100.0 for part in parts_in_percent.values()))
+
+    assert generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").system_loss_in_percent == round(total_in_percent) == 14.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("impossible_loss_in_percent", [-1.0, 100.0, 140.0, float("nan")])
+def test_a_system_loss_that_is_no_loss_is_refused(impossible_loss_in_percent: float) -> None:
+    """A negative loss would invent electricity, and one of 100 % or more an array that yields nothing or consumes."""
+    config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+
+    with pytest.raises(ValueError, match="system loss is a percentage from 0 to below 100"):
+        dataclasses.replace(config, system_loss_in_percent=impossible_loss_in_percent)
 
 
 @pytest.mark.base
@@ -552,7 +618,6 @@ def test_the_ports_of_the_split_loss() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
     config.installation_location = lt.InstallationLocation.HEATED_ZONE
-    config.weather_identity = "Aachen"
     my_pvs = generic_pv_system.PVSystem(
         config=config, my_simulation_parameters=sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     )
@@ -572,7 +637,7 @@ def test_the_installation_location_follows_the_technical_room_unless_pinned() ->
     Catches: an inverter that ignores the house it stands in, a pinned location the sizing overwrites, and an array
     without a building that runs with a location nobody chose.
     """
-    context = SizingContext(weather_identity="Aachen", technical_room_location=lt.InstallationLocation.HEATED_ZONE)
+    context = SizingContext(technical_room_location=lt.InstallationLocation.HEATED_ZONE)
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
     assert config.resolve(context).installation_location is lt.InstallationLocation.HEATED_ZONE
@@ -581,4 +646,4 @@ def test_the_installation_location_follows_the_technical_room_unless_pinned() ->
     assert pinned.resolve(context).installation_location is lt.InstallationLocation.OUTDOORS
 
     with pytest.raises(ConfigSizingError, match="technical_room_location"):
-        config.resolve(SizingContext(weather_identity="Aachen"))
+        config.resolve(SizingContext())

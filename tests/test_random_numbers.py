@@ -24,8 +24,8 @@ from typing import ClassVar, List
 
 import pytest
 
-from hisim.config import ComponentID, DisplayConfig
 from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig
+from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 
 

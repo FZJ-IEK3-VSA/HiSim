@@ -1,18 +1,18 @@
-"""Component-order regression for the translated heat-pump-plus-solar-thermal base file."""
+"""Component-order regression for the translated house with a heat pump and a solar collector."""
 
 import pytest
 
-from hisim.renovisor.translate import BaseFiles
-from hisim.renovisor.vocabulary import HeatGenerator
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.renovisor.translate_editor import default_assembly_resolver
 from tests.renovisor.test_translate import baseline, translate
 
 
 @pytest.mark.base
 def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump() -> None:
-    """The re-recorded base file's order reaches RenoVisor unchanged (hisim-solar-thermal-composed-files-e271).
+    """The expanded translation lists its components in the composed house's order, both heat pump controllers before the pump.
 
-    The translator copies the base file in file order, which is the simulation's evaluation order, so pinning
-    the translated component order keeps a future base-file reorder from silently moving translated results.
+    Components of one kind are evaluated in this order. Pinning the whole list keeps a reordered house or assembly
+    from silently moving translated results.
     """
     system = translate(
         baseline(
@@ -23,21 +23,21 @@ def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump()
         )
     )
 
-    assert system.base_file_name == BaseFiles.select(HeatGenerator.AIR_SOURCE_HEAT_PUMP, with_solar_thermal=True)
-    assert list(system.model.components) == [
+    expanded, _ = expand_imports(system.model, default_assembly_resolver())
+    assert list(expanded.components) == [
         "Building",
         "RoomThermostat",
-        "UTSPConnector",
+        "Household",
         "Weather",
-        "PVSystem",
         "HeatDistributionController",
         "HeatingCurveController",
-        "MoreAdvancedHeatPumpHPLibControllerSH",
-        "HeatPumpControllerDHW",
-        "MoreAdvancedHeatPumpHPLib",
-        "SimpleHotWaterStorage",
+        "heating-ControllerSH",
+        "heating-ControllerDHW",
+        "heating-HeatPump",
+        "heating-Buffer",
         "HeatDistributionSystem",
-        "SolarThermalSystem",
-        "SolarThermalSystemController",
-        "DHWStorage",
+        "solar-Collector",
+        "solar-Controller",
+        "dhw-DHWStorage",
+        "grid-ElectricityMeter",
     ]

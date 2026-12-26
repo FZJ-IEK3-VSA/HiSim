@@ -14,25 +14,12 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hisim.economics import views
-# The refusal type of the view layer, reached through `views`, the surface presentation may
-# import (`tests/test_economics_import_lint.py`).
-from hisim.economics.views import CostDataError
 from hisim.economics.presentation_style import PresentationStyle, SequentialRamp, group_of
+
 # The two captions this module shares with `report_plots.py`: the payback sentence under the
 # cash curve's lower panel and the treemap's disclosure. They are printed by both renderers,
 # so they are authored once, in the module that holds the report's wording.
 from hisim.economics.report_prose import payback_interval_sentence, treemap_disclosure
-from hisim.economics.results import (
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    PaybackEnvelope,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, Slot
-
-
-from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.reporting.charts import (
     _attribution_tornado_svg,
     _bridge_svg,
@@ -48,13 +35,15 @@ from hisim.economics.reporting.charts import (
     _treemap_svg,
     _xy_lines_svg,
 )
-from hisim.economics.reporting.scaffold import (
-    ReportSections,
-    _ChapterContext,
-    _explanation_html,
-    _section_open,
-)
+from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, _explanation_html, _section_open
+from hisim.economics.reporting.summary import _band_str, _fmt
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import PerSlot, Slot
 
+# The refusal type of the view layer, reached through `views`, the surface presentation may
+# import (`tests/test_economics_import_lint.py`).
+from hisim.economics.views import CostDataError
 
 #: One lane of `charts._gantt_svg`: `(label, spans, events, colour)`, where a span is `(start
 #: year, end year or None for "to the horizon", span label)` and an event is `(year, label,
@@ -277,9 +266,9 @@ def _liquidity_section_html(
     years = list(range(len(nominal.best_estimate)))
     worst_year, worst_amount = views.worst_liquidity_position(result)
     nominal_svg = _xy_lines_svg(
-        series=[("best-estimate scenario", list(zip(years, nominal.best_estimate)),
+        series=[("best-estimate scenario", list(zip(years, nominal.best_estimate, strict=True)),
                  "var(--g0)", 2.2, "")],
-        bands=[(list(zip(years, nominal.low)), list(zip(years, nominal.high)), "var(--g0)")],
+        bands=[(list(zip(years, nominal.low, strict=True)), list(zip(years, nominal.high, strict=True)), "var(--g0)")],
         y_label="cumulative nominal cost [EUR] - costs plotted upward",
         annotations=[(worst_year, worst_amount,
                       f"deepest out-of-pocket {_fmt(worst_amount)} EUR in year {worst_year}")],
@@ -305,9 +294,9 @@ def _liquidity_section_html(
         )
     discounted_years = list(range(len(best_estimate)))
     discounted_svg = _xy_lines_svg(
-        series=[("best-estimate scenario", list(zip(discounted_years, best_estimate)),
+        series=[("best-estimate scenario", list(zip(discounted_years, best_estimate, strict=True)),
                  "var(--g0)", 2.2, "")],
-        bands=[(list(zip(discounted_years, low)), list(zip(discounted_years, high)), "var(--g0)")],
+        bands=[(list(zip(discounted_years, low, strict=True)), list(zip(discounted_years, high, strict=True)), "var(--g0)")],
         y_label=lower_label,
     )
     return (
@@ -932,12 +921,12 @@ def _cost_of_credit_block_html(
     years = list(range(len(amortization.outstanding_balance_in_euro)))
     balance_svg = _xy_lines_svg(
         series=[
-            ("outstanding balance", list(zip(years, amortization.outstanding_balance_in_euro)),
+            ("outstanding balance", list(zip(years, amortization.outstanding_balance_in_euro, strict=True)),
              "var(--g0)", 2.2, ""),
             ("annual debt service", list(zip(years, [
                 interest + principal
-                for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro)
-            ])), "var(--g5)", 1.6, "5 4"),
+                for interest, principal in zip(amortization.interest_in_euro, amortization.principal_in_euro, strict=True)
+            ], strict=True)), "var(--g5)", 1.6, "5 4"),
         ],
         y_label="EUR (nominal) - one axis for both, so the early years look small on purpose",
         height=200,
@@ -1125,7 +1114,7 @@ def _points(years: List[int], values: List[float]) -> List[Tuple[float, float]]:
             "does. Both come from the perspective's observation period, so they cannot "
             "legitimately differ."
         )
-    return [(float(year), value) for year, value in zip(years, values)]
+    return [(float(year), value) for year, value in zip(years, values, strict=True)]
 
 
 def _treemap_section_html(result: LifecycleCostResult, context: _ChapterContext) -> str:

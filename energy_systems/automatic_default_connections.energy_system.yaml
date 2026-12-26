@@ -1,12 +1,11 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-# Recorded from system_setups/automatic_default_connections.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
-schema_version: 3
+schema_version: 6
 name: automatic_default_connections
 setup_kind: residential
 description: Household with automatic default connections.
 components:
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
     class: hisim.components.weather.Weather
@@ -19,13 +18,11 @@ components:
   Building:
     class: hisim.components.building.Building
     preset: german_single_family_home
-    config:
-      weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - DHWStorage
       - PVSystem
@@ -105,12 +102,16 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
@@ -135,8 +136,4 @@ components:
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

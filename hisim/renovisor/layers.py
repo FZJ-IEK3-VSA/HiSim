@@ -6,7 +6,7 @@ properties rather than its id, so the footprint travels on the layer itself and 
 read here::
 
     layers = EnvelopeLayers.of(applied.layers, areas, measure_paths)
-    layers.total_embodied_co2_in_kg()      # 3 614.5
+    layers.total_embodied_co2_in_kg()      # 3 010.8
 
 Where an area comes from: the area the ``Building`` of the realized energy-system record
 simulates (:class:`SimulatedEnvelope`, the one rule the economic context sizes its envelope cost
@@ -18,18 +18,23 @@ read do the areas come from the request alone. An element whose area is zero lea
 *unresolved* rather than assumed. An unresolved layer makes the field that needs it absent, with
 the reason named, because half a building's insulation is not a smaller answer to "how much
 carbon did this cost", it is a wrong one.
+
+The two basement measures cover more than the floor element their layer is simulated on, and the request states no
+size of the basement. :class:`BasementInsulationArea` assumes one, for the cost and for the embodied carbon alike.
 """
 
 import copy
 import dataclasses
-from dataclasses import dataclass
-from enum import Enum
 import math
 import threading
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
-from hisim.renovisor.apply import AddedLayer
+from hisim.renovisor.apply_types import AddedLayer
+from hisim.renovisor.cost_origins import RequestCostOrigins
+from hisim.renovisor.envelope import UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import House, Material
 from hisim.renovisor.vocabulary import ThermalElement
@@ -202,10 +207,7 @@ class SimulatedEnvelope:
             raise ValueError(f"the Building configuration names no {self.BUILDING_CODE_KEY}")
         # Function-local: the building package pulls the TABULA table and pandas in with it, and
         # the modules importing this one are translation tables a test drives without them.
-        from hisim.components.building import (  # pylint: disable=import-outside-toplevel
-            BuildingConfig,
-            BuildingModelParameters,
-        )
+        from hisim.components.building import BuildingConfig, BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
         config = BuildingConfig.for_tabula_code(
             name=self.BUILDING_COMPONENT,
@@ -284,6 +286,67 @@ def positive_number(value: Any) -> Optional[float]:
     return None
 
 
+@dataclass(frozen=True)
+class BasementInsulationArea:
+    """The area a basement insulation measure covers, assumed from the house's outer walls and its ground floor.
+
+    The simulation puts the layer on the floor element, since HiSim's building has no basement walls. The work covers the
+    walls too, so a price per square metre needs their area, and the request has no field for it. The assumption is a
+    basement under the whole ground floor whose outer walls stand below those of the house and are :attr:`WALL_HEIGHT_IN_M`
+    high. A wall to a neighbouring house does not count, because the neighbour's basement lies behind it. Insulation on the
+    inside covers walls and floor, insulation on the outside the walls only: so the cost estimates define them.
+
+    Example: a detached house of 100 m2 with 40 m of outer walls has 88 m2 of basement wall, so the inside measure covers
+    188 m2 and the outside one 88 m2. A mid-terrace house of 60 m2 with 12 m has 26.4 m2 of wall.
+
+    Args:
+        area_in_m2: The assumed area.
+        note: How it was assumed, for the mapping report and the subject's note.
+    """
+
+    #: The assumed height of a basement's walls, in metres.
+    WALL_HEIGHT_IN_M: ClassVar[float] = 2.2
+    #: The measures sized this way -> whether they cover the basement's floor beside its walls.
+    COVERS_THE_FLOOR: ClassVar[Dict[str, bool]] = {"basement_internal_insulation": True, "basement_external_insulation": False}
+
+    area_in_m2: float
+    note: str
+
+    @classmethod
+    def of(cls, measure_id: str, ground_floor_area_in_m2: float, outer_walls_in_m: float) -> "BasementInsulationArea":
+        """Return the assumed area of one of the measures in :attr:`COVERS_THE_FLOOR`.
+
+        Args:
+            measure_id: The catalogue measure.
+            ground_floor_area_in_m2: The floor element's area as the Building simulates it: the request's own when stated.
+            outer_walls_in_m: The length of the outer walls (:meth:`SimulatedEnvelope.exposed_edge_length_in_m`).
+
+        Returns:
+            The area with its note.
+        """
+        covers_the_floor = cls.COVERS_THE_FLOOR[measure_id]
+        walls_in_m2 = outer_walls_in_m * cls.WALL_HEIGHT_IN_M
+        area_in_m2 = walls_in_m2 + (ground_floor_area_in_m2 if covers_the_floor else 0.0)
+        covered = f"walls and floor ({ground_floor_area_in_m2:.1f} m2)" if covers_the_floor else "the walls only"
+        return cls(area_in_m2, (
+            f"the area is assumed, because the request states no size of the basement: walls {cls.WALL_HEIGHT_IN_M:g} m high below the house's "
+            f"{outer_walls_in_m:.1f} m of outer walls have {walls_in_m2:.1f} m2, and the measure covers {covered}, {area_in_m2:.1f} m2"
+        ))
+
+    @staticmethod
+    def report_path(measure_id: str) -> str:
+        """Return the mapping report's path for the assumed area; it is no field of the request, so it gets one of its own."""
+        return f"house.building.basement.{measure_id}_area_in_m2"
+
+    def origin_text(self) -> str:
+        """Return the area with its note, as a price names what it is multiplied with: "188.0 m2: the area is assumed, because ..."."""
+        return f"{self.area_in_m2:.1f} m2: {self.note}"
+
+    def statement(self) -> StatedProvenance:
+        """Return where the area came from, as the ledger records it: the translator's computation, with the note as its detail."""
+        return replace(RequestCostOrigins.translator_computation("the insulated area of the basement"), detail=self.note)
+
+
 class ElementAreas:
     """The area of each envelope element, resolved from the run and from the request.
 
@@ -297,6 +360,9 @@ class ElementAreas:
         statements: Where each of those numbers came from: REQUEST naming the request field for an area the request
             states (`InventoryPaths.element_field`), SIMULATION_OUTPUT for the Building's scaled TABULA area; the
             detail of each is the phrase naming the file and field it was read from.
+        outer_walls_in_m: Returns the length of the outer walls along the ground
+            (:meth:`SimulatedEnvelope.exposed_edge_length_in_m`), which sizes the basement measures and is worked out only
+            for them; None without a Building archetype.
     """
 
     #: The suffix a ``BuildingConfig`` envelope area field carries.
@@ -308,10 +374,14 @@ class ElementAreas:
     #: The request block holding the same five areas.
     REQUEST_BLOCK: ClassVar[str] = "house.building"
 
-    def __init__(self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance]) -> None:
-        """Store the resolved areas and the statement of where each came from."""
+    def __init__(
+        self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance],
+        outer_walls_in_m: Optional[Callable[[], float]] = None,
+    ) -> None:
+        """Store the resolved areas, the statement of where each came from and the length of the outer walls."""
         self._areas = dict(areas)
         self._statements = dict(statements)
+        self.outer_walls_in_m = outer_walls_in_m
 
     @classmethod
     def config_field(cls, element: ThermalElement) -> str:
@@ -367,7 +437,10 @@ class ElementAreas:
             if from_request is not None:
                 areas[element] = float(from_request)
                 statements[element] = cls.request_area(element, f"the request: {cls.request_path(element)}")
-        return cls(areas=areas, statements=statements)
+        return cls(
+            areas=areas, statements=statements,
+            outer_walls_in_m=None if code is None else lambda: envelope.exposed_edge_length_in_m(house.building.number_of_storeys),
+        )
 
     @staticmethod
     def request_area(element: ThermalElement, detail: str) -> StatedProvenance:
@@ -409,26 +482,35 @@ class EnvelopeLayer:
         element: The thermal element the layer sits on.
         material: The material's properties as the request carried them.
         thickness_in_mm: How thick the layer is, as the measure resolved it.
-        area_in_m2: The element's area as the Building simulates it (:class:`ElementAreas`), or
-            ``None`` when it has none.
+        area_in_m2: The element's area as the Building simulates it (:class:`ElementAreas`), for a basement
+            measure the assumed one (:class:`BasementInsulationArea`), or ``None`` when it has none.
         area_source: Where that area came from, as a phrase for the payload's ``source``.
         measure_id: The catalogue measure that added the layer.
         area_statement: Where that area came from, as the origin its ledger record states (`ElementAreas`), or
             ``None`` when it has none.
         material_pointer: The JSON Pointer of the request field naming the layer's material, e.g.
             ``/package/measures/2/options/material``, which the footprint's record points at.
+        thickness_pointer: The one of the field stating its thickness, or ``None`` when the translator chose the thickness.
     """
 
     #: The unit of the footprint and of the area records.
     FOOTPRINT_UNIT: ClassVar[str] = "kg/m2"
     AREA_UNIT: ClassVar[str] = "m2"
+    #: The unit of the two thickness records.
+    THICKNESS_UNIT: ClassVar[str] = "cm"
     #: The source text of the footprint: the request field naming the material, and where its footprint is read.
     FOOTPRINT_SOURCE_TEXT: ClassVar[str] = (
         "package.measures[id={measure_id}].options.material = {asp_id}: co2_footprint_a1_a3_c3_c4_kg_m2 of that "
         "material's row in the contract's materials.yaml"
     )
-    #: The request path of the field naming a layer's material, below its measure's path ``package.measures[i]``.
+    #: The source text of an installed thickness the request states, and what the translator did to choose one it leaves open.
+    THICKNESS_SOURCE_TEXT: ClassVar[str] = "package.measures[id={measure_id}].options.thickness_in_mm"
+    THICKNESS_COMPUTATION: ClassVar[str] = (
+        "the thickness of the layer of package.measures[id={measure_id}], which states none: the default the mapping report names, or the filled cavity"
+    )
+    #: The request paths of the fields naming a layer's material and its thickness, below its measure's path ``package.measures[i]``.
     MATERIAL_PATH: ClassVar[str] = "{measure_path}.options.material"
+    THICKNESS_PATH: ClassVar[str] = "{measure_path}.options.thickness_in_mm"
 
     element: ThermalElement
     material: Material
@@ -438,6 +520,7 @@ class EnvelopeLayer:
     measure_id: str
     area_statement: Optional[StatedProvenance] = None
     material_pointer: Optional[str] = None
+    thickness_pointer: Optional[str] = None
 
     def volume_in_m3(self) -> Optional[float]:
         """Return the installed volume in cubic metres, or ``None`` when the area is unknown."""
@@ -448,13 +531,27 @@ class EnvelopeLayer:
     def embodied_co2_in_kg(self) -> Optional[float]:
         """Return the layer's embodied carbon, or ``None`` when a factor is missing.
 
-        The request's material carries ``co2_footprint_a1_a3_c3_c4_kg_m2``, an EN 15804+A2
-        figure **per square metre** at the thickness for U = 0.3, so the product is the
-        footprint times the element's area and not times the installed volume.
+        The material's row states ``co2_footprint_a1_a3_c3_c4_kg_m2``, an EN 15804+A2 figure **per square metre** of a
+        layer of ``thickness_for_u_0_3_cm``, so the layer's own is that figure times its thickness over that one.
+        Example: 30 mm of thermal plaster, 65.2 kg/m2 at 225 mm, hold 8.7 kg/m2.
         """
-        if self.area_in_m2 is None or self.material.co2_footprint_a1_a3_c3_c4_kg_m2 is None:
+        footprint = self.footprint_in_kg_per_m2()
+        return None if self.area_in_m2 is None or footprint is None else footprint * self.area_in_m2
+
+    def footprint_in_kg_per_m2(self) -> Optional[float]:
+        """Return the footprint of one square metre of the installed layer, or ``None`` when the material's row lacks a figure."""
+        return self.footprint_of(self.material, self.thickness_in_mm)
+
+    @classmethod
+    def footprint_of(cls, material: Material, thickness_in_mm: float) -> Optional[float]:
+        """Return the footprint in kg of one square metre of a material at a thickness, or ``None`` when its row lacks a figure.
+
+        Example: 120 mm of EPS, 21.2 kg/m2 at 118.3 mm, hold 21.5 kg/m2.
+        """
+        footprint, thickness_in_cm = material.co2_footprint_a1_a3_c3_c4_kg_m2, material.thickness_for_u_0_3_cm
+        if footprint is None or thickness_in_cm is None:
             return None
-        return self.material.co2_footprint_a1_a3_c3_c4_kg_m2 * self.area_in_m2
+        return footprint * thickness_in_mm / (thickness_in_cm * UValueComposer.MM_PER_CM)
 
     def footprint_record(self) -> Optional[ParameterProvenance]:
         """Return the record of the material's CO2 footprint per square metre, or ``None`` when the request states none.
@@ -474,16 +571,42 @@ class EnvelopeLayer:
         )
         return statement.record(f"materials.{self.material.asp_id}.co2_footprint_a1_a3_c3_c4_kg_m2", float(footprint), self.FOOTPRINT_UNIT)
 
+    def thickness_records(self) -> Tuple[ParameterProvenance, ...]:
+        """Return the records of the thickness the footprint holds for and of the installed one; none when the row lacks a figure.
+
+        Example: 120 mm of EPS are ``materials.eps_rigid_board.thickness_for_u_0_3_cm`` = 11.83 cm, REQUEST, read like the
+        footprint, and ``materials.eps_rigid_board.installed_thickness_in_cm`` = 12 cm, REQUEST, pointing at the
+        measure's ``thickness_in_mm``. A thickness the translator chose is a CONFIG_OVERRIDE without a pointer.
+        """
+        if self.footprint_in_kg_per_m2() is None or self.material.thickness_for_u_0_3_cm is None:
+            return ()
+        text = self.FOOTPRINT_SOURCE_TEXT.format(measure_id=self.measure_id, asp_id=self.material.asp_id)
+        reference = StatedProvenance(
+            ParameterOrigin.REQUEST, source_text=text.replace("co2_footprint_a1_a3_c3_c4_kg_m2", "thickness_for_u_0_3_cm"), request_pointer=self.material_pointer
+        )
+        installed = RequestCostOrigins.translator_computation(self.THICKNESS_COMPUTATION.format(measure_id=self.measure_id))
+        if self.thickness_pointer is not None:
+            installed = StatedProvenance(
+                ParameterOrigin.REQUEST, source_text=self.THICKNESS_SOURCE_TEXT.format(measure_id=self.measure_id), request_pointer=self.thickness_pointer
+            )
+        return (
+            reference.record(f"materials.{self.material.asp_id}.thickness_for_u_0_3_cm", float(self.material.thickness_for_u_0_3_cm), self.THICKNESS_UNIT),
+            installed.record(f"materials.{self.material.asp_id}.installed_thickness_in_cm", self.thickness_in_mm / UValueComposer.MM_PER_CM, self.THICKNESS_UNIT),
+        )
+
     def area_record(self) -> Optional[ParameterProvenance]:
-        """Return the record of the element's area, or ``None`` when it has no area or no statement.
+        """Return the record of the area the layer covers, or ``None`` when it has no area or no statement.
 
         Example: a facade area the request states is ``envelope.facade.area_in_m2`` = 173 m2, REQUEST, with the source
         text ``home_inventory.building_config.envelope_details.facade.area_in_m2``; one the Building scaled from its
-        TABULA row is a SIMULATION_OUTPUT.
+        TABULA row is a SIMULATION_OUTPUT. The assumed area of a basement measure is not the floor's, so it is the
+        measure's own size, ``basement_internal_insulation.size``, a CONFIG_OVERRIDE.
         """
         if self.area_in_m2 is None or self.area_statement is None:
             return None
-        return self.area_statement.record(f"envelope.{self.element.value}.area_in_m2", float(self.area_in_m2), self.AREA_UNIT)
+        assumed = self.measure_id in BasementInsulationArea.COVERS_THE_FLOOR
+        parameter = f"{self.measure_id}.size" if assumed else f"envelope.{self.element.value}.area_in_m2"
+        return self.area_statement.record(parameter, float(self.area_in_m2), self.AREA_UNIT)
 
     def describe(self) -> str:
         """Return one phrase naming the layer, for a ``source`` string.
@@ -496,6 +619,85 @@ class EnvelopeLayer:
             f"{self.element.value} {self.material.asp_id} {self.thickness_in_mm} mm x {area} "
             f"({self.measure_id})"
         )
+
+
+@dataclass(frozen=True)
+class LayerCarbon:
+    """The embodied CO2 the economics book for an insulation layer: its material's at its thickness, as result.json states it.
+
+    The cost class has a figure too, for one material and one thickness; the material's at its installed thickness is
+    booked instead, so both documents state the same.
+
+    Example: 120 mm of EPS over 140 m2 are 3,011 kg in both. A window has no layer, and for three materials the contract's
+    table states no footprint per m2 (:attr:`NO_FOOTPRINT_NOTE`); for these the cost class's figure stays. The insulated
+    strip along the outer walls is a layer that is priced and not simulated, so the economics count it and result.json does not.
+
+    Args:
+        mass_in_kg: The layer's embodied CO2, or ``None`` where the cost class's figure stands.
+        stated: The origin of that mass, keyed by the field of the cost facts it is booked in; empty without one.
+        note: What the layer's figure counts, or why it is the cost class's; ``None`` for a unit.
+    """
+
+    #: The field of the cost facts the mass is booked in.
+    FIELD: ClassVar[str] = "embodied_co2_override_in_kg"
+    #: Where the mass comes from.
+    COMPUTATION: ClassVar[str] = (
+        "the layer's embodied CO2, {asp_id}'s co2_footprint_a1_a3_c3_c4_kg_m2 x {thickness_in_cm:g} cm installed / its thickness_for_u_0_3_cm "
+        "x {area_in_m2:.1f} m2"
+    )
+    #: The same with its numbers, the detail of the mass's record.
+    ARITHMETIC: ClassVar[str] = "{footprint:g} kg/m2 x {thickness_in_cm:g} cm / {reference_in_cm:g} cm x {area_in_m2:.1f} m2 = {mass_in_kg:.1f} kg"
+    #: What the figure counts, said beside it in result.json and in the economics. The rest of the job is not counted yet.
+    MATERIAL_ONLY: ClassVar[str] = "the insulation material alone, without render, plasterboard or fixings"
+    #: The note on a layer with a figure of its own.
+    MATERIAL_ONLY_NOTE: ClassVar[str] = f"its embodied CO2 counts {MATERIAL_ONLY}"
+    #: The note on a layer whose material states no footprint.
+    NO_FOOTPRINT_NOTE: ClassVar[str] = (
+        "its embodied CO2 is the cost class's figure, because the contract's material table states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the "
+        "thickness_for_u_0_3_cm it holds for, for {asp_id}"
+    )
+
+    mass_in_kg: Optional[float]
+    stated: Mapping[str, StatedProvenance]
+    note: Optional[str] = None
+
+    @classmethod
+    def of(cls, layer: Optional[AddedLayer], area_in_m2: float) -> "LayerCarbon":
+        """Return the CO2 of one measure's layer over the area its cost covers.
+
+        It has no mass without a layer, which is a unit replacement, and where the material's row lacks a figure.
+        """
+        return cls(None, {}) if layer is None else cls.of_material(layer.material, layer.thickness_in_mm, area_in_m2)
+
+    @classmethod
+    def of_material(cls, material: Material, thickness_in_mm: float, area_in_m2: float) -> "LayerCarbon":
+        """Return the CO2 of a material at a thickness over an area.
+
+        Example: 100 mm of XPS, 25.68 kg/m2 at 116.7 mm, over 59.34 m2 hold 1,306 kg.
+
+        Args:
+            material: The material, with the footprint of its row.
+            thickness_in_mm: The installed thickness.
+            area_in_m2: The area the cost covers.
+
+        Returns:
+            The mass with its origin and a note, or no mass and the note why when the material's row lacks a figure.
+        """
+        footprint = EnvelopeLayer.footprint_of(material, thickness_in_mm)
+        if footprint is None:
+            return cls(None, {}, cls.NO_FOOTPRINT_NOTE.format(asp_id=material.asp_id))
+        thickness_in_cm, mass_in_kg = thickness_in_mm / UValueComposer.MM_PER_CM, footprint * area_in_m2
+        what = cls.COMPUTATION.format(asp_id=material.asp_id, thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2)
+        detail = cls.ARITHMETIC.format(
+            footprint=material.co2_footprint_a1_a3_c3_c4_kg_m2, reference_in_cm=material.thickness_for_u_0_3_cm,
+            thickness_in_cm=thickness_in_cm, area_in_m2=area_in_m2, mass_in_kg=mass_in_kg,
+        )
+        statement = replace(RequestCostOrigins.translator_computation(what), detail=detail)
+        return cls(mass_in_kg, {cls.FIELD: statement}, cls.MATERIAL_ONLY_NOTE)
+
+    def note_beside(self, note: Optional[str]) -> Optional[str]:
+        """Return a measure's note with this one added behind it, joined by a semicolon; the note alone when there is none to add."""
+        return "; ".join(text for text in (note, self.note) if text) or None
 
 
 class EnvelopeLayers:
@@ -521,28 +723,41 @@ class EnvelopeLayers:
             additions: The layers ``apply`` produced, in order.
             areas: The resolved element areas.
             measure_paths: Measure id -> its request path, ``package.measures[i]`` (`InventoryPaths.package_measure_of`),
-                for every measure that added a layer; the footprint record points at the measure's material field.
+                for every measure that added a layer; the records point at the measure's material and thickness fields.
 
         Returns:
-            One :class:`EnvelopeLayer` per addition, each carrying the area of its element.
+            One :class:`EnvelopeLayer` per addition, each carrying the area it covers: its element's, or a basement
+            measure's assumed one, which is unknown without the length of the outer walls.
         """
-        return cls(
-            [
+        layers = []
+        for addition in additions:
+            area_in_m2, area_source, area_statement = (
+                areas.area_of(addition.element), areas.source_of(addition.element), areas.statement_of(addition.element)
+            )
+            if addition.measure_id in BasementInsulationArea.COVERS_THE_FLOOR:
+                if area_in_m2 is None or areas.outer_walls_in_m is None:
+                    area_in_m2, area_source, area_statement = None, "no outer walls to assume the basement's from", None
+                else:
+                    basement = BasementInsulationArea.of(addition.measure_id, area_in_m2, areas.outer_walls_in_m())
+                    area_in_m2, area_source, area_statement = basement.area_in_m2, basement.note, basement.statement()
+            layers.append(
                 EnvelopeLayer(
                     element=addition.element,
                     material=addition.material,
                     thickness_in_mm=addition.thickness_in_mm,
-                    area_in_m2=areas.area_of(addition.element),
-                    area_source=areas.source_of(addition.element),
+                    area_in_m2=area_in_m2,
+                    area_source=area_source,
                     measure_id=addition.measure_id,
-                    area_statement=areas.statement_of(addition.element),
+                    area_statement=area_statement,
                     material_pointer=InventoryPaths.pointer(
                         EnvelopeLayer.MATERIAL_PATH.format(measure_path=measure_paths[addition.measure_id])
                     ),
+                    thickness_pointer=None if addition.thickness_defaulted else InventoryPaths.pointer(
+                        EnvelopeLayer.THICKNESS_PATH.format(measure_path=measure_paths[addition.measure_id])
+                    ),
                 )
-                for addition in additions
-            ]
-        )
+            )
+        return cls(layers)
 
     def all(self) -> Tuple[EnvelopeLayer, ...]:
         """Return every layer, in the order the measures added them."""
@@ -557,9 +772,9 @@ class EnvelopeLayers:
         return tuple(layer for layer in self._layers if layer.area_in_m2 is None)
 
     def without_footprint(self) -> Tuple[EnvelopeLayer, ...]:
-        """Return the layers whose material carries no CO2 footprint."""
+        """Return the layers whose material states no CO2 footprint, or not the thickness it holds for."""
         return tuple(
-            layer for layer in self._layers if layer.material.co2_footprint_a1_a3_c3_c4_kg_m2 is None
+            layer for layer in self._layers if layer.footprint_in_kg_per_m2() is None
         )
 
     def total_volume_in_m3(self) -> Optional[float]:
@@ -589,13 +804,14 @@ class EnvelopeLayers:
     def record_embodied_co2_inputs(self, ledger: ProvenanceLedger) -> Tuple[int, ...]:
         """Record the inputs of the embodied-carbon figure and return their ids (cost provenance spec D21).
 
-        The figure is the sum over the layers of footprint x area, so its inputs are each layer's footprint record and
-        its element's area record; two layers on one element share the area record. The records are request values and
-        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own, whose records
+        The figure is the sum over the layers of footprint x installed thickness / the footprint's thickness x area, so
+        its inputs are each layer's footprint and thickness records and its area record; two layers on one
+        element share the area record, and a basement measure has one of its own. The records are request values,
+        simulation outputs and what the translator chose, not cost database values, so they go into a ledger of the KPI block's own, whose records
         `KpiBlock.inputs` carries into the payload's input list.
 
-        Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives two records, the footprint
-        (REQUEST, 11.42 kg/m2) and the area (REQUEST, 173 m2), and returns ``(0, 1)``.
+        Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives four records: the footprint
+        (REQUEST, 21.2 kg/m2), the thickness it holds for (11.83 cm), the installed one and the area (REQUEST, 173 m2).
 
         Args:
             ledger: The ledger to record into.
@@ -612,14 +828,15 @@ class EnvelopeLayers:
             footprint, area = layer.footprint_record(), layer.area_record()
             if footprint is None or area is None:
                 raise ValueError(f"the embodied carbon of {layer.describe()} has no recorded footprint or area")
-            ids += [ledger.record(footprint), ledger.record(area)]
+            ids += [ledger.record(record) for record in (footprint, *layer.thickness_records(), area)]
         return ProvenanceLedger.union_of_ids([ids])
 
     def describe_terms(self) -> str:
         """Return the arithmetic of the embodied-carbon sum, term by term."""
         return "; ".join(
             f"{layer.describe()} = {layer.area_in_m2:g} m2 x "
-            f"{layer.material.co2_footprint_a1_a3_c3_c4_kg_m2:g} kg/m2"
+            f"{layer.material.co2_footprint_a1_a3_c3_c4_kg_m2:g} kg/m2 x {layer.thickness_in_mm / UValueComposer.MM_PER_CM:g} cm / "
+            f"{layer.material.thickness_for_u_0_3_cm:g} cm"
             for layer in self._layers
-            if layer.area_in_m2 is not None and layer.material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None
+            if layer.area_in_m2 is not None and layer.footprint_in_kg_per_m2() is not None
         )

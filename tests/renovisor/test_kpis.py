@@ -16,34 +16,24 @@ import datetime
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim.renovisor.apply import AddedLayer
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import ComfortGrades, GradeScale
-from hisim.renovisor.kpis import (
-    LifecycleCo2,
-    ComfortSources,
-    HeatingAdequacySources,
-    KpiBuilder,
-    KpiDocument,
-    KpiField,
-    KpiSchema,
-    KpiSources,
-    MockedKpis,
-)
 from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.kpis import ComfortSources, HeatingAdequacySources, KpiBuilder, KpiDocument, KpiField, KpiSchema, KpiSources, LifecycleCo2, MockedKpis
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
-from hisim.renovisor.request import Material
 from hisim.renovisor.provenance import Period
+from hisim.renovisor.request import Material
 from hisim.renovisor.result import RealizedRecord
 from hisim.renovisor.vocabulary import Provenance, ThermalElement
 
@@ -119,7 +109,7 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
         The resolved layers; every element is 100 m2, which keeps the arithmetic checkable by eye.
     """
     areas = ElementAreas(
-        areas={element: 100.0 for element in ThermalElement},
+        areas=dict.fromkeys(ThermalElement, 100.0),
         statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
     return EnvelopeLayers.of(additions, areas, measure_paths_of(*additions))
@@ -251,7 +241,7 @@ def test_the_energy_label_is_a_labelled_null() -> None:
 
 
 def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_area() -> None:
-    """Decision Q22 under rule 5: the request's own kg CO2 per m2 times the element's area."""
+    """The material's kg CO2 per m2, scaled from the thickness it holds for to the installed 100 mm, times the element's area."""
     material = a_material()
     layers = layers_of(
         AddedLayer(
@@ -266,19 +256,22 @@ def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_ar
     block = build(document_of({}), one_day(), layers)
 
     value = block.values[KpiField.EMBODIED_CO2.value]
-    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None
-    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 100.0)
+    assert material.co2_footprint_a1_a3_c3_c4_kg_m2 is not None and material.thickness_for_u_0_3_cm is not None
+    assert value["value"] == pytest.approx(material.co2_footprint_a1_a3_c3_c4_kg_m2 * 10.0 / material.thickness_for_u_0_3_cm * 100.0)
     assert value["provenance"] == Provenance.SIMULATED.value
 
 
-def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> None:
-    """A material whose row states no CO2 footprint makes the figure absent, not zero."""
+@pytest.mark.parametrize("footprint_in_kg_per_m2, thickness_in_cm", [(None, None), (None, 11.8), (21.2, None)])
+def test_embodied_carbon_is_absent_without_a_footprint_or_its_thickness(footprint_in_kg_per_m2: Optional[float], thickness_in_cm: Optional[float]) -> None:
+    """A row without a CO2 footprint, or without the thickness it holds for, makes the figure absent, not zero; the reason names both fields."""
     layers = layers_of(
         AddedLayer(
             element=ThermalElement.FACADE,
             placement="external_wall_external",
             thickness_in_mm=100,
-            material=Material(asp_id="pir", thermal_conductivity_w_mk=0.022),
+            material=Material(
+                asp_id="pir", thermal_conductivity_w_mk=0.022, co2_footprint_a1_a3_c3_c4_kg_m2=footprint_in_kg_per_m2, thickness_for_u_0_3_cm=thickness_in_cm
+            ),
             measure_id="external_insulation",
         )
     )
@@ -286,8 +279,8 @@ def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> Non
     block = build(document_of({}), one_day(), layers)
 
     assert KpiField.EMBODIED_CO2.value not in block.values
-    reasons = {entry.field: entry.reason for entry in block.missing}
-    assert "co2_footprint_a1_a3_c3_c4_kg_m2" in reasons[f"kpis.{KpiField.EMBODIED_CO2.value}"]
+    reason = next(entry.reason for entry in block.missing if entry.field == f"kpis.{KpiField.EMBODIED_CO2.value}")
+    assert "states no co2_footprint_a1_a3_c3_c4_kg_m2, or not the thickness_for_u_0_3_cm it holds for" in reason
 
 
 def test_a_package_without_an_envelope_measure_has_no_embodied_carbon_field() -> None:
@@ -774,7 +767,7 @@ def test_a_missing_realized_record_is_read_as_its_reason(tmp_path: Path) -> None
 def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_path: Path) -> None:
     """A record the loader refuses is not dropped silently: the reason carries the loader's message (here EF-12)."""
     (tmp_path / RealizedRecord.FILE_NAME).write_text(
-        "schema_version: 3\nname: broken\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 6\nname: broken\nsetup_kind: demo\ncomponents:\n"
         "  controller:\n    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n",
         encoding="utf-8",
     )

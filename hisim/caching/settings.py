@@ -6,7 +6,7 @@ set, HiSim uses only its default cache directory and behaves exactly as it did b
 existed; the server tier is an opt-in on top of that.
 
 ``HISIM_CACHE_DIRECTORIES`` is the one variable that names cache directories, for every run: plain
-HiSim in both modes, the energy-system run, RenoVisor and the economics CLI (owner decision of
+HiSim, the energy-system run, RenoVisor and the economics CLI (owner decision of
 2026-11-25). It is an ordered list, read in order and written to the first writable entry; one entry
 is a single cache directory. The two variables it replaced, ``HISIM_CACHE_DIR`` and
 ``HISIM_CACHE_SHARED_DIR``, are refused when set, so a stale ``.env`` line fails the run instead of

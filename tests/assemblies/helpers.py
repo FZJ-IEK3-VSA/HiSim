@@ -62,25 +62,25 @@ class Real:
     #: One day at 15 min with the KPIs as JSON and the energy-balance report: what the end-to-end runs use.
     PARAMETERS: ClassVar[Path] = Path(__file__).resolve().parent / "one_day_balance.simulation.yaml"
 
-    #: The composed file of the heat-pump twin, and the one of the condensing gas boiler's twin.
+    #: The composed files of the house with a heat pump and of the one with a condensing gas boiler.
     HEATPUMP_HOUSE: ClassVar[Path] = ENERGY_SYSTEMS / "household_heatpump_building_sizer.composed.energy_system.yaml"
     GAS_HOUSE: ClassVar[Path] = ENERGY_SYSTEMS / "household_gas_building_sizer.composed.energy_system.yaml"
 
     WEATHER: ClassVar[str] = (
         "Weather: {class: hisim.components.weather.Weather, config: {location: Aachen, source_path: "
         "'${inputs}/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center', "
-        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0, predictive_control: false}}"
+        "data_source: DWD_TRY, heating_reference_temperature_in_celsius: -7.0}}"
     )
     OCCUPANCY: ClassVar[str] = (
-        "UTSPConnector: {class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector, "
-        "preset: couple_both_at_work, config: {data_acquisition_mode: USE_LOCAL_LPG}}"
+        "Household: {class: hisim.components.lpg_household.LpgHousehold, "
+        "preset: couple_both_at_work, config: {data_acquisition_mode: USE_COMPUTED_PROFILE}}"
     )
     BUILDING: ClassVar[str] = (
         "Building: {class: hisim.components.building.Building, preset: german_single_family_home, "
-        "config: {number_of_apartments: 1.0, enable_opening_windows: true, weather_identity: "
-        "Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center}, "
-        "inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, {$port: heating}], "
-        "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}}, "
+        "config: {number_of_apartments: 1.0}, "
+        "inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}], "
+        "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}, "
+        "cooling: {partner: AirConditioner, optional: true}}, "
         "observes: [{flow: HEAT_TO_BUILDING}]}"
     )
     #: The room thermostat beside a built building, the source of its room band and of the heating set point the
@@ -147,7 +147,7 @@ class Real:
             extra: Further site entries, each one indented YAML block.
 
         Returns:
-            The text of a version-4 file without imports.
+            The text of a file without imports.
         """
         return site(
             cls.WEATHER,
@@ -204,9 +204,9 @@ def expand_text(text: str, resolver: Optional[AssemblyResolver] = None) -> Tuple
 
 
 def site(*entries: str, imports: str = "") -> str:  # pylint: disable=redefined-outer-name  # the file's key
-    """A version-4 file with the given site entries (each an indented YAML block) and imports block."""
+    """A file with the given site entries (each an indented YAML block) and imports block."""
     body = "\n".join(textwrap.indent(textwrap.dedent(entry).strip(), "  ") for entry in entries)
-    text = f"schema_version: 4\nname: inline\nsetup_kind: demo\ncomponents:\n{body}\n"
+    text = f"schema_version: 6\nname: inline\nsetup_kind: demo\ncomponents:\n{body}\n"
     if imports:
         text += "imports:\n" + textwrap.indent(textwrap.dedent(imports).strip(), "  ") + "\n"
     return text

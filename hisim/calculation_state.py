@@ -1,15 +1,10 @@
-"""The survey of process-wide in-memory state and the one registry of per-calculation resets.
+"""The survey of process-wide in-memory state under ``hisim/``.
 
 A reused container runs several HiSim calculations in one Python process. Everything a module keeps
-outside an instance survives the calculation that filled it. This module holds the survey of that
-state and the resets that clear the part of it belonging to one calculation. Each owner module
-registers its own reset function here at import time; :func:`reset_per_calculation_state` is called
-once, at the start of :meth:`hisim.calculation_scope.CalculationScope.open`, so no module reaches
-into another module's state and no reset point is added on a second entry point.
-
-The registry lives in the ``leaves`` group of the module graph, below the calculation scope, because
-every group may import ``leaves`` but the scope's own group (``infrastructure``) may not import
-components, postprocessing, economics or the RenoVisor translator.
+outside an instance survives the calculation that filled it. This module lists that state, and
+``tests/test_calculation_state.py`` compares the list with the code, so a new cache or global needs a
+row here. The state of one calculation is bound and released by
+:meth:`hisim.calculation_scope.CalculationScope.open` and :meth:`hisim.write_guard.WriteGuard.calculation`.
 
 Every row says where the state is, what it holds, what its value is keyed by and its class:
 
@@ -17,25 +12,20 @@ Every row says where the state is, what it holds, what its value is keyed by and
   (same key gives the same value whatever ran before, deliberately kept warm). Note: pandas sets no
   global options in HiSim, and bslib keeps its state on the instance.
 * ``PER_CALCULATION`` -- state belonging to one calculation (a result path, a logger target, a
-  warn-once flag, a guard's context and redirects, a counter). Each item is either cleared by a
-  registered reset in :data:`RESET_NAMES` at the start of a top-level calculation or scoped by
-  ``try/finally`` inside :meth:`hisim.write_guard.WriteGuard.calculation`.
+  guard's context and redirects). Each item is scoped by ``try/finally`` inside
+  :meth:`hisim.calculation_scope.CalculationScope.open` or
+  :meth:`hisim.write_guard.WriteGuard.calculation`.
 * ``LEAK`` -- state of one calculation that can change a later calculation's answer. Every leak
   carries the bead ID tracking its fix in ``tracked``.
 
 Names found by the static scan are ``<dotted module>:<name>``, exactly as
 ``tests/test_calculation_state.py`` spells them. Rows whose name starts with ``library:`` describe
 state in a third-party library that the AST scan cannot see.
-
-The logger's reset is registered here rather than in :mod:`hisim.log` so ``hisim.log`` stays
-untouched and import-minimal inside the solar-gains producer's hashed import closure.
 """
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, Optional, Tuple
-
-from hisim import log
+from typing import Optional, Tuple
 
 
 class StateKind(Enum):
@@ -46,24 +36,17 @@ class StateKind(Enum):
     LEAK = "leak"
 
 
-#: The two remaining legacy per-calculation globals cleared by registered resets at the start of a
-#: top-level scope, in deterministic call order (tracked for retirement to natural object lifetimes
-#: in bead ``hisim-retire-global-logger-and-path-provider-9d4e``).
-LOGGER_RESET = "hisim.log:logger"
-PROVIDER_RESET = "hisim.result_path_provider:SingletonMeta._instances"
+#: Marker for per-calculation state bound and restored by :meth:`hisim.calculation_scope.CalculationScope.open`.
+SCOPED_BY_CALCULATION_SCOPE = "scoped_by:CalculationScope.open"
 
-#: Marker for per-calculation state restored by ``try/finally`` in :meth:`hisim.write_guard.WriteGuard.calculation`
-#: rather than by :func:`reset_per_calculation_state`.
+#: Marker for per-calculation state restored by ``try/finally`` in :meth:`hisim.write_guard.WriteGuard.calculation`.
 SCOPED_BY_WRITE_GUARD = "scoped_by:WriteGuard.calculation"
 
-#: The ordered tuple of survey names whose owner registers a start-of-calculation reset.
-RESET_NAMES: Tuple[str, ...] = (
-    LOGGER_RESET,
-    PROVIDER_RESET,
+#: The valid scoping mechanisms for ``PER_CALCULATION`` survey rows.
+SCOPED_BY_MECHANISMS: Tuple[str, ...] = (
+    SCOPED_BY_CALCULATION_SCOPE,
+    SCOPED_BY_WRITE_GUARD,
 )
-
-#: Bead tracking the process-wide legacy cost-table leak in ``PlaceholderCountryFactors.register``.
-PLACEHOLDER_FACTORS_LEAK_BEAD = "hisim-placeholder-country-factors-leak-6f2b"
 
 
 @dataclass(frozen=True)
@@ -75,7 +58,7 @@ class SurveyEntry:
         holds: What the state contains.
         keyed_by: What part of the calculation decides its value.
         kind: Whether it is pure/read-only, per-calculation state, or a tracked leak.
-        reset_name: The registered reset or scoping mechanism that restores it (required iff ``PER_CALCULATION``).
+        reset_name: The scoping mechanism that restores it (required iff ``PER_CALCULATION``).
         tracked: The bead ID tracking the fix (required iff ``LEAK``).
     """
 
@@ -89,8 +72,10 @@ class SurveyEntry:
     def __post_init__(self) -> None:
         """Enforce row invariants between ``kind``, ``reset_name``, and ``tracked``."""
         if self.kind is StateKind.PER_CALCULATION:
-            if self.reset_name not in (*RESET_NAMES, SCOPED_BY_WRITE_GUARD):
-                raise ValueError(f"{self.name!r}: PER_CALCULATION row must name a reset in RESET_NAMES or SCOPED_BY_WRITE_GUARD")
+            if self.reset_name not in SCOPED_BY_MECHANISMS:
+                raise ValueError(
+                    f"{self.name!r}: PER_CALCULATION row must name a scoping mechanism in SCOPED_BY_MECHANISMS"
+                )
             if self.tracked is not None:
                 raise ValueError(f"{self.name!r}: PER_CALCULATION row must not set tracked")
         elif self.kind is StateKind.LEAK:
@@ -98,24 +83,21 @@ class SurveyEntry:
                 raise ValueError(f"{self.name!r}: LEAK row must carry a tracking bead id")
             if self.reset_name is not None:
                 raise ValueError(f"{self.name!r}: LEAK row must not set reset_name")
-        else:
-            if self.reset_name is not None or self.tracked is not None:
-                raise ValueError(f"{self.name!r}: PURE row must leave reset_name and tracked unset")
+        elif self.reset_name is not None or self.tracked is not None:
+            raise ValueError(f"{self.name!r}: PURE row must leave reset_name and tracked unset")
 
 
 #: Every process-wide piece of mutable state under ``hisim/``, with its class. Adding or removing a
 #: module-level cache, memoized function, lazy class attribute, global statement or library setting
 #: without updating this table fails ``tests/test_calculation_state.py``.
 SURVEY: Tuple[SurveyEntry, ...] = (
-    # -- the registry itself and third-party library state ----------------------------------------
-    SurveyEntry("hisim.calculation_state:_resets", "the registered reset functions", "the survey name of their owner", StateKind.PURE),
+    # -- third-party library state ----------------------------------------------------------------
     SurveyEntry("library:matplotlib.rcParams", "the Agg backend and the path chunk size", "the value HiSim sets at import", StateKind.PURE),
     SurveyEntry("library:matplotlib.backend", "the selected plotting backend", "the value HiSim sets at import", StateKind.PURE),
     SurveyEntry("library:pvlib.temperature.TEMPERATURE_MODEL_PARAMETERS", "pvlib's read-only temperature-model tables", "the library's bundled data", StateKind.PURE),
     SurveyEntry("library:pvlib.pvsystem.retrieve_sam", "a module or inverter table read from a bundled CSV", "the database name or file path", StateKind.PURE),
     SurveyEntry("library:hplib.hplib.HeatPump.df", "hplib's parameter table on the heat pump instance", "the bundled CSV, read per instance", StateKind.PURE),
     # -- leaves -----------------------------------------------------------------------------------
-    SurveyEntry("hisim.building_sizer_utils.interface_configs.kpi_config:KPIConfig._KPI_TO_FIELD", "the KPI-to-config-field table", "the enum members", StateKind.PURE),
     SurveyEntry("hisim.config.sizing:AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
     SurveyEntry("hisim.economics.report_plots:matplotlib.use()", "the headless Agg backend", "the import-time call", StateKind.PURE),
     SurveyEntry("hisim.energy_port:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
@@ -127,11 +109,18 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry(
-        "hisim.log:logger",
-        "the logger's path, level, buffers and setup flag",
-        "the running calculation's result directory and logging level",
+        "hisim.log:Logger._active",
+        "the running calculation's Logger in a context variable",
+        "the running calculation",
         StateKind.PER_CALCULATION,
-        reset_name=LOGGER_RESET,
+        reset_name=SCOPED_BY_CALCULATION_SCOPE,
+    ),
+    SurveyEntry(
+        "hisim.log:Logger._ambient",
+        "the logger outside every calculation; the next one takes over its level and waiting messages and resets it",
+        "pre-scope caller outside CalculationScope",
+        StateKind.PER_CALCULATION,
+        reset_name=SCOPED_BY_CALCULATION_SCOPE,
     ),
     SurveyEntry("hisim.postprocessing.charts:mpl.rcParams['agg.path.chunksize']", "the path chunk size", "the import-time assignment", StateKind.PURE),
     SurveyEntry("hisim.project_code_overview_generator:BUILT_IN_ATTRIBUTES", "the attribute names of the code overview", "nothing", StateKind.PURE),
@@ -151,13 +140,19 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.result_path_provider:OPTIONAL_CONFIGURE_ARGS_FOR_MODE", "the optional configure arguments per run mode", "the run mode", StateKind.PURE),
     SurveyEntry("hisim.result_path_provider:REQUIRED_CONFIGURE_ARGS_FOR_MODE", "the required configure arguments per run mode", "the run mode", StateKind.PURE),
     SurveyEntry(
-        "hisim.result_path_provider:SingletonMeta._instances",
-        "the provider instance with the claimed result directory",
-        "the singleton class",
+        "hisim.result_path_provider:ResultPathProvider._active",
+        "the running calculation's ResultPathProvider in a context variable",
+        "the running calculation",
         StateKind.PER_CALCULATION,
-        reset_name=PROVIDER_RESET,
+        reset_name=SCOPED_BY_CALCULATION_SCOPE,
     ),
-    SurveyEntry("hisim.result_path_provider:SingletonMeta._lock", "the lock guarding the singleton's first creation", "nothing", StateKind.PURE),
+    SurveyEntry(
+        "hisim.result_path_provider:ResultPathProvider._ambient",
+        "the provider outside every calculation; the next one takes over what a caller set up",
+        "pre-scope caller outside CalculationScope",
+        StateKind.PER_CALCULATION,
+        reset_name=SCOPED_BY_CALCULATION_SCOPE,
+    ),
     SurveyEntry(
         "hisim.write_guard:WriteGuard._active",
         "the running calculation's guard in a context variable",
@@ -193,7 +188,13 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._housing_reference_dataframe",
-        "the parsed TABULA housing CSV",
+        "the parsed TABULA housing CSV with its corrections",
+        "nothing, two bundled read-only files",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.components.building.tabula_corrections:TabulaCorrections.shipped",
+        "the corrections of the TABULA table",
         "nothing, a bundled read-only file",
         StateKind.PURE,
     ),
@@ -209,37 +210,9 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         "all nine weather, geometry and albedo arguments",
         StateKind.PURE,
     ),
-    SurveyEntry(
-        "hisim.components.configuration:PlaceholderCountryFactors.register()",
-        "import-time registration of the IE placeholder rows in both legacy cost tables",
-        "the country registered at import",
-        StateKind.PURE,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:capex_techno_economic_parameters",
-        "the legacy capex/emission table mutated by runtime PlaceholderCountryFactors.register calls",
-        "the (country, year) pair",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:PlaceholderCountryFactors.REGISTERED",
-        "the countries registered as placeholders, mutated by runtime register calls",
-        "the registered country",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:opex_techno_economic_parameters",
-        "the legacy opex/emission table mutated by runtime PlaceholderCountryFactors.register calls",
-        "the (country, year) pair",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
-    ),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),
     SurveyEntry("hisim.lpg.workspace:PylpgWorkspace._release", "the pylpg release read from its source", "nothing, fixed for the process", StateKind.PURE),
-    SurveyEntry("hisim.components.shared:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:SimpleHeatSourceConfig.from_dict", "the legacy-field alias reader", "nothing", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:_LEGACY_CONFIG_FIELD_ALIASES", "the legacy config-field aliases", "the legacy field name", StateKind.PURE),
     SurveyEntry("hisim.components.weather:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
@@ -274,6 +247,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.renovisor.contract:ContractFiles._PINNED", "the parsed PINNED.yaml", "path, mtime_ns and size", StateKind.PURE),
     SurveyEntry("hisim.renovisor.asset_age:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
     SurveyEntry("hisim.renovisor.envelope_cost_overlay:EnvelopeCostOverlay.shipped", "the shipped envelope cost overlay", "nothing, a bundled file", StateKind.PURE),
+    SurveyEntry("hisim.renovisor.insulation_price:InsulationPriceGrowth.shipped", "the shipped price growth table", "nothing, a bundled file", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION",
         "the computed building information per building configuration, bounded to 256 entries",
@@ -300,9 +274,24 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.tabula:ArchetypeEnvelope._cached", "one archetype envelope", "code, floor area and door area", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.bands", "the TABULA age bands", "country and typology", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.codes", "the generic-example codes", "nothing, the processed table", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.tabula:TabulaIndex.rows_by_code", "the processed TABULA rows", "the code", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.bands",
+        "the TABULA age bands",
+        "country and typology, from the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.codes",
+        "the generic-example codes",
+        "nothing, the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.tabula:TabulaIndex.rows_by_code",
+        "the processed TABULA rows with their corrections",
+        "the code, from the processed table and tabula_corrections.yaml",
+        StateKind.PURE,
+    ),
     SurveyEntry(
         "hisim.renovisor.translate:BatteryCapacityLaw._daily_kilowatt_hours",
         "the CHR01 profile's mean daily electricity",
@@ -310,6 +299,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.translate:_REPLACING_MEASURES", "the house paths a replacing measure writes", "the measure id", StateKind.PURE),
+    SurveyEntry("hisim.renovisor.translate_editor:default_assembly_resolver", "the parsed assembly files", "nothing, bundled files", StateKind.PURE),
     SurveyEntry("hisim.renovisor.variants:TabulaMeasures.entries", "the refurbishment-variant mapping", "the TABULA code", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.whitelist:Whitelist._LOADED",
@@ -318,53 +308,3 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
 )
-
-_resets: Dict[str, Callable[[], None]] = {}
-
-
-def register_per_calculation_reset(name: str, reset: Callable[[], None]) -> None:
-    """Register the reset function of one surveyed per-calculation state, at its owner's import.
-
-    Args:
-        name: The survey row's name; it must appear in both :data:`RESET_NAMES` and :data:`SURVEY`.
-        reset: The owner's reset function, called at the start of every top-level calculation.
-
-    Raises:
-        ValueError: If the name is not in :data:`RESET_NAMES` / :data:`SURVEY`, or a different
-            function already holds that name.
-    """
-    if name not in RESET_NAMES or not any(entry.name == name and entry.reset_name == name for entry in SURVEY):
-        raise ValueError(
-            f"{name!r} is not a registered per-calculation reset of the module-state survey; "
-            "add it to both RESET_NAMES and SURVEY in hisim/calculation_state.py"
-        )
-    previous = _resets.get(name)
-    if previous is not None and previous is not reset:
-        raise ValueError(f"the reset of {name!r} is already registered by another function")
-    _resets[name] = reset
-
-
-def reset_per_calculation_state() -> None:
-    """Call every registered reset once, in :data:`RESET_NAMES` order, at the start of one calculation."""
-    for name in RESET_NAMES:
-        reset = _resets.get(name)
-        if reset is not None:
-            reset()
-
-
-def registered_resets() -> Tuple[str, ...]:
-    """Return the names whose reset is currently registered, in :data:`RESET_NAMES` order."""
-    return tuple(name for name in RESET_NAMES if name in _resets)
-
-
-def _reset_logger_if_used() -> None:
-    """Reset the process-wide logger only when an earlier calculation already set it up.
-
-    Preserves a caller-configured logging level and messages buffered before
-    :meth:`~hisim.calculation_scope.CalculationScope.open` ran.
-    """
-    if not log.logger.before_result_dir_created:
-        log.logger.reset()
-
-
-register_per_calculation_reset(LOGGER_RESET, _reset_logger_if_used)

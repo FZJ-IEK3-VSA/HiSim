@@ -23,12 +23,7 @@ from typing import ClassVar
 import pytest
 
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.executor import (
-    EnergySystemExecutor,
-    SimulationParametersReader,
-    build_energy_system,
-    run_energy_system,
-)
+from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -52,12 +47,23 @@ class Fixtures:
     #: the one that runs end to end today.
     MINIMAL: ClassVar[Path] = MOCKUPS / "energy_system_mockup_minimal.yaml"
 
-    #: A grouped file: it leaves one decision open, which is what makes the run's name more
-    #: than the file's name.
-    GROUPED: ClassVar[Path] = (
-        Path(__file__).resolve().parent.parent
-        / "energy_systems"
-        / "household_gas_building_sizer.grouped.energy_system.yaml"
+    #: A minimal schema-v3 document carrying one variant, used to check scenario-name formatting.
+    WITH_VARIANT_YAML: ClassVar[str] = (
+        "schema_version: 6\n"
+        "name: household_gas_building_sizer\n"
+        "setup_kind: demo\n"
+        "components:\n"
+        "  weather:\n"
+        "    class: hisim.components.weather.Weather\n"
+        "    preset: default\n"
+        "variants:\n"
+        "  electricity_management:\n"
+        "    selected: ems_with_battery\n"
+        "    options:\n"
+        "      ems_with_battery:\n"
+        "        components: {}\n"
+        "      metered_directly:\n"
+        "        components: {}\n"
     )
 
     #: One January day at a quarter-hour resolution, asking only for the result table.
@@ -179,10 +185,10 @@ def test_two_runs_in_one_process_each_carry_their_own_name_and_description(
 
     This is the failure the move off the process-global repository was made for: one dictionary
     held one scenario name for the whole program, so a caller building two systems — a parameter
-    study, a test session, the web tool — published the second under the first one's name. The
-    two systems here are the same mockup under two names, which is the sharpest form of the
-    question: nothing but the metadata differs, so nothing but the metadata can explain a
-    difference in what the two transfer objects carry.
+    study, a test session — published the second under the first one's name. The two
+    systems here are the same mockup under two names, which is the sharpest form of the question:
+    nothing but the metadata differs, so nothing but the metadata can explain a difference in what the
+    two transfer objects carry.
     """
     model = parse_energy_system(Fixtures.MINIMAL)
     names = [
@@ -216,14 +222,14 @@ def test_two_runs_in_one_process_each_carry_their_own_name_and_description(
 
 @pytest.mark.base
 def test_a_variant_selection_is_part_of_the_name_the_run_publishes() -> None:
-    """Catches two selections of one grouped file publishing under one scenario name.
+    """Catches two selections of one file publishing under one scenario name.
 
-    A grouped file describes a family of systems, and a variant is the decision that picks one
+    A file with variants describes a family of systems, and a variant is the decision that picks one
     of them. Naming the run after the file alone would file the battery household and the
     directly metered one under the same scenario, where a scenario evaluation sums them into
     one row — silently, because both runs succeed.
     """
-    model = parse_energy_system(Fixtures.GROUPED)
+    model = parse_energy_system(Fixtures.WITH_VARIANT_YAML)
     expanded, expansion = expand_groups(model)
 
     assert model.variants["electricity_management"].selected == "ems_with_battery"
@@ -266,7 +272,7 @@ def test_a_file_with_a_metadata_block_is_refused_on_a_plain_run(tmp_path: Path) 
     """
     path = tmp_path / "recorded.energy_system.yaml"
     path.write_text(
-        "schema_version: 3\n"
+        "schema_version: 6\n"
         "name: a generated record\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -295,7 +301,7 @@ def test_a_file_with_a_metadata_block_runs_when_the_caller_asks_for_a_re_run(tmp
     """
     path = tmp_path / "recorded.energy_system.yaml"
     path.write_text(
-        "schema_version: 3\n"
+        "schema_version: 6\n"
         "name: a generated record\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -316,7 +322,7 @@ def test_a_file_with_an_invalid_entry_in_a_disabled_group_is_refused(tmp_path: P
     """Catches a run checking only the expanded file, which would accept the disabled group until it is enabled."""
     path = tmp_path / "disabled_group.energy_system.yaml"
     path.write_text(
-        "schema_version: 3\n"
+        "schema_version: 6\n"
         "name: a disabled invalid group\n"
         "setup_kind: demo\n"
         "components:\n"
@@ -399,4 +405,3 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
     components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
     assert components, "the mockup has components"
     assert all(component.prepared_series is executor.prepared_series for component in components)
-    assert all(component.simulation_repository is built.simulator.simulation_repository for component in components)

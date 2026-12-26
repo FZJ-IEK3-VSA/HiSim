@@ -31,7 +31,7 @@ def optional_solar_library(directory: Path) -> Library:
     library.add(
         "test/solar_offer",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/solar_offer
         description: A tank offering an optional solar circuit end.
@@ -45,7 +45,7 @@ def optional_solar_library(directory: Path) -> Library:
     library.add(
         "test/solar_end",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/solar_end
         description: A collector needing the solar circuit's other end.
@@ -59,7 +59,7 @@ def optional_solar_library(directory: Path) -> Library:
     library.add(
         "test/dhw_end",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/dhw_end
         description: A boiler at a dhw circuit end, incompatible with solar_dhw.

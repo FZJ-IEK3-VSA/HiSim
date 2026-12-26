@@ -2,7 +2,7 @@
 
 Each job of ``.github/workflows/tests.yml`` runs one job marker, except the catch-all
 ``pytest (others)``, which runs every test that carries none of the other jobs' markers: the tests of
-``mpc``, ``hpcharness`` and ``upstream_history``, and an unmarked test. A test's job marker thus decides
+``mpc``, ``upstream_history`` and ``verification``, and an unmarked test. A test's job marker thus decides
 where and how often it runs (``system_docs/testing.md`` §2). A test with none runs only in
 ``pytest (others)`` and is missed by ``pytest -m base``; a test with two can run in two jobs. The rule
 "a test carries exactly one job marker of the table" is checked here, for every collected test, in every
@@ -27,6 +27,14 @@ from typing import ClassVar, FrozenSet, Iterable, List, Protocol, Sequence
 import pytest
 
 
+class Marker(Protocol):
+    """What the check reads of a marker: its name, as :class:`pytest.Mark` offers."""
+
+    @property
+    def name(self) -> str:
+        """Return the marker's name, e.g. ``base``."""
+
+
 class MarkedTest(Protocol):
     """What the check reads of a collected test: its node id and its markers, as :class:`pytest.Item` offers."""
 
@@ -34,7 +42,7 @@ class MarkedTest(Protocol):
     def nodeid(self) -> str:
         """Return the test's node id, ``tests/test_x.py::TestA::test_b``."""
 
-    def iter_markers(self) -> Iterable[pytest.Mark]:
+    def iter_markers(self) -> Iterable[Marker]:
         """Return the markers of the test, its class and its module (``pytest.Item.iter_markers``)."""
 
 
@@ -60,9 +68,10 @@ class JobMarkers:
             "postprocessingoptions",
             "local_lpg",
             "mpc",
-            "hpcharness",
             "upstream_history",
             "verification",
+            "golden_year",
+            "golden_week",
         }
     )
     #: The guide's group markers: they select a group inside a job, are carried beside a job marker, and are

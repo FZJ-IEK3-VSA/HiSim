@@ -3,17 +3,12 @@
 Split out from ``tests/test_heat_pump_flow_booking.py`` to keep both test modules focused and within the file-size cap.
 """
 
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim import component as cp, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -33,7 +28,7 @@ class DhwControllerTable:
     MAXIMAL_OUTLET_IN_CELSIUS = 75.0
     OFF = HeatPumpDhwState.OFF
     ON = HeatPumpDhwState.ON
-    ROWS = [
+    ROWS: ClassVar = [
         (OFF, 39.99, 0.0, ON),  # cold tank: on
         (OFF, 40.0, 0.0, OFF),  # at the minimum: no switch-on (strict)
         (OFF, 50.0, 0.0, OFF),  # inside the band: keeps off

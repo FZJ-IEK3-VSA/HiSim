@@ -10,16 +10,12 @@ entry points and never re-implements the arithmetic the workbook cross-checks.
 """
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Tuple
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan, LoanType, loan_flows
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -86,7 +82,7 @@ class SyntheticCarbonData:
     PRICE_PATH_NAME = "worked_example"
 
     #: Calendar year -> EUR per ton CO2, read with step interpolation.
-    PRICE_PATH_POINTS = {"2024": 50.0, "2027": 80.0, "2030": 110.0}
+    PRICE_PATH_POINTS: ClassVar = {"2024": 50.0, "2027": 80.0, "2030": 110.0}
 
 
 class FractionBounds:
@@ -237,7 +233,7 @@ def _discounting_values(inputs: Dict[str, Any]) -> Dict[str, float]:
         "npv_in_euro": net_present_value,
         "eac_in_euro": net_present_value * annuity_factor,
     }
-    for year in range(0, horizon + 1):
+    for year in range(horizon + 1):
         values[f"discount_factor_year_{year}"] = parameters.discount_factor(year)
         year_only = timeline.filtered(lambda entry, wanted=year: entry.year == wanted)
         values[f"discounted_cash_flow_year_{year}_in_euro"] = year_only.npv(rate).best_estimate
@@ -595,7 +591,7 @@ def _modernization_levy_values(inputs: Dict[str, Any], database: CostDatabase) -
         interest_rate=_fraction(inputs, "interest_rate", 0.0),
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         co2_price_scenario="none",
         country="DE",
         price_basis_year=EXAMPLE_YEAR,
@@ -825,7 +821,7 @@ def _end_to_end_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[s
         values["monthly_cost_year_1_in_euro"] = result.monthly_cost_year1_in_euro.best_estimate
     for category in CostCategory:
         values[f"npv_{category.value.lower()}_in_euro"] = 0.0
-        for year in range(0, horizon + 1):
+        for year in range(horizon + 1):
             values[f"nominal_{category.value.lower()}_year_{year}_in_euro"] = 0.0
     for category, band in result.npv_by_category.items():
         values[f"npv_{category.value.lower()}_in_euro"] = band.best_estimate
@@ -861,7 +857,7 @@ class StagedRoles:
     STAGE_TWO = "stage_two_device"
 
     #: The prefix each role's workbook inputs carry.
-    PREFIX = {BASELINE: "baseline_", STAGE_ONE: "stage_one_", STAGE_TWO: "stage_two_"}
+    PREFIX: ClassVar = {BASELINE: "baseline_", STAGE_ONE: "stage_one_", STAGE_TWO: "stage_two_"}
 
     #: Id of the synthetic grant the three-stage example declares.
     SCHEME_ID = "WORKED_EXAMPLE_GRANT"
@@ -1163,7 +1159,7 @@ def _staged_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[str, 
         values["single_variant_eac_in_euro"] = plain.equivalent_annual_cost_in_euro.best_estimate
     for category in CostCategory:
         values[f"plan_npv_{category.value.lower()}_in_euro"] = 0.0
-        for year in range(0, horizon + 1):
+        for year in range(horizon + 1):
             values[f"plan_nominal_{category.value.lower()}_year_{year}_in_euro"] = 0.0
     for category, band in result.plan.npv_by_category.items():
         values[f"plan_npv_{category.value.lower()}_in_euro"] = band.best_estimate

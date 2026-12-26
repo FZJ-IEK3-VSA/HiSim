@@ -13,22 +13,25 @@ One row prices one measure in one country for a group of materials, in euro per 
       measure: basement_ceiling
       materials: [wood_fiber_rigid_board, hemp_semi_flexible_mats]   # null prices any material
       price_in_euro_per_m2: {min: 40, best_estimate: 55, max: 80}
+      reference_thickness_in_mm: 100     # the thickness the price holds for; null for windows and doors
       price_scope: installed
       provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_estimates]}
-      offered_in: "renovisorissues #150"
 
 `materials` is a list, as in `materials.yaml`, so that materials of one price are one row.
+
+A price per square metre holds for one thickness. Every price of an insulation layer, a row's and the request's, is
+therefore moved to the installed thickness: a fixed part stays, an amount per centimetre grows (`insulation_price.py`).
+The request's price names no thickness, so it is taken to hold for the measure's usual one.
 """
 
 from __future__ import annotations
 
 import functools
 import os
-import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, ClassVar, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
@@ -39,11 +42,26 @@ from hisim.economics.provenance import ParameterOrigin, StatedDataEntry, StatedP
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.constants import LayerDefaults
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cost_origins import RequestCostBand
 from hisim.renovisor.economics_assets import EnvelopeAssets
+from hisim.renovisor.insulation_price import InsulationPriceGrowth, PriceGrowth
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.vocabulary import Country
+
+
+@dataclass(frozen=True)
+class PricedLayer:
+    """The insulation layer a price is asked for: its material and the thickness that is installed.
+
+    Attributes:
+        material_id: The material's id in `materials.yaml`.
+        thickness_in_mm: The installed thickness; for a cavity the filled width.
+    """
+
+    material_id: str
+    thickness_in_mm: float
 
 
 @dataclass(frozen=True)
@@ -58,11 +76,25 @@ class EnvelopePrice:
         band_in_euro_per_m2: The price band per square metre.
         statement: The origin the ledger records the investment with.
         origin_text: Where the price stands, in words, for the subject's `override_source`.
+        thickness_note: How the price was moved from the thickness it holds for to the installed one; None for a
+            window or a door, where the two thicknesses are the same, and for a price of 0, which is free at every thickness.
     """
 
     band_in_euro_per_m2: UncertainValue
     statement: StatedProvenance
     origin_text: str
+    thickness_note: Optional[str] = None
+
+    #: The mapping report's path for a layer's price at its installed thickness; it is no field of the request.
+    THICKNESS_PRICE_PATH: ClassVar[str] = "house.building.insulation.{measure_id}_price_in_euro_per_m2"
+    #: Where the amount per centimetre comes from, in words, by `PriceGrowth.from_a_price_series`.
+    AMOUNT_ORIGINS: ClassVar[Mapping[bool, str]] = {True: "from Dutch prices at several thicknesses", False: "one AI agent's estimate"}
+    #: What a price of HiSim's own row grows by with each centimetre, in words.
+    ROW_GROWS_BY: ClassVar[str] = "by HiSim's amount per centimetre"
+    #: What the request's price grows by, in words: the same share of the job as in HiSim's own price, not the amount in euro.
+    REQUEST_GROWS_BY: ClassVar[str] = "by the share of the job that HiSim's amount per centimetre makes up"
+    #: Why the request's price holds for its reference thickness.
+    USUAL_THICKNESS_ASSUMED: ClassVar[str] = "assumed, because the price names no thickness: the measure's usual one"
 
     def investment_in_euro(self, area_in_m2: float) -> UncertainValue:
         """Return the band times the area, e.g. 50 / 60 / 70 EUR/m2 over 140 m2 is 7000 / 8400 / 9800 EUR."""
@@ -71,10 +103,54 @@ class EnvelopePrice:
 
     def override_source(self, area_origin: str) -> str:
         """Return the subject's `override_source`: where the price stands and what area it is multiplied with."""
-        return f"{self.origin_text}, over {area_origin}"
+        parts = [self.origin_text] if self.thickness_note is None else [self.origin_text, self.thickness_note]
+        return f"{'; '.join(parts)}, over {area_origin}"
+
+    def thickness_lines(self, measure_id: str) -> List[Tuple[str, float, str]]:
+        """Return the mapping report's line on a price that was moved to another thickness, ``(path, EUR/m2, sentence)``; none when it was not."""
+        if self.thickness_note is None:
+            return []
+        return [(self.THICKNESS_PRICE_PATH.format(measure_id=measure_id), round(self.band_in_euro_per_m2.best_estimate, 2), self.thickness_note)]
+
+    def thickness_subject_note(self, measure_id: str, note: Optional[str]) -> Dict[str, str]:
+        """Return the measure's note in the result with the sentence on the thickness added to it; empty when the price was not moved.
+
+        Example: a basement measure whose note says how its area was assumed gets both sentences, joined by a semicolon.
+        """
+        if self.thickness_note is None:
+            return {}
+        return {measure_id: self.thickness_note if note is None else f"{note}; {self.thickness_note}"}
+
+    def at_thickness(self, growth: PriceGrowth, thickness_in_mm: float, holds_because: str, grows_by: str) -> "EnvelopePrice":
+        """Return the price at the installed thickness, with the sentence that says how it got there.
+
+        Example: the request's 60 EUR/m2 are taken for 100 mm and become 61.4 EUR/m2 at 120 mm, "the price holds for 100 mm
+        (assumed, because the price names no thickness: the measure's usual one), at 120 mm it is 61.4 instead of 60.0
+        EUR/m2, by the share of the job that HiSim's amount per centimetre makes up (from Dutch prices at several thicknesses)".
+
+        Args:
+            growth: How the price grows (`insulation_price.py`).
+            thickness_in_mm: The installed thickness.
+            holds_because: Why the price holds for its reference thickness, in words.
+            grows_by: What the price grows by, in words: `ROW_GROWS_BY` or `REQUEST_GROWS_BY`.
+
+        Returns:
+            The price; this one, unchanged, when the layer has the reference thickness.
+        """
+        reference = growth.reference_thickness_in_mm
+        if thickness_in_mm == reference:
+            return self
+        band = growth.price_at(self.band_in_euro_per_m2, thickness_in_mm)
+        note = (
+            f"the price holds for {reference:g} mm ({holds_because}), at {thickness_in_mm:g} mm it is {band.best_estimate:.1f} instead of "
+            f"{self.band_in_euro_per_m2.best_estimate:.1f} EUR/m2, {grows_by} ({self.AMOUNT_ORIGINS[growth.from_a_price_series]})"
+        )
+        return replace(self, band_in_euro_per_m2=band, thickness_note=note)
 
     @classmethod
-    def chosen(cls, band: Optional[RequestCostBand], measure_id: str, measure_path: str, row: Optional["OverlayRow"]) -> Optional["EnvelopePrice"]:
+    def chosen(
+        cls, band: Optional[RequestCostBand], measure_id: str, measure_path: str, row: Optional["OverlayRow"], layer: Optional[PricedLayer]
+    ) -> Optional["EnvelopePrice"]:
         """Return the price of one envelope measure: the request's band when it has one, else the overlay row, else None.
 
         The request's band wins because the frontend copies it from the materials team's table, and the team that
@@ -87,20 +163,26 @@ class EnvelopePrice:
             measure_id: The catalogue measure.
             measure_path: The request path of the measure, e.g. ``package.measures[2]``, for the band's pointer.
             row: The overlay row for the measure's country and material (`EnvelopeCostOverlay.row_for`), or None.
+            layer: The layer the measure installs, whose thickness the price is moved to; None for windows and doors.
 
         Returns:
-            The price, or None when neither states one.
+            The price at the layer's thickness, or None when neither states one.
         """
         if band is not None:
             minimum, maximum = band.minimum_in_euro_per_m2, band.maximum_in_euro_per_m2
-            return cls(
+            price = cls(
                 band_in_euro_per_m2=UncertainValue(best_estimate=(minimum + maximum) / 2.0, minimum=minimum, maximum=maximum),
                 statement=band.investment_provenance(measure_path),
                 origin_text=f"the request's measures[{measure_id}].cost block",
             )
+            stated = price.band_in_euro_per_m2.best_estimate
+            if layer is None or stated == 0.0:  # work the request states as free is free at every thickness
+                return price
+            growth = InsulationPriceGrowth.shipped().of_stated_price(measure_id, layer.material_id, stated, LayerDefaults.thickness_of(measure_id))
+            return price.at_thickness(growth, layer.thickness_in_mm, cls.USUAL_THICKNESS_ASSUMED, cls.REQUEST_GROWS_BY)
         if row is not None:
             band_of_row = row.price_in_euro_per_m2
-            return cls(
+            price = cls(
                 band_in_euro_per_m2=band_of_row,
                 statement=row.investment_provenance(),
                 origin_text=(
@@ -108,6 +190,9 @@ class EnvelopePrice:
                     f"best estimate {band_of_row.best_estimate:g}"
                 ),
             )
+            if layer is None:
+                return price
+            return price.at_thickness(row.growth(layer.material_id), layer.thickness_in_mm, "the thickness it was estimated for", cls.ROW_GROWS_BY)
         return None
 
 
@@ -120,16 +205,16 @@ class OverlayRow:
         measure_id: The catalogue measure it prices.
         material_ids: The `materials.yaml` ids it prices, or None for any material of the measure.
         price_in_euro_per_m2: The installed price band per square metre.
+        reference_thickness_in_mm: The thickness of the layer the price holds for; None for windows and doors.
         statement: The row's provenance block, its sources resolved against the cost database's registry.
-        offered_in: The renovisorissues issue that offers the row to the materials team.
     """
 
     country: Country
     measure_id: str
     material_ids: Optional[Tuple[str, ...]]
     price_in_euro_per_m2: UncertainValue
+    reference_thickness_in_mm: Optional[float]
     statement: EvidenceStatement
-    offered_in: str
 
     @property
     def key(self) -> str:
@@ -139,6 +224,18 @@ class OverlayRow:
     def prices(self, material_id: Optional[str]) -> bool:
         """Return whether the row names this material; a row for any material names none, so it answers False."""
         return self.material_ids is not None and material_id in self.material_ids
+
+    def growth(self, material_id: str) -> PriceGrowth:
+        """Return how the row's price grows with the thickness of a layer of one of its materials.
+
+        Raises:
+            CostDataError: If the row prices no layer, or the amount per centimetre leaves no fixed part of its price.
+        """
+        if self.reference_thickness_in_mm is None:
+            raise CostDataError(f"{self.key} prices no insulation layer, so its price has no thickness.")
+        return InsulationPriceGrowth.shipped().of_row_price(
+            self.country, self.measure_id, material_id, self.price_in_euro_per_m2.best_estimate, self.reference_thickness_in_mm
+        )
 
     def investment_provenance(self) -> StatedProvenance:
         """Return the origin of an investment priced from this row: a DATABASE_ENTRY with the row's location, rating and scope.
@@ -171,7 +268,9 @@ class EnvelopeCostOverlay:
     FILENAME: ClassVar[str] = "envelope_cost_overlay.yaml"
 
     #: The keys of a row, every one required.
-    ROW_KEYS: ClassVar[FrozenSet[str]] = frozenset({"country", "measure", "materials", "price_in_euro_per_m2", "price_scope", "provenance", "offered_in"})
+    ROW_KEYS: ClassVar[FrozenSet[str]] = frozenset(
+        {"country", "measure", "materials", "price_in_euro_per_m2", "reference_thickness_in_mm", "price_scope", "provenance"}
+    )
 
     #: The keys of a price band.
     PRICE_KEYS: ClassVar[FrozenSet[str]] = frozenset({"min", "best_estimate", "max"})
@@ -180,9 +279,6 @@ class EnvelopeCostOverlay:
     #: measures, which add a layer, and the two unit replacements. The request's cost block prices these and two
     #: economics-only measures whose own price is a row of the cost database.
     MEASURES: ClassVar[FrozenSet[str]] = frozenset((*MeasureRegistry.INSULATION, *EnvelopeAssets.UNIT_REPLACEMENTS))
-
-    #: How a row names the issue that offers it to the materials team.
-    OFFERED_IN_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"^renovisorissues #[1-9][0-9]*$")
 
     def __init__(self, rows: Sequence[OverlayRow]) -> None:
         """Hold checked rows; :meth:`load` builds them from a file.
@@ -253,8 +349,9 @@ class EnvelopeCostOverlay:
             CostDataError: If the row is not a mapping or its keys differ from `ROW_KEYS`; if the country is none a
                 request may name, the measure is not one of `MEASURES`, `materials` is not null or a non-empty list of
                 distinct materials the measure takes; if the price is not a band of `PRICE_KEYS` with a positive
-                minimum; if the price scope is not `installed`; if the provenance block is invalid, states a
-                derivation or cites an unknown source; or if `offered_in` does not name a renovisorissues issue.
+                minimum; if the reference thickness is missing for a layer (:meth:`reference_thickness`) or leaves
+                no fixed part of the price (:meth:`OverlayRow.growth`); if the price scope is not `installed`; or if the provenance block is invalid, states a
+                derivation or cites an unknown source.
         """
         if not isinstance(raw, Mapping) or set(raw) != cls.ROW_KEYS:
             keys = sorted(map(str, raw)) if isinstance(raw, Mapping) else type(raw).__name__
@@ -274,17 +371,33 @@ class EnvelopeCostOverlay:
         if statement.derivation is not None:
             raise CostDataError(f"{context}.provenance states a derivation, which no check of the overlay recomputes yet; state the arithmetic in a source.")
         statement.check_sources(sources.resolve(statement.source_ids, f"{context}.provenance"), f"{context}.provenance")
-        offered_in = raw["offered_in"]
-        if not isinstance(offered_in, str) or not cls.OFFERED_IN_PATTERN.match(offered_in):
-            raise CostDataError(f"{context}: offered_in must name the issue that offers the row, as 'renovisorissues #<n>', got {offered_in!r}.")
-        return OverlayRow(
+        row = OverlayRow(
             country=country,
             measure_id=measure_id,
             material_ids=cls.material_ids(raw["materials"], measure_id, f"{context}.materials"),
             price_in_euro_per_m2=price,
+            reference_thickness_in_mm=cls.reference_thickness(raw["reference_thickness_in_mm"], measure_id, f"{context}.reference_thickness_in_mm"),
             statement=statement,
-            offered_in=offered_in,
         )
+        if row.reference_thickness_in_mm is not None:
+            for material_id in row.material_ids if row.material_ids is not None else MaterialTable.ids_for(measure_id):
+                row.growth(material_id)
+        return row
+
+    @staticmethod
+    def reference_thickness(raw: Any, measure_id: str, context: str) -> Optional[float]:
+        """Return the thickness a row's price holds for, in millimetres: a number for an insulation measure, None for a unit replacement.
+
+        Raises:
+            CostDataError: If an insulation measure states no positive number, or windows or doors state one.
+        """
+        if measure_id in EnvelopeAssets.UNIT_REPLACEMENTS:
+            if raw is not None:
+                raise CostDataError(f"{context} must be null: {measure_id} installs no layer, got {raw!r}.")
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not raw > 0:
+            raise CostDataError(f"{context} must be the thickness in mm the price of {measure_id} holds for, got {raw!r}.")
+        return float(raw)
 
     def row_for(self, country: Country, measure_id: str, material_id: Optional[str]) -> Optional[OverlayRow]:
         """Return the row that prices one measure: the one naming its material, else the one for any material, else None.

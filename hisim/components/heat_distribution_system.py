@@ -1,44 +1,28 @@
 """Heat Distribution Module."""
 
 import math
+from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
-from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
 from dataclasses_json import dataclass_json
 
-import pandas as pd
-import numpy as np
-
 import hisim.component as cp
-from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
+from hisim import loadtypes as lt, utils
+from hisim.components.configuration import PhysicsConfig
 
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
-from hisim.simulationparameters import SimulationParameters
-from hisim.components.configuration import PhysicsConfig
-from hisim import loadtypes as lt
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim import utils
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    concrete,
-    law,
-    preset,
-    sized_field,
-)
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import Water
+from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import ConstantFlowPump
 
@@ -246,16 +230,6 @@ class HeatDistributionConfig(ConfigBase):
     #: on the flow its heat generator pumps. It must agree with ``position_hot_water_storage_in_system`` until that
     #: field goes (stage 3 of the spec): ``PARALLEL`` and ``NO_STORAGE_MASS_FLOW_FIX`` pump, the other positions do not.
     pumps_the_distribution_loop: bool = True
-    #: CO2 footprint of investment in kg; None means postprocessing looks it up.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro; None means postprocessing looks it up.
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years; None means postprocessing looks it up.
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year; None means postprocessing looks it up.
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs; None means postprocessing looks it up.
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     @preset
     @classmethod
@@ -955,29 +929,28 @@ class HeatDistribution(cp.PhysicsComponent):
                 residence_temperature_in_celsius=residence_temperature_input_in_celsius,
             )
             effective_supply_temperature_in_celsius = water_temperature_input_in_celsius
-        else:
-            if state_controller in (1, -1):
-                exchange = self.exchange_with_the_building(
-                    emitter_law=self.emitter_law,
-                    supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
-                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
-                    mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
-                    ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
-                )
-                water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
-                thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
-                emitter_shortfall_in_watt = exchange.shortfall_in_watt
+        elif state_controller in (1, -1):
+            exchange = self.exchange_with_the_building(
+                emitter_law=self.emitter_law,
+                supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
+                room_temperature_in_celsius=residence_temperature_input_in_celsius,
+                mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
+                ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
+            )
+            water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
+            thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
+            emitter_shortfall_in_watt = exchange.shortfall_in_watt
 
-            elif state_controller == 0:
-                thermal_power_delivered_in_watt = 0.0
-                # keep temperature almost as is, as no heating/cooling occurs,
-                # but introduce small change of temperature to account for heat loss and gain
-                # between heat distribution system and building
-                water_temperature_output_in_celsius = water_temperature_input_in_celsius + 0.01 * (
-                    residence_temperature_input_in_celsius - water_temperature_input_in_celsius
-                )
-            else:
-                raise ValueError("unknown hds controller mode")
+        elif state_controller == 0:
+            thermal_power_delivered_in_watt = 0.0
+            # keep temperature almost as is, as no heating/cooling occurs,
+            # but introduce small change of temperature to account for heat loss and gain
+            # between heat distribution system and building
+            water_temperature_output_in_celsius = water_temperature_input_in_celsius + 0.01 * (
+                residence_temperature_input_in_celsius - water_temperature_input_in_celsius
+            )
+        else:
+            raise ValueError("unknown hds controller mode")
 
         mass_flow_drawn_in_kg_per_second = self.mass_flow_drawn_in_kg_per_second(
             inlet_temperature_in_celsius=water_temperature_input_in_celsius,
@@ -1245,60 +1218,6 @@ class HeatDistribution(cp.PhysicsComponent):
             effective_supply_temperature_in_celsius - return_temperature_in_celsius
         ) / (inlet_temperature_in_celsius - return_temperature_in_celsius)
 
-    @staticmethod
-    def get_cost_capex(
-        config: HeatDistributionConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # consider costs of changing heat distribution system to floor heating
-        if config.heating_system == lt.HeatDistributionSystemType.FLOORHEATING:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
-        elif config.heating_system == lt.HeatDistributionSystemType.RADIATOR:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
-        elif config.heating_system == lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
-            component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
-        else:
-            raise ValueError(
-                f"Unknown heating_system type {config.heating_system!r} in HeatDistributionConfig; "
-                f"expected one of {list(lt.HeatDistributionSystemType)}."
-            )
-
-        kpi_tag = KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM
-        unit = lt.Units.SQUARE_METER
-        size_of_energy_system = concrete(config.absolute_conditioned_floor_area_in_m2)
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for Heat Distribution System."""
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ANY,
-            kpi_tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[cp.ComponentOutput],
@@ -1397,7 +1316,7 @@ class HeatDistribution(cp.PhysicsComponent):
         ]
         for series, names, unit in families:
             values = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=series)
-            for name, value in zip(names, values):
+            for name, value in zip(names, values, strict=True):
                 list_of_kpi_entries.append(
                     KpiEntry(
                         name=name,
@@ -2068,23 +1987,6 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
                 return 0
             case _:
                 assert_never(mode)
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = cp.OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: HeatDistributionControllerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

@@ -2,7 +2,7 @@
 
 ## What HiSim is
 
-ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON/PDF reports). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `system_setups/` (one `setup_function(sim, sim_params)` per `.py` file — the imperative input — plus the shared `.simulation.json` parameter files); `energy_systems/` (the declarative input: `*.energy_system.yaml`, one recorded twin per setup, plus `*.simulation.yaml`); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint that runs either).
+ETHOS.HiSim (Household Infrastructure and Building Simulator) is a Python package for time-step simulation of household energy systems — it models electricity consumption, heating demand, PV generation, heat pumps, batteries, EVs, hydrogen systems, and more. A simulation is a set of components wired together, iterated over every time step until each step's outputs converge, followed by post-processing (KPIs, plots, CSV/JSON files, network charts). The top-level layout is: `hisim/` (the package — simulator core, the `Component` model, `components/`, `postprocessing/`, input data under `hisim/inputs/`); `energy_systems/` (the houses and test rigs, one `*.energy_system.yaml` each); `simulation_parameters/` (period, time step and results of a run, `*.simulation.yaml`; JSON files of the same kind in `energy_systems/parameters/`); `examples/economics/` (two worked cost calculations in Python); `tests/` (pytest suite, organized by marker); and `hisim/hisim_main.py` (the CLI entrypoint).
 
 Where each document belongs -- the root, the binding guidelines in `system_docs/`, the specs and plans in `roadmap/` -- is `system_docs/documentation_map.md`.
 
@@ -42,16 +42,18 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 
 ## Pull requests and merging
 
+- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are commands, `python -m scripts.pr_stack --help`; a new rule goes into the command, not only into a text. `next` shows what can be merged now.
 - Push a branch as soon as its work is built and verified, and open its pull request at once. Nothing stays on one machine — a crash loses nothing, and the review bots start while the next branch is being written.
-- All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, never `main` directly; `main` is the target only when the stack is empty.
+- All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, not `main`. `main` is the target when the stack is empty, or for a small change that is needed at once and touches nothing the stack changes, such as a repair of the CI.
 - The stack order is the merge order. Nobody reorders it.
-- Only the bottom PR targets `main`, so only it has CI: the workflows run for pull requests against `main`. Every other PR gets its one CI run when its turn comes and it is retargeted.
+- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. `python -m scripts.pr_stack follow --wait --prs <the stack in merge order>` does it: it merges the PR below in, starts the CI while runners are free, and names what needs a person. Do not start, cancel or repeat a run by hand; when the command does the wrong thing, correct the command.
 - Never add an entry to `HISTORY.rst` in a pull request. The history is assembled at release; `CONTRIBUTING.rst` says the same.
-- After a merge, touch nothing except the next PR in the stack. No rebase, no push of any other open PR, unless GitHub reports an actual conflict on one.
-- Handling that next PR: rebase it onto main (`git rebase --onto origin/main <old parent head> <branch>`), push once, let its one CI run finish, merge. The rebase is not optional — `main` received the parent as a squash, and a child cut before the parent's late fix commits would silently revert them on merge.
-- Delete the merged PR's head branch from the merge screen's own button, immediately. GitHub then retargets the child PR to `main`. Deleting the branch later, from the branches page, closes the child PR instead — it cannot be reopened, and a new PR has to be created.
-- Review fixes land as new commits on the PR branch, never by amending a pushed commit. A fix commit on a parent is what makes the child's rebase necessary.
-- Test only what changed: the targeted pytest files, and the CI lint invocations on the changed files. Never the full suite in a fix loop.
+- PRs are squash-merged, so title and description become the commit on `main`. Only the owner merges; the one exception are the `bless/golden-*` PRs into a feature branch, which an agent merges after comparing old and new values.
+- After a merge, `follow` prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
+- GitHub deletes the branch of a merged PR. Do not delete a branch another open PR still targets: GitHub closes that PR.
+- The review panel posts its findings on jugit, not on GitHub; `python -m scripts.pr_stack findings` fetches them, and `settle` ends the round.
+- Review fixes land as new commits on the PR branch.
+- Test only what changed: the targeted pytest files, and `python -m scripts.pr_stack check --pr <number>` before a push. Never the full suite in a fix loop.
 
 ## Specs and decisions
 
@@ -83,10 +85,10 @@ and what a test must prove.
 - `base` — unit-scale tests that must pass in any case: no full simulation of a system setup, a few seconds at most. **Run these.**
 - `extendedbase`, `extendedbase2` — the full-simulation tests; CI splits each over several jobs (`tests/ci_split.py`), `extendedbase2` serially for memory. Slow. Avoid.
 - `buildingtest` — systematic sweep of the building component. Slow. Avoid.
-- `system_setups` — runs full system setups end to end. Slow. Avoid.
+- `system_setups` — runs the demonstration houses end to end. Slow. Avoid.
 - `mpc` — model-predictive-control system tests. Slow. Avoid.
-- `local_lpg` — one household computed by the local LoadProfileGenerator and two downloaded from the backend's pylpg service
-  (skipped without `RENOVISOR_LPG_KEY`), minutes per test. Slow. Avoid.
+- `local_lpg` — the one test that computes a household with the local LoadProfileGenerator (two minutes, 5 GB of disk). Never give
+  the marker to a second test: the others take their households from the inputs cache or the pylpg service (`system_docs/testing.md`, "LoadProfileGenerator households").
 - `renovisor_probes` — the RenoVisor tests that read the capability document or the translation map
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
@@ -97,32 +99,26 @@ and what a test must prove.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash
-pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg" -n 32 -q
+pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg and not golden_year" -n 32 -q
 ```
 
 ## Do NOT touch
 
-- **Large reference result files** — anything under `system_setups/results/` and any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
+- **Large reference result files** — any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
 - **Bulk input data** under `hisim/inputs/` (weather `NSRDB_15min`/`dwd_*`, `photovoltaic/data_processed`, housing tabula CSVs, load profiles). These are reference datasets, not editable source.
-- **The LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
+- **The LPG connector config** (`hisim/components/lpg_household.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
 - **`obsolete/`** — frozen text. Never edit it and never import from it, not even to fix a call to a symbol that has been deleted.
 - **Anything requiring external credentials** (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live external service running.
 
 ## Run a single simulation quickly (for reproduction)
 
-From the `system_setups/` directory, run a legacy Python setup directly through the documented entrypoint:
-```bash
-cd system_setups
-python ../hisim/hisim_main.py simple_system_setup_one.py
-```
-
-Or the declarative equivalent (energy system + simulation-parameters pair):
+From the root of the repository, with an energy system and a simulation-parameters file:
 ```bash
 python hisim/hisim_main.py energy_systems/simple_system_setup_one.energy_system.yaml \
     simulation_parameters/one_day_15min_export.simulation.yaml
 ```
 
-Results land in a `results/` subdirectory next to the input file. Use `simple_system_setup_one.py` for the cheapest smoke test.
+Results land in a `results/` subdirectory next to the input file. That example is the cheapest smoke test.
 
 
 
@@ -321,7 +317,6 @@ git push                # Push to remote
 - `.beads/issues.jsonl` stays sorted by bead id in plain string order (`hisim-component-physics-4g9.10` before
   `hisim-component-physics-4g9.9`), the order `br sync --flush-only` writes. A bead added or edited without `br` is
   inserted at its sorted position, never appended at the end, and an edited bead keeps its line in
-  place. Two branches that each append a bead collide at the end of the file and force a rebase
-  (and a fresh CI run) of every stacked pull request after its parent merges; at sorted positions
-  two random hash ids rarely land next to each other.
+  place. Two branches that each append a bead collide at the end of the file, and every pull request above
+  them gets the conflict; at sorted positions two random hash ids rarely land next to each other.
 

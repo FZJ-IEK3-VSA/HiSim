@@ -17,13 +17,7 @@ import pytest
 
 from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components.building import solar_gains, window
-from hisim.components.building.solar_gains import (
-    ARTIFACT_KIND,
-    SERIES_COLUMN,
-    SolarGainsInputs,
-    WindowGeometry,
-    produce_solar_gains,
-)
+from hisim.components.building.solar_gains import ARTIFACT_KIND, SERIES_COLUMN, SolarGainsInputs, WindowGeometry, produce_solar_gains
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"

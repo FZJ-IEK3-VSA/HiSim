@@ -12,15 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.actors import (
-    AllocationContext,
-    Co2CostSplitTier,
-    DE2024Ruleset,
-    OwnerOccupierRuleset,
-    TenancyFact,
-    get_ruleset,
-    split_between_tenant_and_landlord,
-)
+from hisim.economics.actors import AllocationContext, Co2CostSplitTier, DE2024Ruleset, OwnerOccupierRuleset, TenancyFact, get_ruleset, split_between_tenant_and_landlord
 from hisim.economics.calculators.context_resolution import CostingInput, RegisterStatement, _anyway_rule_record_ids, resolve_device
 from hisim.economics.calculators.energy import default_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.subsidy_application import award_provenance_ids
@@ -36,19 +28,10 @@ from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, Pro
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged import Stage, StagedEvaluator
-from hisim.economics.subsidies import (
-    BenefitKind,
-    Condition,
-    EligibleCostSpec,
-    LumpSumBenefit,
-    PayoutKind,
-    ShareBenefit,
-    SubsidyAward,
-)
+from hisim.economics.subsidies import BenefitKind, Condition, EligibleCostSpec, LumpSumBenefit, PayoutKind, ShareBenefit, SubsidyAward
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import make_catalog, make_scheme
 
@@ -81,6 +64,11 @@ def _cited(result: LifecycleCostResult, category: CostCategory, subject: str = "
 def _heat_pump(**overrides) -> ComponentCostFacts:
     """A 10 kW heat pump priced from the German row, with the given overrides."""
     return ComponentCostFacts(asset_class=ComponentType.HEAT_PUMP, size=10.0, size_unit=Units.KILOWATT, **overrides)
+
+
+def _windows() -> ComponentCostFacts:
+    """20 m2 of windows priced from the German row, whose price grows in proportion to the size."""
+    return ComponentCostFacts(asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED, size=20.0, size_unit=Units.SQUARE_METER)
 
 
 def _asset(**fields) -> ExistingAsset:
@@ -158,7 +146,7 @@ class TestServiceLifeOfAnAssetClass:
     def test_a_country_without_a_row_takes_the_engines_fallback(self, database):
         """A class the country does not price gets the fallback life, cited as the engine default it is."""
         ledger = ProvenanceLedger()
-        life = ServiceLifeLookup.of_asset_class(database, ComponentType.GAS_HEATER, 2026, "NL", ledger)
+        life = ServiceLifeLookup.of_asset_class(database, ComponentType.GAS_HEATER, 2026, "FR", ledger)
         assert (life.years, life.origin) == (EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS, LifeOrigin.ENGINE_FALLBACK)
         assert ledger.get(life.provenance_ids[0]) == EngineDefaults.default_record(EngineParameter.FALLBACK_SERVICE_LIFE)
 
@@ -197,7 +185,7 @@ class TestServiceLifeOfASubject:
     def test_no_override_and_no_row_fails(self, database):
         """A subject without a stated life and without a row cannot be given one."""
         with pytest.raises(CostDataError):
-            ServiceLifeLookup.of_subject(database, "HP", _heat_pump(), 2026, "NL", ProvenanceLedger())
+            ServiceLifeLookup.of_subject(database, "HP", _heat_pump(), 2026, "FR", ProvenanceLedger())
 
 
 class TestRegisterStatement:
@@ -282,7 +270,7 @@ class TestDeviceRowReads:
     def test_a_subject_without_a_row_records_the_engines_vat_rate(self, database):
         """Without a row the VAT rate of 0 is the engine's assumption."""
         facts = _heat_pump(investment_cost_override_in_euro=UncertainValue.exact(9000.0), lifetime_override_in_years=18.0, override_source="offer")
-        costing, ledger = _resolve(database, facts, parameters=replace(PARAMETERS, country="NL"))
+        costing, ledger = _resolve(database, facts, parameters=replace(PARAMETERS, country="FR"))
         assert costing.vat_rate == 0.0
         assert ledger.get(costing.ids_of(CostingInput.VAT_RATE)[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
 
@@ -300,7 +288,7 @@ class TestDeviceRowReads:
 
     def test_a_linear_price_records_no_exponent(self, database):
         """A row without an exponent is priced linearly and states no exponent to cite."""
-        costing, ledger = _resolve(database, _heat_pump())
+        costing, ledger = _resolve(database, _windows())
         assert not any(ledger.get(record_id).parameter.endswith("scaling_exponent") for record_id in costing.ids_of(*CostingInput))
 
     def test_a_kept_asset_cites_its_age(self, database):

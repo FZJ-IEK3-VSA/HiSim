@@ -43,9 +43,9 @@ import numpy as np
 import pandas as pd
 
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 
 
 class Fit:
@@ -216,7 +216,7 @@ def seasonal_share(verbose: bool = False) -> float:
         The defrost heat over the delivered heat, in %.
     """
     model = AirSourceDefrost.for_rated_thermal_power(Fit.RATED_THERMAL_POWER_IN_WATT)
-    raw = pd.read_csv(Fit.TRY_FILE, sep=r"\s+", skiprows=list(range(0, 31)))
+    raw = pd.read_csv(Fit.TRY_FILE, sep=r"\s+", skiprows=list(range(31)))
     temperature_in_celsius = raw["t"].to_numpy(dtype=float)
     humidity_in_percent = raw["RF"].to_numpy(dtype=float)
     pressure_in_pascal = raw["p"].to_numpy(dtype=float) * 100.0
@@ -224,7 +224,7 @@ def seasonal_share(verbose: bool = False) -> float:
     defrost_heat = np.zeros(len(raw))
     delivered_heat = np.zeros(len(raw))
     for index, (temperature, humidity, pressure, weight) in enumerate(
-        zip(temperature_in_celsius, humidity_in_percent, pressure_in_pascal, load_in_kelvin)
+        zip(temperature_in_celsius, humidity_in_percent, pressure_in_pascal, load_in_kelvin, strict=True)
     ):
         if weight <= 0.0:
             continue

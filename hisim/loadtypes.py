@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import enum
 import typing
+from typing import ClassVar
 
 
 @enum.unique
@@ -273,6 +274,9 @@ class Units(str, enum.Enum):
     CELSIUS = "°C"
     KELVIN = "K"
 
+    # Temperature change per power
+    KELVIN_PER_WATT = "K/W"
+
     # Degrees
     DEGREES = "Degrees"
 
@@ -343,6 +347,7 @@ class OutputAggregation(str, enum.Enum):
             {
                 Units.CELSIUS,
                 Units.KELVIN,
+                Units.KELVIN_PER_WATT,
                 Units.ANY,
                 Units.METER_PER_SECOND,
                 Units.DEGREES,
@@ -374,14 +379,6 @@ class OutputAggregation(str, enum.Enum):
         unit_value = unit.value if isinstance(unit, Units) else unit
         mean_unit_values = {mean_unit.value for mean_unit in cls.units_averaged_by_default()}
         return cls.MEAN if unit_value in mean_unit_values else cls.SUM
-
-
-@enum.unique
-class OutputPostprocessingRules(str, enum.Enum):
-
-    """Rules for postprocessing."""
-
-    DISPLAY_IN_WEBTOOL = "DISPLAY_IN_WEBTOOL"
 
 
 @enum.unique
@@ -486,6 +483,33 @@ class InstallationLocation(str, enum.Enum):
 
 
 @enum.unique
+class GasSupply(str, enum.Enum):
+
+    """Where the gas a house burns comes from, which decides what its bill and its CO2 are.
+
+    ``NETWORK`` is gas out of the public network, natural gas or hydrogen; ``LPG_TANK`` is liquefied petroleum gas out of
+    a tank or cylinders at the house. The burner is simulated alike: a kilowatt hour of either gas gives the same heat.
+    """
+
+    NETWORK = "NETWORK"
+    LPG_TANK = "LPG_TANK"
+
+
+@enum.unique
+class AirConditionerType(str, enum.Enum):
+
+    """What kind of air conditioner with a refrigerant a unit is, which decides what it costs.
+
+    ``SPLIT`` has one indoor unit, ``MULTI_SPLIT`` several on one outdoor unit, and ``VRF`` (variable refrigerant flow) many,
+    each with its own share of the refrigerant. All three are simulated alike, as one unit that cools the whole house.
+    """
+
+    SPLIT = "SPLIT"
+    MULTI_SPLIT = "MULTI_SPLIT"
+    VRF = "VRF"
+
+
+@enum.unique
 class DesignSupplyClass(str, enum.Enum):
 
     """The supply temperatures a heat generator with a water circuit is built for, which set its emitters' design point.
@@ -584,10 +608,10 @@ class ComponentType(str, enum.Enum):
     # existing-asset register matches by asset class: the space-heating buffer goes with the heat
     # generator, the domestic-hot-water cylinder with the hot-water supply, and a measure that
     # replaces one must not look like it replaced the other. THERMAL_ENERGY_STORAGE stays for
-    # the legacy CAPEX path and for any vessel that is neither.
+    # any vessel that is neither.
     SPACE_HEATING_STORAGE = "SpaceHeatingStorage"
     DOMESTIC_HOT_WATER_STORAGE = "DomesticHotWaterStorage"
-    HEATERS = [HEAT_PUMP, GAS_HEATER]
+    HEATERS: ClassVar = [HEAT_PUMP, GAS_HEATER]
     RESIDENTS = "Residents"
     BUILDINGS = "Buildings"
     SOLAR_THERMAL_SYSTEM = "SolarThermalSystem"
@@ -669,6 +693,8 @@ class ComponentType(str, enum.Enum):
     SHADING_INSIDE_AUTOMATIC = "ShadingInsideAutomatic"
     WINDOW_THERMAL_COVERS = "WindowThermalCovers"
     HYDRAULIC_BALANCING = "HydraulicBalancing"
+    HOT_WATER_TANK_AND_PIPE_INSULATION = "HotWaterTankAndPipeInsulation"
+    OIL_TANK_REMOVAL = "OilTankRemoval"
     RADIATOR_REFLECTOR_PANELS = "RadiatorReflectorPanels"
     LOW_ENERGY_LIGHTING = "LowEnergyLighting"
     DEHUMIDIFIER_STAND_ALONE = "DehumidifierStandAlone"
@@ -683,23 +709,6 @@ class ComponentType(str, enum.Enum):
     SMALL_HYDRO_TURBINE = "SmallHydroTurbine"
     # The wallbox and its installation for one electric car charged at home; never the car, which a household buys with or without a renovation.
     HOME_CHARGER = "HomeCharger"
-
-
-@enum.unique
-class HeatingSystems(str, enum.Enum):
-
-    """To parse heating systems in simulation inputs."""
-
-    HEAT_PUMP = "HeatPump"
-    ELECTRIC_HEATING = "ElectricHeating"
-    OIL_HEATING = "OilHeating"
-    GAS_HEATING = "GasHeating"
-    PELLET_HEATING = "PelletHeating"
-    WOOD_CHIP_HEATING = "WoodChipHeating"
-    DISTRICT_HEATING = "DistrictHeating"
-    HYDROGEN_HEATING = "HydrogenHeating"
-    GAS_SOLAR_THERMAL = "GasSolarThermal"
-    HEAT_PUMP_SOLAR_THERMAL = "HeatPumpSolarThermal"
 
 
 @enum.unique

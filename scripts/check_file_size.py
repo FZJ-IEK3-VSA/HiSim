@@ -32,21 +32,12 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence,
 try:
     from scripts.ratchet import BaselineEntry, BaselineFile, BaselineLayout, BeadIds, EntryKey, Finding, FindingKind, Ratchet
 except ImportError:  # pragma: no cover - only when run as a plain script
-    from ratchet import (  # type: ignore[no-redef, import-not-found]  # the same module under its script-mode name
-        BaselineEntry,
-        BaselineFile,
-        BaselineLayout,
-        BeadIds,
-        EntryKey,
-        Finding,
-        FindingKind,
-        Ratchet,
-    )
+    from ratchet import BaselineEntry, BaselineFile, BaselineLayout, BeadIds, EntryKey, Finding, FindingKind, Ratchet  # type: ignore[no-redef, import-not-found]  # the same module under its script-mode name
 
 # The owner's hard limit for one Python file, in lines of code (system_docs/coding_style.md, code rule 1).
 MAX_CODE_LINES = 750
 
-# The directories scanned, relative to the repository root. system_setups/ and obsolete/ are deliberately out.
+# The directories scanned, relative to the repository root. examples/ and obsolete/ are deliberately out.
 SCANNED_DIRECTORIES: Tuple[str, ...] = ("hisim", "tests", "scripts")
 
 # The allowlist of files over the limit. The .txt suffix is historical; its content is the YAML baseline of LAYOUT.
@@ -72,7 +63,7 @@ def _byte_column(line: str, character_column: int) -> int:
 
 
 def _split_python_lines(source: str) -> List[str]:
-    """Split source on newline boundaries matching Python's ``tokenize``/``ast`` (not ``\\x0c``/Unicode breaks)."""
+    r"""Split source on newline boundaries matching Python's ``tokenize``/``ast`` (not ``\x0c``/Unicode breaks)."""
     return [line.rstrip("\r") for line in source.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
 
 

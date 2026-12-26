@@ -24,7 +24,7 @@ import contextlib
 import time
 from enum import IntEnum
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Iterator
 
 from hisim import log
 
@@ -45,16 +45,11 @@ class VerifyExitCode(IntEnum):
 LOG_DIRECTORY = "logs"
 
 
-#: The attributes of :class:`hisim.log.Logger` that :meth:`~hisim.log.Logger.setup` changes.
-_LOGGER_STATE = ("logging_path", "logging_level", "before_result_dir_created", "log_buffer", "profile_buffer")
-
-
-def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExitCode:
+def verify(out: Path) -> VerifyExitCode:
     """Run tier 1 over the whole probe set, write the report into *out*, and print a summary.
 
     Args:
         out: The report directory.
-        base_files_directory: Where the recorded twins live; ``energy_systems/`` when omitted.
 
     Returns:
         :attr:`VerifyExitCode.FAILED` when the report lists a failure, else
@@ -65,7 +60,7 @@ def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExit
 
     started = time.perf_counter()
     with hisim_log_in(out / LOG_DIRECTORY):
-        report = VerificationRunner(base_files_directory).run()
+        report = VerificationRunner().run()
     document = ReportWriter.write(report, out)
     elapsed = time.perf_counter() - started
     summary = document["summary"]
@@ -84,23 +79,17 @@ def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExit
 
 @contextlib.contextmanager
 def hisim_log_in(directory: Path) -> Iterator[None]:
-    """Point HiSim's process-wide logger at *directory* for the duration, then put it back.
+    """Bind a scoped HiSim logger pointed at *directory* for the duration, then unbind it.
 
     :mod:`hisim.log` buffers its messages in memory until :meth:`~hisim.log.Logger.setup` names
     a result directory, which a simulation does and a translation does not; the messages of a
-    probe whose translation builds a component that logs (the load-profile connector of a battery
-    probe) would otherwise stay in that buffer and land in whichever run next names a directory.
-    ``setup`` is the supported way to name the directory. The logger is one object per process,
-    so its state is restored afterwards, whatever it was.
+    probe whose translation builds a component that logs would otherwise land in the ambient
+    buffer. Binding a fresh :func:`hisim.log.scoped_logger` isolates verification logs and leaves
+    any enclosing logger untouched.
 
     Args:
         directory: Where ``hisim_simulation.log`` is written; created when missing.
     """
-    logger = log.logger
-    saved = {name: getattr(logger, name) for name in _LOGGER_STATE}
-    logger.setup(str(directory))
-    try:
+    with log.scoped_logger() as logger:
+        logger.setup(str(directory))
         yield
-    finally:
-        for name, value in saved.items():
-            setattr(logger, name, value)

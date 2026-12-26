@@ -34,17 +34,10 @@ from hisim.economics.staged_figures import CostGroups, UnpricedInvestment
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
-from hisim.economics.timeline import (
-    CashFlowEntry,
-    CategoryRules,
-    CategorySpecs,
-    CostCategory,
-    CostGroup,
-)
+from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, CostGroup
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-
 
 #: How an awarded amount is found on a timeline: ``(scheme id, subject, stage)``, where the stage
 #: is the one whose evaluation booked it and ``None`` on the reference.
@@ -158,6 +151,8 @@ class StagedDocument:
             part of another whose facts were zeroed (the battery's energy-management controller); each gets a zero row
             of its own where it booked no flow.
         subject_notes: Subject -> the sentence its row's `note` carries (why it has no price, or costs nothing).
+        reference_notes: The same for the reference's rows, where they differ from the plan's: the house's old heat pump and
+            the new one can share a name. `None` gives both the same notes.
         replaces_subjects: Measure subject -> the reference subjects it replaces, from the mapping report; rows without
             a measure state an empty list.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating it, from
@@ -238,6 +233,7 @@ class StagedDocument:
         subject_notes: Optional[Mapping[str, str]] = None,
         replaces_subjects: Optional[Mapping[str, Sequence[str]]] = None,
         energy_effect_not_simulated: Sequence[Iterable[str]] = (),
+        reference_notes: Optional[Mapping[str, str]] = None,
     ) -> None:
         """Store the plan and its context; nothing is built until `to_json`.
 
@@ -262,25 +258,26 @@ class StagedDocument:
         self._has_measure_map = measure_ids is not None
         self._unpriced: Set[str] = set(unpriced_subjects)
         self._costless: Set[str] = set(costless_subjects)
-        self._notes: Dict[str, str] = dict(subject_notes or {})
-        self._replaces: Dict[str, List[str]] = {
-            subject: sorted(names) for subject, names in (replaces_subjects or {}).items()
-        }
+        #: The notes of the plan's rows under True and of the reference's under False.
+        self._notes = {True: dict(subject_notes or {}), False: dict((subject_notes if reference_notes is None else reference_notes) or {})}
+        self._replaces: Dict[str, List[str]] = {subject: sorted(names) for subject, names in (replaces_subjects or {}).items()}
         self._energy_effect = MissingEnergyEffect(result, energy_effect_not_simulated)
         self._catalog_id = subsidy_catalog_id
         self._cost_provenance = cost_provenance
         self._component_sources = self._sources_of_components(result)
 
     @staticmethod
-    def _sources_of_components(result: StagedResult) -> Dict[str, KpiSource]:
-        """Return subject -> KPI source of every component any stage simulated.
+    def _sources_of_components(result: StagedResult) -> Dict[bool, Dict[str, KpiSource]]:
+        """Return subject -> KPI source of every component, for the plan's rows under True and for the reference's under False.
 
         A KPI source is the stable address of a HiSim component (import path, instance, assembly member, name). The
-        first stage's `display_name` and `label` stand when a later stage renames them.
+        first stage's `display_name` and `label` stand when a later stage renames them. A stage may put a component of
+        another assembly at the same address: where the plan replaces a gas boiler by a heat pump, `heating-Buffer`
+        belongs to `heating/gas_condensing_boiler` in the reference and to `heating/air_source_heat_pump` in the plan.
 
         Raises:
             ValueError: If a stage's inputs carry no sources (written by an older version), or if two stages give one
-                subject sources that differ in an identity field (`KpiSource.IDENTITY_FIELDS`).
+                subject sources of two places (`KpiSource.place`).
         """
         sources: Dict[str, KpiSource] = {}
         for index, stage in enumerate(result.stages):
@@ -293,23 +290,23 @@ class StagedDocument:
                 )
             for subject, source in stage_sources.items():
                 known = sources.setdefault(subject, source)
-                if known.identity() != source.identity():
-                    raise ValueError(
-                        f"The subject '{subject}' is two components across the stages: {known} and {source}."
-                    )
-        return sources
+                if known.place() != source.place():
+                    raise ValueError(f"The subject '{subject}' is two components across the stages: {known} and {source}.")
+                if known.assembly != source.assembly:
+                    sources[subject] = source
+        return {True: sources, False: {**sources, **(result.stages[0].inputs.component_sources or {})}}
 
-    def _source_of(self, subject: str) -> Optional[Dict[str, Any]]:
-        """Return a row's `source`: the KPI source of the component its subject is, or None.
+    def _source_of(self, subject: str, staged: bool) -> Optional[Dict[str, Any]]:
+        """Return a row's `source`: the KPI source of the component its subject is, or None; `staged` for a row of the plan.
 
         A subject is a component when a stage simulated a component of that name; the increment a later stage bought
         for a kept component counts as that component. Envelope elements, measures, carriers and synthetic subjects
         such as financing have none.
         """
-        source = self._component_sources.get(subject)
+        source = self._component_sources[staged].get(subject)
         if source is None:
             base = IncrementSubjects.base_of(subject)
-            source = self._component_sources.get(base) if base is not None else None
+            source = self._component_sources[staged].get(base) if base is not None else None
         return None if source is None else source.to_dict()
 
     # ------------------------------------------------------------------ the document
@@ -815,9 +812,9 @@ class StagedDocument:
                     categories=categories,
                     life=self._life_fields(subject, staged),
                     replacement_years=replacements.get(subject, []),
-                    note=self._note(subject, quote),
+                    note=self._note(subject, quote, staged),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         rows.extend(self._measure_only_rows(result, staged))
@@ -896,14 +893,14 @@ class StagedDocument:
                     categories={},
                     life=self._life_fields(subject, staged),
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []) if measure_id is not None else [],
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows
 
-    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]]) -> Optional[str]:
+    def _note(self, subject: str, quote: Optional[Tuple[InvestmentOverride, bool]], staged: bool) -> Optional[str]:
         """Return one row's `note`: the mapping report's, or what a reader's quote made of the row.
 
         A quote replaces an "unpriced" note; a quoted measure with no asset class says it is bought once; a further
@@ -914,11 +911,12 @@ class StagedDocument:
         Args:
             subject: The row's subject.
             quote: The quote that priced its purchase and whether this is the main subject, or None.
+            staged: Whether the row is the plan's.
 
         Returns:
             The note, or None.
         """
-        stated = self._notes.get(subject)
+        stated = self._notes[staged].get(subject)
         if quote is None:
             return stated
         override, main = quote
@@ -1005,9 +1003,9 @@ class StagedDocument:
                     categories={},
                     life=self.NO_LIFE,
                     replacement_years=[],
-                    note=self._notes.get(subject),
+                    note=self._notes[staged].get(subject),
                     replaces_subjects=self._replaces.get(subject, []),
-                    source=self._source_of(subject),
+                    source=self._source_of(subject, staged),
                 )
             )
         return rows
@@ -1375,7 +1373,7 @@ class StagedDocument:
     def _no_catalogue_rows(self, staged: bool) -> List[Dict[str, Any]]:
         """The undetermined rows a plan priced without a catalogue publishes."""
         country = self._parameters.country
-        stages = range(1, len(self._result.stages)) if staged else range(0, 1)
+        stages = range(1, len(self._result.stages)) if staged else range(1)
         return [
             {
                 "scheme": None,

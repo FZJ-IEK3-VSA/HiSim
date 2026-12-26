@@ -9,7 +9,7 @@ the container collects the files::
     python -m hisim.renovisor capabilities --out FILE [--measures measures.yaml]
     python -m hisim.renovisor variants     --out FILE
     python -m hisim.renovisor map          [--out translation_map.html]
-    python -m hisim.renovisor verify       --out DIR [--base-files DIR]
+    python -m hisim.renovisor verify       --out DIR
 
 ``run`` is what the backend calls. ``translate`` stops after the energy-system file and the
 mapping report, which is what the verification harness and every probe use. ``validate`` prints
@@ -219,11 +219,6 @@ class VerifyCommand:
         """Declare the subcommand and its arguments on an argument parser."""
         parser = subparsers.add_parser(cls.NAME, help=cls.HELP)
         _add_out_argument(parser, "directory to write report.json, index.html and the probe pages into")
-        parser.add_argument(
-            "--base-files",
-            default=None,
-            help="directory holding the recorded energy-system files (default: energy_systems/)",
-        )
         parser.set_defaults(handler=cls.run)
 
     @classmethod
@@ -231,9 +226,7 @@ class VerifyCommand:
         """Run the verification and return ``0``, or ``4`` when the report lists a failure."""
         from hisim.renovisor.verify import verify
 
-        return int(
-            verify(Path(arguments.out), Path(arguments.base_files) if arguments.base_files else None)
-        )
+        return int(verify(Path(arguments.out)))
 
 
 def _add_request_argument(parser: argparse.ArgumentParser) -> None:
@@ -247,16 +240,11 @@ def _add_out_argument(parser: argparse.ArgumentParser, help_text: str) -> None:
 
 
 def _add_shared_arguments(parser: argparse.ArgumentParser) -> None:
-    """Declare the two optional locations a container maps in."""
+    """Declare the optional location a container maps in."""
     parser.add_argument(
         "--cache-dir",
         default=None,
         help="directory for the occupancy and weather caches, shared between calculations",
-    )
-    parser.add_argument(
-        "--base-files",
-        default=None,
-        help="directory holding the recorded energy-system files (default: energy_systems/)",
     )
 
 
@@ -267,7 +255,6 @@ def _calculation(arguments: argparse.Namespace) -> Calculation:
         output_directory=Path(arguments.out),
         period=Period(getattr(arguments, "period", PeriodNames.DEFAULT)),
         cache_directory=Path(arguments.cache_dir) if arguments.cache_dir else None,
-        base_files_directory=Path(arguments.base_files) if arguments.base_files else None,
     )
 
 

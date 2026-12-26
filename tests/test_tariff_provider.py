@@ -12,10 +12,7 @@ published price series against the bill for exactly that energy. The expected va
 never a stored constant — it is recomputed from the same load and the same contract on the
 billing side, which is what makes the test an agreement check rather than a second copy of the
 formula. The three supply kinds are covered separately because each selects its price
-differently (constant / weekday-hour band mask / spot series x `spot_factor`). A fourth test used
-to pin the component's 24 h `SingletonSimRepository` forecast against the same published output;
-the forecast itself was deleted once the MPC controller that read it moved to `obsolete/`, and the
-test went with it -- it asserted nothing about the provider's own outputs.
+differently (constant / weekday-hour band mask / spot series x `spot_factor`).
 
 **Error class.** A failure here is the §8.1 consistency problem returning: the simulation
 optimized against one price and the lifecycle cost engine billed another. That is a *coupling*
@@ -36,8 +33,8 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.component_trace import trace
-from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.tariffs import (
@@ -52,9 +49,9 @@ from hisim.economics.tariffs import (
 )
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 # The price helpers below are what the published outputs are computed from, so the tests
 # call them directly rather than re-deriving the expected numbers a second way.
@@ -145,7 +142,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)  # noqa: SLF001 — the published output, under test
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 
@@ -177,7 +174,7 @@ class TestSimulationPriceEqualsBillingPrice:
             TimeOfUseBand(
                 name="night",
                 price_in_euro_per_kwh=UncertainValue.exact(0.15),
-                hours=list(range(0, 6)) + list(range(22, 24)),
+                hours=list(range(6)) + list(range(22, 24)),
             ),
             TimeOfUseBand(
                 name="day",
@@ -374,18 +371,6 @@ def capacity_charge_at(provider, stsv, grid_index: int, timestep: int, power_in_
     stsv.values[grid_index] = power_in_watt
     provider.i_simulate(timestep, stsv, False)
     return float(stsv.values[provider.capacity_charge_output.global_index])
-
-
-def _single_time_step_values(provider: TariffProvider):
-    """A value buffer for the provider's outputs, indexed as the simulator would.
-
-    `i_simulate` writes through `output.global_index`, which the real simulator assigns while
-    wiring all components together; this hands out the same indices for one isolated component so
-    the forecast test can call `i_simulate` without building a `Simulator`.
-    """
-    for index, output in enumerate(provider.outputs):
-        output.global_index = index
-    return SingleTimeStepValues(len(provider.outputs))
 
 
 @dataclass_json

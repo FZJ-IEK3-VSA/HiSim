@@ -65,8 +65,7 @@ is documented via autodoc.
   heat distribution (:py:mod:`~hisim.components.heat_distribution_system`)
 
 * **Cooling** —
-  :py:mod:`~hisim.components.air_conditioner`,
-  :py:mod:`~hisim.components.simple_air_conditioner`
+  :py:mod:`~hisim.components.air_conditioner`
 
 * **Power-to-gas / hydrogen** —
   electrolyzers (:py:mod:`~hisim.components.generic_electrolyzer_h2`,
@@ -81,6 +80,7 @@ is documented via autodoc.
   :py:mod:`~hisim.components.dual_circuit_system`)
 
 * **Electric mobility** —
+  :py:mod:`~hisim.components.car_driving`,
   :py:mod:`~hisim.components.generic_car`,
   :py:mod:`~hisim.components.advanced_ev_battery_bslib`
 
@@ -110,7 +110,7 @@ is documented via autodoc.
   transformer/rectifier (:py:mod:`~hisim.components.transformer_rectifier`),
   random numbers (:py:mod:`~hisim.components.random_numbers`),
   LoadProfileGenerator connector
-  (:py:mod:`~hisim.components.loadprofilegenerator_utsp_connector`)
+  (:py:mod:`~hisim.components.lpg_household`)
 
 * **Configuration & templates** —
   :py:mod:`~hisim.components.configuration`,

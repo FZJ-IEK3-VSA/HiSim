@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from hisim import utils
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.lpg.local_time import LpgLocalTime
 from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
@@ -196,7 +196,7 @@ class PredefinedOccupancy:
     @classmethod
     def build(
         cls, start: datetime.datetime, days: int, directory: pathlib.Path, seconds_per_timestep: int = 60
-    ) -> UtspLpgConnector:
+    ) -> LpgHousehold:
         """Build the occupancy of the shipped profile for a window, at 60 s unless told otherwise.
 
         Args:
@@ -206,7 +206,7 @@ class PredefinedOccupancy:
             seconds_per_timestep: the run's timestep.
 
         Returns:
-            UtspLpgConnector: the built occupancy, its series read.
+            LpgHousehold: the built occupancy, its series read.
         """
         parameters = SimulationParameters(
             start_date=start,
@@ -216,8 +216,8 @@ class PredefinedOccupancy:
             post_processing_options=[],
             cache_dir_path=str(directory / "cache"),
         )
-        config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
-        occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
+        config = LpgHouseholdConfig.preset_couple_both_at_work("Occupancy")
+        occupancy: LpgHousehold = LpgHousehold(my_simulation_parameters=parameters, config=config)
         fft.prepare_components(occupancy)
         occupancy.i_prepare_simulation()
         return occupancy

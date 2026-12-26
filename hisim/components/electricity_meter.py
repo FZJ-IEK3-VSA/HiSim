@@ -3,34 +3,21 @@
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, List, Mapping, Optional, Tuple
+from typing import ClassVar, List, Mapping, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.component import ComponentInput, OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim import component as cp, loadtypes as lt
+from hisim.component import ComponentInput
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.energy_port import MeteredExchange
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import (
-    ComponentCostFacts,
-    CostRelevance,
-    EnergyFlowFacts,
-    missing_meter_column_error,
-)
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-    DynamicComponentConnection,
-)
+from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts, missing_meter_column_error
+from hisim.energy_port import MeteredExchange
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 
 
 @dataclass_json
@@ -41,17 +28,6 @@ class ElectricityMeterConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.electricity_meter.ElectricityMeter"
 
     component_id: ComponentID
-    #: CO2 footprint of investment in kg. ``None`` lets postprocessing look the device up in
-    #: the cost database, which is what every meter in the repository does.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     @preset
     @classmethod
@@ -152,7 +128,7 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: ElectricityMeterConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ):
         """Initialize the component."""
         self.grid_energy_balancer_config = config
@@ -222,7 +198,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                     [
                         lt.InandOutputType.ELECTRICITY_PRODUCTION,
                         lt.ComponentType.BUILDINGS,
-                        lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                     ]
                     if lt.DistrictNames.is_district(config.component_id.building)
                     else []
@@ -238,7 +213,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                     [
                         lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
                         lt.ComponentType.BUILDINGS,
-                        lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                     ]
                     if lt.DistrictNames.is_district(config.component_id.building)
                     else []
@@ -255,7 +229,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             postprocessing_flag=(
                 [
                     lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
-                    lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
                 ]
                 if lt.DistrictNames.is_district(config.component_id.building)
                 else []
@@ -283,7 +256,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             output_description=(
                 "The export to the grid over the step, in Wh: production minus consumption where positive, else zero."
             ),
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
         self.electricity_from_grid_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -294,7 +266,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                 "The import from the grid over the step, in Wh: consumption minus production where positive, else "
                 "zero."
             ),
-            postprocessing_flag=[lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
         )
 
         self.electricity_consumption_channel: cp.ComponentOutput = self.add_output(
@@ -604,46 +575,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
         self.state.cumulative_production_in_watt_hour = cumulative_production_in_watt_hour
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        total_energy_to_grid_in_kwh: float
-        total_energy_from_grid_in_kwh: float
-
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.ElectricityToGrid and output.unit == lt.Units.WATT_HOUR:
-                    # Todo: check component name from system_setups: find another way of using the correct outputs
-                    total_energy_to_grid_in_kwh = round(postprocessing_results.iloc[:, index].sum() * 1e-3, 2)
-
-                elif output.field_name == self.ElectricityFromGrid and output.unit == lt.Units.WATT_HOUR:
-                    total_energy_from_grid_in_kwh = round(postprocessing_results.iloc[:, index].sum() * 1e-3, 2)
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        revenue_euro_per_unit = emissions_and_cost_factors.electricity_to_grid_revenue_in_euro_per_kwh
-
-        opex_cost_per_simulated_period_in_euro = (
-            total_energy_from_grid_in_kwh * euro_per_unit - total_energy_to_grid_in_kwh * revenue_euro_per_unit
-        )
-        co2_per_simulated_period_in_kg = total_energy_from_grid_in_kwh * co2_per_unit
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_energy_from_grid_in_kwh,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ELECTRICITY_METER
-        )
-
-        return opex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts of the meter hardware for the lifecycle cost engine (roadmap/cost_spec.md §3.3).
 
@@ -665,17 +596,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             size=1.0,
             size_unit=lt.Units.ANY,
             kpi_tag=KpiTagEnumClass.ELECTRICITY_METER,
-            investment_cost_override_in_euro=self.config.investment_costs_in_euro,
-            lifetime_override_in_years=self.config.lifetime_in_years,
-            # Either override needs the provenance, not just the investment one (§3.10).
-            override_source=(
-                "component config"
-                if (
-                    self.config.investment_costs_in_euro is not None
-                    or self.config.lifetime_in_years is not None
-                )
-                else None
-            ),
         )
 
     def get_energy_flow_facts(
@@ -736,28 +656,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             energy_bought_in_kwh=totals[self.ElectricityFromGrid],
             energy_sold_in_kwh=totals[self.ElectricityToGrid],
         )
-
-    @staticmethod
-    def get_cost_capex(config: ElectricityMeterConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.ELECTRICITY_METER
-        kpi_tag = (
-            KpiTagEnumClass.ELECTRICITY_METER
-        )
-        unit = lt.Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,
@@ -863,25 +761,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             description=self.component_name,
         )
         list_of_kpi_entries.append(min_total_power_to_grid_in_kw_entry)
-
-        # get opex costs
-        opex_costs = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        opex_costs_in_euro_entry = KpiEntry(
-            name="Opex costs of electricity consumption from grid",
-            unit="Euro",
-            value=opex_costs.opex_energy_cost_in_euro,
-            tag=KpiTagEnumClass.ELECTRICITY_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex_costs_in_euro_entry)
-        co2_footprint_in_kg_entry = KpiEntry(
-            name="CO2 footprint of electricity consumption from grid",
-            unit="kg",
-            value=opex_costs.co2_footprint_in_kg,
-            tag=KpiTagEnumClass.ELECTRICITY_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_in_kg_entry)
 
         return list_of_kpi_entries
 

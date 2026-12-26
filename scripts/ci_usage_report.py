@@ -49,9 +49,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
-
 
 RESOURCE_COLLECTION_DEADLINE = timedelta(hours=24)
 """How long a record on the memory branch waits for its resource artifact before it is expired.
@@ -124,6 +123,7 @@ class GitHubApi:
     TIMEOUT_SECONDS = 120
 
     def __init__(self, repository: str, token: Optional[str], max_requests: int) -> None:
+        """Initialize the GitHub API client with repository, token, and request budget."""
         self.repository = repository
         self.token = token
         self.max_requests = max_requests
@@ -314,7 +314,7 @@ class Timestamps:
         if not value:
             return None
         try:
-            return datetime.strptime(value, cls.API_FORMAT).replace(tzinfo=timezone.utc)
+            return datetime.strptime(value, cls.API_FORMAT).replace(tzinfo=UTC)
         except ValueError:
             try:
                 return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -324,12 +324,12 @@ class Timestamps:
     @classmethod
     def format(cls, moment: datetime) -> str:
         """Return ``moment`` as the ISO-8601 string the API expects in query filters."""
-        return moment.astimezone(timezone.utc).strftime(cls.API_FORMAT)
+        return moment.astimezone(UTC).strftime(cls.API_FORMAT)
 
     @classmethod
     def now(cls) -> datetime:
         """Return the current time as an aware UTC datetime."""
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
 
 class JobRecord:
@@ -463,6 +463,7 @@ class UsageIndex:
     OVERLAP_HOURS = 8
 
     def __init__(self, records: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
+        """Initialize the usage index with optional existing run records."""
         self.records: Dict[str, Dict[str, Any]] = records or {}
 
     @classmethod
@@ -658,6 +659,7 @@ class UsageCollector:
     MAX_FAILED_REQUESTS = 10
 
     def __init__(self, api: GitHubApi, index: UsageIndex) -> None:
+        """Initialize the fetcher with an API client and usage index."""
         self.api = api
         self.index = index
         self.diagnostics: Dict[str, Any] = {
@@ -847,6 +849,7 @@ class JobStatistics:
     """
 
     def __init__(self, workflow: str, job_name: str) -> None:
+        """Initialize duration tracking for a workflow job."""
         self.workflow = workflow
         self.job_name = job_name
         self.recent: List[Dict[str, Any]] = []
@@ -1012,6 +1015,7 @@ class UsageReport:
 
     def __init__(self, index: UsageIndex, window_start: datetime, recent_start: datetime,
                  diagnostics: Dict[str, Any]) -> None:
+        """Initialize the CI usage report renderer for the given window and diagnostics."""
         self.index = index
         self.window_start = window_start
         self.recent_start = recent_start
@@ -1355,6 +1359,7 @@ class ReportCommand:
     DEFAULT_INDEX_FILENAME = UsageIndex.FILENAME
 
     def __init__(self, args: argparse.Namespace) -> None:
+        """Initialize the CLI runner from parsed arguments."""
         self.args = args
 
     def run(self) -> int:

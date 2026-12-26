@@ -3,22 +3,18 @@
 import shutil
 from pathlib import Path
 from typing import Optional, Tuple
+
 import numpy as np
 import pytest
 
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import electricity_meter
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
-from tests.testing_utils import TestingUtils
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
+from tests.testing_utils import TestingUtils
 
 __authors__ = "Katharina Rieck, Noah Pflugradt"
 __copyright__ = "Copyright 2022, FZJ-IEK-3"
@@ -38,7 +34,7 @@ def _build_components(
     "weather.Weather",
     "idealized_electric_heater.IdealizedElectricHeater",
     "building.Building",
-    "loadprofilegenerator_utsp_connector.UtspLpgConnector",
+    "lpg_household.LpgHousehold",
 ]:
     """Build the weather, idealized heater, building, and occupancy components.
 
@@ -65,7 +61,6 @@ def _build_components(
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
 
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -80,8 +75,8 @@ def _build_components(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -92,7 +87,7 @@ def _connect_components(
     my_weather: weather.Weather,
     my_idealized_electric_heater: idealized_electric_heater.IdealizedElectricHeater,
     my_building: building.Building,
-    my_occupancy: loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    my_occupancy: lpg_household.LpgHousehold,
 ) -> None:
     """Wire the building's inputs to weather, occupancy, and the heater.
 

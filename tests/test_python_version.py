@@ -22,14 +22,12 @@ def test_packaging_metadata_requires_python_312() -> None:
 
 @pytest.mark.base
 def test_containers_and_tooling_target_python_312() -> None:
-    """Both images, the CI image tag and the Black, mypy and pylint configs name Python 3.12."""
+    """The CI image, its tag and the Black, Ruff, mypy and pylint configs name Python 3.12."""
     expected_pins = {
-        "Dockerfile": "FROM python:3.12-slim\n",
         "Dockerfile.test": "FROM python:3.12-slim-bookworm\n",
         "pyproject.toml": 'target-version = ["py312"]',
         "mypy.ini": "python_version = 3.12",
         "mypy_moderate.ini": "python_version = 3.12",
-        ".pylintrc": "py-version=3.12",
         "pylintrc-critical-only": "py-version=3.12",
         ".gitlab-ci.yml": "image: ghcr.io/astral-sh/uv:python3.12-bookworm",
         ".github/workflows/docker-test-image.yml": "TEST_IMAGE: ghcr.io/fzj-iek3-vsa/hisim-test:py312",
@@ -38,3 +36,4 @@ def test_containers_and_tooling_target_python_312() -> None:
     for relative_path, expected_pin in expected_pins.items():
         text = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
         assert expected_pin in text, relative_path
+    assert 'target-version = "py312"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")

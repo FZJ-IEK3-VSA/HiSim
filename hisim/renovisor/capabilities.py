@@ -15,7 +15,7 @@ one per enum value of every option, one per boundary of every free numeric optio
 value of every settable leaf of the request schema -- the inventory, the location, the applicant
 and a measure's cost band, each enum value, both booleans and both ends of a range -- plus the
 two-change probes, the pairs: the hand-written ones the conditional entries of
-``not_implemented_yet.yaml`` need (a solar thermal collector on an oil boiler cannot be reached by
+``not_implemented_yet.yaml`` need (a hot-water heat pump beside a space-heating heat pump cannot be reached by
 changing one thing), each field that needs a prelude beside every other value of the prelude's leaf
 (:meth:`ProbeSet.prelude_pairs`: a rated SCOP or output beside each other generator), and each rating
 option of ``heating_system`` beside every generator whose line differs from the probed one's
@@ -57,14 +57,15 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Seque
 
 from jsonschema import Draft202012Validator
 
+from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry, apply
 from hisim.renovisor.catalogue_check import assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostSchema
-from hisim.renovisor.kpis import KpiSchema
-from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.kpis import KpiSchema
+from hisim.renovisor.pv_array_probes import SolarArrayProbes
 from hisim.renovisor.request import (
     Bound,
     Bounds,
@@ -82,7 +83,7 @@ from hisim.renovisor.request import (
     ValueType,
 )
 from hisim.renovisor.translate import TranslatedSystem, Translator
-from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
+from hisim.renovisor.vocabulary import HeatDistributionType, HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 
 
@@ -552,9 +553,7 @@ class ProbeSet:
     #: of each enumerated leaf its prelude sets (:meth:`prelude_pairs`), so the document announces where
     #: the field is refused.
     FIELD_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
-        f"already_performed_measures.heating_system.{option}": {
-            "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-        }
+        f"already_performed_measures.heating_system.{option}": {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"}
         for option in ("scop_en14825_w35", "scop_en14825_w55", "power_w35_in_watt", "power_w55_in_watt")
     }
 
@@ -574,8 +573,13 @@ class ProbeSet:
     #: value beside the anchor only, so that the value is probed where it is accepted
     #: (:meth:`Refusals.assert_unconditional`): TABULA has no Irish ``MFH`` rows, and a house without
     #: emitters is accepted where direct electric heating needs none, its hot water then not drawn from
-    #: a space-heating cylinder.
+    #: a space-heating cylinder. A Spanish request has to state its region: without it the probe would be refused
+    #: for the region, and the document would leave an accepted Spain out. A roof's shape sets the tilt of what is
+    #: mounted on it, and the mockup's roof is bare, so it gets an array that states no face.
     VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
+        ("location.country_code", "ES"): {"location.region": "ES-BI"},
+        ("building_config.envelope_details.roof.shape", "pitched"): {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}},
+        ("building_config.envelope_details.roof.shape", "flat"): {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}},
         ("building_config.general.tabula_building_type", "MFH"): {"location.country_code": "NL"},
         ("already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED): {
             "already_performed_measures.heating_system.type_of_system": "electric_heating",
@@ -633,12 +637,10 @@ class ProbeSet:
 
     #: The values of the enumerated inventory leaves whose schema lists none: the countries the
     #: request may name (a free string in the contract), the three HiSim has weather for.
-    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {
-        InventoryPaths.COUNTRY: ("IE", "NL", "ES"),
-    }
+    FIELD_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {InventoryPaths.COUNTRY: ("IE", "NL", "ES")}
 
-    #: The points of the numeric leaves HiSim's bounds table leaves open at an end, by full request
-    #: path or measure item. HiSim's own choice and never published.
+    #: The points of the numeric leaves HiSim's bounds table leaves open at an end, or whose end another check refuses,
+    #: by full request path or measure item. HiSim's own choice and never published.
     OPEN_END_POINTS: ClassVar[Dict[str, Tuple[Any, Any]]] = {
         **{f"{InventoryPaths.ENVELOPE}.{block}.area_in_m2": (0, 500) for block in ("roof", "facade", "floor", "window", "door")},
         f"{InventoryPaths.GENERAL}.number_of_apartments": (1, 4),
@@ -667,11 +669,13 @@ class ProbeSet:
         "window_shading.area_in_m2": (1, 50),
         # A collector field of about 40 m2 gross at the median flat plate's 0.73 kW/m2 (the catalogue's note).
         "solar_thermal_system.faces.power_in_watt": (1, 30000),
-        "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),
         "other_electricity_generation.rated_power_wind_in_watt": (500, 10000),
         "other_electricity_generation.rated_power_hydro_in_watt": (500, 10000),
+        # An efficiency of 2 is accepted at 27 °C and not at 15 °C, so the points stay inside the bound.
         "air_conditioners.cooling_rating_points.outdoor_temperature_in_celsius": (27, 46),
         "air_conditioners.cooling_rating_points.efficiency": (2, 6),
+        # HiSim simulates a unit of 500 W and more, so a smaller only point is refused (``CoolingUnit.refusals``).
+        "air_conditioners.cooling_rating_points.capacity_in_watt": (500, 50000),
         "air_conditioners.heating_rating_points.outdoor_temperature_in_celsius": (-15, 12),
         "air_conditioners.heating_rating_points.efficiency": (2, 5),
         **{f"{measure_id}.thickness_in_mm.stage_zero": (1, 300) for measure_id in Bounds.LAYER_THICKNESS_MEASURES},
@@ -721,15 +725,6 @@ class ProbeSet:
     #: and reports differently from its unconditional status gets a ``conditions`` entry whose terms
     #: are the pair's other leaves (:class:`Conditions`).
     PAIRS: ClassVar[Dict[str, Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]] = {
-        "pair:solar_thermal_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating",
-             "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
-            None,
-        ),
-        "pair:solar_thermal_measure_on_oil": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating"},
-            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
-        ),
         # A building's collector that states its supplies beside a planned collector (hisim-planned-collector-beside-stated-supplies-c566).
         "pair:solar_thermal_measure_beside_a_building_collector": (
             {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
@@ -769,14 +764,15 @@ class ProbeSet:
         # condition of its own.
         "pair:flow_temperature_on_district_heating": (
             {"already_performed_measures.heating_system.type_of_system": "district_heating",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
-            None,
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
         ),
-        "pair:flow_temperature_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
-            None,
-        ),
+        **{
+            f"pair:flow_temperature_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+        },
         "pair:dhw_heat_pump_on_heat_pump": (
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
              "already_performed_measures.hot_water_system.type_of_system": "outdoor_air_heat_pump_water_heater"},
@@ -786,18 +782,16 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"},
             [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}],
         ),
-        # Direct electric heating has no water circuit, so a stated emitter is not used; the two
-        # emitters that are otherwise used announce it (low_temperature_radiator is listed anyway).
-        "pair:surface_heating_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "surface_heating"},
-            None,
-        ),
-        "pair:conventional_radiator_on_electric_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
-            None,
-        ),
+        # Direct electric heating and a storage heater have no water circuit, so a stated emitter is not used; each
+        # emitter HiSim models announces it beside each of them.
+        **{
+            f"pair:{emitters.value}_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system.type_of_system": emitters.value},
+                None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT for emitters in HeatDistributionType
+        },
         # The building's emitters stated as {} beside direct electric heating or a storage heater are
         # not used either; the list's measure-level entry says so, which only these pairs reach.
         **{
@@ -831,6 +825,7 @@ class ProbeSet:
             {},
             [{"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False}}],
         ),
+        **SolarArrayProbes.pairs(),
         # retrofit_status in a band without the variant it selects: Irish detached houses of 2011-
         # (IE.N.SFH.10) have no 002, so usual_refurb falls back to 001, approximated (§7.3 step 3).
         "pair:usual_refurb_in_a_band_without_its_variant": (
@@ -985,7 +980,7 @@ class ProbeSet:
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
         for name, (inventory, measures) in cls.PAIRS.items():
-            setup: Dict[str, Any] = {}
+            setup: Dict[str, Any] = SolarArrayProbes.setup_of(name)
             for key, value in inventory.items():
                 if isinstance(value, (str, int, float, bool)):
                     setup.update(cls.VALUE_PRELUDE.get((key, value), {}))
@@ -1309,21 +1304,20 @@ class ProbeSet:
 
     @classmethod
     def bound_points(cls, key: str, bound: Optional[Bound], integer: bool) -> Tuple[Any, Any]:
-        """Return the low and high point of a numeric leaf: the bound's ends, a step inside an exclusive one.
+        """Return the low and high point of a numeric leaf: those of :attr:`OPEN_END_POINTS`, else the bound's ends, a step inside an exclusive one.
 
         Args:
-            key: The leaf's request path or measure item, which :attr:`OPEN_END_POINTS` is read by
-                where the bound leaves an end open.
+            key: The leaf's request path or measure item, which :attr:`OPEN_END_POINTS` is read by.
             bound: HiSim's bound of the leaf, or ``None``.
             integer: Whether the leaf takes whole numbers, which step one inside an exclusive end.
 
         Raises:
             KeyError: When an end is open and :attr:`OPEN_END_POINTS` does not name the leaf.
         """
-        if bound is None or bound.low is None or bound.high is None:
-            if key not in cls.OPEN_END_POINTS:
-                raise KeyError(f"HiSim's bounds leave an end of {key} open; choose its points in ProbeSet.OPEN_END_POINTS")
+        if key in cls.OPEN_END_POINTS:
             return cls.OPEN_END_POINTS[key]
+        if bound is None or bound.low is None or bound.high is None:
+            raise KeyError(f"HiSim's bounds leave an end of {key} open; choose its points in ProbeSet.OPEN_END_POINTS")
         step: Any = 1 if integer else (bound.high - bound.low) / cls.INSIDE_DIVISOR
         low = bound.low + step if bound.low_exclusive else bound.low
         high = bound.high - step if bound.high_exclusive else bound.high
@@ -1367,7 +1361,7 @@ class ProbeSet:
             if not isinstance(value, (Mapping, list)):
                 inventory.update(cls.VALUE_PRELUDE.get((own, value), {}))
         if path.startswith("package.measures[id="):
-            measure_id = path[len("package.measures[id="):].split("]")[0]
+            measure_id = path[len("package.measures[id="):].split("]", maxsplit=1)[0]
             name = path.rsplit(".", 1)[1]
             band = cls.COST_BANDS.get(name, cls.COST_BANDS[""])
             measures = [{**cls.package(measure_id), "cost": dict(band)}]
@@ -1377,9 +1371,7 @@ class ProbeSet:
     #: four installations whose ``type_of_system`` the catalogue required until contract ``7df3b02``,
     #: so that a probe of one of their options describes a definite device. Any other key's
     #: occurrence is ``{}``.
-    TYPED_OCCURRENCES: ClassVar[Tuple[str, ...]] = (
-        "heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system",
-    )
+    TYPED_OCCURRENCES: ClassVar[Tuple[str, ...]] = ("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system")
 
     @classmethod
     def occurrence(cls, key: str) -> Dict[str, Any]:
@@ -1419,7 +1411,7 @@ class ProbeSet:
         elif block == InventoryPaths.APPLICANT:
             applicant[rest] = value
         elif path.startswith("package.measures[id=") and measures is not None:
-            measure_id = path[len("package.measures[id="):].split("]")[0]
+            measure_id = path[len("package.measures[id="):].split("]", maxsplit=1)[0]
             _write(next(entry for entry in measures if entry["id"] == measure_id), path.split("].", 1)[1], value)
         else:
             raise ValueError(f"a field probe cannot write {path}")
@@ -1505,11 +1497,11 @@ class ProbeSet:
     def option_points(cls, measure_id: str, name: str, stage_zero: bool) -> Tuple[Any, Any]:
         """Return the low and high value one numeric option (or record field, ``option.field``) is probed at.
 
-        Both ends of HiSim's bound (:meth:`Bounds.of_item`), a step inside an exclusive one, or the
-        points of :attr:`OPEN_END_POINTS` where the bound leaves an end open.
+        The points of :attr:`OPEN_END_POINTS` where it names the option, else both ends of HiSim's bound
+        (:meth:`Bounds.of_item`), a step inside an exclusive one.
         """
         item = f"{measure_id}.{name}"
-        option = CatalogueTable.option(measure_id, name.split(".")[0])
+        option = CatalogueTable.option(measure_id, name.split(".", maxsplit=1)[0])
         spec = option
         if option is not None and "." in name:
             spec = next((field_spec for field_spec in option.fields or () if field_spec.name == name.split(".")[1]), None)
@@ -1687,21 +1679,14 @@ class ProbeRunner:
     pure is that this takes a second rather than a week.
 
     Args:
-        base_files_directory: Where the recorded twins live.
         whitelist: The list every probe is run against; one instance, with its hit record
             cleared between probes.
     """
 
-    #: Where the recorded base files live, relative to the repository root.
-    DEFAULT_BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
-
-    def __init__(
-        self, base_files_directory: Optional[Path] = None, whitelist: Optional[Whitelist] = None
-    ) -> None:
-        """Store the directory and the list; nothing runs until :meth:`run`."""
-        self._directory = base_files_directory or self.DEFAULT_BASE_FILES
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
+        """Store the list; nothing runs until :meth:`run`."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
-        self._translator = Translator(self._directory, self._whitelist)
+        self._translator = Translator(self._whitelist)
 
     @property
     def whitelist(self) -> Whitelist:
@@ -2073,8 +2058,8 @@ class Conditions:
     above the W35 SCOP beside it (``heating.scop.w55_above_w35``) and a W55 rated output above the
     W35 output (``heating.power.w55_above_w35``), each on the building's generator and on a planned
     one, are refused whatever the two numbers are, and a room set point not below the design return of the emitters
-    (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
-    low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
+    (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating,
+    while 27 °C passes. Such a request comes back with the problem in
     ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5. A fourth
     unannounced case depends on a value and an absence: the emitter measure in a house that already
     heats directly with electricity is refused (``heat_distribution.no_water_circuit``) both when
@@ -2082,7 +2067,9 @@ class Conditions:
     ``heating_system`` measure. Only the planned generators are announced (:attr:`ProbeSet.PAIRS`);
     a term cannot state the absence of a ``heating_system`` measure, and a condition on the
     building's generator alone would announce the heat pump that brings the house its first water
-    circuit as refused.
+    circuit as refused. A fifth is the size and the efficiency of an air conditioner's cooling point (``CoolingUnit.refusals``):
+    450 W is refused at the point that gives the unit its size and accepted at another one, and which one that is depends on the
+    temperatures of all points.
     """
 
     #: The prefix of a term that names an option of a package entry.
@@ -2146,7 +2133,7 @@ class Conditions:
         pattern = cls.term_pattern()
         terms: List[Dict[str, Any]] = []
         for path, value in changes.items():
-            if path == own or path.startswith(f"{own}.") or path.startswith(f"{own}]"):
+            if path == own or path.startswith((f"{own}.", f"{own}]")):
                 continue
             if value is None or not pattern.match(path):
                 raise ValueError(
@@ -2509,9 +2496,9 @@ class Aggregation:
         """Return the ``measures`` array of the document, one entry per catalogue measure, unconditioned.
 
         Two probe kinds are deliberately left out of the statuses. A ``PAIR`` probe constructs a
-        combination on purpose -- a solar thermal collector on an oil boiler -- and a measure's
+        combination on purpose -- a new hot-water heat pump beside a space-heating heat pump -- and a measure's
         unconditional status is about the measure, not about a combination, so letting a pair probe
-        set it would announce that the collector is never modelled; what a pair reports differently
+        set it would announce that every hot-water heat pump is simulated; what a pair reports differently
         becomes a ``conditions`` entry instead (:meth:`entries`). And an ``OPTION`` probe of a valued
         option carries one value's own status, which belongs in ``values`` and, by the openapi
         schema's own wording, never changes the option's. Neither kind contributes a note
@@ -2904,7 +2891,6 @@ class CapabilityDocument:
     def build(
         cls,
         measures_path: Optional[Path] = None,
-        base_files_directory: Optional[Path] = None,
         probes: Optional[Sequence[Probe]] = None,
     ) -> "CapabilityDocument":
         """Read the catalogue, check the frozen table against it, run the probes and aggregate.
@@ -2919,7 +2905,6 @@ class CapabilityDocument:
         Args:
             measures_path: A ``measures.yaml`` to check the frozen table against; the vendored
                 copy when omitted.
-            base_files_directory: Where the recorded twins live.
             probes: The probes to run; the whole committed probe set when omitted. A subset is
                 for tests of the assembly path, not a published document.
 
@@ -2935,7 +2920,7 @@ class CapabilityDocument:
                 refused pair's problems land on no leaf the document lists (:meth:`Conditions.assert_landed`).
         """
         assert_catalogue_matches(measures_path)
-        runner = ProbeRunner(base_files_directory)
+        runner = ProbeRunner()
         results = runner.run(probes)
         return cls.from_results(results, runner.whitelist, measures_path)
 

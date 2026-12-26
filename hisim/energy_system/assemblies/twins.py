@@ -1,20 +1,19 @@
-"""The composed twins: which composed file reproduces which recorded twin, under which rename (§13 steps 4 and 5).
+"""The composed houses whose golden references have plain component names, and the table of those names.
 
-A *composed twin* is a committed ``energy_systems/<stem>.composed.energy_system.yaml`` — the site of a Python setup's
-recorded twin plus imports of ``energy_systems/assemblies/`` — that builds the same system as the twin
-``energy_systems/<stem>.energy_system.yaml``. Its members carry structured addresses (``heating-HeatPump``) where the
-twin writes plain names (``MoreAdvancedHeatPumpHPLib``); :attr:`ComposedTwin.rename` maps every expanded member address
-to the twin's name, and the site entries keep the twin's names. :data:`COMPOSED_TWINS` is the one table of them, read
-by the twin gates (``tests/assemblies/``) and by the golden gate's ``composed`` mode (``scripts/golden_check.py``),
-which runs a composed file for the golden horizons and compares its KPIs, renamed here, with the Python setup's
-blessed golden.
+Twelve houses got their golden references when each was a Python setup with plain component names, for example
+``MoreAdvancedHeatPumpHPLib``. Today a house is a composed file, ``energy_systems/<stem>.composed.energy_system.yaml``: a
+site plus imports of ``energy_systems/assemblies/``, whose members have structured addresses such as
+``heating-HeatPump``. :attr:`ComposedTwin.rename` maps every member address to the plain name, the site entries have the
+plain names already, and :data:`COMPOSED_TWINS` is the one table of these houses. The golden check
+(``scripts/golden_check.py``) reads a run's KPIs through it, so a reference keeps its keys and its history.
 
 The functions apply a rename map to the three things a run names after a member: a component reference (``Name`` or
 ``Name.Output``), a derived port, column or KPI name, which carries the member's port-name part
 (:meth:`~hisim.config.names.NameSyntax.port_name_part`, ``heating_HeatPump``), and a KPI address. A KPI address is
 renamed field by field (:func:`rename_address`), never by splitting its key. :func:`metered_directly_shape` derives the
-twins' ``metered_directly`` option from a composed file without a second committed file; the twin gates and the
-translator's switch both use it.
+same house without battery and energy manager from a composed file. The one committed file of that shape is
+``household_heatpump_without_energy_manager``, whose golden week shows a change of the wiring; it has the plain names of the
+heat pump house, so the references of the two can be compared key by key.
 """
 
 from __future__ import annotations
@@ -30,21 +29,21 @@ from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
 
 class UnmappedMemberError(ValueError):
-    """A KPI reported for an assembly member the rename map gives no twin name."""
+    """A KPI reported for an assembly member the rename map gives no plain name."""
 
 
 @dataclass(frozen=True)
 class ComposedTwin:
-    """One recorded twin and the composed file that reproduces it.
+    """One composed house and the plain names its golden references use.
 
     Attributes:
-        stem: The Python setup's stem (``system_setups/<stem>.py``); the twin is ``<stem>.energy_system.yaml``
-            and the composed file ``<stem>.composed.energy_system.yaml``, both in ``energy_systems/``.
-        rename: Every expanded member address of the composed file to the twin's name.
+        stem: The house's name in ``scripts/golden_config.json``; its file is
+            ``energy_systems/<stem>.composed.energy_system.yaml``.
+        rename: Every expanded member address of the composed file to the plain name.
     """
 
-    #: The members every household twin's composed file imports under the same keys and twin names: the cylinder,
-    #: the array, the battery, its L1 controller, the energy manager and the grid meter.
+    #: The members every household's composed file imports under the same keys, with their plain names: the cylinder, the
+    #: array, the battery, its L1 controller, the energy manager and the grid meter.
     HOUSEHOLD_MEMBERS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {
             "dhw-DHWStorage": "DHWStorage",
@@ -65,17 +64,16 @@ class ComposedTwin:
 
     @classmethod
     def household(cls, stem: str, generator: Mapping[str, str]) -> "ComposedTwin":
-        """The composed twin of a household setup: its heat generator's and supply's members plus the shared ones.
+        """The entry of a household with battery: its heat generator's and supply's members plus the shared ones.
 
         Example: ``ComposedTwin.household("household_oil_building_sizer", {"heating-Boiler": "ConventionalOilBoiler",
         ...})`` maps the boiler, its controller, the buffer and the oil meter as given, and the cylinder, the array,
-        the battery and its L1 controller, the energy manager and the grid meter as :attr:`HOUSEHOLD_MEMBERS` does. Every household twin
-        imports those five assemblies under the same keys, so the table states them once.
+        the battery and its L1 controller, the energy manager and the grid meter as :attr:`HOUSEHOLD_MEMBERS` does. Every
+        such household imports those five assemblies under the same keys, so the table states them once.
 
         Args:
-            stem: The Python setup's stem.
-            generator: The heat generator's members, and its fuel supply's meter where it has one, to the twin's
-                names.
+            stem: The house's name.
+            generator: The heat generator's members, and its fuel supply's meter where it has one, to the plain names.
 
         Returns:
             The entry, its rename map the union of ``generator`` and :attr:`HOUSEHOLD_MEMBERS`.
@@ -83,17 +81,12 @@ class ComposedTwin:
         return cls(stem, {**generator, **cls.HOUSEHOLD_MEMBERS})
 
     @property
-    def twin(self) -> str:
-        """The recorded twin's file name in ``energy_systems/``."""
-        return f"{self.stem}.energy_system.yaml"
-
-    @property
     def composed(self) -> str:
         """The composed file's name in ``energy_systems/``."""
         return f"{self.stem}.composed.energy_system.yaml"
 
 
-#: Every composed twin by its setup's stem.
+#: Every composed house with a table of plain names, by its name.
 COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
     {
         twin.stem: twin
@@ -105,6 +98,18 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
                     "heating-ControllerSH": "MoreAdvancedHeatPumpHPLibControllerSH",
                     "heating-HeatPump": "MoreAdvancedHeatPumpHPLib",
                     "heating-Buffer": "SimpleHotWaterStorage",
+                },
+            ),
+            ComposedTwin.household(
+                "household_heatpump_car_building_sizer",
+                {
+                    "heating-ControllerDHW": "HeatPumpControllerDHW",
+                    "heating-ControllerSH": "MoreAdvancedHeatPumpHPLibControllerSH",
+                    "heating-HeatPump": "MoreAdvancedHeatPumpHPLib",
+                    "heating-Buffer": "SimpleHotWaterStorage",
+                    "car-Car": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+                    "car-CarBattery": "CarBattery_1",
+                    "car-L1EVChargeControl": "L1EVChargeControl_1",
                 },
             ),
             ComposedTwin.household(
@@ -189,17 +194,37 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
                     "heating-Heater": "ElectricHeating",
                 },
             ),
+            ComposedTwin(
+                "household_heatpump_without_energy_manager",
+                {
+                    "heating-ControllerDHW": "HeatPumpControllerDHW",
+                    "heating-ControllerSH": "MoreAdvancedHeatPumpHPLibControllerSH",
+                    "heating-HeatPump": "MoreAdvancedHeatPumpHPLib",
+                    "heating-Buffer": "SimpleHotWaterStorage",
+                    "dhw-DHWStorage": "DHWStorage",
+                    "pv-pv_system-PVSystem": "PVSystem",
+                    "grid-ElectricityMeter": "ElectricityMeter",
+                },
+            ),
+            ComposedTwin(
+                "air_conditioner_household_building_sizer",
+                {
+                    "cooling-AirConditioner": "AirConditioner",
+                    "cooling-AirConditionerController": "AirConditionerController",
+                    "grid-ElectricityMeter": "ElectricityMeter",
+                },
+            ),
         )
     }
 )
 
 
-#: The imports a composed file drops to make the twins' ``metered_directly`` shape, by key and expected assembly.
+#: The imports a composed file drops to lose its battery and energy manager, by key and expected assembly.
 METERED_DIRECTLY_DROPPED_ASSEMBLIES: Mapping[str, str] = MappingProxyType(
     {"battery": "storage/battery", "control": "control/ems_self_consumption"}
 )
 
-#: The keys of the imports a composed file drops to make the twins' ``metered_directly`` shape.
+#: The keys of the imports a composed file drops to lose its battery and energy manager.
 METERED_DIRECTLY_DROPPED_IMPORTS: frozenset[str] = frozenset(METERED_DIRECTLY_DROPPED_ASSEMBLIES)
 
 
@@ -224,8 +249,7 @@ def metered_directly_shape(model: EnergySystemFile) -> EnergySystemFile:
 
     Drops the imports ``battery`` and ``control`` and every ``optional-bind`` entry whose partner names one of
     them, in top-level, group and variant-option components alike, keeping every other binding verb and entry
-    unchanged. The result is the twins' ``metered_directly`` option, the derivation the translator applies at its
-    switch and the build-only gates compare.
+    unchanged. The result is the house whose meter counts every device itself.
 
     Raises:
         ValueError: If the composed file does not declare both dropped imports under their expected assemblies,
@@ -301,7 +325,7 @@ def metered_directly_shape(model: EnergySystemFile) -> EnergySystemFile:
 
 
 def rename_reference(text: str, mapping: Mapping[str, str]) -> str:
-    """A component reference (``Name`` or ``Name.Output``) with its component renamed to the twin's name."""
+    """A component reference (``Name`` or ``Name.Output``) with its component renamed to the plain name."""
     component, dot, rest = text.partition(".")
     return mapping.get(component, component) + dot + rest
 
@@ -323,11 +347,10 @@ def rename_column(column: str, mapping: Mapping[str, str]) -> str:
 
 
 def rename_address(address: KpiAddress, mapping: Mapping[str, str]) -> KpiAddress:
-    """A composed run's KPI address as the twin's run addresses the same KPI.
+    """A composed run's KPI address as the house's golden reference addresses the same KPI.
 
     The name has its port-name parts renamed (``Priority for ElectricalInputPowerSHFromheating_HeatPump``). A source
-    the map names becomes the twin's site component of that name: no import, no path, no assembly, its member and
-    runtime name the twin's name. A site source is kept as it is.
+    the map names becomes a site component of the plain name: no import, no path, no assembly. A site source is kept as it is.
 
     Raises:
         UnmappedMemberError: If the source is an assembly member (it has an address path) the map does not name; its
@@ -339,7 +362,7 @@ def rename_address(address: KpiAddress, mapping: Mapping[str, str]) -> KpiAddres
     elif source is not None and source.path:
         raise UnmappedMemberError(
             f"The KPI '{address.dotted}' is reported for the assembly member '{source.name}', which the rename map "
-            f"gives no twin name; the map names {sorted(mapping)}."
+            f"gives no plain name; the map names {sorted(mapping)}."
         )
     return KpiAddress(
         building=address.building, tag=address.tag, name=rename_port_parts(address.name, mapping), source=source

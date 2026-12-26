@@ -14,7 +14,7 @@ whose only price is one the fixture wrote.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, ClassVar, Dict
 
 import pytest
 
@@ -29,7 +29,6 @@ from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -154,7 +153,7 @@ class TestTheSchema:
 
     #: One by_subject row edit per pairing the schema's descriptions promise, each breaking only it.
     #: ``priced`` edits a row with a lifetime, ``lifeless`` one with all four life fields null.
-    BROKEN_LIFE_PAIRINGS = [
+    BROKEN_LIFE_PAIRINGS: ClassVar = [
         ("priced", {"service_life_origin": None}),
         ("lifeless", {"service_life_origin": "cost_database"}),
         ("priced", {"installation_year": None, "installation_year_origin": None}),
@@ -231,7 +230,7 @@ class TestTheStacksAddUp:
         """Chart V3's curve and chart V1's columns are two views of one series."""
         evaluation = document[variant]
         running = 0.0
-        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"]):
+        for annual, cumulative in zip(evaluation["annual"], evaluation["cumulative"], strict=True):
             running += annual["total_nominal_in_euro"]["best"]
             assert cumulative["nominal_in_euro"]["best"] == pytest.approx(running, abs=0.01)
 
@@ -502,7 +501,7 @@ class TestTheDocumentShape:
         """
         assert document["engine"]["economics_version"] == "cost-spec-v2"
         commit = document["engine"]["hisim_commit"]
-        assert commit is None or isinstance(commit, str) and commit.strip() == commit
+        assert commit is None or (isinstance(commit, str) and commit.strip() == commit)
 
     def test_the_document_states_schema_version_eight(self, document):
         """Version 8: every ``by_subject`` row's required ``source`` (``kpi_address_spec.md``).
@@ -608,23 +607,14 @@ class TestTheSourceOfARow:
     @pytest.mark.parametrize(
         "changes",
         [
-            {
-                "import_key": "heating",
-                "instance": None,
-                "path": (KpiAddressStep(import_key="heating", instance=None),),
-            },
-            {
-                "import_key": "heating",
-                "instance": "sys-1",
-                "path": (KpiAddressStep(import_key="heating", instance="sys-1"),),
-            },
+            {"import_key": "heating", "instance": None, "path": (KpiAddressStep(import_key="heating", instance=None),)},
+            {"import_key": "heating", "instance": "sys-1", "path": (KpiAddressStep(import_key="heating", instance="sys-1"),)},
             {"member": "Boiler2"},
-            {"assembly": "lib/boiler"},
             {"name": "Boiler2"},
         ],
-        ids=["import", "instance", "member", "assembly", "name"],
+        ids=["import", "instance", "member", "name"],
     )
-    def test_two_stages_differing_in_an_identity_field_are_refused(self, parameters, database, changes):
+    def test_two_stages_differing_in_the_place_are_refused(self, parameters, database, changes):
         """Catches one subject silently standing for two components across the stages.
 
         ``import`` and ``instance`` are the first step of the path, so they change with it.
@@ -635,6 +625,23 @@ class TestTheSourceOfARow:
 
         with pytest.raises(ValueError, match="The subject 'GenericBoiler' is two components across the stages"):
             StagedDocument(result, parameters, perspective)
+
+    def test_another_assembly_at_the_same_place_is_the_plans_and_not_the_references(self, parameters, database):
+        """A plan that exchanges the assembly of an import states the new one in its rows and the old one in the reference's.
+
+        Catches such a plan being refused, as every plan would be that replaces a heat generator, and a reference row that
+        names the assembly only the plan installs.
+        """
+        perspective = brownfield_perspective()
+        old = self._with_boiler_source(baseline_stage(), assembly="heating/gas_condensing_boiler")
+        new = self._with_boiler_source(envelope_stage(4), assembly="heating/pellet_boiler")
+        result = StagedEvaluator(database).evaluate([old, new], parameters, perspective)
+
+        document = StagedDocument(result, parameters, perspective).to_json()
+
+        for side, assembly in (("reference", old), ("plan", new)):
+            boiler = {row["subject"]: row for row in document[side]["by_subject"]}[SyntheticPlan.BOILER_SUBJECT]
+            assert boiler["source"] == assembly.inputs.component_sources[SyntheticPlan.BOILER_SUBJECT].to_dict()
 
     def test_two_stages_differing_only_below_the_first_step_of_the_path_are_refused(self, parameters, database):
         """Catches the comparison reading only ``import``/``instance`` and missing a deeper path step."""
@@ -1373,7 +1380,8 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
     """
 
     @pytest.fixture(name="selling", scope="class")
-    def fixture_selling(self, tmp_path_factory):
+    @classmethod
+    def fixture_selling(cls, tmp_path_factory):
         """The selling plan's staged result and its written document, read back from disk."""
         directory = tmp_path_factory.mktemp("selling_plan")
         database = write_database(str(directory / "database"))
@@ -1386,10 +1394,7 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
             apply_subsidies=False,
         )
         perspective = brownfield_perspective()
-        stages = [
-            baseline_stage(),
-            heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH),
-        ]
+        stages = [baseline_stage(), heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH)]
         result = StagedEvaluator(database).evaluate(stages, parameters, perspective)
         path = directory / StagedDocument.FILE_NAME
         StagedDocument(result, parameters, perspective).write(path)
@@ -1585,11 +1590,7 @@ class TestACostlessPartKeepsItsRow:
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import (  # pylint: disable=import-outside-toplevel
-            ComponentCostFacts,
-            ExistingAsset,
-            ExistingAssetRegister,
-        )
+        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1651,10 +1652,7 @@ class TestACostlessPartKeepsItsRow:
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
         from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.serialization import (  # pylint: disable=import-outside-toplevel
-            facts_from_json,
-            facts_to_json,
-        )
+        from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         facts = ComponentCostFacts(

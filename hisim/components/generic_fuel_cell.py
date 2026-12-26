@@ -1,28 +1,21 @@
 """Generic fuel cell component modelling hydrogen-to-electricity conversion."""
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
-from pathlib import Path
-from typing import ClassVar
 import json
 from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
 from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
-import numpy as np
 
-# Import modules from HiSim
-from hisim.component import SingleTimeStepValues, ComponentInput, ComponentOutput
+from hisim import component as cp, loadtypes as lt, utils
+from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.energy_port import EnergyPort
-from hisim import loadtypes as lt
-from hisim import utils
-from hisim.simulationparameters import SimulationParameters
-
-
-from hisim import (
-    component as cp,
-)
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -91,11 +84,12 @@ class FuelCell(cp.PhysicsComponent):
     cell current density to the cell voltage, from which the hydrogen
     consumption rate is interpolated for the current operating point.
 
-    Its energy ports: the hydrogen it consumes, by its lower heating value, ``HydrogenConsumptionInWatt``
-    (``CONSUMPTION``), the electricity it produces, ``PowerOutput`` (``PRODUCTION``), and the difference of the two,
-    ``ConversionLossInWatt`` (``LOSS`` of hydrogen): the heat the cell releases, which nothing uses. The hydrogen
-    consumption rate is computed in kg/h, which ``CurrentHydrogenFlowRate`` publishes although it declares kg/s; the
-    energy port converts the kg/h.
+    Its energy ports: the hydrogen it consumes as a mass flow in kg/s, ``CurrentHydrogenFlowRate`` (``CONSUMPTION`` of
+    hydrogen, which the balance counts by its lower heating value), the electricity it produces, ``PowerOutput``
+    (``PRODUCTION``), and the difference of the two, ``ConversionLossInWatt`` (``LOSS`` of hydrogen): the heat the cell
+    releases, which nothing uses. The consumption rates are computed in kg/h (its nominal flow is read as kg/h)
+    and the hydrogen, oxygen and water flows are published in kg/s. For example,
+    0.6247 kg/h of hydrogen are published as 1.735e-4 kg/s, which the balance counts as 20.82 kW of hydrogen.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -132,8 +126,6 @@ class FuelCell(cp.PhysicsComponent):
     TotalRampDownTime = "TotalRampDownTime"
     CurrentEfficiency = "CurrentEfficiency"
     OperatingTime = "OperatingTime"
-    #: The hydrogen consumed in the step by its lower heating value, in W.
-    HydrogenConsumptionInWatt = "HydrogenConsumptionInWatt"
     #: The hydrogen consumed in the step minus the electricity produced, in W.
     ConversionLossInWatt = "ConversionLossInWatt"
 
@@ -192,6 +184,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ACTIVATION,
             lt.Units.ANY,
             output_description="Current state of the fuel cell",
+            aggregation=lt.OutputAggregation.NONE,
         )
 
         self.total_energy_produced: ComponentOutput = self.add_output(
@@ -200,6 +193,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Total energy produced for demand",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.produced_water: ComponentOutput = self.add_output(
@@ -221,17 +215,6 @@ class FuelCell(cp.PhysicsComponent):
             ],
             output_description="The electricity the fuel cell produces in the step, in W, >= 0.",
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
-        )
-        self.hydrogen_consumption_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            FuelCell.HydrogenConsumptionInWatt,
-            lt.LoadTypes.GREEN_HYDROGEN,
-            lt.Units.WATT,
-            output_description=(
-                "The hydrogen the fuel cell consumes in the step, in W, >= 0: its mass flow times the lower heating "
-                "value of hydrogen."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.HYDROGEN),
         )
         self.conversion_loss_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -259,6 +242,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Total number of activation cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # Set total ramp-up time output
@@ -268,6 +252,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
             output_description="Total ramp-up time",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # Set total ramp-down time output
@@ -277,6 +262,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
             output_description="Total ramp-down time",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # current hydrogen output
@@ -285,7 +271,8 @@ class FuelCell(cp.PhysicsComponent):
             FuelCell.CurrentHydrogenFlowRate,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG_PER_SEC,
-            output_description="Current hydrogen flow rate",
+            output_description="The hydrogen the fuel cell consumes in the step, in kg/s, >= 0.",
+            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.HYDROGEN),
         )
         # Total hydrogen produced
         self.total_hydrogen: ComponentOutput = self.add_output(
@@ -294,6 +281,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG,
             output_description="Total hydrogen produced during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # current oxygen output
         self.oxygen_flow_rate: ComponentOutput = self.add_output(
@@ -301,7 +289,7 @@ class FuelCell(cp.PhysicsComponent):
             FuelCell.CurrentOxygenFlowRate,
             lt.LoadTypes.OXYGEN,
             lt.Units.KG_PER_SEC,
-            output_description="Current oxygen flow rate",
+            output_description="The oxygen the fuel cell consumes in the step, in kg/s, >= 0.",
         )
         # Total oxygen produced
         self.total_oxygen: ComponentOutput = self.add_output(
@@ -310,6 +298,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.OXYGEN,
             lt.Units.KG,
             output_description="Total oxygen produced during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # current water demand
         self.water_flow_rate: ComponentOutput = self.add_output(
@@ -317,7 +306,7 @@ class FuelCell(cp.PhysicsComponent):
             FuelCell.CurrentWaterFlowRate,
             lt.LoadTypes.WATER,
             lt.Units.KG_PER_SEC,
-            output_description="Current water flow rate",
+            output_description="The water the fuel cell produces in the step, in kg/s, >= 0.",
         )
         # Total water demand
         self.total_water: ComponentOutput = self.add_output(
@@ -326,6 +315,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.WATER,
             lt.Units.KG,
             output_description="Total water demand during simulation time",
+            aggregation=lt.OutputAggregation.LAST,
         )
         # Current efficiency
         self.current_efficiency_state: ComponentOutput = self.add_output(
@@ -343,6 +333,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.TIME,
             lt.Units.HOURS,
             output_description="Total time the electorlyzer is operating (on)",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # =================================================================================================================================
@@ -659,18 +650,18 @@ class FuelCell(cp.PhysicsComponent):
         self.total_water_produced_in_kg += total_water_produced_in_kg
 
         self.total_energy_in_kilowatt_hour += self.current_power_state_in_kilowatt * (seconds_per_timestep / 3600)
-        # Initializing outputs
-        stsv.set_output_value(self.hydrogen_flow_rate, current_h2_demand_rate_in_kg_per_h)
-        stsv.set_output_value(self.oxygen_flow_rate, current_flow_rate_oxygen_in_kg_per_h)
-        stsv.set_output_value(self.water_flow_rate, current_flow_rate_water_in_kg_per_h)
+        # Initializing outputs: the rates are computed in kg/h and published in kg/s
+        hydrogen_flow_in_kg_per_second = current_h2_demand_rate_in_kg_per_h / self.SECONDS_PER_HOUR
+        stsv.set_output_value(self.hydrogen_flow_rate, hydrogen_flow_in_kg_per_second)
+        stsv.set_output_value(self.oxygen_flow_rate, current_flow_rate_oxygen_in_kg_per_h / self.SECONDS_PER_HOUR)
+        water_flow_in_kg_per_second = current_flow_rate_water_in_kg_per_h / self.SECONDS_PER_HOUR
+        stsv.set_output_value(self.water_flow_rate, water_flow_in_kg_per_second)
         stsv.set_output_value(self.fuel_cell_state, state)
         power_output_in_watt = self.current_power_state_in_kilowatt * self.WATTS_PER_KILOWATT  # the energy manager reads W
         stsv.set_output_value(self.current_power_output, power_output_in_watt)
-        # the consumption rate is in kg/h
         hydrogen_consumption_in_watt = (
-            current_h2_demand_rate_in_kg_per_h / self.SECONDS_PER_HOUR * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG
+            hydrogen_flow_in_kg_per_second * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG
         )
-        stsv.set_output_value(self.hydrogen_consumption_channel, hydrogen_consumption_in_watt)
         stsv.set_output_value(self.conversion_loss_channel, hydrogen_consumption_in_watt - power_output_in_watt)
         stsv.set_output_value(self.total_energy_produced, self.total_energy_in_kilowatt_hour)
         stsv.set_output_value(self.total_ramp_up_time, self.total_ramp_up_count_state_in_s)

@@ -42,31 +42,15 @@ from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.reporting import build_cost_summary_markdown, build_lifecycle_report_html
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -111,7 +95,7 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 asset_class=ComponentType.GAS_HEATER,
                 size=18.0,
                 size_unit=Units.KILOWATT,
-                installation_year=2009,
+                installation_year=2007,
                 replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
             ),
             ExistingAsset(
@@ -208,7 +192,7 @@ DEVICE_ENERGY_FLOWS = {
     "Battery": {"BATTERY_CHARGE": 1400.0, "BATTERY_DISCHARGE": 1200.0},
     "ElectricityMeter": {"GRID_IMPORT": 5200.0, "GRID_EXPORT": 2500.0},
     "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 4800.0},
+    "Household": {"HOUSEHOLD_ELECTRICITY": 4800.0},
 }
 
 #: The smallest scenario set that still renders section 9 (tornado + robustness): one axis, two
@@ -493,11 +477,7 @@ class TestStoredResultsRoundTrip:
         stored files could not reproduce the rendering, the CLI would be quietly reporting on a
         second evaluation rather than on the one that was stored.
         """
-        from hisim.economics.exports import (
-            write_cash_flow_timeline,
-            write_lifecycle_costs_json,
-            write_provenance_ledger,
-        )
+        from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json, write_provenance_ledger
         from hisim.economics.input_audit import read_input_audit, write_input_audit
         from hisim.economics.serialization import read_results
 

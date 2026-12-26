@@ -33,9 +33,9 @@ class Example:
     PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "estimate_batch_example", f"{BATCH_NAME}.json")
     #: The registry id of the batch in the copied database.
     SOURCE_ID = "src_ai_2027_01_15_example_ie_pv"
-    #: The row the example estimates, in `devices_IE.json`.
+    #: The row the example estimates: a row of its own that the copied `devices_IE.json` gains, so no shipped price is tied to a test.
     COMPONENT_TYPE = "PV"
-    VALID_FROM_YEAR = 2026
+    VALID_FROM_YEAR = 2027
     #: The fields of that row whose blocks cite the batch.
     FIELDS = ("specific_investment", "service_life_in_years")
 
@@ -70,13 +70,14 @@ def _example_row(devices: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _database_citing_the_example(tmp_path) -> str:
-    """A copy of the shipped cost database whose Irish PV row of 2026 cites the example batch for two fields.
+    """A copy of the shipped cost database with an Irish PV row for 2027 that cites the example batch for two fields.
 
-    The copy gains the batch file under ``estimates/``, a registry entry naming it, and the two provenance blocks cite
-    that entry instead of the July placeholder; the values stay as shipped, which is what the batch states.
+    The copy gains the batch file under ``estimates/``, a registry entry naming it and the row: the shipped one of 2026
+    with the two values the batch states. Its other fields cite the July placeholder, which needs no batch.
     """
     directory = str(tmp_path / "cost_database")
-    shutil.copytree(CostDatabase.DEFAULT_PATH, directory)
+    # The contents only: Pants hands large files over read-only, and the copy is edited.
+    shutil.copytree(CostDatabase.DEFAULT_PATH, directory, copy_function=shutil.copyfile)
     shutil.copy(Example.PATH, EstimateBatch.path_of(directory, Example.BATCH_NAME))
     entry = {
         "id": Example.SOURCE_ID,
@@ -91,11 +92,18 @@ def _database_citing_the_example(tmp_path) -> str:
     }
     _edit_json(os.path.join(directory, "sources.json"), lambda registry: registry["sources"].append(entry))
 
-    def cite_the_batch(devices: Dict[str, Any]) -> None:
-        for field_name in Example.FIELDS:
-            _example_row(devices)["provenance"][field_name]["source_ids"] = [Example.SOURCE_ID]
+    def add_the_row(devices: Dict[str, Any]) -> None:
+        shipped = next(entry for entry in devices["entries"] if (entry["component_type"], entry["valid_from_year"]) == (Example.COMPONENT_TYPE, 2026))
+        price, service_life = (estimate["value"] for estimate in Example.raw()["estimates"])
+        row = {**copy.deepcopy(shipped), "valid_from_year": Example.VALID_FROM_YEAR, "service_life_in_years": service_life["best_estimate"]}
+        row["specific_investment"]["value"] = price
+        row["scaling_exponent"] = None  # the example prices one size, so the row is linear
+        del row["specific_investment"]["at_size"]
+        for field_name, statement in row["provenance"].items():
+            statement["source_ids"] = [Example.SOURCE_ID if field_name in Example.FIELDS else "src_ai_estimates"]
+        devices["entries"].append(row)
 
-    _edit_json(os.path.join(directory, "devices_IE.json"), cite_the_batch)
+    _edit_json(os.path.join(directory, "devices_IE.json"), add_the_row)
     return directory
 
 
@@ -137,8 +145,8 @@ class TestBatchLoader:
         """The worked example is a valid batch: two estimates keyed by their parameter."""
         batch = EstimateBatch.load(Example.PATH)
         assert batch.name == Example.BATCH_NAME and batch.batch_date.isoformat() == "2027-01-15"
-        assert set(batch.estimates) == {f"devices_IE.PV@2026.{field_name}" for field_name in Example.FIELDS}
-        assert batch.estimates["devices_IE.PV@2026.specific_investment"].unit == "EUR/kW"
+        assert set(batch.estimates) == {f"devices_IE.PV@2027.{field_name}" for field_name in Example.FIELDS}
+        assert batch.estimates["devices_IE.PV@2027.specific_investment"].unit == "EUR/kW"
         assert batch.sources_read() == ("src_ai_estimates",)
 
     @pytest.mark.parametrize(
@@ -201,13 +209,13 @@ class TestBatchLoader:
 
     def test_a_banded_value_must_equal_the_whole_band(self):
         """A price whose maximum differs from the estimate's would pass if only the best estimate were compared."""
-        estimate = EstimateBatch.load(Example.PATH).estimates["devices_IE.PV@2026.specific_investment"]
+        estimate = EstimateBatch.load(Example.PATH).estimates["devices_IE.PV@2027.specific_investment"]
         assert estimate.states(UncertainValue(900, 750, 1150))
         assert not estimate.states(UncertainValue(900, 750, 1200))
 
     def test_a_number_must_equal_the_best_estimate(self):
         """A service life stored as one number is the estimate's best estimate, not one of its ends."""
-        estimate = EstimateBatch.load(Example.PATH).estimates["devices_IE.PV@2026.service_life_in_years"]
+        estimate = EstimateBatch.load(Example.PATH).estimates["devices_IE.PV@2027.service_life_in_years"]
         assert estimate.states(25.0)
         assert not estimate.states(20.0)
 
@@ -221,14 +229,17 @@ class TestCommittedValues:
         row = next(entry for entry in database.devices["IE"] if entry.entry_key == "devices_IE.PV@2026")
         records, uncovered = CommittedEstimates.entry_values(row, row)
         by_parameter = {record.parameter: record for record in records}
+        with open(os.path.join(CostDatabase.DEFAULT_PATH, "devices_IE.json"), encoding="utf-8") as file:
+            shipped = next(entry for entry in json.load(file)["entries"] if (entry["component_type"], entry["valid_from_year"]) == ("PV", 2026))
         price = by_parameter["devices_IE.PV@2026.specific_investment"]
-        assert price.unit == "EUR/kW" and price.value == UncertainValue(900, 750, 1150)
-        assert by_parameter["devices_IE.PV@2026.service_life_in_years"].value == 25.0
+        assert price.unit == "EUR/kW" and price.value == UncertainValue(**{
+            slot.replace("min", "minimum").replace("max", "maximum"): value for slot, value in shipped["specific_investment"]["value"].items()
+        })
+        assert by_parameter["devices_IE.PV@2026.service_life_in_years"].value == shipped["service_life_in_years"]
         assert by_parameter["devices_IE.PV@2026.embodied_co2"].unit == "kg/kW"
-        assert sorted(location for location, _ in uncovered) == [
-            "devices_IE.PV@2026.anyway_threshold_years_override",
-            "devices_IE.PV@2026.scaling_exponent",
-        ]
+        assert by_parameter["devices_IE.PV@2026.scaling_exponent"].value == shipped["scaling_exponent"]
+        assert "devices_IE.PV@2026.reference_size" not in by_parameter  # the size the price holds at qualifies the row, as its unit does
+        assert [location for location, _ in uncovered] == ["devices_IE.PV@2026.anyway_threshold_years_override"]
 
     def test_a_feed_in_kind_block_covers_no_number(self):
         """A categorical field cannot equal an estimate, so its block is returned for the check to refuse a batch there."""
@@ -273,7 +284,7 @@ class TestRepositoryCheck:
         directory = _database_citing_the_example(tmp_path)
         _edit_json(os.path.join(directory, "devices_IE.json"), lambda devices: _example_row(devices)["specific_investment"]["value"].update(max=1200))
         errors, _ = _errors(directory)
-        assert len(errors) == 1 and "devices_IE.PV@2026.specific_investment" in errors[0] and "differs from the estimate" in errors[0]
+        assert len(errors) == 1 and "devices_IE.PV@2027.specific_investment" in errors[0] and "differs from the estimate" in errors[0]
 
     def test_a_unit_that_differs_from_its_batch_fails(self, tmp_path):
         """A price per kWh compared with an estimate per kW would be the same number for a different thing."""
@@ -294,7 +305,7 @@ class TestRepositoryCheck:
             lambda devices: _example_row(devices)["provenance"]["vat_rate"].update(source_ids=[Example.SOURCE_ID]),
         )
         errors, _ = _errors(directory)
-        assert errors == [f"devices_IE.PV@2026.vat_rate cites estimate batch {Example.BATCH_NAME}, which states no estimate of it."]
+        assert errors == [f"devices_IE.PV@2027.vat_rate cites estimate batch {Example.BATCH_NAME}, which states no estimate of it."]
 
     def test_a_missing_batch_file_fails(self, tmp_path):
         """A registry entry naming a batch nobody committed leaves the estimate without its record."""
@@ -322,7 +333,7 @@ class TestRepositoryCheck:
             lambda devices: _example_row(devices)["provenance"]["vat_rate"].update(source_ids=["src_iwu_2015_hinz_component_costs"]),
         )
         errors, _ = _errors(directory)
-        assert errors == ["devices_IE.PV@2026.vat_rate is an AI estimate that cites no estimate batch; an AI estimate is committed only with its batch file."]
+        assert errors == ["devices_IE.PV@2027.vat_rate is an AI estimate that cites no estimate batch; an AI estimate is committed only with its batch file."]
 
     def test_a_value_citing_a_batch_must_be_an_ai_judgement(self, tmp_path):
         """A batch estimate rated published or set by a person would claim evidence the batch does not hold."""
@@ -349,7 +360,7 @@ class TestRepositoryCheck:
             lambda devices: _example_row(devices)["provenance"]["scaling_exponent"].update(source_ids=[Example.SOURCE_ID]),
         )
         errors, _ = _errors(directory)
-        assert errors == ["devices_IE.PV@2026.scaling_exponent cites an estimate batch but states no number a batch could estimate."]
+        assert errors == ["devices_IE.PV@2027.scaling_exponent cites an estimate batch but states no number a batch could estimate."]
 
     def test_an_unregistered_source_read_fails(self, tmp_path):
         """A reviewer must be able to open what an agent read, so every source read is a registry entry."""
@@ -372,7 +383,7 @@ class TestRepositoryCheck:
         assert errors == []
         assert warnings == [
             "Estimate batch 2027-01-15_unnamed is named by no registry entry (estimate_batch).",
-            f"Estimate batch {Example.BATCH_NAME} states estimates no committed value uses: ['devices_IE.PV@2026.service_life_in_years'].",
+            f"Estimate batch {Example.BATCH_NAME} states estimates no committed value uses: ['devices_IE.PV@2027.service_life_in_years'].",
         ]
 
     def test_only_an_ai_estimate_entry_may_name_a_batch(self, tmp_path):
@@ -398,7 +409,7 @@ class TestLegacyPlaceholders:
     LEGACY_SOURCE_IDS_AT_INTRODUCTION = frozenset({"src_ai_estimates"})
     #: The committed values citing a legacy entry. A data pull request that replaces placeholders lowers it to the new
     #: count; it is never raised.
-    LEGACY_VALUE_CEILING = 1523
+    LEGACY_VALUE_CEILING = 46
 
     def test_the_legacy_list_only_shrinks(self):
         """A new entry on the list would let a new AI estimate in without its batch file."""

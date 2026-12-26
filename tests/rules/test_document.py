@@ -45,7 +45,7 @@ class Texts:
 
     #: Two components, a source with nothing to say and a consumer taking its defaults; every rule accepts it.
     SKELETON: ClassVar[str] = """\
-schema_version: 3
+schema_version: 6
 name: rule under test
 setup_kind: demo
 components:
@@ -101,7 +101,7 @@ def check(rule: Type[DocumentRule], text: str, rerun: Optional[bool] = None) -> 
 
 
 class TestNoAbsolutePath:
-    """``EF-05`` and its walk, which the recorder shares."""
+    """``EF-05`` and its walk through the file."""
 
     def test_an_absolute_path_under_a_path_key_is_a_fault(self) -> None:
         """Catches a file that resolves on one machine only, in a config and in a constructor block."""
@@ -357,7 +357,7 @@ class Executors:
 
     @staticmethod
     def mock_house() -> EnergySystemExecutor:
-        """The executor of the mock house, a version-4 file that imports assemblies; expanded, never built."""
+        """The executor of the mock house, a file that imports assemblies; expanded, never built."""
         return EnergySystemExecutor(
             parse_energy_system(Mocks.HOUSE),
             SimulationParameters.one_day_only(2021),

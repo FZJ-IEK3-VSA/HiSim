@@ -13,7 +13,7 @@ of what the subcommand does.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
@@ -25,24 +25,16 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
-from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
 from hisim.economics.staged_cli import StagedCli
+from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
 from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, StageRecordError
 from hisim.renovisor.economics import EconomicContextBuilder
-
-from tests.economics.synthetic_stages import (
-    StageReports,
-    SyntheticPlan,
-    baseline_stage,
-    envelope_stage,
-    heat_pump_stage,
-    write_database,
-)
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, envelope_stage, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 
@@ -907,7 +899,7 @@ class TestTheParameterBlockTheBackendSends:
     #: The block of `economics-backend-spec.md` §2.1, with the perspective id the shipped bundle
     #: has. It is quoted rather than built so that a change to the contract's example breaks this
     #: case instead of passing quietly.
-    BACKEND_EXAMPLE: Dict[str, Any] = {
+    BACKEND_EXAMPLE: ClassVar[Dict[str, Any]] = {
         "horizon_years": 20,
         "interest_rate": 0.03,
         "perspective_id": "brownfield_net",
@@ -1473,7 +1465,7 @@ class TestStatedEnergyPricesEndToEnd:
     ones that differ from the database's.
     """
 
-    BLOCK: Dict[str, Any] = {
+    BLOCK: ClassVar[Dict[str, Any]] = {
         "energy_prices": {
             "ELECTRICITY": {
                 "working_price_in_euro_per_kwh": {"min": 0.24, "best": 0.26, "max": 0.29},

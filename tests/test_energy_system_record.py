@@ -37,32 +37,16 @@ from ruamel.yaml import YAML
 
 from hisim.components.building import Building
 from hisim.components.generic_boiler import GenericBoiler
-from hisim.components.more_advanced_heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
-)
+from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerSpaceHeating
 from hisim.energy_system.audit import AuditWriter, build_audit
 from hisim.energy_system.classes import validate_classes
-from hisim.energy_system.comments import (
-    AnnotatedEmitter,
-    CanonicalRepresenter,
-    ProvenanceComments,
-    strip_comments,
-)
+from hisim.energy_system.comments import AnnotatedEmitter, CanonicalRepresenter, ProvenanceComments, strip_comments
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError, EnergySystemRecordError
-from hisim.energy_system.executor import (
-    PARAMETERS_FILENAME,
-    SimulationParametersReader,
-    build_energy_system,
-    run_energy_system,
-    write_records,
-)
+from hisim.energy_system.executor import PARAMETERS_FILENAME, SimulationParametersReader, build_energy_system, run_energy_system, write_records
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
 from hisim.energy_system.record import ConfigBlockWriter, realize
-from hisim.energy_system.recording import build as build_recording, observe
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.energy_system.sizing_bridge import sizing_sources_bridge
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -258,7 +242,7 @@ class TwoGroupFile:
     """
 
     #: The part both variants share: everything up to the groups.
-    SHARED: ClassVar[str] = """schema_version: 3
+    SHARED: ClassVar[str] = """schema_version: 6
 name: Identity probe
 setup_kind: demo
 description: The minimal household with its meter in a group of its own.
@@ -267,7 +251,7 @@ components:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   room_thermostat:
     class: hisim.components.room_thermostat.RoomThermostat
@@ -391,7 +375,7 @@ def chain_fixture(tmp_path_factory: pytest.TempPathFactory) -> List[Path]:
 @pytest.mark.base
 @pytest.mark.parametrize(
     "stem",
-    ["household_heatpump_solar_thermal_building_sizer.grouped", "household_gas_solar_thermal_building_sizer.grouped"],
+    ["household_heatpump_solar_thermal_building_sizer.composed", "household_gas_solar_thermal_building_sizer.composed"],
 )
 def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: str, tmp_path: Path) -> None:
     """Catches a record whose entry for a field-less configuration says nothing about how it is configured.
@@ -403,11 +387,11 @@ def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: st
     """
     source = Path(__file__).resolve().parent.parent / "energy_systems" / f"{stem}.energy_system.yaml"
     twin = tmp_path / source.name
-    twin.write_text(source.read_text(encoding="utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    twin.write_text(source.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     record_path = write_records(Fixtures.build(twin, tmp_path / "first"), str(tmp_path / "first"))[0]
     reloaded = load_energy_system(record_path)
-    controller = reloaded.all_components()["SolarThermalSystemController"]
+    controller = reloaded.all_components()["solar-Controller"]
     rerun = Fixtures.build(Path(record_path), tmp_path / "second", rerun=True)
     write_records(rerun, str(tmp_path / "second"))  # EF-61 when the re-run does not reproduce the record
 
@@ -948,20 +932,19 @@ def test_the_recorded_class_path_is_the_shortest_exporting_package(
 ) -> None:
     """Pins the rule for a class defined in a submodule of a component folder.
 
-    The recorder names a packaged class by its folder's public path rather than its defining
-    submodule, so moving the submodule inside the folder does not re-record every twin; a class in
+    The schema names a packaged class by its folder's public path rather than its defining
+    submodule, so moving the submodule inside the folder does not change the name; a class in
     a plain module directly under ``hisim.components`` keeps its module spelling.
     """
     assert recorded_class_path(component_class) == expected
 
 
 @pytest.mark.base
-def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_path(tmp_path: Path) -> None:
-    """Catches the reader losing the old spelling or the recorder writing it back.
+def test_a_file_with_the_defining_module_spelling_loads_and_its_record_keeps_the_spelling(tmp_path: Path) -> None:
+    """Catches the reader losing the old spelling, or the record of the run naming the class otherwise than the file.
 
-    Files outside this repository may still name a packaged class by its defining module. The
-    reader resolves that spelling to the same class, and observing the built system records the
-    package path the recorder now writes.
+    Files outside this repository may still name a packaged class by its defining module. The reader resolves that
+    spelling to the same class, and the record states it as the file does.
     """
     defining_path = "hisim.components.building.building.Building"
     package_path = "hisim.components.building.Building"
@@ -971,10 +954,13 @@ def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_
     old_spelling.write_text(source.replace(package_path, defining_path), encoding="utf-8")
 
     built = Fixtures.build(old_spelling, tmp_path / "results")
-    assert built.model.all_components()["building"].class_path == defining_path
-
-    recorded = build_recording(observe(built.simulator, setup="tests"), "old_spelling")
-    assert recorded.components["building"].class_path == package_path
+    building_component = next(
+        wrapper.my_component
+        for wrapper in built.simulator.wrapped_components
+        if wrapper.my_component.component_name == "building"
+    )
+    assert isinstance(building_component, Building)
+    assert realize(built).all_components()["building"].class_path == defining_path
 
 
 @pytest.mark.base

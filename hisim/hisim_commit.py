@@ -23,14 +23,14 @@ class HiSimCommit:
 
     It goes into the mapping report, into the capability document and into
     ``economics_result.json`` so that a stored result can be traced back to the code that produced
-    it. A container image is not a git checkout: the Dockerfile copies the source and leaves
+    it. A container image is not a git checkout: its build copies the source and leaves
     ``.git`` behind, so asking git inside the image answers nothing, and the image states its
     commit another way.
 
     Three sources are tried, in the order of how much they are worth trusting:
 
     1. ``hisim/COMMIT`` — a one-line file the image build writes (``RUN printf '%s'
-       "$HISIM_COMMIT" > hisim/COMMIT``, from the Dockerfile's ``ARG HISIM_COMMIT``), which is the
+       "$HISIM_COMMIT" > hisim/COMMIT``, from a build argument ``HISIM_COMMIT``), which is the
        commit the image was *built from* and travels with it. ``printf '%s'`` rather than ``echo``
        on purpose: the file carries the hash and no trailing newline;
     2. the ``HISIM_COMMIT`` environment variable, for a container run whose orchestrator knows
@@ -124,7 +124,7 @@ class HiSimCommit:
         return cls._git_at(cls.ROOT)
 
     @staticmethod
-    @functools.lru_cache(maxsize=None)
+    @functools.cache
     def _git_at(root: Path) -> Optional[str]:
         """Return the full ``HEAD`` commit of *root*'s own repository, remembered per process.
 

@@ -34,10 +34,10 @@ name tables:** [`cost-input-names.json`](./cost-input-names.json) · **A worked 
 - **Figure** — one published number or band of a document, e.g. the plan's net present
   value, a cost item's investment, the operational CO2 KPI.
 - **Input** — one resolved number or categorical choice that entered the calculation.
-  Example: `devices_IE.PV@2026.specific_investment` = 750 / 900 / 1150 EUR/kW, the price of
+  Example: `devices_IE.PV@2026.specific_investment` = 1400 / 1750 / 2300 EUR/kW, the price of
   photovoltaics per kilowatt in the Irish table of HiSim's cost database, in the row valid
   from 2026. An input is not a figure: it is what figures are computed from.
-- **Cost item** — one thing that costs money over the horizon: a component (`PVSystem`), an
+- **Cost item** — one thing that costs money over the horizon: a component (`pv-azimuth_180_tilt_30-PVSystem`), an
   envelope measure (`external_insulation`) or an energy carrier (`ELECTRICITY`). In
   `economics_result.json` a cost item is one row of `by_subject`; the engine's word for it
   is "cost subject".
@@ -207,14 +207,14 @@ nothing to say is null or an empty list, never absent.
   "id": 129,
   "parameter": "devices_IE.PV@2026.specific_investment",
   "label": "Photovoltaics, price per kW",
-  "value": {"min": 750.0, "best_estimate": 900.0, "max": 1150.0},
+  "value": {"min": 1400.0, "best_estimate": 1750.0, "max": 2300.0},
   "unit": "EUR/kW",
   "origin": "DATABASE_ENTRY",
   "evidence_class": "judgement",
   "author": "ai",
   "band_basis": "judgement",
   "price_scope": "installed",
-  "source_ids": ["src_ai_estimates"],
+  "source_ids": ["src_ai_2026_12_22_ie_solar_and_battery"],
   "source_text": null,
   "detail": null,
   "derivation": null,
@@ -305,7 +305,7 @@ never shows an identifier:
 | `existing_assets.<row>.<field>` | "Existing", the row's display name, the field's text | `Existing gas boiler, installation year` |
 | `simulation.<carrier>.energy_bought`, `.energy_sold` and `.billed_peak`, `simulation.useful_heat_delivered` | fixed texts | `Electricity bought per year` |
 | `<cost item>.<field>` | the display name of the cost row the item is priced as, or, for a measure without a cost row, HiSim's name of the measure (§9.2), the field's text | `Photovoltaics, size`; `Hot water tank and pipe insulation, quoted price` |
-| `materials.<material>.co2_footprint_...`, `envelope.<element>.area_in_m2` | the contract's own name of the material (`name` in `materials.yaml`) or HiSim's name of the element, the field's text | `EPS Rigid board, CO2 footprint per m2`; `Facade, area` |
+| `materials.<material>.<field>` (the CO2 footprint, the thickness it holds for, the installed thickness), `envelope.<element>.area_in_m2` | the contract's own name of the material (`name` in `materials.yaml`) or HiSim's name of the element, the field's text | `EPS Rigid board, CO2 footprint per m2`; `EPS Rigid board, installed thickness`; `Facade, area` |
 
 **The name tables are keyed by segment, with templates** (frontend addition (a) of #145).
 `cost-input-names.json` holds one table per kind of segment of a `parameter` — row names
@@ -350,14 +350,14 @@ inputs with one label, told apart by `id` and `value`).
 
 ```jsonc
 {
-  "id": "src_ai_estimates",
+  "id": "src_ai_2026_12_22_ie_solar_and_battery",
   "kind": "EXPERT_ESTIMATE",
-  "citation": "AI Estimates (Claude, July 2026): placeholder techno-economic estimates for DE and IE, 2026 and 2035, for testing",
+  "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of solar panels, a battery and solar thermal collectors in Ireland",
   "url": null,
   "publication_year": 2026,
-  "retrieved": "2026-07-07",
+  "retrieved": "2026-12-22",
   "author": "ai",
-  "notes": "Placeholder values so every carrier/asset class has DE/IE data for 2026 and 2035. ...",
+  "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. ...",
   "excerpts": [],
   "field_data": null
 }
@@ -402,7 +402,7 @@ priced run of §7, reference / plan.
 | `/<e>/annual/<y>` | the row of year `y`: the cash flows of that year, plus the interest rate and the horizon for its discounted figure | `[]` for the reference's year 0 |
 | `/<e>/cumulative/<y>` | the row: the cash flows of the years 0 to `y` | `[]` for the reference's year 0 |
 | `/<e>/energy_year1/<i>` | the row: the carrier's year-1 volumes, charges, revenue and effective price | 8 for the plan's electricity |
-| `/<e>/co2/embodied_in_kg` | per cost item its embodied CO2 (or the factor, size and count it is computed from) and what dates its installations and so their number: its service life, a kept device's age, and the horizon | |
+| `/<e>/co2/embodied_in_kg` | per cost item its embodied CO2 (or the factor, size and count it is computed from) and what dates its installations and so their number: its service life, a kept device's age, and the horizon; on the plan those of every stage that installs the item | |
 | `/<e>/co2/operational_year1_in_kg` | per carrier the emission factor and the energy bought per year; on the plan those of the stage the house is in during year 1 | 2 on the plan |
 | `/<e>/co2/by_year_in_kg/<y>` | the same for year `y`; on the plan those of the stage the house is in during that year; `[]` for year 0, which has no operation | |
 | `/<e>/co2/lifecycle_in_kg` | the union of the embodied list and all by-year lists | |
@@ -424,21 +424,25 @@ of a grant rests on the same terms.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/kpis/emissions_in_kg_co2_per_year` | per billed carrier the emission factor (`DATABASE_ENTRY`) and the energy bought per year (`SIMULATION_OUTPUT`) | 2 for the package (electricity), 4 for the baseline (gas and electricity) |
-| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`) and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype); two layers on one element share the area | 2 for the package (one layer); the baseline has no such KPI |
+| `/kpis/embodied_co2_in_kg` | per insulation layer the material's CO2 footprint per m2 (`REQUEST`), the thickness it holds for (`REQUEST`) and the installed one (`REQUEST`, or `CONFIG_OVERRIDE` when the translator chose it), and the element's area (`REQUEST` when the request states it, `SIMULATION_OUTPUT` when HiSim scaled it from the archetype), for insulation of the basement's walls the measure's assumed size (`CONFIG_OVERRIDE`); two other layers on one element share the area | 4 for the package (one layer); the baseline has no such KPI |
 
 No other KPI of `result.json` gets a pointer: the others are simulation results, placeholders
 (`MOCKED`) or, for the `costs` block, absent with a reason (the money is in
 `economics_result.json`). The embodied CO2 KPI uses no value of the cost database; it has a
 list because every value shows what went into it (D21). Note that it is a different figure
 from `/<e>/co2/embodied_in_kg` of `economics_result.json`, which counts every component
-bought and takes its factors from the cost database.
+bought. For an insulation layer that has a price both use the same figure; every other component's factor,
+and that of the few insulation materials without a footprint, comes from the cost database.
+Foundation insulation (`external_foundation_insulation`) is priced and not simulated, so the KPI leaves
+it out; `economics_result.json` counts it with its material's figure when the request states its material
+and its thickness, else with the cost database's.
 
 ### 4.4 One table per document, two ledgers behind `result.json`
 
 HiSim records the inputs of `result.json` in two places: the operational CO2 KPI's in the
 cost engine's ledger of the perspective the KPI is read from (`brownfield_net`), the
-embodied CO2 KPI's in a small ledger of the KPI block, because those are request values the
-cost engine never sees. Both ledgers number their records from 0, so their indices overlap.
+embodied CO2 KPI's in a small ledger of the KPI block, because the cost engine never
+sees those. Both ledgers number their records from 0, so their indices overlap.
 
 The frontend sees none of this. The writer of `result.json` copies the cited records of
 both ledgers into the one `input_values` table and numbers them 0, 1, 2, ... in order of
@@ -450,13 +454,15 @@ which ledger it came from; its `origin` and `parameter` say what it is. No input
 ```jsonc
 "input_values": [
   {"id": 0, "parameter": "simulation.ELECTRICITY.energy_bought", "label": "Electricity bought per year", "unit": "kWh/a", "origin": "SIMULATION_OUTPUT", ...},
-  {"id": 1, "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "label": "Electricity, CO2 emission factor", "value": 0.28, "unit": "kg/kWh", "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", ...},
+  {"id": 1, "parameter": "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "label": "Electricity, CO2 emission factor", "value": 0.1979, "unit": "kg/kWh", "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", ...},
   {"id": 2, "parameter": "materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2", "label": "EPS Rigid board, CO2 footprint per m2", "unit": "kg/m2", "origin": "REQUEST", "request_pointer": "/package/measures/2/options/material", "request_stage": null, ...},
-  {"id": 3, "parameter": "envelope.facade.area_in_m2", "label": "Facade, area", "value": 140.0, "unit": "m2", "origin": "REQUEST", ...}
+  {"id": 3, "parameter": "materials.eps_rigid_board.thickness_for_u_0_3_cm", "label": "EPS Rigid board, thickness the CO2 footprint holds for", "value": 11.833333, "unit": "cm", "origin": "REQUEST", ...},
+  {"id": 4, "parameter": "materials.eps_rigid_board.installed_thickness_in_cm", "label": "EPS Rigid board, installed thickness", "value": 12.0, "unit": "cm", "origin": "REQUEST", ...},
+  {"id": 5, "parameter": "envelope.facade.area_in_m2", "label": "Facade, area", "value": 140.0, "unit": "m2", "origin": "REQUEST", ...}
 ],
 "value_inputs": {
   "/kpis/emissions_in_kg_co2_per_year": [0, 1],
-  "/kpis/embodied_co2_in_kg": [2, 3]
+  "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]
 }
 ```
 
@@ -566,12 +572,12 @@ set, in this order, empty unless the leaf is `PARTIAL` and non-empty when it is:
 | `energy_effect_not_simulated` | the package carries out a measure that changes energy use and HiSim does not simulate; the figure leaves out its effect (§6.1) |
 
 ```jsonc
-"emissions_in_kg_co2_per_year": {"value": 1918.0, "provenance": "PARTIAL", "partial_reasons": ["unreviewed_input"], "source": "...", "period": {...}}
+"emissions_in_kg_co2_per_year": {"value": 1355.6, "provenance": "PARTIAL", "partial_reasons": ["unreviewed_input"], "source": "...", "period": {...}}
 ```
 
 **Its consequence.** On a full-year run, `emissions_in_kg_co2_per_year` changes from
 `SIMULATED` to `PARTIAL` with the reason `unreviewed_input`, for the baseline and for the
-package of the Irish mockup: their electricity (0.28 kg/kWh) and gas (0.1803 kg/kWh) emission
+package of the Irish mockup: their electricity (0.1979 kg/kWh) and gas (0.1847 kg/kWh) emission
 factors are `judgement` by `ai`. That is a change of label, not of the figure. The other
 leaves keep their labels; `embodied_co2_in_kg` stays `SIMULATED`, since it has no
 cost-database input. On a run shorter than a year the emissions KPI was `PARTIAL` already;
@@ -587,7 +593,7 @@ and there is no default:
 - **none** — it changes no energy use: a facade render, a consumer unit, an assessment, a
   survey. Pricing it without a simulation is exact, and nothing is flagged.
 - **not simulated** — it changes energy use, but HiSim has no physics for it yet. Hydraulic
-  balancing lowers the use, an air conditioner raises it. The cost is counted, while the energy
+  balancing lowers the use, an evaporative cooler raises it. The cost is counted, while the energy
   the plan is priced with is simulated without the measure.
 
 A figure that simulating the effect would change is flagged, not withheld: it is the price of
@@ -597,7 +603,7 @@ input lists, carried in the same versions because neither is released yet.
 | Document | Where | What |
 |---|---|---|
 | `result.json` | `partial_reasons` of the energy demand, the emissions and the self-sufficiency | the reason `energy_effect_not_simulated`, so the leaf is `PARTIAL`; its `source` names the measures |
-| `result.json` | `partial_reasons` of the figures of the rooms and their heating: `summer_heat_protection`, `comfort`, `underheating`, `generator_reach` but the generator's maximal supply | the same, for the measures that act there: all but `vehicles`, `other_electricity_generation` and `optimize_behaviour_for_self_consumption_of_pv`, which change the electricity only |
+| `result.json` | `partial_reasons` of the figures of the rooms and their heating: `summer_heat_protection`, `comfort`, `underheating`, `generator_reach` but the generator's maximal supply | the same, for the measures that act there: all but `vehicles` and `other_electricity_generation`, which change the electricity only |
 | `economics_result.json` | every `by_subject` row | `energy_effect_not_simulated`: `true` on the rows of such a measure, `false` on every other row; on the reference only a measure of stage 0 can be `true` |
 | `economics_result.json` | top level, after `unpriced_investment` | `energy_effect_not_simulated`: `null` without such a measure, else the measures and the figures that leave their effect out (`$defs/energyEffectNotSimulated`) |
 
@@ -641,14 +647,14 @@ energy use, the running costs and the CO2 from the next year on, for every `from
 **Which measures are not simulated today.** Nine change no energy use: `facade_surface`,
 `roof_covering` (without reflective paint), `consumer_unit`, `hygrothermal_assessment`,
 `ventilation_concept`, `wooden_beam_end_survey`, `airtightness_test`,
-`overheating_risk_assessment`, `electrical_grid_capacity_check`. Sixteen change it without
+`overheating_risk_assessment`, `electrical_grid_capacity_check`. Fourteen change it without
 HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_system`,
 `shallow_air_tightness_measures`, `diy_sealing_of_air_leaks`, `chimney_removal`,
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
-`white_appliances`, `air_conditioners`, `temperature_control_system`,
-`optimize_behaviour_for_self_consumption_of_pv`, `other_electricity_generation`,
-`external_foundation_insulation`. For two the options decide: `roof_covering` changes it with
-reflective paint, and `vehicles` when a car is charged at home, fully or partly
+`white_appliances`, `temperature_control_system`,
+`other_electricity_generation`, `external_foundation_insulation`.
+`optimize_behaviour_for_self_consumption_of_pv` is simulated in a house with a heat pump only. For three the options decide: `roof_covering` changes it with
+reflective paint, `air_conditioners` is not simulated as an evaporative cooler, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.
 HiSim acts on such a measure, and the flag names it, once its cost database prices everything the
@@ -663,9 +669,13 @@ the contract's worked mockup `calculation-request.mockup-1.yaml` (an Irish detac
 1975 with a gas boiler; a package of five measures), baseline and package each simulated
 over one January day, the plan priced with a horizon of 20 years, 3 % interest, the
 perspective `brownfield_net`, cash, full subsidies and a reader's quote of 450 EUR for the
-hot-water lagging. A one-day run changes the energy quantities, not the number or kind of
-inputs. The worked example `cost-inputs.example.json` is an excerpt of this run, and the
-test holds it to what the run writes.
+hot-water lagging. The length of the run changes the energy quantities, not the number or kind
+of inputs.
+
+The worked example `cost-inputs.example.json` is an excerpt of the same case, and the test holds
+it to what the run writes. The test now simulates the first week of January: the first day alone
+is too dark in Ireland for the package's solar panels to sell electricity, and the example would
+lose the feed-in price.
 
 ### 7.1 Sizes
 
@@ -706,7 +716,7 @@ data is replaced.
 
 155 of the 444 pointers have the list `[]`; no band with a value has an empty list. The
 median non-empty list has 16 ids, the longest 127 (the comparison). Worked example, the
-photovoltaic system of the plan (`/plan/by_subject/6`): its investment is its size in kW
+photovoltaic system of the plan (`/plan/by_subject/18`): its investment is its size in kW
 times 750 / 900 / 1,150 EUR/kW; its list has 4 inputs — the price, the size, the
 fixed installation cost (0 EUR) and the planning cost (0 EUR). The plan's sunk cost lists 16
 inputs: for each of the four assets the package replaces, its price, size, service life and

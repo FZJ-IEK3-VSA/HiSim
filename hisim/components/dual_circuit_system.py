@@ -3,8 +3,8 @@
 import math
 from typing import ClassVar, NamedTuple, Optional, Tuple
 
-from hisim.component import ComponentInput, SingleTimeStepValues
 from hisim import loadtypes as lt
+from hisim.component import ComponentInput, SingleTimeStepValues
 from hisim.components import shared as shared_code
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.base import Subcomponent
@@ -79,13 +79,12 @@ class DiverterValve(Subcomponent):
                 mode = lt.HeatingMode.DOMESTIC_HOT_WATER  # DHW has priority
             elif needs_space_heating:
                 mode = lt.HeatingMode.SPACE_HEATING
-        else:
-            if needs_dhw_heating and needs_space_heating:
-                mode = lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
-            elif needs_dhw_heating:
-                mode = lt.HeatingMode.DOMESTIC_HOT_WATER
-            elif needs_space_heating:
-                mode = lt.HeatingMode.SPACE_HEATING
+        elif needs_dhw_heating and needs_space_heating:
+            mode = lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
+        elif needs_dhw_heating:
+            mode = lt.HeatingMode.DOMESTIC_HOT_WATER
+        elif needs_space_heating:
+            mode = lt.HeatingMode.SPACE_HEATING
 
         return mode
 

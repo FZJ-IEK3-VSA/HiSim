@@ -7,7 +7,7 @@
 # stating a power unstates the share (D27). The power law reads the roof area and the weather from the site by the
 # engine's bare-fact rule, as in the twin.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: pv/array
 description: One PV array on the roof, with its inverter (pvlib, CEC databases).
@@ -38,7 +38,6 @@ components:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
     config:
-      location: AACHEN                                      # as the twin writes it; documentation only (G11)
       azimuth: {$param: azimuth_in_degree}
       tilt: {$param: tilt_in_degree}
       power_in_watt: {$param: power_in_watt}
@@ -76,4 +75,4 @@ tests:
       # more peak power, more yield on the same weather; PV production is a derived KPI (no member, spec §9.4)
   expect:
     - {kpi: PV production, min: 3, max: 7}
-      # 4.8 kWh measured at the defaults (the whole roof of the test building) on a January day
+      # about 3.8 kWh at the defaults (the whole roof of the test building) on a January day, with a system loss of 14 %

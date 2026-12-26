@@ -1,34 +1,6 @@
 {
   "entries": [
     {
-      "carrier": "ELECTRICITY",
-      "year": 2026,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.3,
-        "best_estimate": 0.35,
-        "max": 0.42
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 250,
-        "best_estimate": 300,
-        "max": 380
-      },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.28,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.15,
-      "quantity_unit": "kWh",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
-    },
-    {
       "carrier": "ELECTRICITY_FEED_IN",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
@@ -55,404 +27,593 @@
       "feed_in_kind": "MARKET_LINKED"
     },
     {
+      "carrier": "ELECTRICITY",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.3,
+        "best_estimate": 0.37,
+        "max": 0.4538
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 225,
+        "best_estimate": 257,
+        "max": 330
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 231.5,
+        "max": 231.5
+      },
+      "emission_factor_in_kg_per_kwh": 0.1979,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.15,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_estimates"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. One tariff for the whole day, supplier prices of November and December 2026. The tax share, which only the macroeconomic view reads, keeps the placeholder of July 2026: the estimates say 0.085 and 0.0826, and Revenue's manual supports the second, since household electricity is exempt from electricity tax."
+    },
+    {
       "carrier": "NATURAL_GAS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.09,
-        "best_estimate": 0.11,
-        "max": 0.14
+        "min": 0.0958,
+        "best_estimate": 0.1128,
+        "max": 0.1244
       },
       "standing_charge_in_euro_per_year": {
-        "min": 90,
-        "best_estimate": 110,
-        "max": 140
+        "min": 120,
+        "best_estimate": 141,
+        "max": 150
       },
       "grid_exit_fee_in_euro": 200,
-      "emission_factor_in_kg_per_kwh": 0.1803,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.15,
+      "emission_factor_in_kg_per_kwh": 0.1847,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.089,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_estimates"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Stated per kWh of gross calorific value; the emission factor is SEAI's own figure per kWh of GCV (hisim-gas-emission-factor-basis-3c9e). The working price excludes the carbon tax of 0.877 ct (Revenue, from 14 October 2026), which the CO2 price path adds without VAT; the VAT on today's tax therefore stays in the working price, so the bill of the first year is what a household pays. The estimates disagree on what removing the connection costs, which no calculation reads; that field keeps the placeholder of July 2026."
     },
     {
       "carrier": "HEATING_OIL",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.08145257084676735,
-        "best_estimate": 0.09672492788053622,
-        "max": 0.11708807059222805
+        "min": 0.0875,
+        "best_estimate": 0.1097,
+        "max": 0.147
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.29526556931953163,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.15,
+      "emission_factor_in_kg_per_kwh": 0.257,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.13,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.8/0.95/1.15 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Kerosene, the usual heating oil in Ireland. Converted to kWh basis: 1.20 EUR per litre with 35.36 MJ of NCV per litre (SEAI), 9.822 kWh. The working price excludes the carbon tax of 122.83 EUR per 1,000 litres (Revenue, from 14 October 2026), which the CO2 price path adds without VAT; the VAT on today's tax stays in the working price."
     },
     {
       "carrier": "DIESEL",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.1530612244897959,
-        "best_estimate": 0.173469387755102,
-        "max": 0.19897959183673466
+        "min": 0.165,
+        "best_estimate": 0.1894,
+        "max": 0.2113
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.2704081632653061,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.45,
+      "emission_factor_in_kg_per_kwh": 0.245,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.38,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.5/1.7/1.95 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Pump price. Converted to kWh basis: 1.91 EUR per litre with 36.30 MJ of NCV per litre of road diesel (SEAI), 10.083 kWh. Its carbon tax, higher than that of heating fuels, stays in the price, so the CO2 price path does not apply. The price contains an excise cut that ends in February 2027. The emission factor counts the biofuel in road diesel as 0."
     },
     {
       "carrier": "PELLETS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.06,
-        "best_estimate": 0.072,
-        "max": 0.09
+        "min": 0.088,
+        "best_estimate": 0.1068,
+        "max": 0.125
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.035,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.1,
+      "emission_factor_in_kg_per_kwh": 0.0369,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.119,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 300/360/450 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Converted to kWh basis by SEAI, October 2026, in bulk. The emission factor is the supply chain only."
     },
     {
       "carrier": "WOOD_CHIPS",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.027692307692307693,
-        "best_estimate": 0.036923076923076927,
-        "max": 0.048461538461538466
+        "min": 0.035,
+        "best_estimate": 0.0695,
+        "max": 0.095
       },
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.018461538461538463,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.1,
+      "emission_factor_in_kg_per_kwh": 0.0084,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.119,
       "quantity_unit": "kWh",
       "calorific_basis": "NET",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices",
+            "src_owner_decision_2026_12_22"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 120/160/210 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Converted to kWh basis by SEAI: 0.222 EUR per kg at 35 % moisture, October 2026, a price for commercial users with VAT; no page gives one for households. The project owner chose it between the two estimates, without a check of the sources; the band covers both. The emission factor is the supply chain only."
     },
     {
       "carrier": "DISTRICT_HEATING",
       "year": 2026,
       "working_price_in_euro_per_kwh": {
-        "min": 0.1,
-        "best_estimate": 0.14,
-        "max": 0.19
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 150,
-        "best_estimate": 250,
-        "max": 380
-      },
-      "grid_exit_fee_in_euro": 400,
-      "emission_factor_in_kg_per_kwh": 0.15,
-      "co2_price_exposure": 0.3,
-      "tax_and_levy_share": 0.1,
-      "quantity_unit": "kWh",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
-    },
-    {
-      "carrier": "HYDROGEN",
-      "year": 2026,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.25,
-        "best_estimate": 0.32,
-        "max": 0.42
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 90,
-        "best_estimate": 110,
-        "max": 140
-      },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.135,
-      "quantity_unit": "kWh",
-      "calorific_basis": "GROSS",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "ELECTRICITY",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.27,
-        "best_estimate": 0.33,
-        "max": 0.43
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 280,
-        "best_estimate": 340,
-        "max": 430
-      },
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.1,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.15,
-      "quantity_unit": "kWh",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
-    },
-    {
-      "carrier": "NATURAL_GAS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.1,
-        "best_estimate": 0.125,
-        "max": 0.16
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 100,
-        "best_estimate": 125,
-        "max": 160
-      },
-      "grid_exit_fee_in_euro": 250,
-      "emission_factor_in_kg_per_kwh": 0.1803,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.15,
-      "quantity_unit": "kWh",
-      "calorific_basis": "GROSS",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates", "src_ipcc_2006_stationary_combustion"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
-    },
-    {
-      "carrier": "HEATING_OIL",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.0865433565246903,
-        "best_estimate": 0.10690649923638215,
-        "max": 0.1374512133039199
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.29526556931953163,
-      "co2_price_exposure": 1.0,
-      "tax_and_levy_share": 0.15,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.85/1.05/1.35 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "DIESEL",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.16326530612244897,
-        "best_estimate": 0.19387755102040813,
-        "max": 0.23469387755102036
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.2704081632653061,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.45,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.6/1.9/2.3 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "PELLETS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.064,
-        "best_estimate": 0.078,
-        "max": 0.098
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.035,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.1,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 320/390/490 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "WOOD_CHIPS",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.030000000000000002,
-        "best_estimate": 0.04038461538461539,
-        "max": 0.053076923076923084
-      },
-      "standing_charge_in_euro_per_year": 0,
-      "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.018461538461538463,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.1,
-      "quantity_unit": "kWh",
-      "calorific_basis": "NET",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 130/175/230 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
-    },
-    {
-      "carrier": "DISTRICT_HEATING",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.1,
-        "best_estimate": 0.14,
-        "max": 0.19
-      },
-      "standing_charge_in_euro_per_year": {
-        "min": 170,
-        "best_estimate": 280,
-        "max": 420
-      },
-      "grid_exit_fee_in_euro": 400,
-      "emission_factor_in_kg_per_kwh": 0.09,
-      "co2_price_exposure": 0.3,
-      "tax_and_levy_share": 0.1,
-      "quantity_unit": "kWh",
-      "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
-      },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
-    },
-    {
-      "carrier": "HYDROGEN",
-      "year": 2035,
-      "working_price_in_euro_per_kwh": {
-        "min": 0.15,
+        "min": 0.13,
         "best_estimate": 0.2,
-        "max": 0.28
+        "max": 0.26
       },
       "standing_charge_in_euro_per_year": {
-        "min": 100,
-        "best_estimate": 125,
-        "max": 160
+        "min": 200,
+        "best_estimate": 310,
+        "max": 450
+      },
+      "grid_exit_fee_in_euro": {
+        "min": 0,
+        "best_estimate": 300,
+        "max": 1000
+      },
+      "emission_factor_in_kg_per_kwh": 0.12,
+      "co2_price_exposure": 0.45,
+      "tax_and_levy_share": 0.1,
+      "quantity_unit": "kWh",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_estimates"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Few Irish networks exist, from waste heat to old gas boilers, and the two estimates differ widely on emissions (0.12 and 0.25 kg per kWh) and on the share under the carbon price (0.45 and 0.8), though within their bands. The tax share, which only the macroeconomic view reads, keeps the placeholder of July 2026: the first estimate left the VAT rate open."
+    },
+    {
+      "carrier": "HYDROGEN",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.1,
+        "best_estimate": 0.32,
+        "max": 0.52
+      },
+      "standing_charge_in_euro_per_year": {
+        "min": 120,
+        "best_estimate": 141,
+        "max": 150
       },
       "grid_exit_fee_in_euro": 0,
-      "emission_factor_in_kg_per_kwh": 0.0,
-      "co2_price_exposure": 0.0,
-      "tax_and_levy_share": 0.135,
+      "emission_factor_in_kg_per_kwh": 0,
+      "co2_price_exposure": 0,
+      "tax_and_levy_share": 0.083,
       "quantity_unit": "kWh",
       "calorific_basis": "GROSS",
       "provenance": {
-        "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
-        "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-        "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ],
+          "band_basis": "judgement"
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_estimates"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_ie_energy_prices"
+          ]
+        }
       },
-      "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "AI estimate of batch 2026-12-22_ie_energy_prices. Stated per kWh of gross calorific value. Not sold to households; a price calculated in studies. What removing the connection costs keeps the placeholder of July 2026."
+    },
+    {
+      "carrier": "LPG",
+      "year": 2026,
+      "working_price_in_euro_per_kwh": {
+        "min": 0.1652,
+        "best_estimate": 0.1652,
+        "max": 0.2134
+      },
+      "standing_charge_in_euro_per_year": 0,
+      "grid_exit_fee_in_euro": 0,
+      "emission_factor_in_kg_per_kwh": 0.2212,
+      "co2_price_exposure": 1,
+      "tax_and_levy_share": 0.119,
+      "quantity_unit": "kWh",
+      "calorific_basis": "GROSS",
+      "provenance": {
+        "working_price_in_euro_per_kwh": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf",
+            "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+          ],
+          "band_basis": "source_range"
+        },
+        "standing_charge_in_euro_per_year": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "grid_exit_fee_in_euro": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "emission_factor_in_kg_per_kwh": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_seai_data_and_insights_seai_statistics_conversion_factors",
+            "src_web_seai_publications_domestic_fuel_cost_comparison_pdf"
+          ]
+        },
+        "co2_price_exposure": {
+          "evidence_class": "published",
+          "author": "ai",
+          "source_ids": [
+            "src_web_revenue_en_companies_and_charities_excise_and_licences_excis"
+          ]
+        },
+        "tax_and_levy_share": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+          ]
+        }
+      },
+      "notes": "SEAI's comparison of domestic fuels of 1 October 2026: bulk LPG 1.25 EUR per litre with VAT, 17.59 ct per kWh of GCV at 7.09 kWh per litre; the maximum is bottled propane at 22.41 ct. The working price is that less 1.07 ct, the carbon price of 48.50 EUR per tonne the CO2 price path adds in 2026, so the first year's bill is what a household pays; Revenue taxes LPG at 63.50 EUR per tonne since 2025, 15 EUR above the path. The emission factor is SEAI's 1.568 kg of CO2 per litre over 7.09 kWh of GCV. SEAI says that suppliers add a standing charge, mostly rent for the tank, and names no amount, so none is booked and the bill is too low by it; the next round of estimates asks for one. Ending a contract is taken to cost nothing. The tax share assumes VAT of 13.5 %, which no page read confirms for LPG; no bill depends on it."
     }
   ]
 }

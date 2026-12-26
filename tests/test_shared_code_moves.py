@@ -36,9 +36,11 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
     "module_name",
     [
         "hisim.components.lpg_car_information",
+        "hisim.components.shared.lpg_car_information",
         "hisim.components.lpg_local_time",
         "hisim.components.shared.lpg_local_time",
         "hisim.components.pylpg_workspace",
+        "hisim.components.loadprofilegenerator_utsp_connector",
         "hisim.components.lpg_duplicate_seeding",
         "hisim.lpg.duplicate_seeding",
     ],
@@ -51,12 +53,12 @@ def test_old_shared_helper_modules_are_removed(module_name: str) -> None:
 
 @pytest.mark.base
 def test_shared_package_imports_no_other_component_module() -> None:
-    """Importing shared code loads only the shared package, no sibling component or the repository."""
+    """Importing shared code loads only the shared package and no sibling component."""
     probe = (
         "import sys; import hisim.components.shared; "
         "loaded = sorted(m for m in sys.modules if "
         "(m.startswith('hisim.components.') and m != 'hisim.components.shared') "
-        "or m == 'hisim.sim_repository'); "
+        "); "
         "print(' '.join(loaded))"
     )
     loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()

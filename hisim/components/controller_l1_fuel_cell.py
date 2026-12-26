@@ -1,14 +1,15 @@
 """Controller L1 for the fuel cell."""
 
-from typing import List
 from dataclasses import dataclass
+from typing import List
+
 from dataclasses_json import dataclass_json
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.component import L1ControllerComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
 
 from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
+from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -132,6 +133,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ACTIVATION,
             lt.Units.ANY,
             output_description="current mode of fuel cell",
+            aggregation=lt.OutputAggregation.NONE,
         )
 
         self.shut_down_count: ComponentOutput = self.add_output(
@@ -140,6 +142,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Counts the shut down cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.standby: ComponentOutput = self.add_output(
@@ -148,6 +151,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Counts the standby cycles",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.power_not_provided: ComponentOutput = self.add_output(
@@ -156,6 +160,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Sums up the energy which can not be provided from the system",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.total_off_count: ComponentOutput = self.add_output(
@@ -164,6 +169,7 @@ class FuelCellController(L1ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Total count of switching off",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         # =================================================================================================================================
@@ -234,38 +240,36 @@ class FuelCellController(L1ControllerComponent):
             else:
                 self.current_state = "STANDBY"
 
-        else:
-            # Test start
-            if self.current_state in ["Starting from OFF", "Starting from STANDBY"]:
+        # Test start
+        elif self.current_state in ["Starting from OFF", "Starting from STANDBY"]:
+            # pdb.set_trace()
+            if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
+                self.current_state = "Starting to min"
                 # pdb.set_trace()
-                if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                    self.current_state = "Starting to min"
-                    # pdb.set_trace()
-                else:
-                    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                    # pdb.set_trace()
-                    # self.current_state = self.current_state
-                    # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
-                    # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
-
-            # Test end
-            elif self.current_state == "OFF":
-                self.current_state = "Starting from OFF"
-                self.activation_runtime = cold_start_time_to_min
-            elif self.current_state == "STANDBY":
-                self.current_state = "Starting from STANDBY"
-                self.activation_runtime = warm_start_time_to_min
             else:
-                if self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
-                    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                    # self.current_state = self.current_state
-                # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                #    self.current_state = self.current_state
-                # elif self.activation_runtime <= 0.0:
-                else:
-                    self.activation_runtime = 0.0
-                    self.current_state = "ON"
+                self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+                # pdb.set_trace()
+                # self.current_state = self.current_state
+                # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
+                # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
+
+        # Test end
+        elif self.current_state == "OFF":
+            self.current_state = "Starting from OFF"
+            self.activation_runtime = cold_start_time_to_min
+        elif self.current_state == "STANDBY":
+            self.current_state = "Starting from STANDBY"
+            self.activation_runtime = warm_start_time_to_min
+        elif self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
+            self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+            # self.current_state = self.current_state
+        # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
+        #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
+        #    self.current_state = self.current_state
+        # elif self.activation_runtime <= 0.0:
+        else:
+            self.activation_runtime = 0.0
+            self.current_state = "ON"
 
         return self.current_state, self.activation_runtime
 

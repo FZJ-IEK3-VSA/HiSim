@@ -23,14 +23,11 @@ import numpy as np
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.caching import CacheSettings
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
 from hisim.energy_port import EnergyPort
-from hisim.energy_system.recording.observe import SystemObserver
 from tests.part_load_rigs import AllInputsRig, Parameters
-from tests.test_building_one_day_snapshot import OneDaySnapshot
 from tests.test_water_storage_installation_location import PinnedTwin
 
 
@@ -151,33 +148,10 @@ def test_an_auto_location_follows_the_technical_room_and_a_pinned_one_stays() ->
     assert config.resolve(heated_zone).installation_location is lt.InstallationLocation.OUTDOORS
 
 
-@pytest.mark.base
-def test_the_recorder_sees_the_building_read_the_battery_s_heat_into_the_heated_zone_in_every_location(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The building reads ``HeatToHeatedZoneInWatt`` of a battery in an unheated cellar too, so a twin lists it.
-
-    Catches a transfer the recorder would only see in the heated zone, which would make a file recorded on one house
-    wrong for another (D-h).
-    """
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    building = Building(
-        config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-        my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
-    )
-    for location in lt.InstallationLocation:
-        battery = Batteries.build(location)
-        components = (building, battery)
-        assert SystemObserver._transfer_defaults(building, components) == {  # pylint: disable=protected-access
-            battery.component_name: (Battery.HeatToHeatedZoneInWatt,),
-        }
-        assert not SystemObserver._transfer_defaults(battery, components)  # pylint: disable=protected-access
-
-
 class PinnedBattery(PinnedTwin):
     """The heat-pump sizer twin with only its battery pinned, for three April days, when the battery cycles daily."""
 
-    PINNED: ClassVar[Tuple[str, ...]] = ("Battery",)
+    PINNED: ClassVar[Tuple[str, ...]] = ("battery-battery-Battery",)
     START: ClassVar[str] = "2021-04-10"
     END: ClassVar[str] = "2021-04-13"
 
@@ -205,7 +179,7 @@ def test_the_battery_and_the_building_close_their_balance_in_every_step_at_every
     """
     _, _, results = battery_run
     entries = PinnedBattery.balance_entries(results)
-    entry = entries["Battery"]
+    entry = entries["battery-battery-Battery"]
     assert entry["verdict"] == "closes" and entry["failing_steps"] == 0, entry
     ports = {port["output"]: port for port in entry["ports"]}
     assert Battery.InverterLossInWatt not in ports and Battery.CellLossInWatt not in ports
@@ -231,9 +205,9 @@ def test_the_battery_s_losses_go_where_it_stands_and_the_building_books_them_in_
     location = location or lt.InstallationLocation.UNHEATED_SPACE
     frame = built.simulator.results_data_frame
     losses_in_watt = (
-        PinnedBattery.column(frame, "Battery", Battery.InverterLossInWatt).to_numpy()
-        + PinnedBattery.column(frame, "Battery", Battery.CellLossInWatt).to_numpy()
-        + PinnedBattery.column(frame, "Battery", Battery.StandbyPowerInWatt).to_numpy()
+        PinnedBattery.column(frame, "battery-battery-Battery", Battery.InverterLossInWatt).to_numpy()
+        + PinnedBattery.column(frame, "battery-battery-Battery", Battery.CellLossInWatt).to_numpy()
+        + PinnedBattery.column(frame, "battery-battery-Battery", Battery.StandbyPowerInWatt).to_numpy()
     )
     assert losses_in_watt.sum() > 0.0
     filled, idle = (
@@ -241,8 +215,8 @@ def test_the_battery_s_losses_go_where_it_stands_and_the_building_books_them_in_
         if location.releases_into_heated_zone
         else (Battery.HeatLossInWatt, Battery.HeatToHeatedZoneInWatt)
     )
-    np.testing.assert_array_equal(PinnedBattery.column(frame, "Battery", filled).to_numpy(), losses_in_watt)
-    assert not PinnedBattery.column(frame, "Battery", idle).to_numpy().any()
+    np.testing.assert_array_equal(PinnedBattery.column(frame, "battery-battery-Battery", filled).to_numpy(), losses_in_watt)
+    assert not PinnedBattery.column(frame, "battery-battery-Battery", idle).to_numpy().any()
     released_in_watt = PinnedBattery.column(frame, "Building", Building.HeatReleasedByDevicesInWatt).to_numpy()
     if location.releases_into_heated_zone:
         # The building reads the battery's heat as the battery published it when the building last ran in the step;

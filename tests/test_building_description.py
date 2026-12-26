@@ -20,8 +20,7 @@ from typing import Any, Mapping, Optional
 import pytest
 from dataclasses_json.undefined import UndefinedParameterError
 
-from hisim.components.building import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
-from hisim.components.building import description as description_module
+from hisim.components.building import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription, description as description_module
 from hisim.components.building.description import (
     ElementOrigin,
     Range,
@@ -292,9 +291,9 @@ def written_description() -> Any:
     return VALID_DESCRIPTION.to_dict()  # type: ignore[attr-defined]  # dataclass_json adds to_dict, mypy does not see it
 
 
-def read(description_class: type, written: Any) -> Any:
+def read(description_class: Any, written: Any) -> Any:
     """Read a dictionary through the class's ``from_dict``, which ``dataclass_json`` adds and mypy does not see."""
-    return getattr(description_class, "from_dict")(written)
+    return description_class.from_dict(written)
 
 
 def written_with(path: tuple, value: Any) -> Any:

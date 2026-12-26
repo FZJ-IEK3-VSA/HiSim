@@ -56,13 +56,7 @@ from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput
 from hisim.components.building.building import Building
 from hisim.energy_system.assemblies.describe import band
-from hisim.energy_system.assemblies.model import (
-    BoundsDeclaration,
-    ExpectDeclaration,
-    MonotoneDeclaration,
-    MonotoneDirection,
-    TestContract,
-)
+from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration, MonotoneDirection, TestContract
 from hisim.energy_system.assemblies.testing.isolation import SUBJECT, IsolationRun, IsolationRunError
 from hisim.energy_system.assemblies.testing.samples import ParameterSpace, Sample, SamplerError, sweep
 from hisim.postprocessing.kpi_computation.tolerances import REL_TOL
@@ -275,7 +269,7 @@ def equal(first: float, second: float, scale: float) -> bool:
 def offending_pair(values: Sequence[float], direction: MonotoneDirection) -> Optional[Tuple[int, int]]:
     """The first pair of neighbours moving the wrong way, as indices; ``None`` when none does."""
     scale = max((abs(value) for value in values), default=0.0)
-    for index, (first, second) in enumerate(zip(values, values[1:])):
+    for index, (first, second) in enumerate(zip(values, values[1:], strict=False)):
         if equal(first, second, scale):
             continue
         if direction == MonotoneDirection.CONSTANT or (second > first) != (direction == MonotoneDirection.INCREASING):
@@ -434,7 +428,8 @@ class HeatDelivery:
     all day while the room air falls from 20.7 to 8.9 °C (hisim-fob3). Because the input is optional, nothing else
     refuses that system.
 
-    A building is *heated* when its heat input is connected or served. At the defaults (the members sized for the
+    A building is *heated* when its input of received heat, which a device that only cools does not feed, is connected
+    or served. At the defaults (the members sized for the
     house) its room air averaged over the day lies within :attr:`TOLERANCE_IN_KELVIN` of its set heating
     temperature. The day's mean, not every step: a boiler that charges the hot-water cylinder with priority lets the
     room air dip about 2 K for one step, which is the system's behaviour, not lost heat; a house without the heat
@@ -504,13 +499,13 @@ class HeatDelivery:
 
     @classmethod
     def heated_buildings(cls, components: Mapping[str, Component]) -> List[str]:
-        """The runtime names of the buildings whose heat input is connected or served by a component of the system."""
+        """The runtime names of the buildings a component of the system heats; one that only has an air conditioner is not."""
         by_class = cls.by_class(components)
         heated: List[str] = []
         for name, component in components.items():
             if not isinstance(component, Building):
                 continue
-            item = component.thermal_power_delivered_channel
+            item = component.heat_received_channel
             if item.src_object_name is not None or cls.sources(name, component, item, by_class):
                 heated.append(name)
         return heated

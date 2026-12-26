@@ -7,7 +7,7 @@ in plan year 5.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
@@ -26,7 +26,6 @@ from hisim.economics.staged_renewal_prices import PriceStatement, RenewalPrices,
 from hisim.economics.timeline import CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, brownfield_perspective, device_facts, state_inputs, write_database
 
 pytestmark = pytest.mark.base
@@ -38,7 +37,7 @@ class Windows:
     OLD = "envelope_window"
     NEW = "windows"
     CLASS = ComponentType.WINDOWS_TRIPLE_GLAZED
-    REPLACES = {NEW: [OLD]}
+    REPLACES: ClassVar = {NEW: [OLD]}
     ORIGIN = StatedProvenance(ParameterOrigin.REQUEST, source_text="the request's cost block", request_pointer="/package/measures/0/cost")
     #: Why the old windows have no price, as their cost facts and their note say.
     REASON = "HiSim holds no price for them"
@@ -183,7 +182,8 @@ class TestThePriceOfTheRenewal:
         """Its row then has a price and the new note, and the plan's own unpriced measure keeps its flag and note."""
         mapping = StageMapping(
             measure_ids={}, unpriced=[Windows.OLD, "external_insulation"], costless=[], notes={Windows.OLD: "no price", "external_insulation": "no price"},
-            catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}),
+            reference_notes={Windows.OLD: "no price"},
+            catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}), records=[],
         ).with_priced({Windows.OLD: "the price of the new windows"})
 
         assert mapping.unpriced == ["external_insulation"]
@@ -348,7 +348,7 @@ class TestTheStagedCommand:
                 "unpriced_subjects": [Windows.NEW] if new.facts.price_is_unknown else [], "replaces_subjects": Windows.REPLACES,
             },
         }
-        for (name, report), stage in zip(reports.items(), (Windows.stage(0, Windows.old()), Windows.stage(cls.BOUGHT_IN_YEAR, new))):
+        for (name, report), stage in zip(reports.items(), (Windows.stage(0, Windows.old()), Windows.stage(cls.BOUGHT_IN_YEAR, new)), strict=True):
             job = directory / name
             job.mkdir()
             write_inputs(stage.inputs, str(job))

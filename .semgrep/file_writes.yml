@@ -15,7 +15,7 @@ rules:
     severity: ERROR
     message: >-
       Direct file-system write. During a calculation HiSim may write only into the run's result
-      directory (ResultPathProviderSingleton / SimulationParameters.result_directory) or into the
+      directory (ResultPathProvider / SimulationParameters.result_directory) or into the
       cache directories (SimulationParameters.cache_locations()); hisim.write_guard refuses anything
       else at runtime. Write through one of the sanctioned writer modules listed under
       `paths.exclude` in .semgrep/file_writes.yml, or -- when this module is itself a result writer or
@@ -71,24 +71,22 @@ rules:
         # store writes its count of newly computed profiles (<cache>/lpg/newly_computed/) and its lock
         # files (<cache>/lpg/locks/).
         - /hisim/caching/
-        - /hisim/components/building/building.py
-        - /hisim/components/generic_car.py
-        - /hisim/components/generic_pv_system/pv_system.py
+        - /hisim/components/building/preparation.py
+        - /hisim/components/car_driving.py
+        - /hisim/components/generic_pv_system/preparation.py
         - /hisim/components/solar_thermal_system.py
-        - /hisim/components/weather/weather.py
+        - /hisim/components/weather/preparation.py
         - /hisim/lpg/service.py
         - /hisim/lpg/sources.py
         - /hisim/lpg/store.py
         - /hisim/lpg/workspace.py
         # Developer tools, never part of a calculation: each writes the file or directory its
-        # caller names (recording, schema export, the RenoVisor map, capability document,
+        # caller names (schema export, the RenoVisor map, capability document,
         # refurbishment-variants document, contract refresh and verification report, the profiler,
         # the code overview).
-        - /hisim/cli_grouping.py
         # `hisim setup-rules check` builds a file in a temporary result directory without simulating
         # it and writes its findings as JSON to the stream it is given (stdout).
         - /hisim/cli_setup_rules.py
-        - /hisim/energy_system/recording/
         - /hisim/energy_system/schema_export.py
         - /hisim/energy_system/assemblies/schema.py
         - /hisim/renovisor/capabilities.py
@@ -108,7 +106,7 @@ rules:
     severity: ERROR
     message: >-
       Direct file-system write. During a calculation HiSim may write only into the run's result
-      directory (ResultPathProviderSingleton / SimulationParameters.result_directory) or into the
+      directory (ResultPathProvider / SimulationParameters.result_directory) or into the
       cache directories (SimulationParameters.cache_locations()); hisim.write_guard refuses anything
       else at runtime. Write through one of the sanctioned writer modules listed under
       `paths.exclude` in .semgrep/file_writes.yml, or -- when this module is itself a result writer or

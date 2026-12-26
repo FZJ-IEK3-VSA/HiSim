@@ -18,11 +18,11 @@ tests read those documents.
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-import subprocess
-import sys
 from typing import Dict, Iterable, List, Optional, Tuple
 
 
@@ -81,12 +81,11 @@ METADATA_ONLY_PATTERNS: Tuple[str, ...] = (
     ".github/PULL_REQUEST_TEMPLATE*",
 )
 
-#: Paths under ``scripts/`` that DO affect golden or freshness runs.
+#: Paths under ``scripts/`` that DO affect golden runs.
 GOLDEN_SCRIPT_PATTERNS: Tuple[str, ...] = (
     "scripts/ci_changes.py",
     "scripts/golden*.py",
     "scripts/run_golden*.py",
-    "scripts/record*.py",
     "scripts/runner.py",
 )
 
@@ -107,7 +106,7 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     ".readthedocs.yaml",
     "pytest.ini",
@@ -119,6 +118,8 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/tests.yml",
     ".github/workflows/nightly-main.yml",
+    ".github/workflows/nightly-status.yml",
+    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that cannot affect RenoVisor capability probes or path verification.
@@ -138,7 +139,7 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     ".readthedocs.yaml",
     "pytest.ini",
@@ -150,9 +151,10 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/golden-check.yml",
     ".github/workflows/golden-year.yml",
     ".github/workflows/golden-update.yml",
-    ".github/workflows/energy-system-freshness.yml",
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/nightly-main.yml",
+    ".github/workflows/nightly-status.yml",
+    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that cannot affect the Sphinx documentation build.
@@ -172,15 +174,15 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     "golden_references/**",
     "energy_systems/*",
     "energy_systems/**",
-    "system_setups/*",
-    "system_setups/**",
+    "examples/*",
+    "examples/**",
     "simulation_parameters/*",
     "simulation_parameters/**",
     ".semgrep/*",
     ".semgrep/**",
     "pylintrc*",
     "mypy*.ini",
-    ".prospector.yaml",
+    ".prospector.yml",
     ".bandit.yml",
     "pytest.ini",
     ".github/workflows/quality.yml",
@@ -190,10 +192,11 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/golden-check.yml",
     ".github/workflows/golden-year.yml",
     ".github/workflows/golden-update.yml",
-    ".github/workflows/energy-system-freshness.yml",
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/tests.yml",
     ".github/workflows/nightly-main.yml",
+    ".github/workflows/nightly-status.yml",
+    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that affect the worked-example workbook-to-YAML drift check.
@@ -208,7 +211,7 @@ WORKED_EXAMPLE_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/worked-examples.yml",
 )
 
-#: Paths that cannot affect Python static analysis (mypy, pylint, prospector, config-attrs, semgrep).
+#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, config-attrs, semgrep).
 NON_QUALITY_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
     "roadmap/*",

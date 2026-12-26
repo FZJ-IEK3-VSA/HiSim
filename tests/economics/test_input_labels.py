@@ -38,7 +38,6 @@ from hisim.economics.subsidies.assessment import SubsidyContext
 from hisim.economics.tariffs import load_tariff_contract
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES
 from tests.test_economics_stated_provenance import _flat_contract
 from tests.test_economics_unrecorded_reads import _gas_inputs

@@ -10,12 +10,10 @@ import json
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import generic_electrolyzer_h2
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
@@ -183,7 +181,7 @@ def test_electrolyzer_kpi_entries_read_the_final_cumulative_values() -> None:
     )
     assert all(e.name_of_source_component == electrolyzer.component_name for e in entries.values())
     for entry in entries.values():
-        json.dumps(entry.to_dict())  # the webtool writer serializes exactly this; it must not raise
+        json.dumps(entry.to_dict())  # the KPI JSON writer serializes exactly this; it must not raise
 
 
 @pytest.mark.base
@@ -213,113 +211,6 @@ def test_electrolyzer_kpi_entries_refuse_nan_instead_of_misreading() -> None:
 
     with pytest.raises(ValueError, match="Hydrogen produced"):
         electrolyzer.component_kpi_entries(outputs, frame)
-
-
-@pytest.mark.base
-def test_electrolyzer_config_leaves_the_cost_fields_unset_by_default() -> None:
-    """The five cost fields default to ``None``, which is what selects the database lookup.
-
-    They are read as a set: postprocessing looks the figures up from the device database for the
-    simulated year and country only while all five are ``None``. A default that accidentally
-    carried a number would silently pin every electrolyzer in the fleet to it.
-    """
-    config = _build_config()
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
-
-
-@pytest.mark.base
-def test_electrolyzer_capex_scales_with_the_nominal_load() -> None:
-    """The investment cost, embodied CO2 and maintenance cost are all linear in ``nom_load``.
-
-    Published electrolyzer costs are quoted per kilowatt, so doubling the rating has to double all
-    three figures exactly. Asserting the ratio rather than the euros keeps the test meaningful when
-    the owner revises the proposed price per kilowatt, while still catching a capex that ignores
-    the rating -- the failure this cost model exists to prevent -- or one that scales by the wrong
-    power of it.
-    """
-    mysim = SimulationParameters.one_day_only(2021, 60)
-    small = generic_electrolyzer_h2.Electrolyzer.get_cost_capex(_build_config(nom_load=500.0), mysim)
-    large = generic_electrolyzer_h2.Electrolyzer.get_cost_capex(_build_config(nom_load=1000.0), mysim)
-
-    assert small.capex_investment_cost_in_euro > 0.0
-    assert small.device_co2_footprint_in_kg > 0.0
-    assert small.maintenance_costs_in_euro_per_year > 0.0
-    assert 5.0 < small.lifetime_in_years < 30.0, "an electrolyzer system is a one- to two-decade asset"
-    assert large.capex_investment_cost_in_euro == pytest.approx(2 * small.capex_investment_cost_in_euro)
-    assert large.device_co2_footprint_in_kg == pytest.approx(2 * small.device_co2_footprint_in_kg)
-    assert large.maintenance_costs_in_euro_per_year == pytest.approx(2 * small.maintenance_costs_in_euro_per_year)
-    # The rating is stated in kilowatts, so the price per kilowatt has to land in the range the
-    # database entry cites (1400-1800 EUR/kW) rather than being off by a factor of a thousand.
-    assert 1400.0 <= small.capex_investment_cost_in_euro / 500.0 <= 1800.0
-
-
-@pytest.mark.base
-def test_electrolyzer_capex_prefers_explicit_config_values_over_the_database() -> None:
-    """A configuration carrying all five cost fields is used verbatim, with no database lookup.
-
-    This is the escape hatch for a specific quoted machine, and it is all-or-nothing: the helper
-    consults the database only while all five fields are ``None``. Pinning it here keeps a future
-    change to the shared helper from silently overriding a user's own numbers.
-    """
-    config = _build_config()
-    config.device_co2_footprint_in_kg = 5000.0
-    config.investment_costs_in_euro = 900000.0
-    config.lifetime_in_years = 12.0
-    config.maintenance_costs_in_euro_per_year = 20000.0
-    config.subsidy_as_percentage_of_investment_costs = 0.25
-
-    capex = generic_electrolyzer_h2.Electrolyzer.get_cost_capex(config, SimulationParameters.one_day_only(2021, 60))
-
-    assert capex.capex_investment_cost_in_euro == pytest.approx(900000.0)
-    assert capex.device_co2_footprint_in_kg == pytest.approx(5000.0)
-    assert capex.lifetime_in_years == pytest.approx(12.0)
-    assert capex.maintenance_costs_in_euro_per_year == pytest.approx(20000.0)
-    assert capex.subsidy_as_percentage_of_investment_costs == pytest.approx(0.25)
-
-
-@pytest.mark.base
-def test_electrolyzer_opex_prices_the_energy_it_actually_consumed() -> None:
-    """The operating cost is built from the machine's own cumulative consumption, plus maintenance.
-
-    The consumption is the final value of ``TotalEnergyConsumed`` -- the load the machine was
-    actually given, not its rating -- so a run that idled all day must cost almost nothing in
-    energy however large the device is. Summing that cumulative column instead of reading its last
-    value would double-count every earlier timestep, which the monotone series here would expose.
-    """
-    electrolyzer = _build_electrolyzer()
-    outputs = [
-        electrolyzer.total_hydrogen,
-        electrolyzer.total_energy_consumed,
-        electrolyzer.operating_time,
-    ]
-    frame = pd.DataFrame({0: [1.0, 2.5], 1: [40.0, 90.0], 2: [0.5, 1.25]})
-
-    opex = electrolyzer.get_cost_opex(outputs, frame)
-
-    assert opex.total_consumption_in_kwh == pytest.approx(90.0)
-    assert opex.loadtype == lt.LoadTypes.ELECTRICITY
-    # Both the cost and the footprint are those 90 kWh times a positive per-kWh factor, so each
-    # must be a plausible per-kWh multiple rather than zero or a thousandfold miss.
-    assert 0.0 < opex.opex_energy_cost_in_euro / 90.0 < 2.0
-    assert 0.0 < opex.co2_footprint_in_kg / 90.0 < 2.0
-    assert opex.opex_maintenance_cost_in_euro > 0.0
-
-
-@pytest.mark.base
-def test_electrolyzer_opex_refuses_a_missing_consumption_column() -> None:
-    """A missing cumulative column raises naming the KPI instead of costing the run as free.
-
-    The operating cost reads the same three columns the KPIs do, so an absent consumption column
-    would otherwise be reported as zero euros -- a run that looks free rather than unmeasured.
-    """
-    electrolyzer = _build_electrolyzer()
-
-    with pytest.raises(ValueError, match="Electrical energy consumed"):
-        electrolyzer.get_cost_opex([electrolyzer.total_hydrogen], pd.DataFrame({0: [1.0]}))
 
 
 @pytest.mark.base

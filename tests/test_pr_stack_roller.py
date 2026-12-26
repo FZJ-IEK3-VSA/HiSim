@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -9,6 +10,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import pytest
 
 from scripts import pr_stack_roller as roller
+from scripts.pr_stack.checks import CI_WORKFLOWS, PullRequestSnapshot, classify_pr, parse_pr_snapshot
 
 pytestmark = pytest.mark.base
 
@@ -23,8 +25,9 @@ def _make_pr(
     labels: Sequence[str] = (),
     checks: Sequence[Mapping[str, Any]] = (),
     head_sha: str = "abc1234",
-) -> roller.PullRequestSnapshot:
-    return roller.parse_pr_snapshot(
+    mergeable: str = "MERGEABLE",
+) -> PullRequestSnapshot:
+    return parse_pr_snapshot(
         {
             "number": number,
             "headRefName": head_ref,
@@ -34,6 +37,7 @@ def _make_pr(
             "isDraft": is_draft,
             "labels": [{"name": name} for name in labels],
             "statusCheckRollup": list(checks),
+            "mergeable": mergeable,
         }
     )
 
@@ -61,7 +65,7 @@ class FakeGitHubClient(roller.GitHubClient):
 
     def __init__(
         self,
-        prs: Mapping[int, roller.PullRequestSnapshot],
+        prs: Mapping[int, PullRequestSnapshot],
         *,
         job_logs: Mapping[int, str] = (),  # type: ignore[assignment]
         latest_runs: Mapping[str, Dict[str, Any]] = (),  # type: ignore[assignment]
@@ -71,7 +75,7 @@ class FakeGitHubClient(roller.GitHubClient):
     ) -> None:
         """Initialize the in-memory stub with fixture snapshots and logs."""
         super().__init__(runner=lambda _cmd: subprocess.CompletedProcess([], 0, "", ""))
-        self.prs: Dict[int, roller.PullRequestSnapshot] = dict(prs)
+        self.prs: Dict[int, PullRequestSnapshot] = dict(prs)
         self.job_logs: Dict[int, str] = dict(job_logs)
         self.latest_runs: Dict[str, Dict[str, Any]] = dict(latest_runs)
         self.bless_prs: Dict[int, Dict[str, Any]] = dict(bless_prs)
@@ -84,8 +88,15 @@ class FakeGitHubClient(roller.GitHubClient):
         self.marked_ready: List[int] = []
         self.reruns: List[int] = []
         self.dispatched_blesses: List[Tuple[str, bool]] = []
+        self.unfinished: Dict[str, int] = {}
+        self.asked_about: List[str] = []
 
-    def fetch_pr(self, pr_number: int) -> roller.PullRequestSnapshot:
+    def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
+        """Return the canned unfinished runs, the same for every commit."""
+        self.asked_about.append(head_sha)
+        return self.unfinished
+
+    def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
         """Return the canned pull-request snapshot."""
         return self.prs[pr_number]
 
@@ -152,7 +163,7 @@ def test_classify_pr_treats_all_skipped_unlabeled_stacked_pr_as_idle() -> None:
         "bot/parent",
         checks=[_check("detect changed paths", conclusion="SKIPPED")],
     )
-    assert roller.classify_pr(pr).phase == "IDLE"
+    assert classify_pr(pr).phase == "IDLE"
 
 
 def test_roll_once_respects_max_slots_and_uses_run_ci_label() -> None:
@@ -170,6 +181,26 @@ def test_roll_once_respects_max_slots_and_uses_run_ci_label() -> None:
     assert payload["event"] == "IN_PROGRESS"
     assert client.added_labels == [(1, "run-ci"), (2, "run-ci")]
     assert client.marked_ready == [2]
+
+
+def test_a_conflicting_pull_request_takes_no_slot() -> None:
+    """Catches the stack standing still: GitHub starts no CI for a pull request that conflicts with its base."""
+    client = FakeGitHubClient(
+        {
+            1: _make_pr(1, "a", "main", mergeable="CONFLICTING", labels=["run-ci"]),
+            2: _make_pr(2, "b", "main"),
+        }
+    )
+    config = roller.RollerConfig(pr_numbers=(1, 2), max_slots=1)
+
+    code, _payload, actions = roller.roll_once(client, config, {}, {}, {1: "abc1234"})
+
+    assert code is None and client.added_labels == [(2, "run-ci")]
+    assert actions[0] == "Passed over #1 (a): it conflicts with main"
+
+    client.prs[2] = _make_pr(2, "b", "main", checks=[_check("pytest (base)")])
+    code, payload, _actions = roller.roll_once(client, config, {}, {}, {1: "abc1234"})
+    assert code == roller.EXIT_REAL_FAILURE and payload == {"event": "REAL_FAILURE", "kind": "conflict", "prs": [1]}
 
 
 def test_roll_once_auto_retries_known_infra_flake_once_then_escalates() -> None:
@@ -229,6 +260,71 @@ def test_roll_once_reports_real_test_failure_immediately_with_log_tail() -> None
     assert not client.reruns
 
 
+@pytest.mark.parametrize(
+    ("checks", "unfinished", "stops"),
+    [
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 6}, False),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"tests": 5}, True),
+        ([_check("summary", conclusion="FAILURE", run_id=5)], {"quality": 6}, True),
+        ([_check("a", conclusion="FAILURE", run_id=5), _check("b", workflow="quality", conclusion="FAILURE", run_id=5)], {"tests": 6}, True),
+        ([], {"tests": 6}, False),
+        ([_check("a", conclusion="CANCELLED", run_id=5)], {"tests": 6}, False),
+        ([_check("a"), _check("b", workflow="golden-check")], {"quality": 6}, False),
+    ],
+    ids=["replaced", "its own run goes on", "another workflow", "one of two replaced", "no checks yet", "cancelled for a newer one",
+         "one workflow still waits"],
+)
+def test_a_result_about_to_be_replaced_does_not_count(checks: List[Any], unfinished: Dict[str, int], stops: bool) -> None:
+    """Catches the roller stopping at a run GitHub cancelled for a newer one, or starting the CI a push has started already."""
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main", labels=("run-ci",), checks=checks)})
+    client.unfinished = unfinished
+
+    code, _, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7,)), {}, {})
+
+    assert code == (roller.EXIT_REAL_FAILURE if stops else None)
+    assert not client.added_labels
+
+
+def test_a_workflow_that_never_ran_is_no_success() -> None:
+    """Catches "all green" on a pull request without any result of the linters, for example because GitHub could not start them."""
+    checks = [_check("a"), _check("b", workflow="golden-check")]
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main", labels=("run-ci",), checks=checks)})
+
+    code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7,)), {}, {})
+
+    assert code == roller.EXIT_REAL_FAILURE and payload["without_success"] == {7: ["quality"]}
+
+
+def test_a_ci_a_push_has_started_takes_a_slot() -> None:
+    """Catches more pull requests in the CI than allowed when the runs of one show no checks yet."""
+    client = FakeGitHubClient({7: _make_pr(7, "a", "main"), 8: _make_pr(8, "b", "a")})
+    client.unfinished = {"tests": 6}
+
+    roller.roll_once(client, roller.RollerConfig(pr_numbers=(7, 8), max_slots=1), {}, {})
+    assert not client.added_labels and client.asked_about == ["abc1234"]
+
+
+def test_a_conflict_does_not_end_the_round_of_another_pull_request() -> None:
+    """Catches the roller stopping at a conflict although it still has to read the comments of another pull request again."""
+    client = FakeGitHubClient({
+        7: _make_pr(7, "a", "main", mergeable="CONFLICTING"), 8: _make_pr(8, "b", "main", labels=(roller.LOCALREVIEW_READY_LABEL,)),
+    })
+    client.unreadable_comments = {8}
+
+    code, _, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(7, 8), require_localreview=True), {}, {})
+
+    assert code is None
+
+
+def test_unfinished_runs_names_the_newest_of_each_workflow() -> None:
+    """Catches a finished run, or an older one, being taken for the one to wait for."""
+    runs = [("tests", 5, "in_progress"), ("tests", 6, "pending"), ("quality", 7, "completed")]
+    answer = json.dumps([{"workflowName": name, "databaseId": number, "status": status} for name, number, status in runs])
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 0, answer, ""))
+
+    assert client.unfinished_runs("abc") == {"tests": 6}
+
+
 def test_roll_once_dispatches_golden_update_and_emits_bless_ready() -> None:
     """A PR marked ``--bless`` dispatches ``golden-update.yml`` first and wakes on ``BLESS_READY``."""
     pr = _make_pr(1493, "bot/battery", "bot/prev", head_sha="deadbeef")
@@ -265,7 +361,7 @@ def test_roll_once_returns_all_green_when_stack_complete() -> None:
     client = FakeGitHubClient(
         {
             1491: _make_pr(1491, "bot/a", "main", state="MERGED"),
-            1492: _make_pr(1492, "bot/b", "main", checks=[_check("pytest (base)", conclusion="SUCCESS")]),
+            1492: _make_pr(1492, "bot/b", "main", checks=[_check(name, workflow=name) for name in CI_WORKFLOWS]),
         }
     )
     code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(1491, 1492)), {}, {})
@@ -301,7 +397,7 @@ def test_classify_pr_ignores_unexpanded_matrix_ghost_cancelled_check() -> None:
             _check("golden ${{ matrix.horizon }}", workflow="golden-check", conclusion="CANCELLED", run_id=1001),
         ],
     )
-    ev = roller.classify_pr(pr)
+    ev = classify_pr(pr)
     assert ev.phase == "GREEN"
     assert not ev.cancelled_checks
 
@@ -318,7 +414,7 @@ def test_classify_pr_ignores_superseded_cancelled_run_in_same_workflow() -> None
             _check("pytest (old-shard)", workflow="tests", conclusion="CANCELLED", run_id=1999),
         ],
     )
-    assert roller.classify_pr(pr).phase == "GREEN"
+    assert classify_pr(pr).phase == "GREEN"
 
 
 def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
@@ -332,7 +428,23 @@ def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
             _check("detect changed paths", workflow="tests", conclusion="SKIPPED", run_id=1002),
         ],
     )
-    assert roller.classify_pr(pr).phase == "IDLE"
+    assert classify_pr(pr).phase == "IDLE"
+
+
+@pytest.mark.parametrize(
+    ("checks", "phase"),
+    [
+        ([_check("a", conclusion="FAILURE", run_id=1), _check("a", run_id=2)], "GREEN"),
+        ([_check("a", run_id=1), _check("a", conclusion="FAILURE", run_id=2)], "FAILED"),
+        ([_check("a", run_id=1), _check("a", conclusion="CANCELLED", run_id=2)], "GREEN"),
+        ([_check("Dependabot", workflow="/.github/dependabot.yml", run_id=1), _check("a", conclusion="SKIPPED", run_id=2)], "IDLE"),
+        ([_check("a", run_id=1), _check("last nightly", workflow="nightly-status", conclusion="FAILURE", run_id=2)], "GREEN"),
+    ],
+    ids=["failed then green", "green then failed", "green then a cancelled no-op", "only GitHub's own check", "nightly failed"],
+)
+def test_only_the_newest_ci_run_counts(checks: List[Any], phase: str) -> None:
+    """Catches an outdated failure stopping the stack, and a pull request without CI being passed over as green."""
+    assert classify_pr(_make_pr(1, "a", "main", checks=checks)).phase == phase
 
 
 def test_roll_once_never_retriggers_same_sha_twice_on_webhook_lag_or_repeat_cancel() -> None:
@@ -541,3 +653,19 @@ def test_roll_once_stack_awaiting_localreview_is_not_all_green() -> None:
         assert code is None
         assert payload["event"] == "IN_PROGRESS"
         assert len(actions) == 1 and "#1602" in actions[0]
+
+
+@pytest.mark.parametrize(("answer", "fails"), [("gh: Label does not exist (HTTP 404)", False), ("error connecting to api.github.com", True)])
+def test_a_label_that_could_not_be_removed_is_reported(answer: str, fails: bool) -> None:
+    """Catches a label called removed that is still there, because the network failed."""
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", answer))
+
+    with pytest.raises(RuntimeError, match="Could not remove label 'run-ci' from #7") if fails else contextlib.nullcontext():
+        client.remove_label(7)
+
+
+def test_a_command_that_stalls_counts_as_failed() -> None:
+    """Catches a connection that stalls without an error holding up the wait for good."""
+    done = roller._default_runner(["sleep", "5"], seconds=0.05)  # pylint: disable=protected-access
+
+    assert (done.returncode, done.stderr) == (124, "no answer within 0.05 s")

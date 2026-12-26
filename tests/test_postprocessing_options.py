@@ -20,19 +20,15 @@ from uuid import uuid4
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim.postprocessing.reportgenerator import ReportGenerator
+from hisim import component as cp, loadtypes as lt, log
+from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.config import ConfigBase, ComponentID, DisplayConfig
-from hisim.postprocessing import postprocessing_main
-from hisim.setup_rules.kinds import SetupKind
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case
-
 
 pytestmark: pytest.MarkDecorator = pytest.mark.postprocessingoptions
 
@@ -170,58 +166,6 @@ def test_postprocessing_option_make_network_charts(
     )
 
 
-def test_postprocessing_option_generate_pdf_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.GENERATE_PDF_REPORT produces a PDF report file."""
-    postprocessing_option_framework.run(PostProcessingOptions.GENERATE_PDF_REPORT, expected_files=["report.pdf"])
-
-
-def test_postprocessing_option_write_components_to_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT writes component descriptions into the PDF report."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-        expected_files=["report.pdf"],
-    )
-
-
-def test_postprocessing_option_write_all_outputs_to_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT writes all component outputs into the PDF report."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT,
-        expected_files=["report.pdf"],
-    )
-
-
-def test_postprocessing_option_write_network_charts_to_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT embeds network charts in the PDF report."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT,
-        expected_files=["System_*.png", "report.pdf"],
-    )
-
-
-def test_writing_network_charts_without_making_them_is_refused(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """WRITE_NETWORK_CHARTS_TO_REPORT without MAKE_NETWORK_CHARTS raises, naming both options.
-
-    No chart was attempted, so the chapter used to say that none could be drawn and blamed a missing
-    Graphviz, with nothing in the log to back it.
-    """
-    with pytest.raises(ValueError, match="WRITE_NETWORK_CHARTS_TO_REPORT needs MAKE_NETWORK_CHARTS"):
-        postprocessing_option_framework.run_exactly(
-            [PostProcessingOptions.GENERATE_PDF_REPORT, PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT],
-            test_name_prefix="network_charts_written_without_being_made",
-        )
-
-
 @pytest.mark.skipif(shutil.which("dot") is None, reason="Graphviz's dot is not installed")
 def test_make_network_charts_alone_draws_the_chart_with_results() -> None:
     """MAKE_NETWORK_CHARTS alone gives all four charts: the simulator computes the sums and means over the run.
@@ -261,26 +205,6 @@ def test_postprocessing_option_plot_special_testing_single_day(
     )
 
 
-def test_postprocessing_option_include_configs_in_pdf_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT embeds component configs in the PDF report."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT,
-        expected_files=["report.pdf"],
-    )
-
-
-def test_postprocessing_option_include_images_in_pdf_report(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT embeds line plots in the PDF report."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT,
-        expected_files=["*/*/line.png", "report.pdf"],
-    )
-
-
 def _run_converging_feedback_simulation(
     post_processing_options: list[PostProcessingOptions],
     label: str,
@@ -306,12 +230,12 @@ def _run_converging_feedback_simulation(
         ``result_directory`` is the directory the caller is responsible for
         cleaning up.
     """
-    ResultPathProviderSingleton.reset()
-    ResultPathProviderSingleton().configure(
+    ResultPathProvider.reset_ambient()
+    ResultPathProvider.current().configure(
         run_mode=RunMode.TEST,
         test_name=f"detailed_iteration_logging_{label}_{uuid4().hex}",
     )
-    result_directory_path = ResultPathProviderSingleton().get_result_directory_name()
+    result_directory_path = ResultPathProvider.current().get_result_directory_name()
     if result_directory_path is None:
         raise ValueError("Result directory could not be determined for iteration logging test.")
     result_directory = str(result_directory_path)
@@ -359,8 +283,8 @@ def _run_converging_feedback_simulation(
     # connect → iterate). The shared PostProcessingOptionTestFramework only re-runs
     # post-processing and cannot exercise this option, which affects the simulation
     simulator.prepare_simulation_directory()
-    log.logger.reset()
-    log.logger.setup(result_directory)
+    log.current_logger().reset()
+    log.current_logger().setup(result_directory)
     simulator.prepare_calculation()
     simulator.connect_all_components()
 
@@ -455,24 +379,8 @@ def test_postprocessing_option_provide_detailed_iteration_logging() -> None:
                 # Cleanup failures should not mask test results, but neither should
                 # they crash the suite — log visibly per the fail-loudly principle.
                 warnings.warn(f"Could not remove test result directory {directory}: {exc}", stacklevel=2)
-        ResultPathProviderSingleton.reset()
-        log.logger.reset()
-
-
-def test_postprocessing_option_compute_opex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_OPEX produces the operational costs and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_OPEX,
-        expected_files=["operational_costs_co2_footprint.csv"],
-    )
-
-
-def test_postprocessing_option_compute_capex(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
-    """Test that PostProcessingOptions.COMPUTE_CAPEX produces the investment cost and CO2 footprint CSV file."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_CAPEX,
-        expected_files=["investment_cost_co2_footprint.csv"],
-    )
+        ResultPathProvider.reset_ambient()
+        log.current_logger().reset()
 
 
 def test_postprocessing_option_compute_kpis(postprocessing_option_framework: PostProcessingOptionTestFramework) -> None:
@@ -492,16 +400,6 @@ def test_postprocessing_option_prepare_outputs_for_scenario_evaluation(
             "result_data_for_scenario_evaluation/monthly_*_days.csv",
             "result_data_for_scenario_evaluation/yearly_*_days.csv",
         ],
-    )
-
-
-def test_postprocessing_option_write_kpis_to_json_for_building_sizer(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-) -> None:
-    """Test that PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER produces the KPI config JSON for the BuildingSizer."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
-        expected_files=["*_kpi_config_for_building_sizer.json"],
     )
 
 
@@ -609,63 +507,6 @@ def test_postprocessing_option_export_energy_balance(
         PostProcessingOptions.EXPORT_ENERGY_BALANCE,
         expected_files=["balance_report.json", "energy_sankeys/energy_sankey.json"],
     )
-
-
-def test_the_pdf_report_is_built_once_after_its_last_chapter(
-    postprocessing_option_framework: PostProcessingOptionTestFramework,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With every report chapter switched on, the PDF is built once, from the whole story in chapter order.
-
-    The report used to be rebuilt from its first page after every chapter: in a full-year run that
-    was 33 of 46 minutes. A spy on :meth:`ReportGenerator.build` counts the builds and records the
-    chapter headings the one build sees: simulation parameters, the components, all outputs, the
-    network charts, the operational costs, the investment costs and the KPIs, in that order.
-    """
-    built_headings: list[list[str]] = []
-    unspied_build = ReportGenerator.build
-
-    def spied_build(report: ReportGenerator) -> None:
-        """Record the level-one headings of the story, then build as usual."""
-        built_headings.append(
-            [
-                flowable.getPlainText()
-                for flowable in report.story
-                if getattr(getattr(flowable, "style", None), "name", None) == "Heading1"
-            ]
-        )
-        unspied_build(report)
-
-    monkeypatch.setattr(ReportGenerator, "build", spied_build)
-    postprocessing_option_framework.run(
-        PostProcessingOptions.COMPUTE_KPIS,
-        expected_files=["report.pdf"],
-        extra_options=[
-            PostProcessingOptions.PLOT_LINE,
-            PostProcessingOptions.MAKE_NETWORK_CHARTS,
-            PostProcessingOptions.GENERATE_PDF_REPORT,
-            PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-            PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT,
-            PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT,
-            PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT,
-            PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT,
-            PostProcessingOptions.COMPUTE_OPEX,
-            PostProcessingOptions.COMPUTE_CAPEX,
-        ],
-    )
-
-    assert len(built_headings) == 1
-    headings = built_headings[0]
-    assert headings[0] == "1. Simulation Parameters"
-    assert headings[-5:] == [
-        f"{len(headings) - 4}. All Outputs",
-        f"{len(headings) - 3}. System Network Charts",
-        f"{len(headings) - 2}. Operational Costs and Emissions for simulated period",
-        f"{len(headings) - 1}. Investment Cost and CO2-Emissions of devices for simulated period",
-        f"{len(headings)}. KPIs",
-    ]
-    # One chapter per component with a chart in between
-    assert len(headings) > 6
 
 
 def test_each_postprocessing_option_has_a_named_test() -> None:

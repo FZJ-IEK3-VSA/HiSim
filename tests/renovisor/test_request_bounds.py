@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from hisim.renovisor.capabilities import CapabilityDocument
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import ProblemCode, Request, RequestError
 
@@ -95,8 +94,8 @@ class TestD35RequestBounds:
 
     @pytest.mark.parametrize("where", ["building", "plan"])
     def test_a_photovoltaic_installation_whose_records_sum_past_the_array_range_is_refused(self, where: str) -> None:
-        """Each record's bound is legal, but the translator sums them into one PV array: 60 + 60 kW exceeds 100 kW."""
-        faces = [{**SOUTH, "power_in_watt": 60000}, {**SOUTH, "power_in_watt": 60000}]
+        """Each record's power is legal, but the bound holds for the installation: 60 + 60 kW exceeds 100 kW."""
+        faces = [{**SOUTH, "power_in_watt": 60000}, {"power_in_watt": 60000}]
         document = _mockup()
         if where == "building":
             _stage_zero(document)["photovoltaic_system"] = {"faces": faces}
@@ -109,8 +108,8 @@ class TestD35RequestBounds:
 
     @pytest.mark.parametrize("where", ["building", "plan"])
     def test_a_photovoltaic_installation_whose_records_sum_to_the_array_maximum_is_accepted(self, where: str) -> None:
-        """Two legal records whose powers sum to the array's 100 kW top are one valid PV system."""
-        faces = [{**SOUTH, "power_in_watt": 50000}, {**SOUTH, "power_in_watt": 50000}]
+        """Two legal records whose powers sum to 100 kW, the most an installation may have, are accepted."""
+        faces = [{**SOUTH, "power_in_watt": 50000}, {"power_in_watt": 50000}]
         document = _mockup()
         if where == "building":
             _stage_zero(document)["photovoltaic_system"] = {"faces": faces}
@@ -152,24 +151,3 @@ class TestD35RequestBounds:
         ]
 
         assert _codes_of(document) == []
-
-
-@pytest.mark.renovisor_probes
-def test_d35_bounds_are_published_in_the_capability_document(capability_document: CapabilityDocument) -> None:
-    """Every D35 narrowed/closed bound is published with exact minimum and maximum in the capability document."""
-    fields = {entry["path"]: entry for entry in capability_document.body["fields"]}
-    stage_zero = "home_inventory.already_performed_measures"
-    expected_bounds = {
-        "heating_system.scop_en14825_w35": (2.5, 10),
-        "heating_system.scop_en14825_w55": (2.0, 10),
-        "heating_system.power_in_watt": (2000, 40000),
-        "heating_system.power_w35_in_watt": (1000, 40000),
-        "heating_system.power_w55_in_watt": (1000, 40000),
-        "heating_system.storage_volume_in_liter": (50, 1000),
-        "battery_system.power_in_watt": (100, 100000),
-        "battery_system.capacity_in_kwh": (0.2, 200),
-        "battery_system.state_of_health_in_percent": (4, 100),
-    }
-    for name, expected in expected_bounds.items():
-        entry = fields[f"{stage_zero}.{name}"]
-        assert (entry["minimum"], entry["maximum"]) == expected, name

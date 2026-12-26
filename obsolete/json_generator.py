@@ -90,7 +90,7 @@ def convert_component_to_json(config: ConfigBase, component: cp.Component) -> Tu
     config_json_str = config.to_dict()
     config_json_str = humps.decamelize(config_json_str)
     # Some components have to be adapted "manually", e.g., replace absolute paths
-    if config.get_main_classname() == "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector":
+    if config.get_main_classname() == "hisim.components.lpg_household.LpgHousehold":
         config_json_str["result_dir_path"] = "<<utils.HISIMPATH['utsp_results']>>"
     elif config.get_main_classname() == "hisim.components.weather.Weather":
         dir_parts = Path(config_json_str["source_path"]).parts

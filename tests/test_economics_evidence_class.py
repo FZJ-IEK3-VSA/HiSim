@@ -11,7 +11,7 @@ import json
 import os
 import shutil
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any, ClassVar, Dict, List
 
 import pytest
 
@@ -19,14 +19,7 @@ from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
-from hisim.economics.sources import (
-    Authorship,
-    EvidenceStatement,
-    FieldEvidence,
-    RowEvidence,
-    SourceEntry,
-    SourceRegistry,
-)
+from hisim.economics.sources import Authorship, EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.tariffs import TariffContract, load_tariff_contract
 
@@ -257,7 +250,7 @@ class TestBands:
 class TestRowEvidence:
     """The one statement of a row whose values share it, and the band-basis rule."""
 
-    BANDED_PRICE: Dict[str, Any] = {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"}
+    BANDED_PRICE: ClassVar[Dict[str, Any]] = {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"}
 
     def test_the_row_states_one_statement(self):
         """A CO2 path or a scheme is read as one statement covering every value of the row."""
@@ -294,7 +287,7 @@ class TestRowEvidence:
 class TestRegistry:
     """Registry entries carry their author; `resolve_evidence` checks every statement of a row."""
 
-    ENTRY: Dict[str, Any] = {
+    ENTRY: ClassVar[Dict[str, Any]] = {
         "id": "src_a",
         "citation": "c",
         "url": "https://example.invalid",

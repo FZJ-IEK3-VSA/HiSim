@@ -13,7 +13,7 @@
 # defaults reproduce household_hydrogen_boiler_building_sizer (D9): a parameter at its preset's value, AUTO or none
 # writes no config line (G9).
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/hydrogen_boiler
 description: Condensing hydrogen boiler with a modulating controller and a parallel space-heating buffer, for space heating and DHW.

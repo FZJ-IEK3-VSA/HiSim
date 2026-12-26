@@ -10,18 +10,13 @@ from __future__ import annotations
 import datetime
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 from hisim.economics import views
 from hisim.economics.plausibility import CheckIds, CheckStatus, PlausibilityFinding, PlausibilityReport
 from hisim.economics.presentation_style import PresentationStyle, group_name
 from hisim.economics.report_prose import format_euro
-from hisim.economics.results import (
-    EvaluationMatrix,
-    HeatCostNaming,
-    LifecycleCostResult,
-    VariantComparison,
-)
+from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
 from hisim.economics.uncertainty import UncertainValue
 
 
@@ -200,7 +195,7 @@ class _CheckHints:
     empty note cell.
     """
 
-    BY_CHECK_ID: Dict[str, str] = {
+    BY_CHECK_ID: ClassVar[Dict[str, str]] = {
         CheckIds.CHECK_MAINTENANCE_RATIO: "a huge ratio usually means an absolute fee stored as a rate (issues #1)",
         CheckIds.CHECK_FLEXIBILITY_VALUE: (
             "the load was timed worse than a flat profile; the projection used 0 instead "
@@ -227,8 +222,8 @@ def _finding_detail(finding: PlausibilityFinding) -> str:
         )
     if finding.check_id == CheckIds.CHECK_BAND_WIDTH:
         return (
-            f"over {int(finding.context['horizon_in_years'])} years; very wide bands usually "
-            "mean a band typo in the data"
+            f"over {int(finding.context['horizon_in_years'])} years, against {_fmt(finding.context['gross_costs'])} EUR of costs before "
+            "credits; very wide bands usually mean a band typo in the data"
         )
     return _CheckHints.BY_CHECK_ID.get(finding.check_id, "")
 

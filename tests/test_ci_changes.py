@@ -35,8 +35,9 @@ class TestGateSelection:
             "tests.yml",
             "quality.yml",
             "golden-check.yml",
-            "golden-year.yml",
-            "energy-system-freshness.yml",
+            "golden-week-in-pants.yml",
+            "golden-year-in-pants.yml",
+            "tests-pants.yml",
             "docs-build.yml",
             "worked-examples.yml",
         )

@@ -5,12 +5,11 @@ from typing import Any, ClassVar, List
 
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.component import PhysicsComponent
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.simulationparameters import SimulationParameters
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -68,7 +67,7 @@ class CalculateOperation(cp.PhysicsComponent):
     # buy and nothing to run. See Component.MODELS_NO_DEVICE.
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
-    operations_available: List[str] = ["Sum", "Subtract", "Multiply", "Divide"]
+    operations_available: ClassVar[List[str]] = ["Sum", "Subtract", "Multiply", "Divide"]
     Output: str = "Output"
 
     def __init__(

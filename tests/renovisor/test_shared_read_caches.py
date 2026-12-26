@@ -7,8 +7,8 @@ changed file is read again, the caches are bounded or replace their old stamp, a
 matching keeps the same specificity precedence as the full candidate scan.
 """
 
-from dataclasses import FrozenInstanceError
 import os
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
@@ -164,9 +164,9 @@ class TestWhitelistCache:
         condition = first.entries()[0].when
         assert condition is not None and condition is second.entries()[0].when
         with pytest.raises(FrozenInstanceError):
-            setattr(condition, "field", "house.changed")
+            condition.field = "house.changed"
         with pytest.raises(FrozenInstanceError):
-            setattr(condition, "values", ("changed",))
+            condition.values = ("changed",)
 
         house = {"heating": {"type_of_system": "gas"}}
         assert first.match(Unmapped("house.first"), house) is not None
@@ -496,7 +496,7 @@ class TestBaseModelCache:
     """``base_models._BASE_MODELS`` loads once per stamp, copies, invalidates, and preserves loader errors."""
 
     BASE_TEXT = (
-        "schema_version: 3\n"
+        "schema_version: 6\n"
         "name: {name}\n"
         "setup_kind: demo\n"
         "components:\n"

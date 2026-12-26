@@ -101,7 +101,7 @@ components:
 
   Occupancy:
     order: 2
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work                     # R: occupancy.number_of_residents -> household († mapping)
     config:
       home_office_days_per_week: 2                  # R: home_office_days_per_week (†)

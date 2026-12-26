@@ -18,31 +18,11 @@ from hisim.economics import views
 from hisim.economics.input_audit import InputAuditReport
 from hisim.economics.plausibility import PlausibilityReport
 from hisim.economics.presentation_style import PresentationStyle, group_name, group_of
-from hisim.economics.results import (
-    EvaluationMatrix,
-    HeatCostNaming,
-    LifecycleCostResult,
-    VariantComparison,
-)
-from hisim.economics.timeline import Actor
-from hisim.economics.uncertainty import UncertainValue
-
-
-from hisim.economics.reporting.summary import (
-    ReportFileNames,
-    _band_str,
-    _degenerate_note,
-    _fmt,
-    _reference_result,
-    _value_by_kind,
-    all_bands_degenerate,
-    render_plausibility_findings,
-)
 from hisim.economics.reporting.charts import (
+    _centred_axis_svg,
     _CentredAxisFrame,
     _CentredRow,
     _ChartGeometry,
-    _centred_axis_svg,
     _details,
     _esc,
     _legend_html,
@@ -55,21 +35,21 @@ from hisim.economics.reporting.charts import (
 from hisim.economics.reporting.scaffold import (
     ReportChapters,
     ReportSections,
-    _ChapterContext,
     _chapter_open,
+    _ChapterContext,
     _explanation_html,
     _not_drawn_html,
     _section_open,
     _table_of_contents_html,
 )
 from hisim.economics.reporting.sections import (
-    _ReportCss,
     _assumptions_section_html,
     _audit_section_html,
     _co2_section_html,
     _energy_section_html,
     _how_to_read_section_html,
     _investment_section_html,
+    _ReportCss,
     _subsidy_section_html,
     _timeline_section_html,
 )
@@ -96,6 +76,19 @@ from hisim.economics.reporting.sections_charts import (
     _uncertainty_section_html,
     _wealth_benchmark_section_html,
 )
+from hisim.economics.reporting.summary import (
+    ReportFileNames,
+    _band_str,
+    _degenerate_note,
+    _fmt,
+    _reference_result,
+    _value_by_kind,
+    all_bands_degenerate,
+    render_plausibility_findings,
+)
+from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
+from hisim.economics.timeline import Actor
+from hisim.economics.uncertainty import UncertainValue
 
 
 def _perspective_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str:
@@ -218,7 +211,8 @@ def _tornado_svg(rows: List[Tuple[str, float]], base_value: float) -> str:
         return ""
     row_h, left = 28, 250
     height = len(rows) * row_h + 26
-    span = max(max(abs(swing) for _label, swing in rows), 1e-9)
+    largest_swing = max(abs(swing) for _label, swing in rows)
+    span = max(largest_swing, 1e-9)
     half_width = (_ChartGeometry.WIDTH - left - 120) / 2.0
     center = left + half_width
     scale = half_width / span

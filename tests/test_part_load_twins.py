@@ -51,14 +51,14 @@ class PartLoadTwins:
     CASES: ClassVar[Dict[str, Tuple[str, str, str, Tuple[str, str]]]] = {
         "gas_boiler_first_week": (
             "household_gas_building_sizer",
-            f"ModulatingBoilerController - {GenericBoilerController.RequestedPartLoadRatioDhw} [",
-            f"ModulatingBoilerController - {GenericBoilerController.TargetTemperatureDhwInCelsius} [",
+            f"heating-Controller - {GenericBoilerController.RequestedPartLoadRatioDhw} [",
+            f"heating-Controller - {GenericBoilerController.TargetTemperatureDhwInCelsius} [",
             ("2021-01-01T00:00:00", "2021-01-08T00:00:00"),
         ),
         "solar_pump_june_week": (
             "household_gas_solar_thermal_building_sizer",
-            f"SolarThermalSystemController - {SolarThermalSystemController.RequestedPartLoadRatio} [",
-            f"SolarThermalSystemController - {SolarThermalSystemController.TargetTemperatureInCelsius} [",
+            f"solar-Controller - {SolarThermalSystemController.RequestedPartLoadRatio} [",
+            f"solar-Controller - {SolarThermalSystemController.TargetTemperatureInCelsius} [",
             ("2021-06-01T00:00:00", "2021-06-08T00:00:00"),
         ),
     }
@@ -68,16 +68,16 @@ class PartLoadTwins:
         """Run ``twin`` over ``window`` at 900 s in ``work``, with the predefined occupancy profile.
 
         Args:
-            twin: The stem of the recorded energy-system file under ``energy_systems/``.
+            twin: The stem of the composed energy-system file under ``energy_systems/``.
             window: The start and the end of the run, ISO dates.
             work: The directory the run writes to.
 
         Returns:
             The result frame and the passes every step took.
         """
-        text = (cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
-        energy_system = work / f"{twin}.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        text = (cls.ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
+        energy_system = work / f"{twin}.composed.energy_system.yaml"
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         start, end = window
         values = {
             "start_date": start,
@@ -102,7 +102,7 @@ class PartLoadTwins:
                 passes.append(result[1])
                 return result
 
-            setattr(simulator, "process_one_timestep", counting)
+            setattr(simulator, "process_one_timestep", counting)  # noqa: B010  # wrap bound method for pass counting
             simulator.run_all_timesteps()
             return simulator.results_data_frame, np.array(passes)
 
@@ -127,7 +127,7 @@ def test_a_partial_charge_ends_the_tank_at_its_target(case: str, tmp_path: Path)
     frame, passes = PartLoadTwins.run(twin, window, tmp_path)
     ratio = PartLoadTwins.column(frame, ratio_prefix)
     target_c = PartLoadTwins.column(frame, target_prefix)
-    end_c = PartLoadTwins.column(frame, f"DHWStorage - {SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius} [")
+    end_c = PartLoadTwins.column(frame, f"dhw-DHWStorage - {SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius} [")
     assert np.all((ratio >= 0.0) & (ratio <= 1.0))
     partial = (ratio > 0.0) & (ratio < 1.0) & (passes <= PartLoadTwins.UNFORCED_PASSES)
     assert partial.sum() > 0

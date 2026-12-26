@@ -1,14 +1,14 @@
 """Unit tests for :mod:`hisim.components.generic_electric_heating`.
 
 These tests pin down the data-validation behaviour of
-:meth:`ElectricHeating.get_cost_opex`, which previously relied on bare
+:meth:`ElectricHeating.get_component_kpi_entries`, which previously relied on bare
 ``assert`` statements for runtime checks that depend on simulation data.
 Bare asserts are stripped under ``python -O``, so the checks are replaced
 with explicit :class:`ValueError` raises that survive optimization flags and
 carry a meaningful message.
 
 The tests construct an :class:`ElectricHeating` instance and call
-``get_cost_opex`` directly with a hand-built ``all_outputs`` list and a
+``get_component_kpi_entries`` directly with a hand-built ``all_outputs`` list and a
 matching :class:`pandas.DataFrame`, avoiding the cost of a full simulation.
 """
 
@@ -17,13 +17,11 @@ from typing import List
 import pandas as pd
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.loadtypes import HeatingMode
-from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
 from tests.part_load_rigs import AllInputsRig
@@ -44,7 +42,7 @@ def _make_electric_heating(
     """Build an :class:`ElectricHeating` with DHW preparation enabled.
 
     Enabling domestic-hot-water preparation ensures both the space-heating and
-    DHW electric power outputs are declared, which is what ``get_cost_opex``
+    DHW electric power outputs are declared, which is what ``get_component_kpi_entries``
     searches for in ``all_outputs``.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(
@@ -56,14 +54,14 @@ def _make_electric_heating(
     return ElectricHeating(
         my_simulation_parameters=my_simulation_parameters,
         config=config,
-        my_display_config=DisplayConfig(display_in_webtool=True),
+        my_display_config=DisplayConfig(),
     )
 
 
 def _matching_outputs(component: ElectricHeating) -> List[ComponentOutput]:
     """Return the component's own outputs to use as the ``all_outputs`` argument.
 
-    ``get_cost_opex`` matches outputs by ``component_name``, ``load_type``,
+    ``get_component_kpi_entries`` matches outputs by ``component_name``, ``load_type``,
     ``field_name`` and ``unit``; the component's declared outputs already carry
     the correct ``component_name`` and field-name constants, so reusing them
     keeps the test robust against renaming.
@@ -80,7 +78,7 @@ def _postprocessing_results(
     """Build a ``postprocessing_results`` frame aligned with ``all_outputs``.
 
     The column at position ``index`` corresponds to ``all_outputs[index]`` (the
-    same convention ``get_cost_opex`` uses via ``postprocessing_results.iloc[:, index]``).
+    same convention ``get_component_kpi_entries`` uses via ``postprocessing_results.iloc[:, index]``).
     The space-heating and DHW electric-power columns are set to the provided
     wattage profiles; every other column is zero-filled so it does not affect
     the consumption sums.
@@ -107,8 +105,8 @@ def _electric_power_index(all_outputs: List[ComponentOutput], field_name: str) -
     raise AssertionError(f"Expected output {field_name} not found in all_outputs")
 
 
-def test_get_cost_opex_computes_consumption_from_both_outputs() -> None:
-    """With both electric-power outputs present, OPEX consumption is summed correctly.
+def test_get_component_kpi_entries_computes_consumption_from_both_outputs() -> None:
+    """With both electric-power outputs present, KPI consumption is summed correctly.
 
     1000 W for 2 h == 2.0 kWh (space heating); 2000 W for 2 h == 4.0 kWh (DHW);
     total == 6.0 kWh. The conversion is sum(W) * seconds_per_timestep / 3.6e6.
@@ -122,17 +120,19 @@ def test_get_cost_opex_computes_consumption_from_both_outputs() -> None:
         dhw_power_watts=[2000.0, 2000.0],
     )
 
-    opex = electric_heating.get_cost_opex(
-        all_outputs=all_outputs, postprocessing_results=postprocessing_results
-    )
+    entries = {
+        entry.name: entry.value
+        for entry in electric_heating.get_component_kpi_entries(
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results
+        )
+    }
 
-    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(2.0)
-    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(4.0)
-    assert opex.total_consumption_in_kwh == pytest.approx(6.0)
-    assert opex.loadtype == lt.LoadTypes.ELECTRICITY
+    assert entries["Energy consumption for space heating"] == pytest.approx(2.0)
+    assert entries["Energy consumption for domestic hot water"] == pytest.approx(4.0)
+    assert entries["Total energy consumption"] == pytest.approx(6.0)
 
 
-def test_get_cost_opex_rounds_the_total_once_not_each_part() -> None:
+def test_get_component_kpi_entries_rounds_the_total_once_not_each_part() -> None:
     """Catches electric heating summing two rounded parts instead of rounding the total once.
 
     76.531 kWh for space heating and 10.635 kWh for hot water total 87.166 kWh: rounding each part first gave
@@ -147,19 +147,19 @@ def test_get_cost_opex_rounds_the_total_once_not_each_part() -> None:
         dhw_power_watts=[10000.0, 635.0],
     )
 
-    opex = electric_heating.get_cost_opex(
-        all_outputs=all_outputs, postprocessing_results=postprocessing_results
-    )
+    entries = {
+        entry.name: entry.value
+        for entry in electric_heating.get_component_kpi_entries(
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results
+        )
+    }
 
-    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
-    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
-    assert opex.total_consumption_in_kwh == pytest.approx(87.2)
-    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
-    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.electricity_footprint_in_kg_per_kwh)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.electricity_costs_in_euro_per_kwh)
+    assert entries["Energy consumption for space heating"] == pytest.approx(76.5)
+    assert entries["Energy consumption for domestic hot water"] == pytest.approx(10.6)
+    assert entries["Total energy consumption"] == pytest.approx(87.2)
 
 
-def test_get_cost_opex_raises_when_space_heating_output_missing() -> None:
+def test_get_component_kpi_entries_raises_when_space_heating_output_missing() -> None:
     """A missing ``ElectricOutputShPower`` raises ``ValueError``, not ``AssertionError``.
 
     This is the regression guard for replacing the bare ``assert`` with an
@@ -180,12 +180,12 @@ def test_get_cost_opex_raises_when_space_heating_output_missing() -> None:
     postprocessing_results = pd.DataFrame(data)
 
     with pytest.raises(ValueError, match=electric_heating.ElectricOutputShPower):
-        electric_heating.get_cost_opex(
+        electric_heating.get_component_kpi_entries(
             all_outputs=all_outputs, postprocessing_results=postprocessing_results
         )
 
 
-def test_get_cost_opex_raises_when_dhw_output_missing() -> None:
+def test_get_component_kpi_entries_raises_when_dhw_output_missing() -> None:
     """A missing ``ElectricOutputDhwPower`` raises ``ValueError`` naming the output."""
     electric_heating = _make_electric_heating()
     all_outputs = [
@@ -199,7 +199,7 @@ def test_get_cost_opex_raises_when_dhw_output_missing() -> None:
     postprocessing_results = pd.DataFrame(data)
 
     with pytest.raises(ValueError, match=electric_heating.ElectricOutputDhwPower):
-        electric_heating.get_cost_opex(
+        electric_heating.get_component_kpi_entries(
             all_outputs=all_outputs, postprocessing_results=postprocessing_results
         )
 
@@ -210,7 +210,7 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
     Regression guard for the mutable-default-argument pitfall: each
     :class:`ElectricHeating` constructed without an explicit
     ``my_display_config`` must receive its own :class:`DisplayConfig`
-    instance, and the default must keep ``display_in_webtool=True``.
+    instance.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
@@ -230,20 +230,17 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
     assert isinstance(first.my_display_config, DisplayConfig)
     assert isinstance(second.my_display_config, DisplayConfig)
     assert first.my_display_config is not second.my_display_config
-    assert first.my_display_config.display_in_webtool is True
-    assert second.my_display_config.display_in_webtool is True
+    assert first.my_display_config.pretty_name is None
+    assert second.my_display_config.pretty_name is None
 
     # Mutating one must not propagate to the other.
-    first.my_display_config.display_in_webtool = False
-    assert second.my_display_config.display_in_webtool is True
+    first.my_display_config.pretty_name = "Electric heater A"
+    assert second.my_display_config.pretty_name is None
 
 
 def test_electric_heating_controller_display_config_default_instances_are_isolated() -> None:
     """The controller default ``my_display_config`` must also be per-instance."""
-    from hisim.components.generic_electric_heating import (
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
 
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
@@ -262,12 +259,11 @@ def test_electric_heating_controller_display_config_default_instances_are_isolat
     assert isinstance(first.my_display_config, DisplayConfig)
     assert isinstance(second.my_display_config, DisplayConfig)
     assert first.my_display_config is not second.my_display_config
-    # The controller default is DisplayConfig() -> display_in_webtool False.
-    assert first.my_display_config.display_in_webtool is False
-    assert second.my_display_config.display_in_webtool is False
+    assert first.my_display_config.pretty_name is None
+    assert second.my_display_config.pretty_name is None
 
-    first.my_display_config.display_in_webtool = True
-    assert second.my_display_config.display_in_webtool is False
+    first.my_display_config.pretty_name = "Controller A"
+    assert second.my_display_config.pretty_name is None
 
 
 @pytest.mark.base
@@ -481,10 +477,7 @@ def test_parallel_step_refuses_hot_water_power_that_takes_the_whole_maximum() ->
 @pytest.mark.base
 def test_the_controller_states_its_hot_water_set_temperature() -> None:
     """A controller that published another set temperature than it charges to would cap the heater elsewhere."""
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     controller = ElectricHeatingController(
@@ -514,10 +507,7 @@ def test_the_controller_heats_the_rooms_only_in_the_heating_season_the_curve_pub
     The controller of the electric twin prepares hot water and may serve both circuits at once; it is stepped from its
     initial mode with the season and the tank temperature, and its operating mode is read.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
@@ -543,10 +533,7 @@ def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
     controller on every pass and saving that instead would commit a different mode than the output shows, and the
     next step would ignore the running hot-water charge.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
@@ -581,10 +568,7 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
     keep charging to 60 °C.
     """
-    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
-        ElectricHeatingController,
-        ElectricHeatingControllerConfig,
-    )
+    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
 
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True

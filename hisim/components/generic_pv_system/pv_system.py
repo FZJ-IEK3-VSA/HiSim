@@ -6,50 +6,33 @@ installation from weather data and the array's peak power. Its configuration is 
 :mod:`hisim.components.generic_pv_system.config`, and the calculation itself in
 :mod:`hisim.components.generic_pv_system.calculation` -- a static producer whose cache key carries a
 fingerprint of its own source and of the weather series it consumes, so a change to either can no longer
-be served from a cache written before it (``roadmap/cache_service_spec.md`` §3).
+be served from a cache written before it (``roadmap/cache_service_spec.md`` §3). The preparation phase runs it
+before sizing (:mod:`hisim.components.generic_pv_system.preparation`).
 
-What is left here is the component around that series: its inputs and outputs, the cache lookup, the
-cost and KPI declarations and the predictive forecast.
+What is left here is the component around that series: its inputs and outputs, the peak power it scales the
+ratios with, and the cost and KPI declarations.
 """
 
-# Generic/Built-in
 import datetime
 import math
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Tuple
 
 import pandas as pd
 
-# Owned
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim import utils
-from hisim.caching import CacheClient, CacheEntry, CacheKey
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import DisplayConfig, concrete
-from hisim.energy_port import EnergyPort
-# The module object itself is what the cache key is fingerprinted from: ``CacheKey.for_producer`` walks
-# its import closure and hashes the source of everything in it, so an edit to the calculation changes
-# the key without anyone declaring anything.
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.generic_pv_system import calculation
-from hisim.components.generic_pv_system.calculation import (
-    ARTIFACT_KIND,
-    PVLibModuleAndInverterEnum,
-    PvWattsInverter,
-    PvSeriesColumn,
-    PvSeriesInputs,
-    PvWeatherSeries,
-)
+from hisim.components.generic_pv_system.calculation import PvWattsInverter
 from hisim.components.generic_pv_system.config import PVSystemConfig
-from hisim.components.weather import Weather
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiTagEnumClass,
-    KpiEntry,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 
+# The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
+# the names stay here until a change that moves the keys anyway.
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
+from hisim.config import DisplayConfig, concrete
+from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.preparation.step import PreparedKind
+from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Vitor Hugo Bellotto Zago, Kristina Dabrock"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -79,47 +62,6 @@ https://github.com/NREL/SAM/tree/patch/deploy/libraries
 """
 
 
-def write_pv_series(pv_series: pd.DataFrame, cache_filepath: str) -> None:
-    """Write the three PV ratio series to a cache entry as one structured NumPy array.
-
-    A structured ``.npy`` array keeps every float64 bit, the column names, their order and each
-    column's dtype, with no dependency beyond NumPy. Validation runs before opening the file so an
-    invalid frame never creates or truncates the target path.
-
-    Args:
-        pv_series: The produced frame, one row per timestep and the columns of :class:`PvSeriesColumn`.
-        cache_filepath: The temporary file to write into.
-
-    Raises:
-        ValueError: If columns do not match :class:`PvSeriesColumn` or any column is not numeric.
-    """
-    calculation.validate_pv_series_frame(pv_series, context=cache_filepath)
-    with open(cache_filepath, "wb") as cache_file:
-        calculation.serialize_pv_series(pv_series, cache_file, context=cache_filepath)
-
-
-def read_pv_series(cache_filepath: str) -> pd.DataFrame:
-    """Read the three PV ratio series from a binary cache entry.
-
-    ``np.load`` with ``allow_pickle=False`` restores the structured array exactly as it was written,
-    including the bits of NaNs; :meth:`pandas.DataFrame.from_records` gives each field back as a
-    column with its stored dtype. An entry of the retired CSV format or a corrupt file fails loud
-    with a :class:`ValueError` naming ``cache_filepath``.
-
-    Args:
-        cache_filepath: The path of a validated cache entry.
-
-    Returns:
-        The frame with the producer's column names, order and dtypes, one row per timestep.
-
-    Raises:
-        ValueError: If the entry is corrupt or does not hold a numeric structured array with
-            exactly the :class:`PvSeriesColumn` columns.
-    """
-    with open(cache_filepath, "rb") as cache_file:
-        return calculation.deserialize_pv_series(cache_file, source=cache_filepath)
-
-
 class PVSystem(cp.PhysicsComponent):
     """Simulates PV Output based on weather data and peak power.
 
@@ -127,9 +69,6 @@ class PVSystem(cp.PhysicsComponent):
     ----------
     time : int, optional
         Simulation timeline. The default is 2019.
-    location : str, optional
-        Object Location with temperature and solar data.
-        The default is "Aachen".
     power : float, optional
         Power in kWp to be provided by the PV System.
         The default is 10E3.
@@ -149,9 +88,6 @@ class PVSystem(cp.PhysicsComponent):
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
         Panel tilt from horizontal. The default is 90°.
-    source_weight : int, optional
-        Weight of component, relevant if there is more than one PV System,
-        defines hierachy in control. The default is 1.
     name : str, optional
         Name of pv panel within simulation. The default is 'PVSystem'
 
@@ -164,8 +100,13 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.71 kW AC through its
-    9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.28 kW in its inverter.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 7.73 kW DC after the system losses and
+    7.50 kW AC through its 9.09 kW generic PVWatts inverter, and so loses 36.3 kW on the roof and 0.24 kW in its inverter.
+
+    Dirt, shade, cables and faults (:attr:`PVSystemConfig.system_loss_in_percent`) come off the DC power before the
+    inverter converts or limits it, because they lower the power that reaches it. So an array can deliver up to its
+    inverter's rating, and the inverter works at the lower load. The electricity they cost counts to the modules' loss,
+    as sunlight that is not converted.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -188,9 +129,9 @@ class PVSystem(cp.PhysicsComponent):
     ElectricityEnergyOutput = "ElectricityEnergyOutput"
     #: The solar power on the modules, the plane-of-array irradiance times the array's module area, in W.
     SolarPowerOnModulesInWatt = "SolarPowerOnModulesInWatt"
-    #: The modules' DC power at their maximum power point, the power the inverter receives, in W.
+    #: The modules' DC power at their maximum power point after the system losses, the power the inverter receives, in W.
     DcPowerInWatt = "DcPowerInWatt"
-    #: What the modules do not convert: the solar power on the modules minus the DC power, in W.
+    #: What does not reach the inverter: the solar power on the modules minus the DC power, in W.
     ModuleLossInWatt = "ModuleLossInWatt"
     #: The heat the inverter releases into the building's heated zone, in W: its loss when it stands in the heated
     #: zone, 0 elsewhere.
@@ -206,14 +147,14 @@ class PVSystem(cp.PhysicsComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: PVSystemConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initialize the class."""
         self.my_simulation_parameters = my_simulation_parameters
         self.pvconfig = config
-        self.ac_power_ratios_for_all_timesteps_output: List = []
-        self.dc_power_ratios_for_all_timesteps: List[float] = []
-        self.solar_power_ratios_for_all_timesteps: List[float] = []
+        #: The array's power ratios over the run's window, a reference to the calculation's prepared result. Set in
+        #: i_prepare_simulation.
+        self.power_ratio_series: PvPowerRatioSeries
         #: Where the inverter stands, which decides where its loss goes.
         self.installation_location: lt.InstallationLocation = concrete(config.installation_location)
         #: The array's peak power in W, the configured ``power_in_watt``, resolved once in
@@ -312,9 +253,6 @@ class PVSystem(cp.PhysicsComponent):
             field_name=self.ElectricityEnergyOutput,
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT_HOUR,
-            postprocessing_flag=[
-                lt.OutputPostprocessingRules.DISPLAY_IN_WEBTOOL,
-            ],
             output_description=f"Here a description for PV {self.ElectricityEnergyOutput} will follow.",
         )
 
@@ -341,7 +279,7 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT,
             output_description=(
-                "The modules' DC power at their maximum power point, in W: the power the inverter receives. It equals "
+                "The modules' DC power at their maximum power point after the system losses, in W: the power the inverter receives. It equals "
                 "the electricity output when the array is simulated without an inverter. It stays inside the array "
                 "and carries no energy port."
             ),
@@ -352,8 +290,8 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT,
             output_description=(
-                "What the modules do not convert to DC power, in W: the solar power on the modules minus the DC power. "
-                "It stays on the roof as unconverted sunlight."
+                "What does not reach the inverter as DC power, in W: the solar power on the modules minus the DC power, system losses included. "
+                "It is counted as unconverted sunlight that stays on the roof."
             ),
             energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.SOLAR),
         )
@@ -389,28 +327,6 @@ class PVSystem(cp.PhysicsComponent):
 
         self.add_default_connections(self.get_default_connections_from_weather())
 
-    @staticmethod
-    def get_cost_capex(config: PVSystemConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.PV
-        kpi_tag = KpiTagEnumClass.ROOFTOP_PV
-        unit = lt.Units.KILOWATT
-        size_of_energy_system = concrete(config.power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -420,9 +336,7 @@ class PVSystem(cp.PhysicsComponent):
         10 kW array would be costed as if it were 10 MW. Note this is the module power, not an
         area — PV is never sized in m² here, even though the sizing helper starts from roof area.
 
-        Investment, lifetime and embodied CO2 are looked up from the versioned database unless the
-        config carries explicit values (building sizer / RenoVisor request), which are then passed
-        through as per-field overrides with a mandatory `override_source`.
+        Investment, lifetime and embodied CO2 come from the cost database.
 
         Returns:
             The facts for this PV system; never None, since the class declares `PRICED`.
@@ -433,52 +347,7 @@ class PVSystem(cp.PhysicsComponent):
             size=concrete(config.power_in_watt) * 1e-3,
             size_unit=lt.Units.KILOWATT,
             kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-            investment_cost_override_in_euro=config.investment_costs_in_euro,
-            lifetime_override_in_years=config.lifetime_in_years,
-            embodied_co2_override_in_kg=config.device_co2_footprint_in_kg,
-            # Any of the three overrides makes the facts overridden, so any of them needs the
-            # provenance §3.10 requires: keying only on the investment left a config-declared
-            # lifetime or embodied-CO2 override sourceless, which strict mode rejects and the
-            # provenance ledger records as unattributed.
-            override_source=(
-                "component config (e.g. building_sizer / RenoVisor request)"
-                if (
-                    config.investment_costs_in_euro is not None
-                    or config.lifetime_in_years is not None
-                    or config.device_co2_footprint_in_kg is not None
-                )
-                else None
-            ),
         )
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for PV."""
-        production_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == lt.LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricityEnergyOutput
-                and output.unit == lt.Units.WATT_HOUR
-            ):
-                production_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        # for production use negative value (co2 and revenue is handled by electricity meter)
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=(-1) * production_in_kwh,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,
@@ -551,19 +420,19 @@ class PVSystem(cp.PhysicsComponent):
     ) -> None:
         """Simulate the component by looking up the precomputed power ratio.
 
-        The AC power ratios for the whole simulation period are computed in one
-        vectorized pvlib run (or loaded from the cache file) during
-        ``i_prepare_simulation``, so simulating a timestep reduces to indexing
-        into that array and scaling by the configured peak power. The weather
+        The power ratios for the whole simulation period are computed in one
+        vectorized pvlib run (or loaded from the cache file) in the preparation
+        phase, so simulating a timestep reduces to indexing
+        into those arrays and scaling by the configured peak power; the system
+        losses are already in the DC and the AC ratio. The weather
         input channels declared in ``__init__`` are therefore not read here;
         they remain wired to document and enforce the dependency on the weather
-        component. When predictive control is active, the rolling forecast over
-        the prediction horizon is additionally published to the dynamic
-        simulation repository for the controller to consume.
+        component.
         """
-        ac_power_in_watt = self.ac_power_ratios_for_all_timesteps_output[timestep] * self.peak_power_in_watt
-        dc_power_in_watt = self.dc_power_ratios_for_all_timesteps[timestep] * self.peak_power_in_watt
-        solar_power_in_watt = self.solar_power_ratios_for_all_timesteps[timestep] * self.peak_power_in_watt
+        # item() gives a Python float, with which the arithmetic below is faster than with a numpy scalar.
+        ac_power_in_watt = self.power_ratio_series.ac_power_ratio.item(timestep) * self.peak_power_in_watt
+        dc_power_in_watt = self.power_ratio_series.dc_power_ratio.item(timestep) * self.peak_power_in_watt
+        solar_power_in_watt = self.power_ratio_series.solar_power_on_modules_ratio.item(timestep) * self.peak_power_in_watt
         inverter_loss_in_watt = dc_power_in_watt - ac_power_in_watt
         heat_to_heated_zone_in_watt, heat_loss_in_watt = self.released_heat_in_watt(
             self.installation_location, inverter_loss_in_watt
@@ -579,23 +448,6 @@ class PVSystem(cp.PhysicsComponent):
             self.electricity_energy_output_channel,
             ac_power_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3600,
         )
-
-        if self.pvconfig.predictive_control and self.pvconfig.prediction_horizon is not None:
-            last_forecast_timestep = int(
-                timestep + self.pvconfig.prediction_horizon / self.my_simulation_parameters.seconds_per_timestep
-            )
-            last_forecast_timestep = min(
-                last_forecast_timestep, len(self.ac_power_ratios_for_all_timesteps_output)
-            )
-            pvforecast = [
-                self.ac_power_ratios_for_all_timesteps_output[t] * self.peak_power_in_watt
-                for t in range(timestep, last_forecast_timestep)
-            ]
-            self.simulation_repository.set_dynamic_entry(
-                component_type=lt.ComponentType.PV,
-                source_weight=self.pvconfig.source_weight,
-                entry=pvforecast,
-            )
 
     @staticmethod
     def released_heat_in_watt(
@@ -637,68 +489,19 @@ class PVSystem(cp.PhysicsComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Prepare the component by computing or loading the whole simulation period's PV output.
+        """Look the array's power ratios up in the calculation's prepared series and check its peak power.
 
-        On a cache hit, the AC, DC and solar power ratios for every timestep are read from the
-        binary cache entry. On a cache miss, the producer computes them from the weather
-        series over the run's window the weather component published, in one vectorized pvlib
-        run, and the result is written to the cache file immediately, so even
-        simulations that are interrupted later still populate the cache. After
-        that, ``i_simulate`` only performs array lookups.
-
-        What the entry is filed under changed with the producer
-        (``roadmap/cache_service_spec.md`` §3): the key is built from the
-        calculation's own code and inputs rather than from this component's
-        configuration JSON, and it carries the weather's key by reference, so an
-        edit to either calculation -- or to a weather file, or to a module
-        database -- files the series somewhere else by itself.
+        The preparation phase read or computed the ratios before sizing (``PV_POWER_RATIO_SERIES``,
+        :class:`hisim.components.generic_pv_system.preparation.PvSeriesStep`); nothing is computed here. A component whose
+        configuration did not pass the phase raises :class:`hisim.preparation.store.SeriesNotPreparedError`.
 
         The configured peak power is resolved and checked here once, as ``peak_power_in_watt``, which
-        every step multiplies the three ratios with. The generic inverter's size is logged before the
-        cache is consulted, so a run records it whether its series was cached or computed.
+        every step multiplies the ratios with; the system losses are already in the DC and the AC ratio. The generic
+        inverter's size is logged.
         """
         self.peak_power_in_watt = self.require_valid_peak_power_in_watt()
         self.log_generic_inverter_size()
-        calculation_inputs = self.build_calculation_inputs()
-        entry = self.cache_entry(calculation_inputs)
-
-        if entry.exists:
-            log.information(f"Get PV results from cache: {entry.path}")
-            cached_frame = read_pv_series(entry.path)
-            self.ac_power_ratios_for_all_timesteps_output = cached_frame[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
-            self.dc_power_ratios_for_all_timesteps = cached_frame[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
-            self.solar_power_ratios_for_all_timesteps = cached_frame[
-                PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value
-            ].tolist()
-
-            if len(self.ac_power_ratios_for_all_timesteps_output) != self.my_simulation_parameters.timesteps:
-                raise ValueError(
-                    f"Reading the cached PV values seems to have failed. "
-                    f"Expected {self.my_simulation_parameters.timesteps} values, "
-                    f"but got {len(self.ac_power_ratios_for_all_timesteps_output)}"
-                )
-        else:
-            log.information(f"PV series cache miss: computing it and filing it at {entry.path}")
-            produced_frame = calculation.produce_pv_series(calculation_inputs)
-            self.ac_power_ratios_for_all_timesteps_output = produced_frame[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
-            self.dc_power_ratios_for_all_timesteps = produced_frame[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
-            self.solar_power_ratios_for_all_timesteps = produced_frame[
-                PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value
-            ].tolist()
-
-            if len(self.ac_power_ratios_for_all_timesteps_output) != self.my_simulation_parameters.timesteps:
-                raise ValueError(
-                    f"The computed PV values have the wrong length. "
-                    f"Expected {self.my_simulation_parameters.timesteps} values, "
-                    f"but got {len(self.ac_power_ratios_for_all_timesteps_output)}. "
-                    f"The weather series in this simulation's sim repository "
-                    f"do not match the simulation parameters."
-                )
-
-            # write the cache right away so that even interrupted simulations
-            # profit from the computation on the next run
-            with entry.writing() as temporary_cache_filepath:
-                write_pv_series(produced_frame, temporary_cache_filepath)
+        self.power_ratio_series = self.prepared_series.result_for(self.component_name, PreparedKind.PV_POWER_RATIO_SERIES)
 
     def require_valid_peak_power_in_watt(self) -> float:
         """Return the configured peak power after refusing a value no array can have.
@@ -733,168 +536,6 @@ class PVSystem(cp.PhysicsComponent):
             f"{self.component_name}: generic PVWatts V5 inverter of {rated_ac_power_in_watt:.2f} W AC for "
             f"{self.peak_power_in_watt:.2f} W of modules (DC/AC ratio {PvWattsInverter.DC_AC_RATIO:g})."
         )
-
-    def build_calculation_inputs(self) -> PvSeriesInputs:
-        """Build the DTO the PV producer is a pure function of.
-
-        Everything the calculation depends on is extracted here from the configuration, the
-        simulation parameters and the weather component's publications, and nothing else: the
-        module and inverter databases enter as the hashes of their contents rather than as their
-        paths, and the weather enters as the key of the series it published plus the series
-        themselves as payload, which is how the two keys chain (spec §3.1). What the component
-        keeps to itself -- its name, the array's peak power and the share it was sized with, the
-        predictive-control flag, cost, CO2 and display settings -- is not part of the calculation
-        and therefore not part of its key.
-
-        Returns:
-            PvSeriesInputs: the producer's single argument.
-        """
-        module_database_path = self.database_path(self.pvconfig.module_database)
-        uses_inverter_database = self.pvconfig.integrate_inverter and not calculation.is_generic_inverter(
-            self.pvconfig.inverter_name
-        )
-        inverter_database_path = (
-            self.database_path(self.pvconfig.inverter_database) if uses_inverter_database else None
-        )
-        inverter_database_content_hash = (
-            calculation.content_hash(inverter_database_path) if uses_inverter_database else None
-        )
-        return PvSeriesInputs(
-            weather_artifact_key=self.weather_artifact_key(),
-            module_database=self.pvconfig.module_database,
-            module_name=self.pvconfig.module_name,
-            inverter_database=self.pvconfig.inverter_database,
-            inverter_name=self.pvconfig.inverter_name,
-            integrate_inverter=self.pvconfig.integrate_inverter,
-            load_module_data=self.pvconfig.load_module_data,
-            module_database_content_hash=calculation.content_hash(module_database_path),
-            inverter_database_content_hash=inverter_database_content_hash,
-            # float() rather than the field as it stands: the geometry is declared as a float, but a
-            # Python setup writing ``tilt=30`` hands over an int, while the same system read from a
-            # YAML file arrives as 30.0. Canonical JSON renders the two differently, so without this
-            # the identical array would be computed twice and filed under two keys.
-            tilt_in_degrees=float(self.pvconfig.tilt),
-            azimuth_in_degrees=float(self.pvconfig.azimuth),
-            number_of_timesteps=self.my_simulation_parameters.timesteps,
-            window_start=self.my_simulation_parameters.start_date.isoformat(),
-            module_database_path=module_database_path,
-            inverter_database_path=inverter_database_path,
-            weather_series=self.read_weather_series(),
-        )
-
-    def database_path(self, database: PVLibModuleAndInverterEnum) -> Optional[str]:
-        """Return the bundled file a module or inverter database is read from on this machine.
-
-        The mapping from a database to its file is the producer's (it decides what the calculation
-        reads); resolving that file to a path under ``hisim/inputs`` is this component's, because
-        ``HISIMPATH`` is component-layer knowledge a producer may not import.
-
-        Args:
-            database: the module or inverter database the configuration names.
-
-        Returns:
-            Optional[str]: the path, or ``None`` when the parameters are fetched from pvlib online
-                (``load_module_data``) or the database has no bundled file at all -- in which case the
-                producer refuses it, as it always has.
-        """
-        if self.pvconfig.load_module_data:
-            return None
-        file_key = calculation.DATABASE_FILE_KEYS.get(database)
-        if file_key is None:
-            return None
-        return str(utils.HISIMPATH["photovoltaic"][file_key])
-
-    def weather_artifact_key(self) -> str:
-        """Return the identity of the weather series this run computes from.
-
-        The weather component publishes the digest of its series' cache key when it prepares; it is
-        key material here, and it is what makes the PV key change when anything about the weather
-        changes (spec §3.1). Its absence means the same thing the missing weather series mean, and is
-        reported the same way.
-
-        Returns:
-            str: the weather's artifact key.
-
-        Raises:
-            KeyError: if the weather component has not prepared before this one.
-        """
-        if not self.simulation_repository.entry_exists(Weather.SERIES_ARTIFACT_KEY):
-            raise KeyError(
-                "The weather series' artifact key was not found in the sim "
-                "repository. Please check in your system setup that the "
-                "weather component is added to the simulator before the pv "
-                "system; its i_prepare_simulation publishes this key."
-            )
-        return str(self.simulation_repository.get_entry(Weather.SERIES_ARTIFACT_KEY))
-
-    def read_weather_series(self) -> PvWeatherSeries:
-        """Take the weather series the producer computes from out of the per-simulation repository.
-
-        The weather component publishes each of its series over the run's window: one value per
-        timestep of the simulated period, in the order the simulation steps through it. This is
-        exactly what the producer computes the PV output from, so the series are handed on unchanged.
-        A run that starts on 1 July reads July: the weather looks the run's start up in its series
-        (:meth:`hisim.components.weather.Weather.run_window_of`).
-
-        Returns:
-            PvWeatherSeries: the eight series over the run's window.
-
-        Raises:
-            KeyError: if the weather component has not prepared before this one.
-            ValueError: if a published series does not have one value per timestep of the run.
-        """
-        # The Weather publishes its series into this simulation's repository in its own
-        # i_prepare_simulation. prepare_calculation walks the components in the order the setup
-        # added them, so a Weather added after this component has not published yet and the lookup
-        # below would fail with a bare key name. Say what to do instead.
-        if not self.simulation_repository.entry_exists(Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE):
-            raise KeyError(
-                "The weather series over the run's window were not found in this simulation's "
-                "sim repository. Please check in your system setup that the "
-                "weather component is added to the simulator before the pv "
-                "system; its i_prepare_simulation publishes these series."
-            )
-
-        series = {
-            "dni_extra": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA,
-            "dni": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE,
-            "dhi": Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE,
-            "ghi": Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE,
-            "azimuth": Weather.RUN_WINDOW_AZIMUTH,
-            "apparent_zenith": Weather.RUN_WINDOW_APPARENT_ZENITH,
-            "temperature": Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE,
-            "wind_speed": Weather.RUN_WINDOW_WIND_SPEED,
-        }
-        number_of_timesteps = self.my_simulation_parameters.timesteps
-        values_per_series = {name: self.simulation_repository.get_entry(key) for name, key in series.items()}
-        for name, values in values_per_series.items():
-            if len(values) != number_of_timesteps:
-                raise ValueError(
-                    f"The weather series '{series[name]}' in this simulation's sim repository "
-                    f"holds {len(values)} values but the simulation has "
-                    f"{number_of_timesteps} timesteps. The series do not match the "
-                    f"simulation parameters (wrong resolution or duration)."
-                )
-        return PvWeatherSeries.of(**values_per_series)
-
-    def cache_entry(self, calculation_inputs: PvSeriesInputs) -> CacheEntry:
-        """Look the produced series up in the cache under the key of the producer that makes it.
-
-        The key is ``sha256(artifact kind : code fingerprint : third-party fingerprint : DTO JSON)``
-        (``roadmap/cache_service_spec.md`` §3). The two fingerprints are read from the producer
-        module's import closure, which includes the binary ``.npy`` serializer and deserializer, so
-        an edit to the calculation or its on-disk format invalidates the entry by itself without
-        manual version suffixes, and the DTO carries the weather's own key, so an edit to the
-        weather invalidates it too.
-
-        Args:
-            calculation_inputs: the DTO from :meth:`build_calculation_inputs`.
-
-        Returns:
-            CacheEntry: where the entry is or will be, and whether it is there.
-        """
-        key = CacheKey.for_producer(ARTIFACT_KIND, calculation, calculation_inputs)
-        return CacheClient.from_environment().lookup_producer(key, self.my_simulation_parameters.cache_locations())
 
     def interpolate(self, pd_database: Any, year: Any) -> Any:
         """Interpolates."""

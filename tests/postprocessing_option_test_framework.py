@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime
 import fnmatch
-import importlib
 import os
 import stat as _stat
 import sys
@@ -13,19 +12,18 @@ from pathlib import Path
 from typing import Iterable, Sequence
 from uuid import uuid4
 
-from hisim import component as cp
-from hisim import log
+from hisim import component as cp, log
 from hisim.component_wrapper import ComponentWrapper
+from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.result_path_provider import ResultPathProviderSingleton, RunMode
+from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SYSTEM_SETUPS = REPO_ROOT / "system_setups"
+ENERGY_SYSTEMS = REPO_ROOT / "energy_systems"
 SETUP_MODULE_NAME = "simple_system_setup_one"
 HOUSEHOLD_SETUP_MODULE_NAME = "basic_household"
 
@@ -34,26 +32,6 @@ if str(REPO_ROOT) not in sys.path:
 
 
 DEPENDENCIES_BY_OPTION: dict[PostProcessingOptions, tuple[PostProcessingOptions, ...]] = {
-    PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT: (PostProcessingOptions.GENERATE_PDF_REPORT,),
-    PostProcessingOptions.WRITE_ALL_OUTPUTS_TO_REPORT: (PostProcessingOptions.GENERATE_PDF_REPORT,),
-    PostProcessingOptions.WRITE_NETWORK_CHARTS_TO_REPORT: (
-        PostProcessingOptions.MAKE_NETWORK_CHARTS,
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-    ),
-    PostProcessingOptions.INCLUDE_CONFIGS_IN_PDF_REPORT: (
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-        PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-    ),
-    PostProcessingOptions.INCLUDE_IMAGES_IN_PDF_REPORT: (
-        PostProcessingOptions.PLOT_LINE,
-        PostProcessingOptions.GENERATE_PDF_REPORT,
-        PostProcessingOptions.WRITE_COMPONENTS_TO_REPORT,
-    ),
-    PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER: (
-        PostProcessingOptions.COMPUTE_OPEX,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_KPIS,
-    ),
     PostProcessingOptions.WRITE_KPIS_TO_JSON: (PostProcessingOptions.COMPUTE_KPIS,),
     PostProcessingOptions.EXPORT_MONTHLY_RESULTS: (PostProcessingOptions.EXPORT_TO_CSV,),
     PostProcessingOptions.EXPORT_RESULTS_IN_ONE_FILE: (PostProcessingOptions.EXPORT_TO_CSV,),
@@ -64,10 +42,7 @@ OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE = {
 }
 
 OPTIONS_USING_HOUSEHOLD_BASELINE = {
-    PostProcessingOptions.COMPUTE_OPEX,
-    PostProcessingOptions.COMPUTE_CAPEX,
     PostProcessingOptions.COMPUTE_KPIS,
-    PostProcessingOptions.WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER,
     PostProcessingOptions.WRITE_KPIS_TO_JSON,
 }
 
@@ -103,8 +78,7 @@ class PostProcessingOptionTestFramework:
                 least one file produced by postprocessing. When ``None``, no
                 file-pattern assertion is performed.
             extra_options: Further options to switch on in the same run, after the option and its
-                support options; for a test of how several options work together, such as all the
-                chapters of the PDF report.
+                support options; for a test of how several options work together.
 
         Raises:
             AssertionError: If postprocessing creates or updates no files, or if
@@ -124,8 +98,8 @@ class PostProcessingOptionTestFramework:
         )
         ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
 
-        log.logger.reset()
-        log.logger.setup(run_directory)
+        log.current_logger().reset()
+        log.current_logger().setup(run_directory)
         files_before_postprocessing = _file_signatures_below(run_directory)
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
@@ -186,8 +160,8 @@ class PostProcessingOptionTestFramework:
         """Post-process the yearly hourly run with exactly ``options``, adding no prerequisite.
 
         :meth:`run` adds the options an option needs; a test that checks what happens without
-        one of them calls this instead. Example: ``run_exactly([GENERATE_PDF_REPORT,
-        WRITE_NETWORK_CHARTS_TO_REPORT], "no_network_charts")`` leaves out ``MAKE_NETWORK_CHARTS``.
+        one of them calls this instead. Example: ``run_exactly([WRITE_KPIS_TO_JSON],
+        "no_compute_kpis")`` leaves out ``COMPUTE_KPIS``.
 
         Args:
             options: The post-processing options of the run, as given.
@@ -205,8 +179,8 @@ class PostProcessingOptionTestFramework:
             post_processing_options=list(options),
         )
         ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
-        log.logger.reset()
-        log.logger.setup(run_directory)
+        log.current_logger().reset()
+        log.current_logger().setup(run_directory)
         postprocessing_main.PostProcessor().run(ppdt=ppdt)
         return Path(run_directory)
 
@@ -230,8 +204,8 @@ def _prepare_case(
     """Run one system setup once, so that several option tests can post-process its results.
 
     Args:
-        setup_module_name: Module under ``system_setups`` whose ``setup_function`` builds
-            the run.
+        setup_module_name: Energy-system stem under ``energy_systems/`` whose
+            ``<stem>.energy_system.yaml`` builds the run.
         start_date: First moment of the simulated period.
         end_date: Moment the simulated period ends.
         seconds_per_timestep: Resolution of the run.
@@ -256,19 +230,14 @@ def _prepare_case(
         simulation_parameters.post_processing_options = list(post_processing_options)
     simulation_parameters.result_directory = _result_directory_for_prefix(test_name_prefix)
 
-    simulator = Simulator(
-        module_directory=str(SYSTEM_SETUPS),
-        module_filename=setup_module_name,
-        my_simulation_parameters=simulation_parameters,
-    )
+    energy_system_path = ENERGY_SYSTEMS / f"{setup_module_name}.energy_system.yaml"
+    simulator = build_energy_system(energy_system_path, simulation_parameters).simulator
     simulator.scenario_name = scenario_name
     simulator.description = description
-    setup_module = importlib.import_module(f"system_setups.{setup_module_name}")
-    setup_module.setup_function(simulator, simulation_parameters)
 
     simulator.prepare_simulation_directory()
-    log.logger.reset()
-    log.logger.setup(simulation_parameters.result_directory)
+    log.current_logger().reset()
+    log.current_logger().setup(simulation_parameters.result_directory)
     simulator.prepare_calculation()
     simulator.connect_all_components()
 
@@ -341,7 +310,6 @@ def _clone_ppdt(
         mode=case.ppdt.mode,
         setup_function=case.ppdt.setup_function,
         module_filename=case.ppdt.module_filename,
-        module_config=case.ppdt.module_config,
         execution_time_in_s=case.ppdt.execution_time_in_s,
         scenario_name=case.ppdt.scenario_name,
         description=case.ppdt.description,
@@ -359,12 +327,12 @@ def _result_directory_for(option: PostProcessingOptions) -> str:
 
 
 def _result_directory_for_prefix(prefix: str) -> str:
-    ResultPathProviderSingleton.reset()
-    ResultPathProviderSingleton().configure(
+    ResultPathProvider.reset_ambient()
+    ResultPathProvider.current().configure(
         run_mode=RunMode.TEST,
         test_name=f"{prefix}_{uuid4().hex}",
     )
-    result_directory = ResultPathProviderSingleton().get_result_directory_name()
+    result_directory = ResultPathProvider.current().get_result_directory_name()
     if result_directory is None:
         raise ValueError("Result directory could not be determined for postprocessing option test.")
     return str(result_directory)

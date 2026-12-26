@@ -7,12 +7,12 @@ parts the house has are tested in ``test_economics_only_house_parts.py``.
 
 import copy
 import math
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.bridge import EconomicContext
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
@@ -22,6 +22,7 @@ from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
@@ -37,7 +38,7 @@ class House:
     """The mockup house the subjects are sized on: its Building and the areas the Building simulates."""
 
     #: The Building config the translator writes for the mockup, with the facade area it states.
-    BUILDING: Dict[str, Any] = {
+    BUILDING: ClassVar[Dict[str, Any]] = {
         "building_code": "IE.N.SFH.05.Gen.ReEx.001.001",
         "absolute_conditioned_floor_area_in_m2": 140.0,
         "number_of_apartments": 1,
@@ -46,7 +47,7 @@ class House:
     DESIGN_TEMPERATURE_IN_CELSIUS = -3.0
     FLOOR_AREA_IN_M2 = 140.0
     #: A cost band of the request, in euro per m2.
-    BAND = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
+    BAND: ClassVar = {"min_in_euro_per_m2": 20.0, "max_in_euro_per_m2": 40.0, "source": "materials.yaml measure_costs IE, a test / a band"}
 
     @classmethod
     def envelope(cls) -> SimulatedEnvelope:
@@ -71,13 +72,16 @@ def request_with(
 ) -> Request:
     """Return the mockup with *entries* added to its package and the inventory changed as given.
 
+    The mockup's own insulation of the hot-water tank is left out, so that the subjects are those of *entries* alone.
+
     Args:
         entries: Package measures to add.
         stage_zero: ``already_performed_measures`` keys to set.
         general: ``building_config.general`` keys to set.
     """
     document = copy.deepcopy(ContractFiles.request_mockup())
-    document["package"]["measures"].extend(copy.deepcopy(list(entries)))
+    others = [measure for measure in document["package"]["measures"] if measure["id"] != "hot_water_tank_and_pipe_insulation"]
+    document["package"]["measures"] = [*others, *copy.deepcopy(list(entries))]
     document["home_inventory"]["already_performed_measures"].update(stage_zero or {})
     document["home_inventory"]["building_config"]["general"].update(general or {})
     return Request.parse(document)
@@ -137,27 +141,33 @@ def facts_of(
 class TestTheTable:
     """Every economics-only measure states what it buys, in terms of the catalogue."""
 
-    def test_the_table_covers_exactly_the_economics_only_measures(self) -> None:
-        """A measure without an entry would have no subject; an entry without a spec would never run."""
-        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS)
+    def test_the_table_covers_exactly_the_measures_priced_from_the_request(self) -> None:
+        """These are the economics-only measures and two that the simulation knows too: the insulation of the hot-water tank and the air conditioner."""
+        assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS) | {"hot_water_tank_and_pipe_insulation", "air_conditioners"}
 
-    @pytest.mark.parametrize("measure_id", sorted(EconomicsOnlyCosts.COSTS))
+    @pytest.mark.parametrize("measure_id", sorted(EconomicsOnly.SPECS))
     def test_the_spec_s_priced_options_are_exactly_the_ones_a_part_reads(self, measure_id: str) -> None:
-        """The report calls every ``priced_by`` option ``used``: the foundation insulation's material was, and nothing read it."""
+        """The report calls every ``priced_by`` option ``used``; the foundation insulation's material sets no class and no size, only the CO2, so it is none."""
         read = {name for part in EconomicsOnlyCosts.COSTS[measure_id].parts for name in (part.choice.option, part.when, part.option) if name}
 
         assert read == set(EconomicsOnly.SPECS[measure_id].priced_by)
+
+    def test_an_air_conditioner_that_is_not_simulated_is_priced_by_the_options_its_part_reads(self) -> None:
+        """Its type and its cooling points: the report calls both ``used``."""
+        part, = EconomicsOnlyCosts.COSTS["air_conditioners"].parts
+        assert (part.choice.option, part.option) == AirConditioning.PRICED_ONLY.priced_by
 
     @pytest.mark.parametrize(
         "measure_id, part",
         [(measure_id, part) for measure_id, cost in sorted(EconomicsOnlyCosts.COSTS.items()) for part in cost.parts if part.choice.option],
     )
     def test_every_value_of_a_choosing_option_has_its_class(self, measure_id: str, part: CostPart) -> None:
-        """Each catalogue value names a class, and no class is named for a value the catalogue lacks."""
+        """Each catalogue value names a class, and no class is named for a value the catalogue lacks; the simulated air conditioners have none."""
         option = CatalogueTable.option(measure_id, str(part.choice.option))
 
         assert option is not None and option.values is not None
-        assert set(part.choice.by_value) == set(option.values)
+        simulated = {"split", "multi_split", "vrf"} if measure_id == "air_conditioners" else set()
+        assert set(part.choice.by_value) == set(option.values) - simulated
 
     def test_a_measure_is_acted_on_only_when_ireland_has_a_row_for_every_class_it_can_buy(self) -> None:
         """A measure off the list with one class unpriced would leave some Irish plans without their totals."""
@@ -178,7 +188,7 @@ class TestTheTable:
         for part in EconomicsOnlyCosts.COSTS[measure_id].parts:
             if part.size in (SizeBasis.ELEMENT_AREA, SizeBasis.STATED_AREA, SizeBasis.ROOF_COVERING_AREA, SizeBasis.PERIMETER_AREA):
                 assert part.element is not None
-            if part.size in (SizeBasis.STATED_AREA, SizeBasis.CAPACITY, SizeBasis.CARS_CHARGED_AT_HOME):
+            if part.size in (SizeBasis.STATED_AREA, SizeBasis.CAPACITY, SizeBasis.COOLING_CAPACITY, SizeBasis.CARS_CHARGED_AT_HOME):
                 assert part.option is not None
 
     def test_a_measure_that_buys_nothing_says_why(self) -> None:
@@ -210,7 +220,7 @@ class TestWhatEachMeasureBuys:
     ROOF_AREA_IN_M2 = 152.04
 
     #: Measure -> its options and what they buy: (subject, asset class, size, unit, count, bought once only).
-    PURCHASES: Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]] = {
+    PURCHASES: ClassVar[Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]]] = {
         "facade_surface": (
             {"finish": "ventilated_facade", "hydrophobic_coating": True},
             [("facade_surface", ComponentType.VENTILATED_FACADE, 173.0, Units.SQUARE_METER, 1, False),
@@ -253,19 +263,24 @@ class TestWhatEachMeasureBuys:
         "dehumidifier": (
             {"type_of_system": "ventilating_dehumidifier"}, [("dehumidifier", ComponentType.DEHUMIDIFIER_VENTILATING, 1.0, Units.ANY, 1, False)]
         ),
+        "hot_water_tank_and_pipe_insulation": (
+            {}, [("hot_water_tank_and_pipe_insulation", ComponentType.HOT_WATER_TANK_AND_PIPE_INSULATION, 1.0, Units.ANY, 1, False)]
+        ),
         "hydraulic_balancing": ({}, [("hydraulic_balancing", ComponentType.HYDRAULIC_BALANCING, 1.0, Units.ANY, 1, True)]),
         "radiator_reflector_panels": ({}, [("radiator_reflector_panels", ComponentType.RADIATOR_REFLECTOR_PANELS, 1.0, Units.ANY, 1, False)]),
         "low_energy_lighting": ({}, [("low_energy_lighting", ComponentType.LOW_ENERGY_LIGHTING, 1.0, Units.ANY, 1, False)]),
         "white_appliances": ({}, [("white_appliances", ComponentType.WHITE_APPLIANCES, 1.0, Units.ANY, 1, False)]),
         "air_conditioners": (
-            {"type_of_system": "vrf", "cooling_rating_points": [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]},
-            [("air_conditioners", ComponentType.AIR_CONDITIONER_VRF, 7.0, Units.KILOWATT, 1, False)],
+            {
+                "type_of_system": "evaporative_cooling",
+                "cooling_rating_points": [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}],
+            },
+            [("air_conditioners", ComponentType.EVAPORATIVE_COOLER, 7.0, Units.KILOWATT, 1, False)],
         ),
         "temperature_control_system": (
             {"type_of_system": "smart_heating_control_system"},
             [("temperature_control_system", ComponentType.SMART_HEATING_CONTROLS, 1.0, Units.ANY, 1, False)],
         ),
-        "optimize_behaviour_for_self_consumption_of_pv": ({}, []),
         "other_electricity_generation": (
             {"rated_power_wind_in_watt": 2500, "rated_power_hydro_in_watt": 4000},
             [("other_electricity_generation.wind", ComponentType.WINDTURBINE, 2.5, Units.KILOWATT, 1, False),
@@ -308,7 +323,7 @@ class TestTheSizeBases:
         facts = facts_of({"id": "window_shading", "options": {"type_of_system": "inside_manual", "area_in_m2": 12.5}})
 
         assert (facts.size, facts.size_unit) == (12.5, Units.SQUARE_METER)
-        assert facts.stated_provenance["size"].request_pointer == "/package/measures/5/options/area_in_m2"
+        assert facts.stated_provenance["size"].request_pointer == "/package/measures/4/options/area_in_m2"
 
     def test_an_unstated_area_falls_back_to_the_element(self) -> None:
         """Without ``area_in_m2`` the shading covers every window the Building simulates."""
@@ -366,23 +381,38 @@ class TestTheSizeBases:
 
         assert (facts.size, facts.size_unit, facts.asset_class) == (3.0, Units.KILOWATT, ComponentType.WINDTURBINE)
 
-    def test_an_air_conditioner_is_sized_by_its_largest_rated_cooling_capacity(self) -> None:
-        """Of 3.5 kW at 35 °C and 4.1 kW at 20 °C the unit is 4.1 kW."""
+    def test_an_evaporative_cooler_is_sized_by_its_cooling_capacity_at_35_degrees(self) -> None:
+        """Of 3.5 kW at 35 °C and 4.1 kW at 20 °C the unit is one of 3.5 kW, which is the size it is sold by."""
         points = [
             {"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 3500},
             {"outdoor_temperature_in_celsius": 20, "efficiency": 4.5, "capacity_in_watt": 4100},
         ]
-        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "split", "cooling_rating_points": points}})
+        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": points}})
 
-        assert (facts.size, facts.size_unit) == (4.1, Units.KILOWATT)
+        assert (facts.size, facts.size_unit) == (3.5, Units.KILOWATT)
 
-    def test_an_unstated_capacity_leaves_one_unpriced_unit(self) -> None:
-        """Without rating points the unit cannot be sized: it is booked as one unit, unpriced, and the note says why."""
-        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
+    def test_a_split_unit_without_a_component_is_refused(self) -> None:
+        """A split unit is priced as its component; without one its price would be a second reading of the request."""
+        with pytest.raises(TranslatorError, match="'air_conditioners' states type_of_system 'split', which is neither simulated nor priced"):
+            built(request_with({"id": "air_conditioners", "options": {"type_of_system": "split"}}))
 
-        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.ANY)
+    def test_an_evaporative_cooler_without_a_cooling_capacity_is_unpriced(self) -> None:
+        """No size is assumed for a unit HiSim does not simulate: it is one unit without a price, and the note says why."""
+        facts, _assets, result = built(request_with({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling"}}))
+
+        assert (facts["air_conditioners"].size, facts["air_conditioners"].size_unit) == (1.0, Units.KILOWATT)
         assert "states no cooling_rating_points" in result.subject_notes["air_conditioners"]
         assert facts["air_conditioners"].price_is_unknown
+        # The cost engine stops when a size is not in the unit of the class's row.
+        row = UnknownAge.database().get_device_entry(ComponentType.EVAPORATIVE_COOLER, 2026, "IE")
+        assert facts["air_conditioners"].size_unit is row.size_unit
+
+    def test_an_evaporative_cooler_is_priced_by_the_capacity_it_states(self) -> None:
+        """It is not simulated, but its cooling point says how large it is."""
+        points = [{"outdoor_temperature_in_celsius": 35, "efficiency": 12.0, "capacity_in_watt": 4000}]
+        facts = facts_of({"id": "air_conditioners", "options": {"type_of_system": "evaporative_cooling", "cooling_rating_points": points}})
+
+        assert (facts.asset_class, facts.size, facts.size_unit) == (ComponentType.EVAPORATIVE_COOLER, 4.0, Units.KILOWATT)
 
     def test_one_unit_is_one_unit(self) -> None:
         """A consumer unit is one unit, priced per unit."""
@@ -447,7 +477,7 @@ class TestTheSizeBases:
             request_with({"id": "vehicles", **occurrence})
 
         assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
-            ("package.measures[5].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
+            ("package.measures[4].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
         ]
 
     def test_a_planned_car_without_a_drivetrain_is_refused(self) -> None:
@@ -457,7 +487,7 @@ class TestTheSizeBases:
             request_with({"id": "vehicles", "options": cars}, stage_zero={"vehicles": cars})
 
         assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
-            ("package.measures[5].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
+            ("package.measures[4].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
         ]
 
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
@@ -560,7 +590,7 @@ class TestThePrice:
 
         assert investment is not None
         assert (investment.minimum, investment.best_estimate, investment.maximum) == pytest.approx((3460.0, 5190.0, 6920.0))
-        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/4/cost"
         assert not facts.price_is_unknown
 
     def test_a_band_prices_a_class_without_a_row(self) -> None:
@@ -581,9 +611,17 @@ class TestThePrice:
 
         assert (facts.investment_cost_override_in_euro, facts.price_is_unknown) == (None, False)
 
+    def test_the_tank_insulation_is_one_job_and_simulated(self) -> None:
+        """Its price is a row of the cost database, and its savings are in the energy bill, so it is no economics-only measure."""
+        facts = facts_of({"id": "hot_water_tank_and_pipe_insulation"})
+
+        assert (facts.asset_class, facts.size, facts.one_off) == (ComponentType.HOT_WATER_TANK_AND_PIPE_INSULATION, 1.0, False)
+        assert not facts.price_is_unknown
+        assert "hot_water_tank_and_pipe_insulation" not in EconomicsOnly.SPECS
+
     def test_a_class_without_a_row_is_unpriced_and_names_the_missing_row(self) -> None:
-        """No chimney row yet: zero investment flagged unknown, the engine's fallback life, the row named."""
-        facts, _assets, result = built(request_with({"id": "chimney_removal", "options": {"extent": "internal"}}))
+        """A database without a chimney row: zero investment flagged unknown, the engine's fallback life, the row named."""
+        facts, _assets, result = built(request_with({"id": "chimney_removal", "options": {"extent": "internal"}}), RowsFor())
         chimney = facts["chimney_removal"]
 
         assert chimney.asset_class is ComponentType.CHIMNEY_REMOVAL_INTERNAL
@@ -603,7 +641,7 @@ class TestThePrice:
         facts, _assets, result = built(request_with({"id": "dehumidifier"}))
 
         assert facts["dehumidifier"].asset_class is ComponentType.DEHUMIDIFIER_STAND_ALONE
-        assert [(path, value) for path, value, _note in result.approximations] == [("package.measures[5].options.type_of_system", "DEHUMIDIFIER_STAND_ALONE")]
+        assert [(path, value) for path, value, _note in result.approximations] == [("package.measures[4].options.type_of_system", "DEHUMIDIFIER_STAND_ALONE")]
 
     def test_the_house_s_own_value_chooses_the_class_of_a_like_for_like_renewal(self) -> None:
         """A roof covering that states no type renews the house's slate as slate."""
@@ -640,12 +678,12 @@ class TestTheEngine:
 
         assert CostDatabase().has_device_entry(facts.asset_class, "IE")
         assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((20.0 * area_in_m2, 40.0 * area_in_m2), abs=0.5)
-        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
-        assert ("package.measures[5].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/4/cost"
+        assert ("package.measures[4].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
 
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""
-        facts, _assets, _result = built(request_with({"id": "wooden_beam_end_survey"}))
+        facts, _assets, _result = built(request_with({"id": "wooden_beam_end_survey"}), RowsFor())
 
         assert facts
         for subject, item in facts.items():
@@ -675,6 +713,12 @@ class TestTheBuilder:
     ENTRIES = ({"id": "consumer_unit"}, {"id": "diy_sealing_of_air_leaks"})
 
     @staticmethod
+    def listing(*measure_ids: str) -> Whitelist:
+        """Return the committed list with a measure-level entry for each of *measure_ids*."""
+        entries = [WhitelistEntry(kind=ItemKind.MEASURE, item=measure_id, note="Listed by this test.", deliberate="A test.") for measure_id in measure_ids]
+        return Whitelist([*acting_on(*measure_ids).entries(), *entries])
+
+    @staticmethod
     def build(request: Request, whitelist: Whitelist) -> EconomicContextResult:
         """Build the whole context of *request* under *whitelist*."""
         applied = apply(request, request.measures, whitelist)
@@ -683,8 +727,8 @@ class TestTheBuilder:
         ).build()
 
     def test_a_listed_measure_has_no_subject_so_no_calculation_changes(self) -> None:
-        """With the committed list both measures are ``not_implemented_yet``: no subject, no fact, no register entry."""
-        result = self.build(request_with(*self.ENTRIES), Whitelist.load())
+        """With both measures on the list they are ``not_implemented_yet``: no subject, no fact, no register entry."""
+        result = self.build(request_with(*self.ENTRIES), self.listing("consumer_unit", "diy_sealing_of_air_leaks"))
 
         assert {"consumer_unit", "diy_sealing_of_air_leaks"} & set(result.subjects) == set()
 
@@ -771,23 +815,10 @@ class TestTheStaticParts:
         """Only electric cars charged at home or mixed count."""
         assert EconomicsOnlyCosts.cars_charged_at_home(cars) == expected
 
-    @pytest.mark.parametrize(
-        "points, expected",
-        [
-            (None, None),
-            ([], None),
-            ([{"capacity_in_watt": 3500}, {"capacity_in_watt": 4100}], 4100.0),
-            ([{"efficiency": 3.0}, "not a point", {"capacity_in_watt": 2000}], 2000.0),
-        ],
-    )
-    def test_the_largest_rated_capacity_is_read(self, points: Any, expected: Optional[float]) -> None:
-        """The largest stated ``capacity_in_watt``, or None."""
-        assert EconomicsOnlyCosts.largest_capacity_in_watt(points) == expected
-
     def test_the_renewal_rules_and_size_bases_are_closed_sets(self) -> None:
         """A new rule or basis needs its handling here and a test; the sets are the documented ones."""
         assert [rule.value for rule in Renewal] == ["register", "register_when_present", "new", "one_off"]
-        assert len(SizeBasis) == 9
+        assert len(SizeBasis) == 10
 
     @pytest.mark.parametrize(
         "block, expected",

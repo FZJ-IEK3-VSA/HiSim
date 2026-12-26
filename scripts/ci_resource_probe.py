@@ -33,10 +33,10 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 
 class ProbeMode(str, Enum):
@@ -362,7 +362,7 @@ class JobContext:
     of these are set -- and missing values are simply absent from the record.
     """
 
-    ENVIRONMENT_FIELDS = {
+    ENVIRONMENT_FIELDS: ClassVar = {
         "repository": "GITHUB_REPOSITORY",
         "workflow": "GITHUB_WORKFLOW",
         "job": "GITHUB_JOB",
@@ -421,7 +421,7 @@ class ResourceProbe:
     @staticmethod
     def _now_iso() -> str:
         """Return the current UTC time as an ISO-8601 string with a trailing Z."""
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def start(self) -> Dict[str, Any]:
         """Record where the counters stand and start the sampler if one is needed.
@@ -644,7 +644,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         _append_to_step_summary(summary)
         print(summary)
         return 0
-    except Exception as error:  # noqa: BLE001 - a probe must never fail the job it measures
+    except Exception as error:  # a probe must never fail the job it measures
         print(f"::warning::ci-resource-probe: {args.mode} failed: {error!r}")
         if args.strict:
             raise

@@ -5,19 +5,13 @@ such as pv system, battery, heat pumps, water storage, etc. need to be scaled up
 """
 
 from typing import Dict
-import pytest
-import numpy as np
-from hisim.components import (
-    building,
-    generic_pv_system,
-    advanced_battery_bslib,
-    simple_water_storage,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 
-from hisim import log
-from hisim import loadtypes as lt
-from hisim import utils
+import numpy as np
+import pytest
+
+from hisim import loadtypes as lt, log, utils
+from hisim.components import advanced_battery_bslib, building, generic_pv_system, simple_water_storage
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext, concrete
 
 
@@ -154,7 +148,6 @@ def simulation_for_one_timestep(
     my_pv_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=my_residence_information.roof_area_in_m2,
-            weather_identity="Aachen",
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )

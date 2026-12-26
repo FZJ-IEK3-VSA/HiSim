@@ -19,15 +19,7 @@ from scripts import find_duplicate_purposes as duplicate_purposes
 from scripts.duplicate_purposes.context import ModuleGraphPolicy, OpenBeadIndex, build_architecture_context
 from scripts.duplicate_purposes.models import CandidateCluster, JsonObject, PurposeText, Verdict
 from scripts.duplicate_purposes.report import BeadAreaLabels, render_cluster_report, render_report
-from scripts.find_duplicate_purposes import (
-    CandidatePair,
-    DuplicatePurposeError,
-    FunctionPurpose,
-    JudgeSettings,
-    candidate_pairs,
-    cluster_candidates,
-    extract_purposes,
-)
+from scripts.find_duplicate_purposes import CandidatePair, DuplicatePurposeError, FunctionPurpose, JudgeSettings, candidate_pairs, cluster_candidates, extract_purposes
 
 pytestmark = pytest.mark.base
 
@@ -445,7 +437,7 @@ class FakeJudgeServer:
                 self.end_headers()
                 self.wfile.write(encoded)
 
-            def log_message(self, format: str, *args: object) -> None:  # pylint: disable=redefined-builtin  # BaseHTTPRequestHandler names the argument format
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002  # BaseHTTPRequestHandler names the argument format
                 """Keep the test output free of HTTP access log lines."""
                 del format, args
 

@@ -149,7 +149,7 @@ class UndeclaredSetupKindError(ValueError):
 
     Every setup declares its kind, and nothing supplies a default: a default would let a demonstration run as a
     house by omission. The refusal is the registry's precondition, not a rule, since the kind decides which rules
-    run. The recorder refuses an undeclared setup with the same message.
+    run.
     """
 
     #: The one message of the refusal: what to write, and where.
@@ -379,7 +379,7 @@ class RuleDocstring:
         ends = [match.start() for match in found[1:]] + [len(text)]
         return [
             f"its docstring's heading '{match.group(1)}' is followed by no text"
-            for match, end in zip(found, ends)
+            for match, end in zip(found, ends, strict=True)
             if not text[match.end():end].strip()
         ]
 

@@ -5,19 +5,20 @@ the cost-fact contract of the adopted components, shipped data-file sanity, reso
 and price entries with their provenance, the uniform EUR/kWh basis (D26 — shipped values are
 the as-published quotes over the PhysicsConfig heating values), and located loader errors.
 Spot-series parsing, validation gaps and serialization are in
-`test_economics_data_serialization.py`; the CLI and the parity harness are in
-`test_economics_cli_and_parity.py`.
+`test_economics_data_serialization.py`; the CLI is in
+`test_economics_cli.py`.
 """
 
 import dataclasses
 import os
 import types
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
+
 from hisim.config import SizingContext
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.adapter import FactsExtractors
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
@@ -39,7 +40,7 @@ pytestmark = pytest.mark.base
 # declaration is read from.
 ADOPTED_COMPONENTS = [
     ("hisim.components.generic_pv_system", "PVSystem", "PVSystemConfig", "preset_rooftop", "config", ("PVSystem",),
-     {"roof_area_in_m2": 168.9, "weather_identity": "Aachen", "technical_room_location": InstallationLocation.UNHEATED_SPACE}),
+     {"roof_area_in_m2": 168.9, "technical_room_location": InstallationLocation.UNHEATED_SPACE}),
     ("hisim.components.advanced_battery_bslib", "Battery", "BatteryConfig", "preset_sized_to_pv", "battery_config",
      ("Battery",), {
          "household_electricity_consumption_in_kwh_per_year": 4000.0,
@@ -307,8 +308,8 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published 2026 DE pellet quote (recorded in the shipped row's notes) and the
     #: PhysicsConfig heating value it was divided by.
-    PELLET_QUOTE_2026_IN_EUR_PER_TON = {"minimum": 250.0, "best_estimate": 300.0, "maximum": 380.0}
-    PELLET_EMISSION_2026_IN_KG_PER_TON = 175.0
+    PELLET_QUOTE_2026_IN_EUR_PER_TON: ClassVar = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
+    PELLET_EMISSION_2026_IN_KG_PER_TON = 51.0
     PELLET_KWH_PER_TON = 5000.0
 
     @staticmethod
@@ -343,7 +344,7 @@ class TestEuroPerKilowattHourBasis:
         )
 
     def test_shipped_pellet_price_is_the_published_quote_over_the_heating_value(self):
-        """The stored EUR/kWh value is exactly the notes' EUR/t quote divided by 5000 kWh/t.
+        """The stored EUR/kWh value is the notes' EUR/t quote divided by 5000 kWh/t, to four decimals.
 
         The numerical claim of the PR-2 conversion in one line: nothing was re-estimated, the
         as-published number was divided by the same PhysicsConfig heating value the engine used
@@ -353,7 +354,7 @@ class TestEuroPerKilowattHourBasis:
         assert shipped.quantity_unit == "kWh"
         for slot, quote in self.PELLET_QUOTE_2026_IN_EUR_PER_TON.items():
             stored = getattr(shipped.working_price_in_euro_per_kwh, slot)
-            assert stored == pytest.approx(quote / self.PELLET_KWH_PER_TON, rel=1e-9)
+            assert stored == round(quote / self.PELLET_KWH_PER_TON, 4)
         assert shipped.emission_factor_in_kg_per_kwh == pytest.approx(
             self.PELLET_EMISSION_2026_IN_KG_PER_TON / self.PELLET_KWH_PER_TON, rel=1e-9
         )
@@ -362,16 +363,11 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published wood-chip quotes in EUR/t (min, best estimate, max), with the words each shipped row's
     #: notes state them in, per (country, years). The legacy rows are degenerate bands.
+    #: The Irish row and the German one of 2026 are not here: their sources state a price per kWh themselves.
     WOOD_CHIP_QUOTES_IN_EUR_PER_TON = (
         ("DE", (2018, 2019, 2020, 2021, 2022, 2023, 2024, 2050), "96 EUR/t", (96.0, 96.0, 96.0)),
         ("AT", (2025, 2040), "307.02 EUR/t", (307.02, 307.02, 307.02)),
-        ("DE", (2026,), "90/120/160 (min/best_estimate/max) EUR/t", (90.0, 120.0, 160.0)),
-        ("DE", (2035,), "100/140/190 (min/best_estimate/max) EUR/t", (100.0, 140.0, 190.0)),
-        ("IE", (2026,), "120/160/210 (min/best_estimate/max) EUR/t", (120.0, 160.0, 210.0)),
-        ("IE", (2035,), "130/175/230 (min/best_estimate/max) EUR/t", (130.0, 175.0, 230.0)),
     )
-    #: The AI-estimate rows' as-published emission factor, per tonne of chips.
-    WOOD_CHIP_AI_EMISSION_IN_KG_PER_TON = 80.0
 
     @pytest.mark.parametrize(
         "country, years, quote_words, quote",
@@ -385,7 +381,7 @@ class TestEuroPerKilowattHourBasis:
 
         The pellet pin's analogue for the rows hisim-cost-data-l07.15 re-quoted (96 EUR/t is 0.02215 EUR/kWh at 4333.3
         kWh/t). The divisor is read from PhysicsConfig rather than written down, so a heating value that drifts
-        from the one the rows were converted with fails here; the AI rows' 80 kg CO2/t is pinned the same way.
+        from the one the rows were converted with fails here.
         """
         from hisim.components.configuration import PhysicsConfig  # deferred: no top-level component imports here
 
@@ -398,13 +394,9 @@ class TestEuroPerKilowattHourBasis:
         for entry in (entry for entry in rows if entry.year in years):
             assert entry.quantity_unit == "kWh"
             assert entry.notes is not None and f"as-published quote {quote_words}" in entry.notes, (country, entry.year)
-            for slot, slot_quote in zip(("minimum", "best_estimate", "maximum"), quote):
+            for slot, slot_quote in zip(("minimum", "best_estimate", "maximum"), quote, strict=True):
                 stored = getattr(entry.working_price_in_euro_per_kwh, slot)
                 assert stored == pytest.approx(slot_quote / kwh_per_ton, rel=1e-9), (country, entry.year, slot)
-            if "min/best_estimate/max" in quote_words:
-                assert entry.emission_factor_in_kg_per_kwh == pytest.approx(
-                    self.WOOD_CHIP_AI_EMISSION_IN_KG_PER_TON / kwh_per_ton, rel=1e-9
-                )
 
     def test_the_legacy_german_wood_chip_price_is_about_two_cents_per_kwh(self):
         """96 EUR/t over 15.6 GJ/t is 0.02215 EUR/kWh, not the 0.00554 the per-m3 reading gave (hisim-cost-data-l07.15)."""
@@ -432,7 +424,7 @@ class TestEuroPerKilowattHourBasis:
             old_bill = tons * getattr(native.working_price_in_euro_per_kwh, slot)
             assert new_bill == pytest.approx(old_bill, rel=1e-9)
             assert getattr(converted.working_price_in_euro_per_kwh, slot) == pytest.approx(
-                getattr(shipped.working_price_in_euro_per_kwh, slot), rel=1e-9
+                getattr(shipped.working_price_in_euro_per_kwh, slot), abs=5e-5  # the shipped row holds four decimals
             )
         assert converted.emission_factor_in_kg_per_kwh == pytest.approx(
             shipped.emission_factor_in_kg_per_kwh, rel=1e-9
@@ -462,7 +454,7 @@ class TestEuroPerKilowattHourBasis:
 
         The shipped files quote kWh (their as-published numbers live in the notes), but a
         user-supplied file may still quote per ton, and for such a row the ledger must not record
-        a bare 0.06 EUR/kWh — a figure that would appear in no data file and no citation. The
+        a bare 0.0839 EUR/kWh — a figure that would appear in no data file and no citation. The
         detail sentence is the bridge back: quote, divisor, result and where the divisor came
         from. Exercised by swapping the as-published per-ton pellet row back into the loaded
         list before resolving.
@@ -479,10 +471,10 @@ class TestEuroPerKilowattHourBasis:
         record = ledger.get(resolved.provenance_id("working_price_in_euro_per_kwh"))
         assert record.value == resolved.entry.working_price_in_euro_per_kwh
         assert record.detail is not None
-        assert "300 EUR/t" in record.detail  # the BEST_ESTIMATE slot of the as-published band
+        assert "419.43 EUR/t" in record.detail  # the BEST_ESTIMATE slot of the as-published band
         assert "5000 kWh/t" in record.detail
         assert "PhysicsConfig PELLETS" in record.detail
-        assert "0.06 EUR/kWh" in record.detail
+        assert "0.083886 EUR/kWh" in record.detail
 
     def test_a_kwh_quoted_carrier_records_no_conversion_detail(self):
         """Nothing was divided, so there is nothing to explain (and no misleading sentence)."""
@@ -551,17 +543,12 @@ class TestEuroPerKilowattHourBasis:
         """
 
         from hisim.economics.plausibility import (
-    # pylint: disable=protected-access
+            # pylint: disable=protected-access
             PlausibilityConfig,
-    _effective_price_findings,
-)
+            _effective_price_findings,
+        )
         from hisim.economics.results import AnnualEnergyQuantities
-        from hisim.economics.timeline import (
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-    SubjectKind,
-)
+        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
         database = CostDatabase()
         resolved = database.get_energy_price(EnergyCarrier.PELLETS, 2026, "DE")
@@ -680,9 +667,7 @@ class TestTheMigratedIndustrialEntries:
 
         These two rows exist so that `electrolyzer_with_renewables` can be priced at all; their
         figures are midpoints of published ranges for megawatt-scale industrial equipment and have
-        not been reviewed by the cost owner. Copying them one-to-one is what keeps the new engine's
-        numbers comparable with the legacy path's for the same devices — the whole point of the
-        §9.7 parity report.
+        not been reviewed by the cost owner, so a change of one of them has to be deliberate.
         """
         investment, maintenance, lifetime, embodied_co2 = LEGACY_INDUSTRIAL_ROWS[asset_class]
         entry = CostDatabase().get_device_entry(asset_class, 2024, "DE")

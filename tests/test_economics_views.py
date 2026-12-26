@@ -41,20 +41,8 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-    SubsidySchemeLabels,
-)
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext, SubsidySchemeLabels
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units

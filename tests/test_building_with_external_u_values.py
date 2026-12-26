@@ -5,25 +5,18 @@ The aim is to compare the calculated heat demand in the building module with the
 
 import os
 from typing import NamedTuple, Optional, Tuple
+
 import pytest
 
 # import numpy as np
-
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import room_thermostat
-from hisim.components import electricity_meter
-from hisim import log
-from hisim import utils
+from hisim import log, utils
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, room_thermostat, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_building_u_values.py"
@@ -73,19 +66,18 @@ def _build_components(
 ) -> Tuple[
     building.Building,
     weather.Weather,
-    loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    lpg_household.LpgHousehold,
     idealized_electric_heater.IdealizedElectricHeater,
 ]:
     """Construct the Building, Weather, Occupancy, and IdealizedElectricHeater components.
 
-    Encapsulates all ``BuildingConfig``, ``WeatherConfig``, ``UtspLpgConnectorConfig``,
+    Encapsulates all ``BuildingConfig``, ``WeatherConfig``, ``LpgHouseholdConfig``,
     and ``IdealizedHeaterConfig`` construction so the orchestrator only wires and runs
     the assembled components.
     """
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
@@ -93,7 +85,6 @@ def _build_components(
     my_building_config.roof_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_roof_in_watt_per_m2_per_kelvin
     my_building_config.window_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_window_in_watt_per_m2_per_kelvin
     my_building_config.door_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_door_in_watt_per_m2_per_kelvin
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -105,8 +96,8 @@ def _build_components(
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -127,7 +118,7 @@ def _build_components(
 def _connect_components(
     my_building: building.Building,
     my_weather: weather.Weather,
-    my_occupancy: loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    my_occupancy: lpg_household.LpgHousehold,
     my_idealized_electric_heater: idealized_electric_heater.IdealizedElectricHeater,
 ) -> None:
     """Wire the twelve ``connect_input`` calls between the four components."""
@@ -189,7 +180,7 @@ def _extract_building_results(my_building: building.Building) -> BuildingUValueR
 @utils.measure_execution_time
 def test_house_with_idealized_electric_heater_for_testing_u_values(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Test building U-values against TABULA reference values.
 
     This test runs the simulation twice:

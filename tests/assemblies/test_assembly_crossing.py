@@ -30,13 +30,7 @@ from hisim.cli import main
 from hisim.cli_exit import ExitCodes
 from hisim.energy_system.assemblies.binding import Owner, PortBinder
 from hisim.energy_system.assemblies.record import ImportRecord
-from hisim.energy_system.errors import (
-    EnergySystemAssemblyError,
-    EnergySystemCatalogueError,
-    EnergySystemError,
-    EnergySystemImportsError,
-    EnergySystemWiringError,
-)
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemCatalogueError, EnergySystemError, EnergySystemImportsError, EnergySystemWiringError
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.imports_model import BindingVerbs, Port, PortKind, PortState, Selection
 from hisim.energy_system.model import AggregatorFeed, ConsumingOutput, DefaultInputs, EnergySystemFile, SourceReference
@@ -59,7 +53,7 @@ class Gas:
     #: Inline mock assemblies by library path: a cylinder at the dhw circuit's end and a natural-gas supply.
     MOCK_ASSEMBLIES: ClassVar[Dict[str, str]] = {
         "test/cylinder": f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: test/cylinder
             components:
@@ -71,7 +65,7 @@ class Gas:
                 dhw: {{circuit: dhw, member: Cylinder}}
             {EMPTY_CONTRACT}""",
         "test/gas": f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: test/gas
             components:
@@ -142,7 +136,7 @@ def test_a_circuit_lowers_to_a_bare_name_of_the_other_end_at_each_end_and_record
     assert model.components["cylinder-DHWStorage"].inputs == (
         DefaultInputs(source="Building"),
         DefaultInputs(source="Weather"),
-        DefaultInputs(source="UTSPConnector"),
+        DefaultInputs(source="Household"),
         DefaultInputs(source="boiler-Boiler"),
     )
     boiler, cylinder = ports(record, "boiler")["dhw"], ports(record, "cylinder")["circuit"]
@@ -225,7 +219,7 @@ def test_binding_an_end_of_another_circuit_is_refused(tmp_path: Path) -> None:
     library.add(
         "test/floor",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/floor
         components:
@@ -256,7 +250,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/boiler",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/boiler
         components:
@@ -269,7 +263,7 @@ def test_a_member_at_an_end_that_reads_nothing_of_the_other_is_refused_by_the_wi
     library.add(
         "test/bare_end",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/bare_end
         components:
@@ -292,7 +286,7 @@ def test_a_site_entry_is_a_circuit_end_of_its_own() -> None:
     """Catches a circuit that only imports can end."""
     cylinder = (
         "Cylinder: {class: hisim.components.simple_water_storage.SimpleDHWStorage, preset: standard, "
-        "inputs: [UTSPConnector, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
+        "inputs: [Household, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
     )
     model, record = expand_text(Real.heating_site(cylinder) + imports(Gas.CONNECTION, Gas.BOILER))
     assert model.components["Cylinder"].inputs[1] == DefaultInputs(source="boiler-Boiler")
@@ -357,7 +351,7 @@ def test_two_named_outputs_land_as_two_feeds_and_an_unnamed_one_is_not_metered(
     library.add(
         "test/combi",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/combi
         components:
@@ -434,7 +428,7 @@ def test_the_reader_refuses_a_provision_of_the_wrong_shape(tmp_path: Path, port:
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/supply
         components:
@@ -499,7 +493,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/burner",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/burner
         components:
@@ -513,7 +507,7 @@ def test_the_wiring_checks_what_a_carrier_need_states_and_no_wire_shows(
     library.add(
         "test/supply",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/supply
         components:
@@ -538,7 +532,7 @@ def test_an_electricity_need_checks_the_one_provider_and_writes_no_wire(tmp_path
     library.add(
         "test/plug",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/plug
         components:
@@ -570,7 +564,7 @@ class ScalarBattery:
     """
 
     TEXT: ClassVar[str] = f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/scalar_battery
         components:
@@ -660,7 +654,7 @@ def test_a_list_into_a_one_provider_law_and_one_provider_into_a_sum_are_refused_
         library.add(
             name,
             f"""\
-            schema_version: 4
+            schema_version: 6
             kind: assembly
             name: {name}
             components:
@@ -684,7 +678,7 @@ def test_two_fact_ports_lowering_one_fact_into_one_member_are_refused(tmp_path: 
     library.add(
         "test/twice",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/twice
         components:
@@ -712,12 +706,12 @@ def test_a_battery_auto_sized_binds_one_occupancy_fact_and_two_need_a_verb() -> 
     chooses.
     """
     array = "pv: {assembly: pv/array, instances: {east: {power_in_watt: 2000, inverter_location: OUTDOORS}}}"
-    other_occupancy = Real.OCCUPANCY.replace("UTSPConnector:", "OtherOccupancy:")
+    other_occupancy = Real.OCCUPANCY.replace("Household:", "OtherOccupancy:")
     site_entries = site(Real.WEATHER, Real.OCCUPANCY, other_occupancy)
     message = refusal(site_entries + imports(array, "battery: {assembly: storage/battery}"))
     assert message.startswith("EF-7B at import 'battery'")
-    assert "UTSPConnector" in message and "OtherOccupancy" in message
-    assert "`bind: {household_electricity: UTSPConnector}`" in message
+    assert "Household" in message and "OtherOccupancy" in message
+    assert "`bind: {household_electricity: Household}`" in message
     model, _record = expand_text(
         site_entries
         + imports(
@@ -797,7 +791,7 @@ def test_a_provided_fact_outside_the_member_classes_contributions_fails_the_libr
     library.add(
         "test/liar",
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/liar
         components:
@@ -910,7 +904,7 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
     audit = yaml.safe_load((result / "realized.audit.yaml").read_text(encoding="utf-8"))
     lookups = [item for item in audit["resolution"]["lookups"] if item["consumer"] == "battery-Battery"]
     assert [(item["source"], item.get("many")) for item in lookups] == [
-        ("UTSPConnector", None),
+        ("Household", None),
         ("pv-east-PVSystem", True),
         ("pv-west-PVSystem", True),
         ("Building", None),

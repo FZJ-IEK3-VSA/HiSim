@@ -18,12 +18,11 @@ from typing import Dict, List, Optional, Tuple
 
 import pytest
 
+from hisim import log
 from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
-from hisim import log
 from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_year
-from hisim.write_guard import CalculationDirectories, WriteGuard
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -35,7 +34,7 @@ from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
+from hisim.write_guard import CalculationDirectories, WriteGuard
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     baseline_stage,
@@ -113,7 +112,7 @@ class TestTheFiveInvariants:
         late = evaluator.evaluate([baseline, heat_pump_stage(7)], parameters, perspective)
         early_flows = flows_by_year(early.plan.timeline.entries)
         late_flows = flows_by_year(late.plan.timeline.entries)
-        for year in range(0, 3):
+        for year in range(3):
             assert early_flows.get(year, 0.0) == pytest.approx(late_flows.get(year, 0.0), abs=1e-9)
 
     def test_payer_npvs_sum_to_the_system_npv_per_slot(self, database, parameters):
@@ -788,7 +787,7 @@ class TestAReplacedBufferIsBoughtWhole:
             self._stage(self.NEW_SIZE, True, 0, "stage 1"),
             self._stage(self.NEW_SIZE, True, 4, "stage 2"),
         )
-        # pylint: disable=protected-access
+        # pylint: disable=protected-access,use-implicit-booleaness-not-comparison
         assert StagedEvaluator(database)._charged_subjects(stages, 2) == {}
 
     def test_the_plan_books_the_new_vessel_at_its_price_and_no_credit_for_the_old_one(self, database, parameters):
@@ -893,7 +892,7 @@ def _close(left: UncertainValue, right: UncertainValue) -> bool:
         abs(a - b) <= 1e-9 * max(1.0, abs(b))
         for a, b in zip(
             (left.minimum, left.best_estimate, left.maximum), (right.minimum, right.best_estimate, right.maximum)
-        )
+        , strict=True)
     )
 
 
@@ -1129,7 +1128,8 @@ class TestStatedPricesAgainstTheCarbonPath:
     YEAR = 2026
 
     @pytest.fixture(name="shipped", scope="class")
-    def fixture_shipped(self) -> CostDatabase:
+    @classmethod
+    def fixture_shipped(cls) -> CostDatabase:
         """The shipped cost database."""
         return CostDatabase()
 
@@ -1137,8 +1137,7 @@ class TestStatedPricesAgainstTheCarbonPath:
     def fixture_irish(self) -> EconomicParameters:
         """Irish assumptions with the central carbon path."""
         return EconomicParameters(
-            observation_period_in_years=SyntheticPlan.HORIZON,
-            interest_rate=SyntheticPlan.INTEREST_RATE,
+            observation_period_in_years=SyntheticPlan.HORIZON, interest_rate=SyntheticPlan.INTEREST_RATE,
             country="IE",
             price_basis_year=self.YEAR,
             co2_price_scenario="central",

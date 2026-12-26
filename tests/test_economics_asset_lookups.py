@@ -10,12 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import (
-    ContextResolutionConstants,
-    RegisterCostField,
-    _replaced_asset_price_and_life,
-    resolve_removal_cost,
-)
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, RegisterCostField, _replaced_asset_price_and_life, resolve_removal_cost
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator
@@ -29,7 +24,6 @@ from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
 pytestmark = pytest.mark.base
@@ -45,7 +39,7 @@ def fixture_database() -> CostDatabase:
 
 @pytest.fixture(name="result", scope="module")
 def fixture_result(database: CostDatabase) -> LifecycleCostResult:
-    """The report fixture (DE, 2026): a heat pump replacing a gas heater of 2009 and windows replacing windows of 1993."""
+    """The report fixture (DE, 2026): a heat pump replacing a gas heater of 2007 and windows replacing windows of 1993."""
     return EconomicEvaluator(database, PARAMETERS).evaluate(make_inputs(), BROWNFIELD)
 
 
@@ -58,7 +52,7 @@ def _cited(result: LifecycleCostResult, subject: str, category: CostCategory) ->
 
 
 def _gas_heater(
-    installation_year: int = 2009, override=None, asset_class: ComponentType = ComponentType.GAS_HEATER, removal=None
+    installation_year: int = 2007, override=None, asset_class: ComponentType = ComponentType.GAS_HEATER, removal=None
 ) -> ExistingAsset:
     """A registered 18 kW gas heater replaced by a heat pump, optionally priced and its removal costed by the register."""
     return ExistingAsset(
@@ -290,6 +284,7 @@ class TestReplacedAssetPriceAndLife:
             "devices_DE.GAS_HEATER@2026.specific_investment",
             "devices_DE.GAS_HEATER@2026.service_life_in_years",
             "existing_assets.GAS_HEATER.size",
+            "devices_DE.GAS_HEATER@2026.scaling_exponent",
         ]
 
     def test_a_register_price_is_a_configuration_and_the_life_still_the_rows(self, database):
@@ -324,7 +319,7 @@ class TestReplacedAssetPriceAndLife:
         assert price.best_estimate > 0 and life > 0
 
     def test_the_anyway_credit_cites_the_old_assets_price_and_life(self, result):
-        """The gas heater of 2009 has 1 of 18 years left, so the heat pump earns a like-for-like credit."""
+        """The gas heater of 2007 has 1 of 20 years left, so the heat pump earns a like-for-like credit."""
         cited = _cited(result, "HeatPump", CostCategory.ANYWAY_COST_CREDIT)
         assert "devices_DE.GAS_HEATER@2026.specific_investment" in cited
         assert "devices_DE.GAS_HEATER@2026.service_life_in_years" in cited

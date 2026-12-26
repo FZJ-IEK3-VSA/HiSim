@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, Sequence, Tuple
 
 import pytest
-import yaml
 
 from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.config import SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError
 from hisim.energy_system import EnergySystemErrorId, EnergySystemSizingError, expand_groups
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import InstallationLocation
@@ -39,24 +40,22 @@ class PinnedTwin:
     """Loads the recorded heat-pump twin, optionally with pinned sizes, and configures it.
 
     The twin is edited as plain YAML data rather than as text, so the test does not depend on the
-    file's formatting. It does depend on where the two entries sit, and names it here: the heat
-    pump is a top-level component, the battery sits in the ``ems_with_battery`` option of the
-    ``electricity_management`` variant. A re-recording that moves either fails the edit with a
-    ``KeyError`` naming the missing key.
+    file's formatting. Both the heat pump and the battery are top-level components; a re-recording
+    that moves either fails the edit with a ``KeyError`` naming the missing key.
     """
 
-    #: The recorded grouped twin of the heat-pump building-sizer setup.
+    #: The canonical composed file of the heat-pump building-sizer setup.
     TWIN: ClassVar[Path] = (
         Path(__file__).resolve().parents[1]
         / "energy_systems"
-        / "household_heatpump_building_sizer.grouped.energy_system.yaml"
+        / "household_heatpump_building_sizer.composed.energy_system.yaml"
     )
 
-    #: Entry names in the twin.
-    HEAT_PUMP: ClassVar[str] = "MoreAdvancedHeatPumpHPLib"
-    BATTERY: ClassVar[str] = "Battery"
-    BUFFER: ClassVar[str] = "SimpleHotWaterStorage"
-    PV: ClassVar[str] = "PVSystem"
+    #: Entry names in the expanded composed file.
+    HEAT_PUMP: ClassVar[str] = "heating-HeatPump"
+    BATTERY: ClassVar[str] = "battery-battery-Battery"
+    BUFFER: ClassVar[str] = "heating-Buffer"
+    PV: ClassVar[str] = "pv-pv_system-PVSystem"
 
     @classmethod
     def configure(
@@ -77,16 +76,22 @@ class PinnedTwin:
         Returns:
             The configured system: every configuration built and sized.
         """
-        document = yaml.safe_load(cls.TWIN.read_text(encoding="utf-8"))
+        expanded_imports, _ = expand_imports(load_energy_system(cls.TWIN), AssemblyResolver.default())
+        components = dict(expanded_imports.components)
         # The fixture is about the explicit sizes, not the local generator: use the shipped profile
         # and the year its sizing fact sums, so the test stays offline and deterministic.
-        document["components"]["UTSPConnector"]["config"]["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
+        household = components["Household"]
+        components["Household"] = household.model_copy(
+            update={"config": {**household.config, "data_acquisition_mode": "USE_PREDEFINED_PROFILE"}}
+        )
         if heat_pump:
-            document["components"][cls.HEAT_PUMP].setdefault("config", {}).update(heat_pump)
+            entry = components[cls.HEAT_PUMP]
+            components[cls.HEAT_PUMP] = entry.model_copy(update={"config": {**entry.config, **heat_pump}})
         if battery:
-            option = document["variants"]["electricity_management"]["options"]["ems_with_battery"]
-            option["components"][cls.BATTERY].setdefault("config", {}).update(battery)
-        expanded, _ = expand_groups(load_energy_system(yaml.safe_dump(document, sort_keys=False)))
+            entry = components[cls.BATTERY]
+            components[cls.BATTERY] = entry.model_copy(update={"config": {**entry.config, **battery}})
+        updated = expanded_imports.model_copy(update={"components": components})
+        expanded, _ = expand_groups(updated)
         return configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
 
     @staticmethod

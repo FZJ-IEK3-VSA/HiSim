@@ -27,7 +27,7 @@ rule family. Hooks call it in the order a calculation meets them:
   (``ConfiguredDocument``), and on its constructed and wired components before they are connected
   (``BuiltDocument``), the last three in stage ``BUILD``;
 - the simulator on its components as added (``AddedSystem``) and after they are connected (``BuiltSystem``), both
-  stage ``BUILD``, before the first step; the recorder runs these same two hooks before it writes a twin;
+  stage ``BUILD``, before the first step;
 - the post-processing on the run's results (``RunResults``, stage ``AFTER_RUN``).
 
 The registry refuses a setup that declares no kind, runs every applicable rule of the stage, logs the faults of the

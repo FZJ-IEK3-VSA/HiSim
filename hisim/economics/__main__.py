@@ -32,29 +32,13 @@ from typing import TYPE_CHECKING, List, Optional, Tuple
 from hisim import log
 from hisim.calculation_scope import CalculationScope
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import (
-    EconomicEvaluator,
-    EvaluationInputs,
-    UnresolvableSubjectsError,
-    require_resolvable_subjects,
-)
-from hisim.economics.exports import (
-    write_cash_flow_timeline,
-    write_component_costs,
-    write_lifecycle_costs_json,
-    write_provenance_ledger,
-)
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, UnresolvableSubjectsError, require_resolvable_subjects
+from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_provenance_ledger
 from hisim.economics.input_audit import InputAuditReport, read_input_audit, write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, load_default_bundle, select_applicable
 from hisim.economics.results import EvaluationMatrix
-from hisim.economics.scenarios import (
-    ScenarioCube,
-    ScenarioSet,
-    evaluate_cube,
-    export_cube_csv,
-    export_cube_json,
-)
+from hisim.economics.scenarios import ScenarioCube, ScenarioSet, evaluate_cube, export_cube_csv, export_cube_json
 from hisim.economics.serialization import read_inputs, read_results, read_stored_parameters
 from hisim.economics.staged_cli import StagedCli
 from hisim.economics.subsidies import SubsidyCatalog
@@ -274,10 +258,7 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     if first is not None:
         # The audit belongs to the stored evaluation, so a later `report` can render section 1
         # without reopening the cost database. The probe above ensured this import succeeds.
-        from hisim.economics.audit import (
-            build_input_audit,
-            write_cost_audit,
-        )
+        from hisim.economics.audit import build_input_audit, write_cost_audit
 
         audit = build_input_audit(context.inputs, context.database, context.parameters, first)
         write_cost_audit(audit, args.results_dir)
@@ -417,12 +398,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
             share no perspective.
     """
     from hisim.economics.plausibility import run_plausibility_checks
-
     from hisim.economics.report_plots import write_report_plots
-    from hisim.economics.reporting import (
-        write_cost_summary,
-        write_lifecycle_report,
-    )
+    from hisim.economics.reporting import write_cost_summary, write_lifecycle_report
     from hisim.economics.results import compare
 
     matrix, audit = _load_or_evaluate(args.results_dir, args, args.results_dir)

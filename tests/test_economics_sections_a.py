@@ -30,53 +30,22 @@ from hisim.economics import views
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+from hisim.economics.exports import build_lifecycle_kpi_entries
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.exports import build_lifecycle_kpi_entries
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.presentation_style import sankey_node_boxes
-from hisim.economics.report_prose import ReportProse
-from hisim.economics.reporting import ReportSections, build_lifecycle_report_html
-from hisim.economics.reporting.charts import (
-    _attribution_tornado_svg,
-    _bridge_svg,
-    _cost_of_credit_svg,
-    _declutter_labels,
-    _gantt_svg,
-    _sankey_svg,
-    _xy_lines_svg,
-)
-from hisim.economics.reporting import assembly, sections_charts
-from hisim.economics.reporting.scaffold import (
-    ReportChapters,
-    SkippedSection,
-    _ChapterContext,
-    _not_drawn_html,
-)
-from hisim.economics.report_prose import payback_interval_sentence
-from hisim.economics.reporting.sections_charts import (
-    _effective_rate_text,
-    _first_result_where,
-    _has_year_zero_funding,
-    _liquidity_section_html,
-)
+from hisim.economics.report_prose import ReportProse, payback_interval_sentence
+from hisim.economics.reporting import ReportSections, assembly, build_lifecycle_report_html, sections_charts
+from hisim.economics.reporting.charts import _attribution_tornado_svg, _bridge_svg, _cost_of_credit_svg, _declutter_labels, _gantt_svg, _sankey_svg, _xy_lines_svg
+from hisim.economics.reporting.scaffold import ReportChapters, SkippedSection, _ChapterContext, _not_drawn_html
+from hisim.economics.reporting.sections_charts import _effective_rate_text, _first_result_where, _has_year_zero_funding, _liquidity_section_html
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
-from tests.economics_report_test_helpers import (
-    back_link_target,
-    opens_with_four_parts,
-    rects,
-    rendered_sections,
-)
+from tests.economics_report_test_helpers import back_link_target, opens_with_four_parts, rects, rendered_sections
 
 pytestmark = pytest.mark.base
 
@@ -360,7 +329,7 @@ class TestXyLinesAndLabels:
         placed = _declutter_labels([(10.0, 100.0, "a"), (10.0, 102.0, "b"), (10.0, 103.0, "c")])
         assert [label for _x, _y, label in placed] == ["a", "b", "c"]
         heights = [y for _x, y, _label in placed]
-        assert all(later - earlier >= 11.0 for earlier, later in zip(heights, heights[1:]))
+        assert all(later - earlier >= 11.0 for earlier, later in zip(heights, heights[1:], strict=False))
 
     def test_decluttering_never_moves_a_label_horizontally(self):
         """A label that moved off its line's end point would stop naming that line."""
@@ -416,7 +385,7 @@ class TestGanttBridgeAndTornado:
             """Euro to user units: the axis spans 0..1,400 over the 580-unit plot area."""
             return 150 + value * (580 / 1400)
 
-        for (_label, band), (x1, x2) in zip(anchors, whiskers):
+        for (_label, band), (x1, x2) in zip(anchors, whiskers, strict=True):
             assert x1 == pytest.approx(to_x(band.minimum), abs=0.1)
             assert x2 == pytest.approx(to_x(band.maximum), abs=0.1)
             assert x1 < to_x(band.best_estimate) < x2
@@ -743,7 +712,8 @@ class TestTheDocumentSaysWhatItDidNotDraw:
     """
 
     @pytest.fixture(name="thin_report", scope="class")
-    def fixture_thin_report(self, database) -> str:
+    @classmethod
+    def fixture_thin_report(cls, database) -> str:
         """One unfinanced, un-tenanted perspective: several sections have nothing to draw."""
         evaluator = EconomicEvaluator(
             database, EconomicParameters(country="DE", price_basis_year=2026)

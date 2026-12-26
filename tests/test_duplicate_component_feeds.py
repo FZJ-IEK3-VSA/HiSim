@@ -14,8 +14,8 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput
-from hisim.dynamic_component import DuplicateComponentFeedError
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+from hisim.dynamic_component import DuplicateComponentFeedError
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -43,13 +43,13 @@ def feed(meter: ElectricityMeter, source: str, output: str) -> None:
 def test_the_same_output_cannot_feed_one_component_twice() -> None:
     """The second feed is refused, by name, at the point of wiring."""
     meter = make_meter()
-    feed(meter, "UTSPConnector", "ElectricalPowerConsumption")
+    feed(meter, "Household", "ElectricalPowerConsumption")
 
     with pytest.raises(DuplicateComponentFeedError) as refusal:
-        feed(meter, "UTSPConnector", "ElectricalPowerConsumption")
+        feed(meter, "Household", "ElectricalPowerConsumption")
 
     message = str(refusal.value)
-    assert "UTSPConnector" in message and "ElectricalPowerConsumption" in message, (
+    assert "Household" in message and "ElectricalPowerConsumption" in message, (
         "the refusal must name the source and output, so the reader can find the second wiring"
     )
     assert "connect_automatically" in message, (
@@ -65,11 +65,11 @@ def test_the_refusal_happens_before_anything_is_added() -> None:
     error is not left with a half-added input that connection resolution would later trip over.
     """
     meter = make_meter()
-    feed(meter, "UTSPConnector", "ElectricalPowerConsumption")
+    feed(meter, "Household", "ElectricalPowerConsumption")
     inputs_after_first = len(meter.inputs)
 
     with pytest.raises(DuplicateComponentFeedError):
-        feed(meter, "UTSPConnector", "ElectricalPowerConsumption")
+        feed(meter, "Household", "ElectricalPowerConsumption")
 
     assert len(meter.inputs) == inputs_after_first, "the refused feed must add no input"
 
@@ -78,12 +78,12 @@ def test_the_refusal_happens_before_anything_is_added() -> None:
 def test_two_different_outputs_of_one_source_are_allowed() -> None:
     """Distinct outputs are distinct flows, however they are tagged."""
     meter = make_meter()
-    feed(meter, "UTSPConnector", "ElectricalPowerConsumption")
-    feed(meter, "UTSPConnector", "WaterConsumption")
+    feed(meter, "Household", "ElectricalPowerConsumption")
+    feed(meter, "Household", "WaterConsumption")
 
     sources = {(one.src_object_name, one.src_field_name) for one in meter.inputs if one.src_object_name}
-    assert ("UTSPConnector", "ElectricalPowerConsumption") in sources
-    assert ("UTSPConnector", "WaterConsumption") in sources
+    assert ("Household", "ElectricalPowerConsumption") in sources
+    assert ("Household", "WaterConsumption") in sources
 
 
 @pytest.mark.base
@@ -92,8 +92,8 @@ def test_one_output_may_feed_two_different_components() -> None:
     first = make_meter("FirstMeter")
     second = make_meter("SecondMeter")
 
-    feed(first, "UTSPConnector", "ElectricalPowerConsumption")
-    feed(second, "UTSPConnector", "ElectricalPowerConsumption")
+    feed(first, "Household", "ElectricalPowerConsumption")
+    feed(second, "Household", "ElectricalPowerConsumption")
 
     for meter in (first, second):
         assert any(

@@ -2,14 +2,16 @@
 
 What this module produces is one artifact: the AC power of the array divided by its peak power, one
 value per simulated timestep, computed in a single vectorized pvlib run over the whole simulation
-period; beside it the DC power of the modules divided by the same peak power, the power the inverter
-receives; and the solar power on the modules divided by the same peak power, which the component
+period; beside it the DC power of the modules after the system losses divided by the same peak power, the
+power the inverter receives; and the solar power on the modules divided by the same peak power, which the component
 publishes as the sun's input to the array's energy balance (complete Sankey spec, Q-D). All three come
 from one plane-of-array irradiance: :func:`produce_pv_series` computes it once
 (:func:`calculate_irradiance`), hands it to the performance model (:func:`simulate_cec` or
 :func:`simulate_sandia`) for the DC and the AC power, and multiplies it by the module area for the solar
-power. The component splits the array's loss with them: the sun minus the DC power is lost in the
-modules, the DC minus the AC power in the inverter (bead hisim-device-location-820d.5). It is the second producer under
+power. The system losses (dirt, shade, cables, faults) come off the DC power before the inverter converts or
+limits it (:func:`dc_and_ac_power_ratios`). The component splits the array's loss with the three: the sun minus
+the DC power is lost in the modules and to the system losses, the DC minus the AC power in the inverter. It is
+the second producer under
 ``roadmap/cache_service_spec.md`` (§3, §12), after the weather series it consumes, which is why it is a
 module of its own inside the component's package rather than a section of the component.
 
@@ -34,7 +36,7 @@ power in ``i_simulate``, so repricing a fuel or renaming a component no longer i
 result.
 
 **The layering rule.** This module may import numpy, pandas, pvlib and plain values; it may not import
-the component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
+the component base class or the simulator (:class:`hisim.caching.keys.ProducerLayering`
 checks it, and ``tests/test_pv_series_producer.py`` runs the check). Two reasons: the producer stays
 callable without a running HiSim, so the prewarm CLI of the spec can fill the cache without simulating;
 and every module in the closure is hashed into the key, so importing a frequently edited registry like
@@ -108,8 +110,8 @@ class PvSeriesColumn(str, Enum):
     """The columns of the produced frame and of its binary cache entry; one row per simulated timestep.
 
     ``AC_POWER_RATIO`` is the AC power of the array divided by its peak power. ``DC_POWER_RATIO`` is the DC power
-    of the modules at their maximum power point, the power the inverter receives, divided by the same peak power;
-    without an inverter (``integrate_inverter`` false) it equals the AC power ratio. ``SOLAR_POWER_ON_MODULES_RATIO``
+    of the modules at their maximum power point less the system losses, the power the inverter receives, divided by
+    the same peak power; without an inverter (``integrate_inverter`` false) it equals the AC power ratio. ``SOLAR_POWER_ON_MODULES_RATIO``
     is the solar power on the modules, the global plane-of-array irradiance times the modules' area, divided by the
     same peak power (W per W peak). For example, 1000 W/m² on a 1.98 m² module of 435.16 W peak gives 4.55: the
     sun brings 4.55 W for every watt peak of the array. The component multiplies all three by the array's peak
@@ -229,10 +231,10 @@ class ArrayPowerRatios(NamedTuple):
     """The DC and the AC power of the array per timestep, each divided by the module's peak power.
 
     What a performance model (:func:`simulate_cec`, :func:`simulate_sandia`) returns. The DC power is the modules'
-    output at their maximum power point, the AC power what the inverter makes of it. For example, at noon of a clear
-    June day the default rooftop array gives about 0.90 W DC and 0.87 W AC per watt peak; at dawn, when the DC power
-    is below a named microinverter's start-up power, the AC power is its small negative standby draw. Both arrays
-    are NaN-free.
+    output at their maximum power point less the system losses, the AC power what the inverter makes of it. For
+    example, at noon of a clear June day the default rooftop array, which loses 14 % to dirt, shade, cables and faults,
+    gives about 0.77 W DC and 0.75 W AC per watt peak; at dawn, when the DC power is below a named microinverter's
+    start-up power, the AC power is its small negative standby draw. Both arrays are NaN-free.
     """
 
     #: The DC power ratio per timestep, 0.0 where pvlib gives NaN (at night).
@@ -503,12 +505,10 @@ class PvSeriesInputs:
     any machine.
 
     What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
-    share of the rooftop potential (the series is a ratio, and the component multiplies), the source
-    weight, the location label, the ``time`` field, the predictive-control flag and its horizon (they
-    decide what the component publishes, not what it computes), every cost, CO2, lifetime and subsidy
-    field, the component identity -- and ``weather_identity``, whose whole purpose was to get the
-    weather into the old configuration-JSON key and which :attr:`weather_artifact_key` now does
-    properly.
+    share of the rooftop potential (the series is a ratio, and the component multiplies), the ``time``
+    field, every cost, CO2, lifetime and subsidy field, the component identity -- and
+    ``weather_identity``, whose whole purpose was to get the weather into the old configuration-JSON key
+    and which :attr:`weather_artifact_key` now does properly.
 
     The simulated year and the timestep length are not fields either: they reach this key through
     :attr:`weather_artifact_key`, which covers both, and what remains of the simulated span is
@@ -556,6 +556,11 @@ class PvSeriesInputs:
     #: Azimuth of the array from north, in degrees; 180 is south.
     azimuth_in_degrees: float
 
+    #: The share of the modules' DC power that dirt, shade, cables and faults cost before the inverter, in percent.
+    #: Key material, because the inverter limits and converts the reduced power, so the loss changes the shape of the
+    #: AC series and not only its height.
+    system_loss_in_percent: float
+
     #: How many timesteps the produced series covers. The weather series always spans the full year
     #: while a run may span a day or a week, so this is what decides the artifact's length -- and the
     #: resolution behind it is already carried by :attr:`weather_artifact_key`.
@@ -593,10 +598,11 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
 
     Reads the module parameters and, for a named inverter row with the inverter simulated, the row, which is
     refused when it is no microinverter; the generic PVWatts inverter and an array without an inverter read
-    no row. Then it computes the plane-of-array irradiance once (:func:`calculate_irradiance`). From it, the performance model the module database implies gives the
-    DC and the AC power ratio in one vectorized pvlib call, and the global irradiance times the module area
-    over the module peak power gives the solar power ratio; night timesteps, whose irradiance is NaN, give
-    0.0. All three go into the frame the cache stores. The result is a pure function of ``inputs``.
+    no row. Then it computes the plane-of-array irradiance once (:func:`calculate_irradiance`). From it, the
+    performance model the module database implies gives the DC power ratio, less the system losses, and the AC
+    power ratio in one vectorized pvlib call, and the global irradiance times the module area over the module
+    peak power gives the solar power ratio; night timesteps, whose irradiance is NaN, give 0.0. All three
+    go into the frame the cache stores. The result is a pure function of ``inputs``.
 
     Args:
         inputs: the calculation's inputs.
@@ -765,7 +771,7 @@ def read_inverter(inputs: PvSeriesInputs) -> Any:
         ):
             # get inverter data (for both sandia and cec inverters the same
             # database is taken):
-            # see docs: https://pvlib-python.readthedocs.io/en/v0.9.0/generated/pvlib.pvsystem.retrieve_sam.html  # noqa: E501
+            # see docs: https://pvlib-python.readthedocs.io/en/v0.9.0/generated/pvlib.pvsystem.retrieve_sam.html
             inverters = pvlib.pvsystem.retrieve_sam("CECInverter")
             inverter = inverters[inverter_name]
         elif inverter_database == PVLibModuleAndInverterEnum.ANTON_DRIESSE_INVERTER_DATABASE:
@@ -1013,41 +1019,48 @@ def dc_and_ac_power_ratios(
 ) -> ArrayPowerRatios:
     """Return the DC and the AC power ratio of the array from one module's maximum power point, NaN-free.
 
-    The DC power ratio is the module's DC power over its peak power, which is also the array's DC power over the
-    array's peak power. The AC power ratio depends on the inverter:
+    The system losses come off the module's DC power first, because dirt, shade and cables lower the power that
+    reaches the inverter. The array can therefore deliver up to its inverter's rating, and the inverter works at the
+    lower load. pvlib's ``ModelChain`` takes the PVWatts losses off at the same place, between the module and the
+    inverter model. The voltage is not reduced. For example, of 380 W at a loss of 14 % the inverter receives 326.8 W.
 
-    - ``integrate_inverter`` false: the DC power ratio itself; without an inverter nothing is lost between the two.
+    The DC power ratio is this reduced DC power over the module's peak power, which is also the array's DC power over
+    the array's peak power. The AC power ratio depends on the inverter:
+
+    - ``integrate_inverter`` false: the DC power ratio itself, so the system losses are off it too; without an
+      inverter nothing is lost between the two.
     - the generic PVWatts inverter: :func:`pvwatts_ac_power_ratios` of the DC power ratio, the array's whole DC
       power through one inverter sized from the array. For example, 0.873 W DC per watt peak gives 0.846 W AC.
     - a named row: what pvlib's Sandia inverter model makes of one module's DC power and voltage, over the same
-      peak power, one microinverter per module. For example, 380 W DC at 40 V into an Enphase IQ8P give 0.873 DC
-      and 0.850 AC per watt peak of a 435.16 W module; below the inverter's start-up power (1.87 W DC) the AC
-      power is its standby draw, -0.045 W, so the AC ratio is slightly below 0.
+      peak power, one microinverter per module. For example, 380 W DC after the system losses, at 40 V into an
+      Enphase IQ8P, give 0.873 DC and 0.850 AC per watt peak of a 435.16 W module; below the inverter's start-up
+      power (1.87 W DC) the AC power is its standby draw, -0.045 W, so the AC ratio is slightly below 0.
 
-    NaN, which pvlib gives at night, becomes 0.0. When an inverter clips at its rated AC power, pvlib still reports
-    the maximum power point as the DC power, so the clipped energy counts as inverter loss rather than as module
-    loss.
+    NaN, which pvlib gives at night, becomes 0.0. When an inverter clips at its rated AC power, the DC power
+    is still the maximum power point less the system losses, so the clipped energy counts as inverter loss rather
+    than as module loss.
 
     Args:
-        inputs: the calculation's inputs; supplies whether the inverter counts and which one.
+        inputs: the calculation's inputs; supplies the system losses, whether the inverter counts and which one.
         inverter: the named row's parameters from :func:`read_inverter`, or None for the generic inverter and
             without an inverter.
         dc_voltage_in_volt: the module's voltage at its maximum power point per timestep, in V.
-        dc_power_in_watt: the module's power at its maximum power point per timestep, in W.
+        dc_power_in_watt: the module's power at its maximum power point per timestep, before the system losses, in W.
         module_peak_power_in_watt: the module's peak power, in W, which both ratios divide by.
 
     Returns:
         ArrayPowerRatios: the DC and the AC power ratio per timestep.
     """
     with np.errstate(invalid="ignore", divide="ignore"):
-        dc_power_ratio = dc_power_in_watt / module_peak_power_in_watt
+        dc_power_after_system_losses_in_watt = dc_power_in_watt * (1.0 - inputs.system_loss_in_percent / 100.0)
+        dc_power_ratio = dc_power_after_system_losses_in_watt / module_peak_power_in_watt
         dc_power_ratio = np.where(np.isnan(dc_power_ratio), 0.0, dc_power_ratio)
         if not inputs.integrate_inverter:
             return ArrayPowerRatios(dc_power_ratios=dc_power_ratio, ac_power_ratios=dc_power_ratio.copy())
         if is_generic_inverter(inputs.inverter_name):
             return ArrayPowerRatios(dc_power_ratios=dc_power_ratio, ac_power_ratios=pvwatts_ac_power_ratios(dc_power_ratio))
         inverter_load_in_watt = np.asarray(
-            pvlib.inverter.sandia(inverter=inverter, v_dc=dc_voltage_in_volt, p_dc=dc_power_in_watt), dtype=float
+            pvlib.inverter.sandia(inverter=inverter, v_dc=dc_voltage_in_volt, p_dc=dc_power_after_system_losses_in_watt), dtype=float
         )
         # if inverter load is nan, make it zero otherwise ac_power_ratio will be nan also
         inverter_load_in_watt = np.where(np.isnan(inverter_load_in_watt), 0.0, inverter_load_in_watt)

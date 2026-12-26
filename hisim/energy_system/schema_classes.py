@@ -30,7 +30,7 @@ import sys
 import types
 import typing
 from types import NoneType
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.config.introspection import describe_config
 from hisim.config.laws import SizingLaw
@@ -69,7 +69,7 @@ class ComponentClassScan:
             ordered by their dotted path so that two exports of the same repository state
             produce byte-identical files.
         """
-        from hisim.component import Component  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # component tree imported on demand
+        from hisim.component import Component  # pylint: disable=import-outside-toplevel  # component tree imported on demand
 
         package = importlib.import_module(cls.COMPONENTS_PACKAGE)
         found: Dict[str, type] = {}
@@ -176,13 +176,14 @@ def component_class_paths(component_class: type) -> Tuple[str, ...]:
 
 
 def recorded_class_path(component_class: type) -> str:
-    """Returns the dotted path the energy-system recorder writes for a component class.
+    """Returns the public dotted path of a component class, which the JSON schema and ``MAIN_CLASS`` use.
 
     It is the shortest package path whose module exports the class, falling back to the defining
     module's path for a class defined directly in a module under ``hisim.components`` or in a
     package whose ``__init__`` does not export it.  Using the package path means a class defined
-    in a submodule of a component folder is recorded by the folder's public name, so moving the
-    submodule inside the folder does not re-record every twin.
+    in a submodule of a component folder is named by the folder, so moving the submodule inside the
+    folder does not change the name.  The record of a run does not use it: it keeps the path as the
+    energy-system file spells it.
 
     Args:
         component_class: The component class.
@@ -226,7 +227,7 @@ class JsonTypes:
 
     #: The schema that accepts any value, used for everything the format hands to the
     #: configuration class's own deserializer.
-    ANY: Dict[str, Any] = {}
+    ANY: ClassVar[Dict[str, Any]] = {}
 
     @classmethod
     def of(cls, annotation: Any, *, sizable: bool) -> Dict[str, Any]:

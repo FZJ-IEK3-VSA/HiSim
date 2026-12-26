@@ -25,6 +25,7 @@ from hisim.renovisor.map import TranslationMap
 from hisim.renovisor.verify import LOG_DIRECTORY, hisim_log_in
 from hisim.renovisor.verify.render import ReportWriter
 from hisim.renovisor.verify.runner import ArtefactCache, VerificationReport, VerificationRunner
+from hisim.renovisor.whitelist import Whitelist
 
 #: Where the ``renovisor-probes`` CI job writes the tier-1 report artifact from its single probe pass.
 REPORT_DIRECTORY = Path(__file__).resolve().parents[2] / "results" / "path-verification-report"
@@ -41,6 +42,24 @@ class ProbeBuild:
 
     verification_report: VerificationReport
     capability_document: CapabilityDocument
+
+
+@pytest.fixture(name="collector_not_built_beside_oil")
+def fixture_collector_not_built_beside_oil(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """List the solar collector as not implemented beside an oil boiler, and return the note.
+
+    The committed list may name no such measure at a given time, and what the translator does with one is tested anyway.
+    """
+    note = "No collector beside an oil boiler."
+    path = tmp_path / "not_implemented_yet.yaml"
+    entry = (
+        "\n- measure: solar_thermal_system\n"
+        "  when: heating.type_of_system in [conventional_oil_heating, condensing_oil_heating]\n"
+        f"  note: {note}\n  tracked: hisim-1\n"
+    )
+    path.write_text(Whitelist.PATH.read_text(encoding="utf-8") + entry, encoding="utf-8")
+    monkeypatch.setattr(Whitelist, "PATH", path)
+    return note
 
 
 @pytest.fixture(scope="session", name="probe_build")

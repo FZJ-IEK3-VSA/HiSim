@@ -13,18 +13,10 @@ import numpy as np
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpOperation,
-    HeatPumpRunTimers,
-    HeatPumpStepConditions,
-)
-from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpRunTimers, HeatPumpStepConditions
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
 
 pytestmark = pytest.mark.base
 
@@ -158,7 +150,11 @@ def running_for_an_hour() -> HeatPumpRunTimers:
 def test_every_circuit_uses_the_machine_s_one_minimum(
     position: PositionHotWaterStorageInSystemSetup,
 ) -> None:
-    """Catches a circuit with a minimum of its own, or a hot-water step that changes the minimum of the steps after it."""
+    """Catches a circuit with a minimum of its own, or a hot-water step that changes the minimum of the steps after it.
+
+    A space-heating step asks twice: for the compressor's outlet with the minimum, and with 0 W for the outlet the set
+    point needs, which bounds the backup rod.
+    """
     heat_pump = heat_pump_with_hot_water(position)
     conditions = mild_day_conditions()
 
@@ -167,7 +163,7 @@ def test_every_circuit_uses_the_machine_s_one_minimum(
     heat_pump.hot_water(conditions, running_for_an_hour(), part_load_ratio=1.0)
 
     recorded = heat_pump.minimal_thermal_powers_in_watt
-    assert set(recorded["heating_building"]) == {1800.0}
+    assert recorded["heating_building"] == [1800.0, 0.0]
     assert set(recorded["heating_dhw"]) == {1800.0}
 
 

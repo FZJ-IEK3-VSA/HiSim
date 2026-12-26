@@ -3,7 +3,7 @@
 The only place where `hisim.economics` meets the rest of HiSim. Opt-in via
 `PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS`, it walks a finished simulation's components, outputs and results
 frame, builds `EvaluationInputs`, merges the setup's `EconomicContext`, evaluates every applicable perspective and
-writes the export set. It decides no economics and never calls the legacy cost methods. `economic_inputs.json` is
+writes the export set. It decides no economics. `economic_inputs.json` is
 written first, so it stays a faithful extract of the simulation.
 
 A run that asked for lifecycle costs fails rather than degrading: an unresolvable subject
@@ -23,33 +23,13 @@ import pandas as pd
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, heat_flows
-from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
+from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
-from hisim.economics.input_audit import write_input_audit
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import (
-    EconomicEvaluator,
-    EvaluationInputs,
-    SubjectCostFacts,
-    UnresolvedSubject,
-    effective_price_basis_year,
-    require_resolvable_subjects,
-)
-from hisim.economics.exports import (
-    write_cash_flow_timeline,
-    write_component_costs,
-    write_lifecycle_costs_json,
-    write_lifecycle_kpis,
-    write_provenance_ledger,
-)
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    CostRelevance,
-    ExistingAssetRegister,
-    describe_undeclared_class,
-    missing_meter_column_error,
-)
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
+from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, CostRelevance, ExistingAssetRegister, describe_undeclared_class, missing_meter_column_error
+from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
@@ -112,6 +92,49 @@ class CostlessPart:
         )
 
 
+@dataclass(frozen=True)
+class SubjectCostOverride:
+    """What a caller states about the purchase of one simulated component (`EconomicContext.subject_cost_overrides`).
+
+    Example: a plan's solar array of 2 kW at the 1,000 to 1,400 EUR per kW its request quotes. The component's own class and
+    size always stay, so what is priced is what is simulated.
+
+    Attributes:
+        installed_price_in_euro: The price of the component with its installation, or None to keep the database's.
+        price_source: Where that price comes from, recorded as the override's source.
+        price_origin: Its provenance.
+        own_register_entry: `ComponentCostFacts.own_register_entry`: True for an addition to a unit the house keeps.
+        subject: The name of the cost subject the component is filed under, or None for the component's own name. Example:
+            the RenoVisor translator files an air conditioner a plan installs as "air_conditioners".
+        size_origin: Where the simulated size comes from, or None when nothing but the simulation states it.
+    """
+
+    installed_price_in_euro: Optional[UncertainValue] = None
+    price_source: str = ""
+    price_origin: Optional[StatedProvenance] = None
+    own_register_entry: bool = False
+    subject: Optional[str] = None
+    size_origin: Optional[StatedProvenance] = None
+
+    def applied_to(self, facts: ComponentCostFacts) -> ComponentCostFacts:
+        """Return a copy of the facts with what is stated; the installation is in the stated price and costs nothing more."""
+        size_origins = {} if self.size_origin is None else {"size": self.size_origin}
+        facts = replace(
+            facts, own_register_entry=self.own_register_entry or facts.own_register_entry,
+            stated_provenance={**facts.stated_provenance, **size_origins},
+        )
+        if self.installed_price_in_euro is None:
+            return facts
+        origins = {} if self.price_origin is None else {"investment_cost_override_in_euro": self.price_origin}
+        return replace(
+            facts,
+            investment_cost_override_in_euro=self.installed_price_in_euro,
+            installation_cost_override_in_euro=UncertainValue.exact(0.0),
+            override_source=f"{facts.override_source}; {self.price_source}" if facts.override_source else self.price_source,
+            stated_provenance={**facts.stated_provenance, **origins},
+        )
+
+
 @dataclass
 class EconomicContext:
     """Everything a system setup can declare about the decision situation beyond what the simulation knows.
@@ -120,7 +143,7 @@ class EconomicContext:
     grant, whether the building is rented, or which envelope measures belong to the package. Attach it with
     `simulation_parameters.set_economic_context(...)`; `_merge_context` adds it to the simulation-derived
     `EvaluationInputs` and never overwrites a simulated quantity. Every field is optional. See
-    system_setups/economic_example/ for a worked example.
+    examples/economics/ for a worked example.
 
     - `existing_assets`: an `ExistingAssetRegister` of the pre-measure system. Its presence switches the perspective
       bundle from greenfield to brownfield and status quo (`perspectives.select_applicable`) and enables kept assets,
@@ -132,6 +155,9 @@ class EconomicContext:
     - `technical_attributes_by_subject`: per-subject values merged into the extracted facts for subsidy conditions
       (SCOP, refrigerant, achieved U-value).
     - `costless_subjects`: components that are part of another's purchase (`CostlessPart`).
+    - `subject_cost_overrides`: what the caller states about the purchase of a component, by component name
+      (`SubjectCostOverride`): a quoted price, or the subject it is filed under. The other maps name a component that is
+      filed under another subject by its component name too.
     - `purchased_sizes_by_subject`: the size a component is bought and priced at, where the simulation runs it at
       another, by subject name. Example: a battery with a state of health of 80 % is simulated with 8 of its rated
       10 kWh, but a replacement buys, and the database prices, 10 kWh; `{"Battery": 10.0}` replaces the extracted
@@ -168,6 +194,8 @@ class EconomicContext:
     # that comes with a battery): they stay cost subjects, priced at zero, and live that system's
     # life.
     costless_subjects: Dict[str, CostlessPart] = field(default_factory=dict)
+    # What the caller states about the purchase of a simulated component, by component name (a quoted solar array):
+    subject_cost_overrides: Dict[str, SubjectCostOverride] = field(default_factory=dict)
     # The size each subject is bought at, by subject name, where it differs from the size the
     # simulation runs (a faded battery), in the size unit the adapter extracts:
     purchased_sizes_by_subject: Dict[str, float] = field(default_factory=dict)
@@ -282,7 +310,7 @@ class EnergyUnitConversion:
     SECONDS_PER_HOUR = 3600.0
     #: Declared unit string (`loadtypes.Units` value) -> factor from the summed column to kWh,
     #: given the timestep length in seconds.
-    BY_UNIT: Dict[str, Callable[[int], float]] = {
+    BY_UNIT: ClassVar[Dict[str, Callable[[int], float]]] = {
         Units.WATT_HOUR.value: lambda seconds: 1.0 / EnergyUnitConversion.WATT_HOURS_PER_KWH,
         Units.KWH.value: lambda seconds: 1.0,
         Units.WATT.value: lambda seconds: seconds / (
@@ -889,6 +917,21 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
             zeroed_subjects.add(subject_facts.subject)
             subject_facts.facts = part.applied_to(subject_facts.facts)
     known_subjects = ", ".join(sorted(item.subject for item in inputs.cost_facts)) or "(none)"
+    unmatched_overrides = sorted(set(context.subject_cost_overrides) - {item.subject for item in inputs.cost_facts})
+    for subject_facts in inputs.cost_facts:
+        override = context.subject_cost_overrides.get(subject_facts.subject)
+        if override is not None:
+            subject_facts.facts = override.applied_to(subject_facts.facts)
+            subject_facts.subject = override.subject or subject_facts.subject
+    names = [item.subject for item in inputs.cost_facts]
+    taken = [name for name in (override.subject for override in context.subject_cost_overrides.values()) if name and names.count(name) > 1]
+    if taken:
+        raise ValueError(f"EconomicContext.subject_cost_overrides files a component under {taken[0]}, a name another cost subject has already.")
+    if unmatched_overrides:
+        raise ValueError(
+            f"EconomicContext.subject_cost_overrides names {', '.join(unmatched_overrides)}, which no extracted cost subject "
+            f"matches, so a stated price would be lost. Known subjects: {known_subjects}."
+        )
     unmatched = sorted(set(context.technical_attributes_by_subject) - matched_subjects)
     if unmatched:
         # A subject name that matches nothing is a typo or a renamed component, and its attributes
@@ -1013,9 +1056,7 @@ def compute_lifecycle_costs(
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
     `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
-    perspectives, evaluate them into one `EvaluationMatrix` and write the exports. It runs before the legacy
-    COMPUTE_CAPEX block, because `get_cost_capex` mutates component configs; the parity report is a
-    separate pass (`write_parity_from_stored_inputs`).
+    perspectives, evaluate them into one `EvaluationMatrix` and write the exports.
 
     Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
     `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
@@ -1102,14 +1143,13 @@ def compute_lifecycle_costs(
             audit_plots = write_audit_plots(first_result, result_directory)
             written.extend(audit_plots.paths)
             plot_skips.extend(audit_plots.skipped)
-        # The parity report is written later, after the legacy COMPUTE_OPEX/COMPUTE_CAPEX blocks
-        # produced their CSVs (see write_parity_from_stored_inputs and postprocessing_main).
         # Scenario analysis (§4.6) when the setup declared a scenario set.
         context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
         scenario_cube = None
         if context is not None and context.scenario_set is not None:
-            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
             import os
+
+            from hisim.economics.scenarios import evaluate_cube, export_cube_csv, export_cube_json
 
             try:
                 scenario_cube = evaluate_cube(
@@ -1137,11 +1177,7 @@ def compute_lifecycle_costs(
         if generate_report and matrix.results:
             from hisim.economics.plausibility import run_plausibility_checks
             from hisim.economics.report_plots import write_report_plots
-            from hisim.economics.reporting import (
-                render_plausibility_findings,
-                write_cost_summary,
-                write_lifecycle_report,
-            )
+            from hisim.economics.reporting import render_plausibility_findings, write_cost_summary, write_lifecycle_report
 
             # The simulated fraction goes in so the §8.5 extrapolation of a short run, and a
             # heat-cost figure that divides by the rooms' heat alone, appear in the plausibility
@@ -1205,26 +1241,3 @@ def _write_skipped_plots_note(skips: List["SkippedPlot"], result_directory: str)
     with open(path, "w", encoding="utf-8") as file:
         file.write("\n".join(skip.as_line() for skip in skips) + "\n")
     return path
-
-
-def write_parity_from_stored_inputs(simulation_parameters: Any) -> None:
-    """Write the parity report (`cost_parity_report.csv`) after the legacy cost path has written its CSVs.
-
-    A separate step because the engine must read its facts before legacy `get_cost_capex` mutates configs, while the
-    comparison needs the legacy CSVs. The facts are read back from `economic_inputs.json`, which proves they predate
-    the legacy run. Only called when COMPUTE_CAPEX is active. A missing or unreadable `economic_inputs.json` only
-    warns, since the report is diagnostic.
-    """
-    from hisim.economics.serialization import read_inputs
-
-    result_directory = simulation_parameters.result_directory
-    parameters = _resolve_economic_parameters(simulation_parameters)
-    try:
-        inputs = read_inputs(result_directory)
-    except (OSError, KeyError, ValueError) as err:
-        log.warning(f"Parity report skipped: could not read stored economic inputs: {err}")
-        return
-    database = CostDatabase(parameters.cost_database_path)
-    # The price basis year is resolved inside the engine and audit layer; the caller's parameters
-    # are not modified.
-    write_parity_report(inputs, database, parameters, result_directory)

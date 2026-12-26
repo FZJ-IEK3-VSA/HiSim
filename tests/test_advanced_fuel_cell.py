@@ -2,19 +2,16 @@
 
 import dataclasses
 import json
-import math
 from typing import NamedTuple
 
 import pandas as pd
 import pytest
 
-from hisim import component as cp
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import advanced_fuel_cell
-from hisim import loadtypes as lt
-from hisim import log
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
@@ -105,8 +102,8 @@ def test_chp_system() -> None:
     """Test the advanced fuel cell CHP system simulation outputs.
 
     Configures an advanced fuel cell CHP system with methane fuel, electricity-led
-    operating mode, and specific operational constraints (min operation time 60 s,
-    min idle time 15 s, max electrical power 3 kW). Provides fake control, mass-flow
+    operating mode, and specific operational constraints (min operation time 3600 s,
+    min idle time 900 s, max electrical power 3 kW). Provides fake control, mass-flow
     input temperature, and electricity-target signals, then simulates a single
     timestep and asserts that mass flow, output temperature, gas demand, electrical
     power, thermal power, and cycle count match expected values.
@@ -182,39 +179,86 @@ def test_calculate_control_signal_branches(target: float, expected: float) -> No
 
 @pytest.mark.base
 @pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
-def test_calculate_control_signal_quadratic_matches_reference(target: float) -> None:
-    """The hoisted quadratic solution is bit-identical to the original formula.
+def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float) -> None:
+    """Catches a wrong quadratic root or a minimum-power branch overriding the solved signal.
 
-    The refactor only caches invariants (input lookup, p_el_max, the efficiency
-    span, the discriminant/square root, the denominator); the arithmetic and
-    its evaluation grouping are unchanged. This locks that invariant in by
-    comparing against the original un-hoisted expression for targets in the
-    modulating region [p_el_min * eff_el_min, p_el_max * eff_el_max].
+    In the default ``both`` mode with an idle control input, a cold CHP offered a
+    target across [400, 1200] W must produce that target rather than zero or
+    full power.
     """
-    setup = build_chp_system(operating_mode="electricity")
-    chp = setup.chp
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
     setup.stsv.values[setup.electricity_target.global_index] = target
 
-    p_el_max = chp.p_el_max
-    eff_el_min = chp.eff_el_min
-    eff_el_max = chp.eff_el_max
-    d_eff = eff_el_max - eff_el_min
+    setup.chp.i_simulate(100, setup.stsv, False)
 
-    # Reference: the original pre-hoisting arithmetic (identical grouping).
-    discriminant = (p_el_max * eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
-    sqrt_disc = math.sqrt(discriminant)
-    denom = 2 * p_el_max * d_eff
-    x_1 = (-p_el_max - sqrt_disc) / denom
-    x_2 = (-p_el_max + sqrt_disc) / denom
-    if 0 < x_1 < 1:
-        if 0 < x_2 < 1:
-            expected = x_2 if x_1 < x_2 else x_1
-        else:
-            expected = x_1
-    else:
-        expected = x_2
+    produced_in_watt = setup.stsv.values[setup.chp.el_power_channel.global_index]
+    assert produced_in_watt == pytest.approx(target, abs=1e-6)
 
-    assert chp.calculate_control_signal(setup.stsv) == expected
+
+@pytest.mark.base
+@pytest.mark.parametrize("target", [400.0, 500.0, 700.0, 1200.0])
+def test_a_running_chp_follows_a_changed_request(target: float) -> None:
+    """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    setup.stsv.values[setup.electricity_target.global_index] = 900.0
+    setup.chp.i_simulate(100, setup.stsv, False)
+    setup.chp.i_save_state()
+
+    setup.stsv.values[setup.electricity_target.global_index] = target
+    setup.chp.i_simulate(101, setup.stsv, False)
+
+    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == pytest.approx(target, abs=1e-6)
+    assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("minimum_time_in_seconds", "timestep", "seconds_per_timestep", "expected"),
+    [
+        (3600.0, 69, 60, False),
+        (3600.0, 70, 60, True),
+        (3600.0, 13, 900, False),
+        (3600.0, 14, 900, True),
+        (1000.0, 11, 900, False),
+        (1000.0, 12, 900, True),
+        (0.0, 10, 900, True),
+    ],
+)
+def test_a_minimum_time_passes_after_its_seconds(
+    minimum_time_in_seconds: float, timestep: int, seconds_per_timestep: int, expected: bool
+) -> None:
+    """Catches a minimum time counted in steps, or one that ends a step early; the state started in step 10."""
+    passed = advanced_fuel_cell.CHP.has_lasted(
+        minimum_time_in_seconds, start_timestep=10, timestep=timestep, seconds_per_timestep=seconds_per_timestep
+    )
+    assert passed is expected
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_the_minimum_times_do_not_depend_on_the_step_length(seconds_per_timestep: int) -> None:
+    """Catches a machine that runs for 15 h at 900 s steps because its minimum times are counted in steps.
+
+    The fuel cell is asked to run until its first start, which comes after a quarter of an hour, and then to stop: it
+    runs for one hour. Asked again from then on, it first stays off for a quarter of an hour.
+    """
+    setup = build_chp_system(operating_mode="heat", seconds_per_timestep=seconds_per_timestep)
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    seconds_on = []
+    for timestep in range(3 * 3600 // seconds_per_timestep):
+        seconds = timestep * seconds_per_timestep
+        setup.stsv.values[setup.control_signal.global_index] = 1.0 if seconds <= 900 or seconds > 4500 else 0.0
+        setup.chp.i_simulate(timestep, setup.stsv, False)
+        if setup.stsv.values[setup.chp.th_power_channel.global_index] > 0.0:
+            seconds_on.append(seconds)
+    first_run = [seconds for seconds in seconds_on if seconds < 5000]
+    second_run = [seconds for seconds in seconds_on if seconds >= 5000]
+    assert (first_run[0], first_run[-1] + seconds_per_timestep) == (900, 4500)
+    assert second_run[0] == 5400
 
 
 @pytest.mark.base
@@ -299,7 +343,7 @@ def test_chp_kpi_entries_integrate_the_period() -> None:
     )
     assert all(entry.name_of_source_component == chp.component_name for entry in entries.values())
     for entry in entries.values():
-        json.dumps(entry.to_dict())  # the webtool writer serializes exactly this; it must not raise
+        json.dumps(entry.to_dict())  # the KPI JSON writer serializes exactly this; it must not raise
 
 
 @pytest.mark.base
@@ -402,131 +446,6 @@ FUEL_BURNED_IN_KG: float = 0.12
 #: the tests check the conversion against published values instead of against the code under test.
 HYDROGEN_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 33.3
 METHANE_LOWER_HEATING_VALUE_IN_KWH_PER_KG: float = 13.9
-
-
-@pytest.mark.base
-def test_chp_config_leaves_the_cost_fields_unset_by_default() -> None:
-    """The five cost fields default to ``None``, which is what selects the database lookup.
-
-    They are read as a set: postprocessing looks the figures up from the device database for the
-    simulated year and country only while all five are ``None``. A default that accidentally
-    carried a number would silently pin every CHP in the fleet to it.
-    """
-    config = _build_config()
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
-
-
-@pytest.mark.base
-def test_chp_capex_scales_with_the_electrical_rating() -> None:
-    """The investment cost, embodied CO2 and maintenance cost are all linear in ``p_el_max``.
-
-    Micro-CHP costs are quoted per kilowatt of electrical output, so doubling the rating has to
-    double all three figures exactly. Asserting the ratio rather than the euros keeps the test
-    meaningful when the owner revises the proposed price per kilowatt, while still catching a
-    capex that ignores the rating -- the failure this cost model exists to prevent -- or one that
-    scales by the wrong power of it.
-    """
-    mysim = SimulationParameters.one_day_only(2021, 60)
-    small = advanced_fuel_cell.CHP.get_cost_capex(_build_config(p_el_max=3_000.0), mysim)
-    large = advanced_fuel_cell.CHP.get_cost_capex(_build_config(p_el_max=6_000.0), mysim)
-
-    assert small.capex_investment_cost_in_euro > 0.0
-    assert small.device_co2_footprint_in_kg > 0.0
-    assert small.maintenance_costs_in_euro_per_year > 0.0
-    assert 5.0 < small.lifetime_in_years < 25.0, "a fuel-cell appliance is a one- to two-decade asset"
-    assert large.capex_investment_cost_in_euro == pytest.approx(2 * small.capex_investment_cost_in_euro)
-    assert large.device_co2_footprint_in_kg == pytest.approx(2 * small.device_co2_footprint_in_kg)
-    assert large.maintenance_costs_in_euro_per_year == pytest.approx(2 * small.maintenance_costs_in_euro_per_year)
-    # The rating is stated in watt and the price per kilowatt, so the conversion has to happen:
-    # a unit priced per watt would land a thousandfold below the 5500 EUR/kW the database cites.
-    assert 4000.0 <= small.capex_investment_cost_in_euro / 3.0 <= 7000.0
-
-
-@pytest.mark.base
-def test_chp_capex_prefers_explicit_config_values_over_the_database() -> None:
-    """A configuration carrying all five cost fields is used verbatim, with no database lookup.
-
-    This is the escape hatch for a specific quoted machine, and it is all-or-nothing: the helper
-    consults the database only while all five fields are ``None``. Pinning it here keeps a future
-    change to the shared helper from silently overriding a user's own numbers.
-    """
-    config = _build_config()
-    config.device_co2_footprint_in_kg = 900.0
-    config.investment_costs_in_euro = 21000.0
-    config.lifetime_in_years = 9.0
-    config.maintenance_costs_in_euro_per_year = 700.0
-    config.subsidy_as_percentage_of_investment_costs = 0.4
-
-    capex = advanced_fuel_cell.CHP.get_cost_capex(config, SimulationParameters.one_day_only(2021, 60))
-
-    assert capex.capex_investment_cost_in_euro == pytest.approx(21000.0)
-    assert capex.device_co2_footprint_in_kg == pytest.approx(900.0)
-    assert capex.lifetime_in_years == pytest.approx(9.0)
-    assert capex.maintenance_costs_in_euro_per_year == pytest.approx(700.0)
-    assert capex.subsidy_as_percentage_of_investment_costs == pytest.approx(0.4)
-
-
-@pytest.mark.base
-def test_chp_opex_prices_the_hydrogen_it_actually_burned() -> None:
-    """A hydrogen unit's operating cost is the fuel it really drew, priced as green hydrogen.
-
-    The fuel mass is the ``GasDemandReal`` column -- what the unit got, not what it asked for --
-    integrated over the run and converted with hydrogen's lower heating value, the same one
-    ``i_simulate`` divided by. The CO2 is zero on purpose: the fuels table gives green hydrogen a
-    zero footprint per kWh, so the emissions sit with whatever produced the hydrogen, and a test
-    that demanded a positive number here would be demanding double counting.
-    """
-    chp = _build_chp(gas_type="Hydrogen")
-    frame = pd.DataFrame({0: [3000.0, 3000.0], 1: [4000.0, 4000.0], 2: [0.001, 0.001], 3: [1.0, 2.0]})
-
-    opex = chp.get_cost_opex(_fuel_outputs(chp), frame)
-
-    expected_kilowatt_hours = FUEL_BURNED_IN_KG * HYDROGEN_LOWER_HEATING_VALUE_IN_KWH_PER_KG
-    assert opex.loadtype == lt.LoadTypes.GREEN_HYDROGEN
-    assert opex.total_consumption_in_kwh == pytest.approx(expected_kilowatt_hours, rel=0.01)
-    # Cost is those kilowatt-hours times a positive per-kWh tariff, so the euros per kWh have to
-    # be a plausible tariff rather than zero or a thousandfold miss.
-    assert 0.0 < opex.opex_energy_cost_in_euro / opex.total_consumption_in_kwh < 2.0
-    assert opex.co2_footprint_in_kg == pytest.approx(0.0)
-    assert opex.opex_maintenance_cost_in_euro > 0.0
-
-
-@pytest.mark.base
-def test_chp_opex_prices_a_methane_unit_at_the_gas_tariff() -> None:
-    """A methane unit is priced and carbon-accounted as natural gas, not as hydrogen.
-
-    The fuel is chosen by the configured gas type, and it decides three things at once: the load
-    type the row carries, the heating value the mass is converted with, and which tariff applies.
-    Methane's heating value is under half hydrogen's per kilogram, so a unit that priced the same
-    mass as hydrogen would report more than twice the energy -- which is what this catches.
-    """
-    chp = _build_chp(gas_type="Methan")
-    frame = pd.DataFrame({0: [3000.0, 3000.0], 1: [4000.0, 4000.0], 2: [0.001, 0.001], 3: [1.0, 2.0]})
-
-    opex = chp.get_cost_opex(_fuel_outputs(chp), frame)
-
-    expected_kilowatt_hours = FUEL_BURNED_IN_KG * METHANE_LOWER_HEATING_VALUE_IN_KWH_PER_KG
-    assert opex.loadtype == lt.LoadTypes.GAS
-    assert opex.total_consumption_in_kwh == pytest.approx(expected_kilowatt_hours, rel=0.01)
-    assert 0.0 < opex.opex_energy_cost_in_euro / opex.total_consumption_in_kwh < 2.0
-    assert 0.0 < opex.co2_footprint_in_kg / opex.total_consumption_in_kwh < 2.0
-
-
-@pytest.mark.base
-def test_chp_opex_refuses_a_missing_fuel_column() -> None:
-    """A missing output column raises naming the KPI instead of costing the run as free.
-
-    The operating cost reads the same four columns the KPIs do, so an absent fuel column would
-    otherwise be reported as zero euros -- a run that looks free rather than unmeasured.
-    """
-    chp = _build_chp(gas_type="Hydrogen")
-
-    with pytest.raises(ValueError, match="Electrical energy produced"):
-        chp.get_cost_opex([chp.gas_demand_real_used_channel], pd.DataFrame({0: [0.001]}))
 
 
 @pytest.mark.base

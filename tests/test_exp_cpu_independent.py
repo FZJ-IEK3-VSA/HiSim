@@ -19,9 +19,9 @@ import pytest
 
 from hisim.components import heat_distribution_system
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
-from hisim.loadtypes import HeatDistributionSystemType
 
 
 class ExpGuard:

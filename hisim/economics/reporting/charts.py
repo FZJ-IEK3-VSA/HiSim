@@ -14,20 +14,10 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics import views
-from hisim.economics.presentation_style import (
-    PresentationStyle,
-    RibbonSegment,
-    SankeyGeometry,
-    SankeyLayout,
-    group_name,
-    sankey_node_boxes,
-    squarified_layout,
-)
+from hisim.economics.presentation_style import PresentationStyle, RibbonSegment, SankeyGeometry, SankeyLayout, group_name, sankey_node_boxes, squarified_layout
+from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import LifecycleCostResult, VariantComparison
 from hisim.economics.uncertainty import PerSlot, UncertainValue
-
-
-from hisim.economics.reporting.summary import _band_str, _fmt
 
 
 class _ReportStyle:
@@ -209,7 +199,7 @@ def _loan_svg(result: LifecycleCostResult) -> str:
     principal_per_year = amortization.principal_in_euro
     if not amortization.has_flows():
         return ""
-    peak = max(i + p for i, p in zip(interest_per_year, principal_per_year))
+    peak = max(i + p for i, p in zip(interest_per_year, principal_per_year, strict=True))
     width, height, left, top, bottom = 860, 180, 70, 14, 28
     scale = (height - top - bottom) / max(peak, 1e-9)
     bar_w = (width - left - 20) / (horizon + 1)
@@ -296,9 +286,9 @@ def _cumulative_npv_svg(result: LifecycleCostResult) -> str:
     years = list(range(len(cumulative.best_estimate)))
     return _xy_lines_svg(
         series=[(f"NPV {_band_str(result.total_npv_in_euro)}",
-                 list(zip(years, cumulative.best_estimate)), "var(--g0)", 2.2, "")],
-        bands=[(list(zip(years, cumulative.low)),
-                list(zip(years, cumulative.high)), "var(--g0)")],
+                 list(zip(years, cumulative.best_estimate, strict=True)), "var(--g0)", 2.2, "")],
+        bands=[(list(zip(years, cumulative.low, strict=True)),
+                list(zip(years, cumulative.high, strict=True)), "var(--g0)")],
         y_label="cumulative discounted cost [EUR] - ends at the NPV",
     )
 
@@ -499,7 +489,7 @@ def _payback_svg(comparison: VariantComparison) -> str:
         best_estimate=("var(--g0)", 2.5, "", "expected"),
         high=("var(--g0)", 1.2, ' stroke-dasharray="2 4"', "HIGH world"),
     )
-    series_list = [(values, style) for values, style in zip(curves.values(), style_by_slot.values()) if values]
+    series_list = [(values, style) for values, style in zip(curves.values(), style_by_slot.values(), strict=True) if values]
     if not series_list:
         return ""
     horizon = max(len(values) for values, _style in series_list) - 1
@@ -1030,9 +1020,8 @@ def _declutter_labels(
     """
     ordered = sorted(labels, key=lambda item: item[1])
     placed: List[Tuple[float, float, str]] = []
-    for x, y, label in ordered:
-        if placed and y - placed[-1][1] < minimum_spacing:
-            y = placed[-1][1] + minimum_spacing
+    for x, raw_y, label in ordered:
+        y = placed[-1][1] + minimum_spacing if placed and raw_y - placed[-1][1] < minimum_spacing else raw_y
         placed.append((x, y, label))
     return placed
 
@@ -1143,7 +1132,7 @@ def _treemap_svg(
         return ""
     parts = _svg_open(width, height)
     layout = squarified_layout([tile[1] for tile in drawable], 0.0, 0.0, float(width), float(height))
-    for (label, area, color), (x, y, tile_w, tile_h) in zip(drawable, layout):
+    for (label, area, color), (x, y, tile_w, tile_h) in zip(drawable, layout, strict=True):
         parts.append(_rect(x + 1, y + 1, max(tile_w - 2, 0.5), max(tile_h - 2, 0.5), color,
                            f"{label}: {_fmt(area)} EUR", rx=2))
         if tile_w > 70 and tile_h > 26:

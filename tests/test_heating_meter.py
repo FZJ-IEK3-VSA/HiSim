@@ -1,46 +1,39 @@
 """Test for heating meter component."""
 
+import json
 import os
 from pathlib import Path
-import json
 from typing import Optional
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
+from hisim import loadtypes as lt, utils
 from hisim.components import (
     building,
     electricity_meter,
-    heating_meter,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    heating_meter,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
-from hisim import loadtypes as lt
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.config import SizingContext, concrete
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
-
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_gas_meter.py"
@@ -50,7 +43,7 @@ PATH: str = "../system_setups/household_for_test_gas_meter.py"
 @pytest.mark.extendedbase
 def test_house(
     my_simulation_parameters: Optional[SimulationParameters] = None,
-) -> None:  # noqa: too-many-statements
+) -> None:
     """Run a household simulation with a heating meter and verify heat-consumption KPIs.
 
     Builds a full household system (building, heat pump, heat distribution system,
@@ -108,7 +101,6 @@ def test_house(
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -119,7 +111,6 @@ def test_house(
 
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -136,8 +127,8 @@ def test_house(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -332,7 +323,6 @@ def test_house(
     # read kpi data
     with open(
         os.path.join(my_sim._simulation_parameters.result_directory, "all_kpis.json"),  # pylint: disable=W0212
-        "r",
         encoding="utf-8",
     ) as file:
         jsondata = json.load(file)
@@ -386,14 +376,6 @@ def test_house(
         building="BUI1", tag="Residents", name="Residents' total warm water energy consumption"
     )
 
-    opex_costs_for_heat_in_euro = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="Opex costs of heat consumption from grid"
-    )
-
-    co2_footprint_due_to_heat_use_in_kg = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="CO2 footprint of heat consumption from grid"
-    )
-
     # The HeatingMeter measures only the space-heating circuit (see comment above), so its
     # total heat consumption has to match the thermal energy delivered by the heat distribution
     # system. The domestic-hot-water energy is tracked separately and is not part of this
@@ -408,5 +390,3 @@ def test_house(
     assert heat_consumption_in_kilowatt_hour > 0
     assert heat_consumption_for_space_heating_in_kilowatt_hour > 0
     assert heat_consumption_for_domestic_hot_water_in_kilowatt_hour >= 0
-    assert opex_costs_for_heat_in_euro >= 0
-    assert co2_footprint_due_to_heat_use_in_kg >= 0

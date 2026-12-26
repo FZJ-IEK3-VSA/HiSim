@@ -4,16 +4,19 @@ Holds :class:`PVSystemConfig`, its ``rooftop`` preset, the law that sizes an arr
 stands on and the sizing fact ``pv_peak_power_in_watt`` that the battery and the charging station
 are read off. :class:`PVLibModuleAndInverterEnum`, which names the database a module's and an
 inverter's parameters come from, lives in :mod:`hisim.components.generic_pv_system.calculation`
-and is imported from there; the package ``__init__`` explains why.
+and is imported from there; the package ``__init__`` explains why. The configuration declares the array's
+preparation step, whose functions are in :mod:`hisim.components.generic_pv_system.preparation`.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, Optional, Tuple
+from typing import ClassVar, Dict, Tuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
+from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import GenericInverter, PVLibModuleAndInverterEnum
+from hisim.components.generic_pv_system.preparation import PvSeriesStep
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -29,6 +32,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,6 @@ class PVSystemConfig(ConfigBase):
     component_id: ComponentID
     #: The year the array is simulated in.
     time: int = 2019
-    location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
     #: The generic PVWatts inverter of the whole array, or the database row of a microinverter, one per
@@ -158,21 +161,20 @@ class PVSystemConfig(ConfigBase):
     tilt: float = field(default=30, metadata={"unit": lt.Units.DEGREES})
     #: How much of the roof's potential is built, as a fraction in [0, 1].
     share_of_maximum_pv_potential: float = field(default=1.0, metadata={"unit": lt.Units.ANY})
+    #: The share of the electricity the array loses on the way from an ideal, clean and unshaded module to the meter,
+    #: beside what the calculation counts by itself: the modules' temperature and their weaker conversion of low light,
+    #: and the inverter. In percent, taken off the modules' DC power in every step, before the inverter converts and limits it.
+    #:
+    #: The default is that of PVWatts, whose loss list leaves out the same things: soiling 2, shading 3, mismatch 2,
+    #: wiring 2, connections 0.5, light-induced degradation 1.5, nameplate rating 1 and availability 3 %, multiplied
+    #: to 14 % (A. P. Dobos, "PVWatts Version 5 Manual", NREL/TP-6A20-62641, 2014, Table 6 and Eqn. 9). Snow and age are 0
+    #: in it. A plausible range is 10 to 17: PVGIS's default of 14 % includes the inverter, which leaves 11 % here
+    #: (JRC, PVGIS FAQ, "System loss"), and an average home system reaches a performance ratio of only 76 to 78 %
+    #: (Leloux et al., "Performance Analysis of 10,000 Residential PV Systems in France and Belgium", 2011).
+    #: Not in it: the reflection of the glass, 3 to 3.5 % a year, which the Sandia module model counts and the CEC model of
+    #: the default module does not. State 0 for an array whose losses are known and counted elsewhere.
+    system_loss_in_percent: float = field(default=14.0, metadata={"unit": lt.Units.PERCENT, "minimum": 0.0})
     load_module_data: bool = False
-    source_weight: int = 0
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the array up in the device database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
-    predictive_control: bool = False
-    prediction_horizon: Optional[int] = None
     #: The array's power. Sizable: left ``AUTO`` it is computed by :data:`ROOFTOP_POWER_LAW` from
     #: the roof area the building contributes. Marked as the capacity field for the cost engine.
     power_in_watt: Sizable[float] = sized_field(
@@ -192,11 +194,6 @@ class PVSystemConfig(ConfigBase):
     installation_location: Sizable[lt.InstallationLocation] = sized_field(
         rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
     )
-    #: The weather this system is computed with, as ``WeatherConfig.identity()`` spells it, sized
-    #: from the weather by the sizing engine. It is not cache-key material — the series are keyed
-    #: by the weather producer's own artifact key — but it is a sized field of the declarative
-    #: schema and the record of which weather a scenario was written against.
-    weather_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
 
     #: The array's resolved peak power, contributed for the components that are sized from the
     #: generator they stand beside (the battery, the charging station). The compute runs after
@@ -211,20 +208,33 @@ class PVSystemConfig(ConfigBase):
         ),
     )
 
+    #: The array's one preparation step: its power ratios over the run's
+    #: window, computed from the prepared weather, keyed by the producer's code and inputs and filed in the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.PV_POWER_RATIO_SERIES,
+            reads=(PreparedKind.WEATHER_SERIES,),
+            requests_of=PvSeriesStep.requests_of,
+            produce_missing=PvSeriesStep.produce_missing,
+            key_module=calculation,
+        ),
+    )
+
     def __post_init__(self) -> None:
-        """Normalize ``GenericInverter`` to its string value and refuse a share outside ``[0, 1]``.
+        """Normalize ``GenericInverter`` to its string value and refuse a share or a system loss outside its range.
 
         The share is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
         it, so a percentage typed as ``50`` sizes a fifty-fold rooftop and a negative share sizes a
         generator that consumes -- each producing a run that finishes and reports plausible
         numbers for a question nobody asked. It is also the provenance a record carries beside the
         power it explains, so a value outside the range is a record that cannot be read back as
-        one. Only the share is checked here: ``power_in_watt`` is a sizable field and may still
+        one. The system loss is checked for the same reason. ``power_in_watt`` is a sizable field, not checked here, and may still
         hold ``AUTO`` or a law at construction time. A :class:`GenericInverter` enum member passed
         as ``inverter_name`` is normalized to its plain string value so recorded YAML round-trips.
 
         Raises:
-            ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]``.
+            ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]`` or ``system_loss_in_percent``
+                outside ``[0, 100)``.
         """
         if isinstance(self.inverter_name, GenericInverter):
             self.inverter_name = self.inverter_name.value
@@ -233,6 +243,11 @@ class PVSystemConfig(ConfigBase):
                 "The share of the maximum PV potential is a fraction between 0 and 1, not "
                 f"{self.share_of_maximum_pv_potential}. It is multiplied onto the array's maximum "
                 "power, so a percentage or a negative value would size a different array in silence."
+            )
+        if not 0.0 <= self.system_loss_in_percent < 100.0:
+            raise ValueError(
+                f"The PV system loss is a percentage from 0 to below 100, not {self.system_loss_in_percent}. The array's "
+                "DC power is reduced by it in every step."
             )
 
     @preset

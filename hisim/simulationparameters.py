@@ -1,14 +1,14 @@
 """ Defines the simulation parameters class. This defines how the simulation will proceed. """
 from __future__ import annotations
+
+import datetime
+import enum
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
-import enum
 import urllib.parse
-
-import datetime
 from dataclasses import dataclass
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.checkout import CheckoutCache
@@ -276,16 +276,19 @@ class SimulationParameters:
                 :class:`WeatherYearError`.
             part_load_above_seconds: The step length above which a device its controller has switched on runs
                 only the fraction of the step that brings its store to the controller's target (:mod:`hisim.part_load`).
-                At and below it every device runs whole steps, as before. Five circuit ends read it today: the
-                boiler's hot-water charge and its space-heating charge
+                At and below it every device runs whole steps, as before. Six circuit ends and the air conditioner's
+                controller read it today: the boiler's hot-water charge and its space-heating charge
                 (:class:`~hisim.components.generic_boiler.GenericBoilerController`), the heat pump's space-heating
-                charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
-                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`),
+                charge and its hot-water charge (``MoreAdvancedHeatPumpHPLibControllerSpaceHeating`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_space_heating` and
+                ``MoreAdvancedHeatPumpHPLibControllerDHW`` in
+                :mod:`hisim.components.more_advanced_heat_pump.controller_dhw`),
                 the heat distribution system's circuit
-                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`) and the solar
-                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`);
-                every other device, the heat pump's hot-water charge, district heating and the electric heaters among
-                them, runs whole steps at any step length. The space-heating buffer chooses its model by the same
+                (:class:`~hisim.components.heat_distribution_system.HeatDistributionController`), the solar
+                collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
+                conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
+                every other device, district heating and the electric heaters among them, runs whole steps at any step
+                length. The space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
                 fractions. It refuses a step above 600 s with a threshold at or above that step
                 (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).
@@ -323,7 +326,7 @@ class SimulationParameters:
         if post_processing_options is None:
             post_processing_options = []
         self.post_processing_options: List[int] = list(post_processing_options)
-        self.logging_level: int = logging_level  # Info # noqa
+        self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
         self.surplus_control = surplus_control
@@ -339,7 +342,7 @@ class SimulationParameters:
         self.economic_parameters: Optional[Any] = None
         # Optional hisim.economics.bridge.EconomicContext: existing assets, subsidy context,
         # envelope measures, tenancy data and scenario sets a system setup declares for the
-        # lifecycle cost engine (see system_setups/economic_example/).
+        # lifecycle cost engine (see examples/economics/).
         self.economic_context: Optional[Any] = None
         # Whether a failed lifecycle cost engine fails the run (see require_lifecycle_costs). A
         # plain attribute for the same round-trip reason as the two above.
@@ -707,7 +710,7 @@ class SimulationParameters:
 
         Without a context the run still produces lifecycle costs, but only greenfield ones — every
         device charged as a new purchase into an empty building. See
-        `system_setups/economic_example/` for a fully worked attachment.
+        `examples/economics/` for a fully worked attachment.
 
         Args:
             economic_context: A `hisim.economics.bridge.EconomicContext` instance.
@@ -806,8 +809,8 @@ class SimulationParameters:
     def _first_week_of(cls, year: int, month: int, seconds_per_timestep: int) -> SimulationParameters:
         """Builds the parameter set of the first seven days of one month.
 
-        The one spelling of "a week starting on the first", shared by the January and the July
-        window so an off-by-one fixed in one cannot survive in the other.
+        The one spelling of "a week starting on the first", shared by the January, the July and
+        the October window so an off-by-one fixed in one cannot survive in the others.
 
         Args:
             year: Calendar year the week is taken from.
@@ -835,8 +838,7 @@ class SimulationParameters:
         Every other week- and day-sized parameter set of this class starts on the first of January,
         which measures a cooling device, a solar-thermal collector or an air conditioner at its annual
         minimum, and a component that does nothing for the whole run proves nothing about itself. This
-        week exercises the summer side; the golden gate's ``july_week`` pairs and the parity rig's July
-        window run it.
+        week exercises the summer side; the golden gate's ``july_week`` pairs run it.
 
         Every profile reads July (``roadmap/midyear_start_epic.md``): the weather looks the run's start
         up in its series (``hisim/window_offset.py``), and with it the PV system, the building's solar
@@ -853,6 +855,23 @@ class SimulationParameters:
             Parameters covering the 1st to the 8th of July of that year.
         """
         return cls._first_week_of(year, 7, seconds_per_timestep)
+
+    @classmethod
+    def one_week_october(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:
+        """Generates a parameter set for the first week of October, when the heating season comes and goes.
+
+        In Aachen in 2021 the season is on for the first two days, off for two and on again for the rest, so the week
+        exercises the switch between heating and no heating and the devices at part load. Neither the January nor the
+        July week does. Every profile reads October, as :meth:`one_week_july` explains for July.
+
+        Args:
+            year: Calendar year the week is taken from.
+            seconds_per_timestep: Resolution of the simulation in seconds.
+
+        Returns:
+            Parameters covering the 1st to the 8th of October of that year.
+        """
+        return cls._first_week_of(year, 10, seconds_per_timestep)
 
     @classmethod
     def one_week_with_only_plots(cls, year: int, seconds_per_timestep: int) -> SimulationParameters:

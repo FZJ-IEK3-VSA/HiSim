@@ -19,15 +19,7 @@ from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tupl
 import hisim.setup_rules
 from hisim import log
 from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.rule import (
-    Fault,
-    RuleStage,
-    RuleSubject,
-    SetupRule,
-    SetupRuleViolation,
-    Skip,
-    UndeclaredSetupKindError,
-)
+from hisim.setup_rules.rule import Fault, RuleStage, RuleSubject, SetupRule, SetupRuleViolation, Skip, UndeclaredSetupKindError
 
 #: A rule class of any subject; the registry holds the rules of every subject together.
 RuleClass = Type[SetupRule]
@@ -307,8 +299,8 @@ class SetupRuleRegistry:
 
         Each hook calls this on its subject: the loader and the declarative build on the loaded document
         (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
-        declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator and the
-        recorder on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
+        declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
+        on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
         first step; and the post-processing on the run's results (``RunResults``).
 
         Args:

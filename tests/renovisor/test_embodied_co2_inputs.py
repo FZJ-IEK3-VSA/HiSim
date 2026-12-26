@@ -1,12 +1,14 @@
-"""The embodied-carbon KPI records its inputs: each layer's footprint per m2 and its element's area (cost provenance D21).
+"""The embodied-carbon KPI records its inputs: each layer's footprint, thicknesses and element area (cost provenance D21).
 
-`result.json`'s embodied carbon is the request material's CO2 footprint times the element's area, summed over the
-package's insulation layers. Neither number is a cost database value, so the records live in the RenoVisor layer: the
+`result.json`'s embodied carbon is the request material's CO2 footprint, scaled from the thickness it holds for to the
+installed one, times the element's area, summed over the package's insulation layers. None of these numbers is a
+cost database value, so the records live in the RenoVisor layer: the
 KPI block records them into a ledger of its own and carries each figure's input records (`KpiBlock.inputs`) into the
 payload's input list.
 """
 
 import types
+from dataclasses import replace
 from typing import Dict, Optional, cast
 
 import pytest
@@ -15,9 +17,8 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.kpis import KpiField
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material
+from hisim.renovisor.request import House, Layer, Material
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_kpis import a_material, build, document_of, layers_of, measure_paths_of, one_day
 
 pytestmark = pytest.mark.base
@@ -67,6 +68,48 @@ class TestTheRecords:
         layer = layers_of(_layer(material=Material(asp_id="pir", thermal_conductivity_w_mk=0.022))).all()[0]
         assert layer.footprint_record() is None
 
+    def test_the_footprint_follows_the_installed_thickness(self):
+        """30 mm of thermal plaster hold 65.2 kg/m2 x 3 cm / 22.5 cm = 8.7 kg/m2, not the footprint of a layer 7.5 times as thick."""
+        plaster = Material.of("lime_cork_clay_based_insulating_plaster")
+        addition = AddedLayer(ThermalElement.FACADE, "external_wall_internal", 30, plaster, "internal_thermal_plaster_insulation")
+        layer = layers_of(addition).all()[0]
+        assert layer.footprint_in_kg_per_m2() == pytest.approx(8.694)
+        assert layer.embodied_co2_in_kg() == pytest.approx(869.4)
+        reference, installed = layer.thickness_records()
+        assert (reference.parameter, reference.value, reference.unit) == (f"materials.{plaster.asp_id}.thickness_for_u_0_3_cm", 22.5, "cm")
+        assert (installed.parameter, installed.value, installed.unit) == (f"materials.{plaster.asp_id}.installed_thickness_in_cm", 3.0, "cm")
+
+    def test_a_stated_thickness_points_at_its_own_field(self):
+        """Not at the material's, whose row states only the thickness its footprint holds for."""
+        _, installed = layers_of(_layer()).all()[0].thickness_records()
+        assert installed.origin is ParameterOrigin.REQUEST
+        assert (installed.source_text, installed.request_pointer) == (
+            "package.measures[id=external_insulation].options.thickness_in_mm", "/package/measures/0/options/thickness_in_mm"
+        )
+
+    def test_a_thickness_the_translator_chose_is_no_field_of_the_request(self):
+        """The request leaves it open, so there is nothing to point at."""
+        _, installed = layers_of(replace(_layer(), thickness_defaulted=True)).all()[0].thickness_records()
+        assert (installed.origin, installed.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
+        assert "which states none: the default the mapping report names" in (installed.source_text or "")
+
+    def test_a_footprint_without_its_thickness_gives_no_figure(self):
+        """The footprint alone does not say for which layer it holds, so the figure is absent and no thickness is recorded."""
+        layer = layers_of(_layer(material=Material(asp_id="x", thermal_conductivity_w_mk=0.04, co2_footprint_a1_a3_c3_c4_kg_m2=5.0))).all()[0]
+        assert layer.embodied_co2_in_kg() is None and layer.thickness_records() == ()
+
+    def test_a_thickness_without_its_footprint_gives_no_figure(self):
+        """The row of flax states the thickness for U = 0.3 and no footprint."""
+        layer = layers_of(_layer(material=Material.of("flax_flexible_insulation_blankets"))).all()[0]
+        assert layer.material.thickness_for_u_0_3_cm is not None and layer.material.co2_footprint_a1_a3_c3_c4_kg_m2 is None
+        assert layer.footprint_in_kg_per_m2() is None and layer.embodied_co2_in_kg() is None and layer.thickness_records() == ()
+
+    def test_the_house_document_keeps_the_material(self):
+        """The renovated house stores each layer as an object; read back, its material has every property, the thickness included."""
+        addition = _layer(material=Material.of("eps_rigid_board"))
+        assert addition.material.thickness_for_u_0_3_cm is not None
+        assert Layer.from_dict(addition.to_house()).material == addition.material
+
     def test_the_area_carries_the_statement_it_was_resolved_with(self):
         """The test areas are 100 m2, stated by "a test"."""
         record = layers_of(_layer()).all()[0].area_record()
@@ -84,18 +127,18 @@ class TestTheRecords:
 class TestRecordingTheInputs:
     """`EnvelopeLayers.record_embodied_co2_inputs`."""
 
-    def test_one_layer_gives_its_footprint_and_its_area(self):
-        """Two records, in the order recorded."""
+    def test_one_layer_gives_its_footprint_its_thicknesses_and_its_area(self):
+        """Four records, in the order recorded."""
         ledger = ProvenanceLedger()
         ids = layers_of(_layer()).record_embodied_co2_inputs(ledger)
-        assert ids == (0, 1)
-        assert [ledger.get(record_id).unit for record_id in ids] == ["kg/m2", "m2"]
+        assert ids == (0, 1, 2, 3)
+        assert [ledger.get(record_id).unit for record_id in ids] == ["kg/m2", "cm", "cm", "m2"]
 
     def test_two_layers_on_one_element_share_the_area_record(self):
         """The ledger interns equal records, so the facade area is one id."""
         ledger = ProvenanceLedger()
         ids = layers_of(_layer(), _layer(measure_id="internal_insulation")).record_embodied_co2_inputs(ledger)
-        assert len(ids) == 3
+        assert len(ids) == 7
         assert sorted(ledger.get(record_id).parameter for record_id in ids).count("envelope.facade.area_in_m2") == 1
 
     def test_a_layer_whose_figure_could_not_be_computed_is_refused(self):
@@ -142,9 +185,9 @@ class TestTheKpiBlock:
     def test_the_published_figure_names_its_inputs(self):
         """The records reproduce the figure, which is no extrapolation and rests on no cost database value."""
         block = build(document_of({}), one_day(), layers_of(_layer()))
-        footprint, area = block.inputs[KpiField.EMBODIED_CO2.value]
+        footprint, holds_for, installed, area = block.inputs[KpiField.EMBODIED_CO2.value]
         leaf = block.values[KpiField.EMBODIED_CO2.value]
-        assert leaf["value"] == pytest.approx(footprint.value * area.value)
+        assert leaf["value"] == pytest.approx(footprint.value * installed.value / holds_for.value * area.value)
         assert (leaf["provenance"], leaf["partial_reasons"]) == ("SIMULATED", [])
 
     def test_a_missing_figure_names_none(self):

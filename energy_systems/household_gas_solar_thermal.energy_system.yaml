@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
-# Recorded from system_setups/household_gas_solar_thermal.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
-schema_version: 3
+schema_version: 6
 name: household_gas_solar_thermal
 setup_kind: residential
 description: Household setup with gas boiler and solar thermal system for DHW.
@@ -10,17 +9,16 @@ components:
     preset: german_single_family_home
     config:
       number_of_apartments: 1.0
-      weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - DHWStorage
       - SimpleHotWaterStorage
-  UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+  Household:
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
     class: hisim.components.weather.Weather
@@ -55,7 +53,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - CondensingGasBoiler
       - SolarThermalSystem
   SimpleHotWaterStorage:
@@ -72,11 +70,11 @@ components:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
-      - from: SolarThermalSystem.ElectricityConsumptionOutput
+      - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: SolarThermalSystem.ElectricityConsumptionOutput
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

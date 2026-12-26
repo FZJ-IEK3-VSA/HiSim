@@ -44,7 +44,6 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.simulationparameters import SimulationParameters
 
-
 HOUSEHOLD_FACT = "household_electricity_consumption_in_kwh_per_year"
 
 
@@ -200,7 +199,7 @@ class TwoArrays:
     SOUTH: ClassVar[str] = "PVSouth"
     WEST: ClassVar[str] = "PVWest"
     ARRAYS: ClassVar[Tuple[str, ...]] = (SOUTH, WEST)
-    RESIDENTS: ClassVar[str] = "UTSPConnector"
+    RESIDENTS: ClassVar[str] = "Household"
     METER: ClassVar[str] = "ElectricityMeter"
     BATTERY: ClassVar[str] = "Battery"
     BATTERY_CONTROLLER: ClassVar[str] = "BatteryController"
@@ -228,8 +227,6 @@ class TwoArrays:
         "country": "DE",
         "logging_level": 3,
         "post_processing_options": [
-            "COMPUTE_CAPEX",
-            "COMPUTE_OPEX",
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
             "COMPUTE_LIFECYCLE_COSTS",
@@ -240,9 +237,9 @@ class TwoArrays:
     #: computed in two orders. In W.
     POWER_TOLERANCE_IN_WATT: ClassVar[float] = 1e-6
 
-    #: Tolerance of a KPI against a sum of KPIs: every KPI of the General tag is rounded to 0.1 kWh, so a sum of
-    #: two of them may differ from the rounded total by up to 0.1 kWh.
-    ROUNDED_KPI_TOLERANCE_IN_KWH: ClassVar[float] = 0.1 + 1e-9
+    #: Tolerance of a KPI against a sum of KPIs: the General KPIs are unrounded, so only floating-point rounding
+    #: separates a sum of them from the total.
+    KPI_TOLERANCE_IN_KWH: ClassVar[float] = 1e-9
 
     @classmethod
     def document(cls) -> Dict[str, Any]:
@@ -445,16 +442,16 @@ def test_the_building_kpis_report_the_sum_of_the_arrays(runs: Dict[str, ArrayRun
         both.column(array, "ElectricityOutput").clip(lower=0.0).sum() * seconds_per_timestep / 3.6e6
         for array in TwoArrays.ARRAYS
     )
-    assert both.general_kpi("PV production") == pytest.approx(round(generated_in_kwh, 1), abs=1e-9)
+    assert both.general_kpi("PV production") == pytest.approx(generated_in_kwh, abs=1e-9)
     alone_in_kwh = sum(runs[array].general_kpi("PV production") for array in TwoArrays.ARRAYS)
-    assert both.general_kpi("PV production") == pytest.approx(alone_in_kwh, abs=TwoArrays.ROUNDED_KPI_TOLERANCE_IN_KWH)
+    assert both.general_kpi("PV production") == pytest.approx(alone_in_kwh, abs=TwoArrays.KPI_TOLERANCE_IN_KWH)
     assert both.general_kpi("Total electricity production") == both.general_kpi("PV production")
     # Self-consumption plus grid injection is the summed production, the battery's round trip aside: what the
     # battery takes in and gives back is self-consumed, and its losses are part of the consumption.
     metered = runs["metered"]
     assert metered.general_kpi("Self-consumption of electricity") + metered.general_kpi(
         "Grid injection of electricity"
-    ) == pytest.approx(metered.general_kpi("PV production"), abs=TwoArrays.ROUNDED_KPI_TOLERANCE_IN_KWH)
+    ) == pytest.approx(metered.general_kpi("PV production"), abs=TwoArrays.KPI_TOLERANCE_IN_KWH)
     assert metered.general_kpi("PV production") == both.general_kpi("PV production")
 
 

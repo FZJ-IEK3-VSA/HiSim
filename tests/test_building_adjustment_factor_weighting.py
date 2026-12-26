@@ -17,11 +17,12 @@ from typing import Optional, Sequence, Tuple, cast
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.config import ComponentID
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.report import MappingReport
+from hisim.renovisor.roles import ComposedRoleTable
 from hisim.renovisor.tabula import ArchetypeEnvelope
 from hisim.renovisor.translate import _element, _TranslationState
 from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
@@ -406,6 +407,7 @@ def test_a_defaulted_mixed_b_element_reports_the_weighted_factor() -> None:
             house=SimpleNamespace(element=lambda name: block),
             applied=SimpleNamespace(element_note=lambda element: None),
             report=MappingReport(2, "IE"),
+            writer=SimpleNamespace(target_of=ComposedRoleTable.composed_report_target),
         ),
     )
 

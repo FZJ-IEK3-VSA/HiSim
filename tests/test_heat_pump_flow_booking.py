@@ -6,29 +6,22 @@ the same return, so the heat pump books the heat the flow carries at HiSim's wat
 (:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature it read, and its
 electricity at the step's COP. Every arrangement runs the pump at its nominal flow and books by the same rule.
 
-The unit tests step the component once in each mode; the run tests simulate every recorded heat-pump twin, the
-grouped twins RenoVisor translates from and the composed heat-pump file for a winter day, and check every step.
+The unit tests step the component once in each mode; the run tests simulate every heat-pump energy-system file for a
+winter day, and check every step.
 """
 
 from pathlib import Path
-from typing import Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
 import numpy as np
-from numpy.typing import ArrayLike
 import pandas as pd
 import pytest
 import yaml
+from numpy.typing import ArrayLike
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
-from hisim.components.more_advanced_heat_pump.backup_rod import (
-    BackupHeatingRod,
-    RodAssistedHeating,
-    RodHeatingCircuit,
-)
+from hisim import component as cp, hydronics, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
@@ -36,6 +29,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters
@@ -51,16 +45,27 @@ class HeatPumpTwins:
 
     #: Every file in ``energy_systems/`` that builds a :class:`MoreAdvancedHeatPumpHPLib`.
     FILES: Tuple[str, ...] = (
-        "household_heatpump_building_sizer.energy_system.yaml",
-        "household_heatpump_building_sizer.grouped.energy_system.yaml",
         "household_heatpump_building_sizer.composed.energy_system.yaml",
-        "household_heatpump_car_building_sizer.energy_system.yaml",
-        "household_heatpump_car_building_sizer.grouped.energy_system.yaml",
-        "household_heatpump_solar_thermal_building_sizer.energy_system.yaml",
-        "household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml",
+        "household_heatpump_car_building_sizer.composed.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
         "automatic_default_connections.energy_system.yaml",
     )
+
+    #: Partition of :attr:`FILES` across the split ``test_heat_pump_flow_booking_*.py`` modules.
+    SPLIT_FILES: ClassVar[Dict[str, Tuple[str, ...]]] = {
+        "household": (
+            "household_heatpump_building_sizer.composed.energy_system.yaml",
+        ),
+        "car": (
+            "household_heatpump_car_building_sizer.composed.energy_system.yaml",
+        ),
+        "solar_thermal": (
+            "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
+        ),
+        "automatic_default_connections": (
+            "automatic_default_connections.energy_system.yaml",
+        ),
+    }
 
     #: A January day: the heat pump charges the buffer and the hot-water cylinder, each on some steps. On the Aachen TRY
     #: its daily mean is 5.75 °C, but the hourly temperature the defrost reads lies below the 5 °C window for 11 hours
@@ -71,7 +76,7 @@ class HeatPumpTwins:
     FROSTY_DAY: Tuple[str, str] = ("2021-01-14T00:00:00", "2021-01-15T00:00:00")
 
     #: Per circuit, the heat pump's outputs: mass flow, outlet and return temperature, heat and electricity.
-    CIRCUITS: Dict[str, Tuple[str, str, str, str, str]] = {
+    CIRCUITS: ClassVar[Dict[str, Tuple[str, str, str, str, str]]] = {
         "space heating": (
             MoreAdvancedHeatPumpHPLib.MassFlowOutputSH,
             MoreAdvancedHeatPumpHPLib.TemperatureOutputSH,
@@ -268,23 +273,7 @@ def run_and_check_every_step(file_name: str, directory: Path, seconds_per_timest
     )
 
 
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("file_name", HeatPumpTwins.FILES)
-def test_every_heat_pump_twin_books_the_heat_its_flow_carries_at_900_s(file_name: str, tmp_path: Path) -> None:
-    """A winter day at 900 s of every heat-pump file: flow heat equals booked heat on every step, both circuits."""
-    run_and_check_every_step(file_name, tmp_path, 900)
-
-
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("file_name", HeatPumpTwins.FILES)
-def test_every_heat_pump_twin_books_the_heat_its_flow_carries_at_60_s(file_name: str, tmp_path: Path) -> None:
-    """The same winter day at 60 s, where the heat pump starts and stops within the hour."""
-    run_and_check_every_step(file_name, tmp_path, 60)
-
-
-@pytest.mark.extendedbase2
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_timestep: int, tmp_path: Path) -> None:
+def check_frosty_day(seconds_per_timestep: int, directory: Path) -> None:
     """The household twin on a frosty day: the defrost branches of the check hold, also in hot-water steps.
 
     The winter day of the other runs frosts only in its colder hours. On :attr:`HeatPumpTwins.FROSTY_DAY` the outdoor
@@ -292,7 +281,10 @@ def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_time
     time, so the hot-water branch of the booking is taken.
     """
     results = HeatPumpTwins.run(
-        "household_heatpump_building_sizer.energy_system.yaml", tmp_path, seconds_per_timestep, day=HeatPumpTwins.FROSTY_DAY
+        "household_heatpump_building_sizer.composed.energy_system.yaml",
+        directory,
+        seconds_per_timestep,
+        day=HeatPumpTwins.FROSTY_DAY,
     )
     outputs = HeatPumpTwins.columns(results)
     check_every_step(outputs)
@@ -301,6 +293,14 @@ def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_time
     assert defrosting.any(), "the frosty day does not defrost"
     if seconds_per_timestep == 900:
         assert (defrosting & hot_water_mode).any(), "no hot-water step defrosts on the frosty day"
+
+
+@pytest.mark.base
+def test_every_heat_pump_twin_file_belongs_to_exactly_one_split_module() -> None:
+    """The split modules partition :attr:`HeatPumpTwins.FILES` without omission or overlap."""
+    assigned = [name for names in HeatPumpTwins.SPLIT_FILES.values() for name in names]
+    assert len(assigned) == len(set(assigned)), "duplicate file in HeatPumpTwins.SPLIT_FILES"
+    assert set(assigned) == set(HeatPumpTwins.FILES)
 
 
 class SingleStep:
@@ -312,6 +312,7 @@ class SingleStep:
         seconds_per_timestep: int = 60,
         cycling_mode: bool = False,
         heating_rod_rated_electrical_power_in_watt: float = 9000.0,
+        maximal_space_heating_supply_temperature_in_celsius: float = 60.0,
     ) -> MoreAdvancedHeatPumpHPLib:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
@@ -322,10 +323,13 @@ class SingleStep:
                 runs the mode the inputs command. 3600 s rather than the preset's 600 s, so that the times outlast a
                 900 s step and a test sees whether a step started them.
             heating_rod_rated_electrical_power_in_watt: The backup heating rod's rated electrical power, in W.
+            maximal_space_heating_supply_temperature_in_celsius: The compressor's supply limit in space heating, in °C;
+                60 °C rather than the preset's 75 °C, so that a test sees it act apart from the 75 °C hot-water limit.
         """
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
         config.set_thermal_output_power_in_watt = 10000.0
         config.heating_rod_rated_electrical_power_in_watt = heating_rod_rated_electrical_power_in_watt
+        config.maximal_space_heating_supply_temperature_in_celsius = maximal_space_heating_supply_temperature_in_celsius
         config.compressor_control = CompressorControl.INVERTER
         config.heating_reference_temperature_in_celsius = -7.0
         config.flow_temperature_in_celsius = 52.0

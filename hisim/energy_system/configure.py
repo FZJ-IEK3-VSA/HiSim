@@ -49,12 +49,7 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import (
-    EnergySystemBindingError,
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemPreparationError,
-)
+from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
@@ -247,7 +242,7 @@ class ConfigurationOutcome:
         try:
             PreparationPhase.run(configs, simulation_parameters, prepared_series)
         except PreparationError as error:
-            entries = {config.component_id.key: name for config, name in zip(configs, names)}
+            entries = {config.component_id.key: name for config, name in zip(configs, names, strict=True)}
             first = entries.get(error.failures[0][0], error.failures[0][0]) if error.failures else ""
             raise EnergySystemPreparationError(
                 EnergySystemErrorId.PREPARATION_FAILED, f"components.{first}" if first else "components", str(error)
@@ -293,11 +288,11 @@ class ConfigurationOutcome:
         if self.sizing is None or self.sizing.failure is not None:
             raise ValueError("this configuration was refused by the setup rules; it holds no sized system")
         return ConfiguredSystem(
-            configs=tuple(zip(self.names, self.sizing.configs)),
+            configs=tuple(zip(self.names, self.sizing.configs, strict=True)),
             report=self.sizing.report,
             warnings=UnconsumedFact.lines(self.sizing.report),
             bindings=self.bindings,
-            origins=tuple(zip(self.names, self.origins)),
+            origins=tuple(zip(self.names, self.origins, strict=True)),
         )
 
 
@@ -434,7 +429,7 @@ class EntryConfigurator:
         )
         payload["component_id"] = self.identity.to_dict() if self.identity is not None else {"name": entry.name}
         try:
-            return getattr(self.binding.config_class, "from_dict")(payload)
+            return getattr(self.binding.config_class, "from_dict")(payload)  # noqa: B009  # injected by @dataclass_json
         except Exception as error:  # pylint: disable=broad-except
             raise EnergySystemBindingError(
                 EnergySystemErrorId.UNDECODABLE_VALUE,

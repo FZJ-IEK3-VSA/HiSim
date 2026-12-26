@@ -25,9 +25,9 @@ from typing import Optional, Tuple
 import pandas as pd
 import pytest
 
-from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.config import ComponentID
 from hisim.renovisor.tabula import TabulaIndex
 
 #: An Irish terraced house with no door area and no door U-value in its row.

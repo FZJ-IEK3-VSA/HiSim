@@ -1,0 +1,955 @@
+{
+  "batch": "2026-12-21_ie_envelope_overlay",
+  "date": "2026-12-21",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost estimate brief: renovation measures in Ireland, price level 2026\n\nYou estimate 78 prices of building renovation measures for a cost database, with their service lives and a few other values. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-remaining-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-remaining-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-remaining/` (`brief.md`, `items.json`, `fetch.py`, `check.py`). Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it.** Open pages with\n   `~/pwenv/bin/python <estimates folder>/ie-remaining/fetch.py <your output directory> <url> [<url> ...]`\n   It opens each page in headless Firefox (PDFs too) and saves its text as `pages/p001.txt`, `p002.txt` and so on in your output directory. Read the saved file. You may pass several URLs at once. A page fetched only with another tool, such as WebFetch, does not count.\n2. **Each price rests on at least two opened pages, where they exist.** Look for Irish pages first (price guides, installers' price lists, SEAI, Revenue, trade bodies), then UK pages, then others. One page may serve many items. If you found only one page or none, say so in the reasoning, and say what the price rests on instead.\n3. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n4. **A search result is not a source.** If a page you saw only in search results influenced you, list it under `sources_seen_in_search`, never under `sources_read`.\n5. **If a site refuses automated access, move on** to another source. Do not try to get around the refusal.\n6. **Zeros and VAT rates need a stated reason.** For VAT rates, open the page of the Irish tax authority (revenue.ie) that covers the kind of supply or service. If no page covers it, say so.\n7. State what you find. If pages disagree or no price exists, say so; do not hide a weak basis.\n\n## What a price is\n\n- **Final price a private household pays in Ireland in 2026, including VAT, before any grant or subsidy**, in euro. The Irish prices already in the database have the same basis. If a page quotes a price without VAT, add it. If it quotes pounds, an older year or another country, convert it and say how.\n- **Installed**: the finished job with materials, small parts, labour, travel, scaffolding or other access where the job needs it, removing and disposing of what the job replaces, and the certificate where one is required. Exceptions are named at the item.\n- **min and max are the spread between houses and providers** (cheap and expensive cases), not how unsure you are. `best_estimate` is the typical case.\n- The unit is the one named at the item. A price per kW or per m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**, for turning a job price into a unit price and back: a two-storey semi-detached house built around 1980 with 110 m2 floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched roof of 75 m2 over an unheated attic, 10 windows with 20 m2 in all, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection.\n\n## Part 1: 45 items with nine fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above; a band |\n| `service_life_in_years` | a | years until the part is typically renewed. For a job done once (chimney removal, hydraulic balancing, DIY sealing): the years its effect lasts |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance and small repairs as a fraction of the price; a band. No energy costs |\n| `embodied_co2` | kg CO2e per item unit | from producing the installed materials (life-cycle stages A1 to A3). 0 only if nothing is installed |\n| `vat_rate` | 1 | the Irish VAT rate contained in the price, as a fraction |\n| `fixed_installation_cost_in_euro` | EUR | an amount per job the price above does not contain |\n| `planning_cost_in_euro` | EUR | a planner, permit or energy consultant the job needs and the price does not contain |\n| `removal_cost_in_euro` | EUR | removing and disposing of this part itself when it is renewed later, if the price of the renewal does not contain it |\n| `fixed_operation_cost_in_euro_per_year` | EUR/a | a yearly fixed charge, such as a subscription; not energy, not maintenance |\n\nThe price covers the whole job, so the last four are usually 0; state an amount only where one really comes on top, and say what it is.\n\n### Group 1: facade surface, unit m2 of external wall\n\n1. `FACADE_RENDER`: renewing the render of the external walls: hack off or repair the old render, new sand-cement or through-coloured render, painted where the render needs it. No insulation.\n2. `FACADE_IMPERVIOUS_CLADDING`: renewing a wall cladding of tiles, slates, fibre-cement or uPVC boards fixed on battens over the wall. No insulation.\n3. `FACADE_FACING_MASONRY`: renewing the face of a fair-faced brick or stone wall: raking out and repointing all joints, replacing damaged bricks, cleaning. Not a new brick skin.\n4. `VENTILATED_FACADE`: a rainscreen facade: panels hung on a metal or timber substructure with a ventilated gap behind them. No insulation.\n5. `FACADE_HYDROPHOBIC_COATING`: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning it needs.\n\n### Group 2: roof covering, unit m2 of roof covering\n\nItems 6 to 11 are the renewal of the whole covering: strip the old one, new underlay, battens where the covering needs them, the covering itself, flashings, and gutters. No insulation and no new roof structure.\n\n6. `ROOF_COVERING_CONCRETE_TILES`\n7. `ROOF_COVERING_CLAY_TILES`\n8. `ROOF_COVERING_SLATE`: natural slate.\n9. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet, steel, zinc or aluminium.\n10. `ROOF_COVERING_BITUMEN_MEMBRANE`: a torch-on or self-adhesive bitumen membrane on a flat roof.\n11. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof, with its waterproofing membrane, root barrier, drainage layer and substrate.\n12. `ROOF_REFLECTIVE_PAINT`: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer.\n\n### Group 3: window shading and covers, unit m2 of shaded window\n\nEach item shades all 10 windows of the reference house (20 m2) in one job.\n\n13. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: outside, on the face of the wall or window: external venetian blinds, awnings or hinged shutters, motorised with sun or time control.\n14. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall above the window.\n15. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: as item 14, with an insulated shutter box.\n16. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: as item 13, worked by hand.\n17. `SHADING_OUTSIDE_MANUAL_IN_WALL`: as item 14, worked by hand (strap or crank).\n18. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: as item 17, with an insulated shutter box.\n19. `SHADING_INSIDE_PERMANENT`: a solar-control film fixed on the glass.\n20. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand.\n21. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control.\n22. `WINDOW_THERMAL_COVERS`: thermal (insulated, lined) curtains or insulating blinds for the windows, against heat loss, with their rails.\n\n### Group 4: ventilation, unit one system for the reference house\n\n23. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms (one central fan with ducts, or continuously running fans); replacement air infiltrates.\n24. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan with humidity-sensing extract grilles and humidity-sensing inlets in the living rooms and bedrooms.\n25. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with background ventilators (wall or window vents) in the living rooms and bedrooms.\n26. `WINDOW_TRICKLE_VENTS`: trickle vents fitted into the 10 existing windows.\n27. `PASSIVE_STACK_VENTILATION`: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets.\n\n### Group 5: air leaks, chimney and dehumidifiers\n\n28. `DIY_AIR_LEAK_SEALING`, unit one job for the reference house: the occupants seal air leaks themselves with draught strips, sealant, expanding foam, a letterbox and keyhole cover and a chimney balloon. Materials only; the occupants' time costs nothing.\n29. `CHIMNEY_REMOVAL_COMPLETE`, unit one chimney: a disused chimney removed from the stack above the roof down through both storeys to the ground floor, with the structural support, closing the roof and making good walls, floors and ceilings.\n30. `CHIMNEY_REMOVAL_INTERNAL`, unit one chimney: only the chimney breast inside the house removed; the stack above stays and is supported. With making good.\n31. `DEHUMIDIFIER_STAND_ALONE`, unit one appliance: a portable compressor or desiccant dehumidifier for a house, bought by the household. No installation.\n32. `DEHUMIDIFIER_VENTILATING`, unit one system: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed.\n\n### Group 6: heating distribution and controls, unit one job or system for the reference house\n\n33. `HYDRAULIC_BALANCING`: hydraulic balancing of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record.\n34. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind the radiators on external walls (assume 7 of the 10), fitted by the household or a handyman.\n35. `TRADITIONAL_THERMOSTATS`: conventional heating controls: a seven-day programmer, room thermostats for two heating zones, a cylinder thermostat, motorised zone valves and thermostatic radiator valves on the radiators, installed.\n36. `SMART_HEATING_CONTROLS`: an internet-connected heating control: two smart room thermostats for two heating zones and hot water control, with the zone valves it needs, installed. No smart radiator valves.\n\n### Group 7: lighting and appliances, unit one set for the reference house\n\n37. `LOW_ENERGY_LIGHTING`: replacing all lamps of the house with LED lamps, 30 lamps, some of them spotlights. Lamps only, fitted by the household; no new luminaires.\n38. `WHITE_APPLIANCES`: replacing the household's large appliances by energy-efficient ones: a fridge-freezer, a washing machine, a dishwasher and a heat-pump tumble dryer, delivered and connected.\n\n### Group 8: cooling, unit kW of rated cooling capacity\n\n39. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, reference size 3.5 kW.\n40. `AIR_CONDITIONER_MULTI_SPLIT`: one outdoor unit with 3 indoor units, reference size 7 kW.\n41. `AIR_CONDITIONER_VRF`: a variable refrigerant flow system with 6 indoor units, reference size 14 kW, for a large house.\n42. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, installed, reference size 5 kW.\n\n### Group 9: small wind and hydro power, unit kW of rated electrical power\n\n43. `WINDTURBINE`: a small wind turbine for one house, on its own mast, with foundation, inverter and grid connection, reference size 5 kW.\n44. `SMALL_HYDRO_TURBINE`: a micro hydro plant with intake, pipe, turbine, generator, control and grid connection, reference size 5 kW.\n\n### Group 10: electric car charging, unit one charger\n\n45. `HOME_CHARGER`: a 7 kW home charger (wallbox) for one electric car, installed outside the house by a registered electrician, with cable, protection and certificate. Never the car.\n\n## Part 2: 33 envelope prices, one field each\n\nField `price_in_euro_per_m2`: EUR per m2 of **insulated surface**, installed as defined above, including the lining, membrane or protective layer the measure needs to be finished. It contains VAT; name the rate. Assume the thickness usual in an Irish retrofit for that element (the level SEAI grants or the building regulations ask for), and **state that thickness in the reasoning**.\n\nA price holds for the group of materials named. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the external walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ceiling over an unheated basement | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | the same | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | the same | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with excavation, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | the same | cellular glass boards |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a suspended timber ground floor, with airtight layer; floorboards lifted and relaid where there is no crawl space | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard finish | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | the same | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and relaid on new battens and underlay, and its reuse is assumed | EPS boards |\n| `warm_roof_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | the same | cellular glass boards |\n| `rafter_insulation.stone_wool` | insulation between the rafters from inside, with ventilation gap, membrane and plasterboard | stone wool |\n| `rafter_insulation.foam_board` | the same | PIR, phenolic boards |\n| `rafter_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.stone_wool` | insulation rolled out on the attic floor between and over the joists, attic not walked on | stone wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling from the attic side, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | the same, blown in | blown wood fibre, blown straw |\n| `top_floor_ceiling_insulation.straw_bale` | the same | straw bales |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory:\n\n```json\n{\n  \"items\": {\n    \"FACADE_RENDER\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}, \"...\": \"all nine fields, each a band; all three equal where there is no spread\"},\n      \"reasoning\": {\n        \"specific_investment\": \"how you reached the price: which page says what, conversions, what the band spans\",\n        \"service_life_in_years\": \"...\", \"maintenance_rate_per_year\": \"...\", \"embodied_co2\": \"...\", \"vat_rate\": \"...\",\n        \"zeros\": \"why each zero is zero\"\n      },\n      \"sources_read\": [{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}],\n      \"sources_seen_in_search\": [{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}]\n    }\n  },\n  \"envelope\": {\n    \"rafter_insulation.stone_wool\": {\n      \"fields\": {\"price_in_euro_per_m2\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}},\n      \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the rate contained and its page\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []\n    }\n  }\n}\n```\n\nThe numbers above are placeholders for the format only.\n\nWork group by group and save the file after each group. At the end run\n`python3 <estimates folder>/ie-remaining/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band and every excerpt against its saved page; it knows no prices.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "envelope_cost_overlay.IE.internal_thermal_plaster_insulation[lime_cork_clay_based_insulating_plaster]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 85,
+        "best_estimate": 140,
+        "max": 215
+      },
+      "sources_read": [
+        "src_web_webflow_5fce4439e14754bc5f813851_603a362fe5a505431ea3d6a2_in",
+        "src_web_myjobquote_questions_insulating_lime_plaster",
+        "src_web_theecoexperts_insulation_internal_wall_insulation_costs"
+      ],
+      "reasoning": "Thickness 50 mm. No page states an installed price. An Irish maker's data sheet gives a bag as 1.38 m2 at 10 mm, so 3.6 bags per m2; UK tradesmen name 22 to 45 pounds a bag for insulating plasters. That is 90 to 100 EUR at the low end of the bag price, less for larger orders; labour and a finishing coat about 50 to 60 EUR. For comparison, UK internal insulation costs 60 to 100 pounds per m2. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 90,
+          "best_estimate": 140,
+          "max": 215
+        },
+        "sources_read": [
+          "src_web_lime_ecocork_insulating_plaster_html",
+          "src_web_ewistore_shop_external_wall_insulation_insulating_cork_rende",
+          "src_web_myjobquote_questions_how_much_does_cork_render_cost",
+          "src_web_hausjournal_lehmputz_preise"
+        ],
+        "reasoning": "Thickness 40 to 50 mm, about what a solid or cavity wall takes in two to three coats; the plaster does not reach the U-value of insulating boards. Material: EWI-745 cork render £52 per 10 kg at 2.6 kg per m2 and cm, £54 = 65 EUR for 40 mm; BeCork £17 per 14 kg bag, about 2 m2 at 10 mm by an assumed density, 40 EUR for 40 mm. Labour and finish: thin cork render applied £60 to £100 per m2 in Britain, clay plaster in two coats 35 to 75 EUR in Germany. Typical 55 EUR material plus 85 EUR for preparation, coats, mesh and finish = 140 EUR. No page prices the finished insulating plaster in Ireland. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_ceiling_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 45,
+        "best_estimate": 75,
+        "max": 110
+      },
+      "sources_read": [
+        "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+        "src_web_meister_job_was_kosten_kellerdecke_daemmen"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 100 to 120 mm. German guides give 40 to 100 EUR per m2 by a craftsman; mineral wool boards cost 15 to 35 EUR of it.",
+      "second_estimate": {
+        "value": {
+          "min": 48,
+          "best_estimate": 78,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+          "src_web_42watt_magazin_kellerdeckendaemmung",
+          "src_web_meister_job_was_kosten_kellerdecke_daemmen"
+        ],
+        "reasoning": "Thickness about 100 mm (the regulations ask for about 0.21 to 0.25 W/m2K for floors in retrofit; foam needs less). Basements are rare in Ireland and no Irish price exists; the pages are German, with 19 % VAT, which offsets a somewhat higher Irish wage level for a job few firms offer. ADAC: 40 to 100 EUR per m2 by a firm, mineral wool 15 to 35 EUR of it. 42watt: battens with insulation 40 to 100 EUR. A worked example with a finished surface gives 110 EUR. Typical 78 EUR with slabs that have a facing.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_ceiling_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 40,
+        "best_estimate": 70,
+        "max": 110
+      },
+      "sources_read": [
+        "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+        "src_web_meister_job_was_kosten_kellerdecke_daemmen"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 80 to 120 mm. German guides give 40 to 100 EUR per m2 by a craftsman; EPS costs 10 to 20, PIR 30 to 50 EUR of it.",
+      "second_estimate": {
+        "value": {
+          "min": 42,
+          "best_estimate": 73,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+          "src_web_42watt_magazin_kellerdeckendaemmung",
+          "src_web_meister_job_was_kosten_kellerdecke_daemmen"
+        ],
+        "reasoning": "Thickness about 100 mm (the regulations ask for about 0.21 to 0.25 W/m2K for floors in retrofit; foam needs less). Basements are rare in Ireland and no Irish price exists; the pages are German, with 19 % VAT, which offsets a somewhat higher Irish wage level for a job few firms offer. ADAC: 40 to 100 EUR per m2 by a firm; EPS and XPS boards 10 to 25 EUR, PIR 30 to 50 EUR of it. EPS glued to the ceiling is the cheapest case, PIR or phenolic with a fire-protecting lining the dearest.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_ceiling_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 60,
+        "best_estimate": 95,
+        "max": 140
+      },
+      "sources_read": [
+        "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+        "src_web_meister_job_was_kosten_kellerdecke_daemmen"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 100 to 140 mm. As with mineral wool, with boards at 30 to 60 EUR per m2, which the ADAC gives for wood fibre, cork and cellular glass.",
+      "second_estimate": {
+        "value": {
+          "min": 65,
+          "best_estimate": 98,
+          "max": 150
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_42watt_magazin_kellerdeckendaemmung"
+        ],
+        "reasoning": "Thickness about 100 mm (the regulations ask for about 0.21 to 0.25 W/m2K for floors in retrofit; foam needs less). Basements are rare in Ireland and no Irish price exists; the pages are German, with 19 % VAT, which offsets a somewhat higher Irish wage level for a job few firms offer. ADAC: 40 to 100 EUR by a firm, wood-fibre boards 30 to 60 EUR of it. co2online: wood-wool boards 63 EUR, wood-fibre boards about 22 EUR per m2 at smaller thickness. Typical: material 48 EUR, fixing 50 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_ceiling_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 80,
+        "best_estimate": 120,
+        "max": 175
+      },
+      "sources_read": [
+        "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 100 to 120 mm. Boards cost 50 to well over 100 EUR per m2 after co2online, 60 to 80 in its comparison; adhesive and labour 40 to 50.",
+      "second_estimate": {
+        "value": {
+          "min": 95,
+          "best_estimate": 140,
+          "max": 205
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_spartipps_kellerdeckendaemmung",
+          "src_web_energie_experten_bauen_und_sanieren_daemmung_daemmplatten",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness about 100 mm (the regulations ask for about 0.21 to 0.25 W/m2K for floors in retrofit; foam needs less). Basements are rare in Ireland and no Irish price exists; the pages are German, with 19 % VAT, which offsets a somewhat higher Irish wage level for a job few firms offer. Cellular glass boards 35 to 50 EUR (energie-experten.org) or 60 to 80 EUR (co2online) per m2. No page prices the finished job. Typical: boards of 100 to 120 mm 70 EUR, adhesive and anchors 15 EUR, labour with a thin coat 55 EUR = 140 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_internal_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 60,
+        "best_estimate": 95,
+        "max": 145
+      },
+      "sources_read": [
+        "src_web_baustoffshop_infothek_kellerdaemmung_von_innen",
+        "src_web_hausjournal_innendaemmung_kosten"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 80 to 100 mm in a stud frame with membrane and plasterboard. German guides give basement walls 40 to 80 EUR and internal insulation with lining 80 to 180.",
+      "second_estimate": {
+        "value": {
+          "min": 88,
+          "best_estimate": 132,
+          "max": 195
+        },
+        "sources_read": [
+          "src_web_trade2base_blog_internal_wall_insulation_costs_uk",
+          "src_web_energie_fachberater_daemmung_daemmung_keller_daemmung_keller",
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi"
+        ],
+        "reasoning": "Thickness 100 mm in walls and between floor battens. Walls and floor weighted by area, about 70 % walls. No Irish price for basements exists. Damp-proofing against pressing water is not contained; a membrane behind the lining is. Trade2Base: stud frame with insulation, boarding and skim £70 to £120 per m2 = 95 to 163 EUR. energie-fachberater.de: basement walls inside 50 to 90 EUR. SEAI's median for dry lining a semi-detached house, 9,843 EUR, is about 90 to 125 EUR per m2 for 80 to 110 m2. Typical 132 EUR because the floor also needs a deck. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_internal_insulation[xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 60,
+        "best_estimate": 95,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_baustoffshop_infothek_kellerdaemmung_von_innen",
+        "src_web_hausjournal_innendaemmung_kosten",
+        "src_web_checkatrade_blog_cost_guides_floor_insulation_cost"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 60 to 80 mm, glued, with plasterboard; the floor part with a chipboard deck. German guides give basement walls 40 to 80 and internal insulation 80 to 180 EUR; a UK guide 60 to 80 pounds for a floating floor.",
+      "second_estimate": {
+        "value": {
+          "min": 78,
+          "best_estimate": 122,
+          "max": 190
+        },
+        "sources_read": [
+          "src_web_trade2base_blog_internal_wall_insulation_costs_uk",
+          "src_web_energie_fachberater_daemmung_daemmung_keller_daemmung_keller",
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+          "src_web_less_home_improvements_insulation_floor_insulation_cost"
+        ],
+        "reasoning": "Thickness 70 to 90 mm. Walls and floor weighted by area, about 70 % walls. No Irish price for basements exists. Damp-proofing against pressing water is not contained; a membrane behind the lining is. Trade2Base: insulated plasterboard fitted and skimmed £50 to £90 per m2 = 68 to 122 EUR. Floors: boards from above £45 to £100 for suspended floors, less on concrete. SEAI's median for dry lining, 9,843 EUR per semi-detached house, is about 90 to 125 EUR per m2. Typical 122 EUR with a membrane against damp and a floor deck. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_internal_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 60,
+        "best_estimate": 95,
+        "max": 145
+      },
+      "sources_read": [
+        "src_web_mybuilder_insulation_price_guides_spray_foam_insulation_cost",
+        "src_web_mybuilder_pricing_guides_insulation_costs_roof_insulation_co",
+        "src_web_hausjournal_innendaemmung_kosten"
+      ],
+      "reasoning": "No Irish price for basements. Thickness 80 to 100 mm between studs. A UK guide gives foam on walls at 25 to 40 pounds, another 55 to 70 pounds for open and closed cell; studs and plasterboard add 40 to 50 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 88,
+          "best_estimate": 134,
+          "max": 205
+        },
+        "sources_read": [
+          "src_web_blogspot",
+          "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+          "src_web_trade2base_blog_internal_wall_insulation_costs_uk"
+        ],
+        "reasoning": "Thickness 80 to 100 mm. Walls and floor weighted by area, about 70 % walls. No Irish price for basements exists. Damp-proofing against pressing water is not contained; a membrane behind the lining is. An Irish insulation blog gives 20 to 28 EUR per m2 for spray foam on internal walls (2024, without lining). BookaBuilder: £50 to £90 for spray foam in roofs. The stud frame with boarding and skim, £70 to £120 with insulation, is about 90 EUR of the price. Typical 40 EUR foam + 94 EUR frame, lining and floor deck = 134 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_internal_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,hemp_semi_flexible_mats,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 80,
+        "best_estimate": 125,
+        "max": 190
+      },
+      "sources_read": [
+        "src_web_hausjournal_innendaemmung_kosten",
+        "src_web_baustoffshop_infothek_kellerwand_daemmen"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 60 to 80 mm, vapour-open, with plaster or boarding. A German guide gives vapour-open internal insulation 100 to 200, another capillary-active basement insulation from 40 to 100 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 110,
+          "best_estimate": 165,
+          "max": 250
+        },
+        "sources_read": [
+          "src_web_backtoearth_wood_fibre_insulation",
+          "src_web_trade2base_blog_internal_wall_insulation_costs_uk",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness 80 to 100 mm. Walls and floor weighted by area, about 70 % walls. No Irish price for basements exists. Damp-proofing against pressing water is not contained; a membrane behind the lining is. Back to Earth: materials for wood-fibre wall insulation from £41 + VAT per m2 at small thickness. co2online: wood-wool boards 63 EUR, hemp 10 to 30 EUR per m2 material. Stud frame with boarding £70 to £120 as the reference for labour. Typical 70 EUR of materials and 95 EUR of labour with lime plaster or plasterboard = 165 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_external_insulation[xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 180,
+        "best_estimate": 310,
+        "max": 460
+      },
+      "sources_read": [
+        "src_web_hausjournal_kellerabdichtung_aussen_kosten",
+        "src_web_enter_blog_perimeterdammung_fur_kellerraume"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 100 mm. One German guide gives waterproofing from outside with insulation at 500 to 1,000 EUR per metre of wall; at a wall height of 2.4 m that is 210 to 420 EUR per m2. Another has earthworks of 250 to 750 EUR per metre, waterproofing 30 to 50 and boards with fitting 40 to 120 EUR per m2. Its total of 60 to 150 per m2 for old houses cannot contain its own earthworks and is not used.",
+      "second_estimate": {
+        "value": {
+          "min": 190,
+          "best_estimate": 330,
+          "max": 560
+        },
+        "sources_read": [
+          "src_web_enter_blog_perimeterdaemmung_kosten",
+          "src_web_bestbuilders_guides_costs_average_cost_of_basement_tanking_p",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_perimeterdaemmung"
+        ],
+        "reasoning": "Thickness 100 to 120 mm (foam) or 120 to 140 mm (cellular glass), per m2 of wall for a basement about 2.3 m below ground. No Irish price exists. Enter (DE): digging 250 to 750 EUR per metre of wall, 110 to 325 EUR per m2; waterproofing 30 to 50 EUR; boards and fixing 40 to 120 EUR; it still totals only 60 to 150 EUR, which does not fit its own digging price. co2online: 55 to 90 EUR plus digging. BestBuilders (GB): external tanking with excavation £150 to £400 = 180 to 480 EUR without insulation. Typical: digging and backfill 190, waterproofing 55, boards and protection layer 85 = 330 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.basement_external_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 220,
+        "best_estimate": 350,
+        "max": 520
+      },
+      "sources_read": [
+        "src_web_hausjournal_kellerabdichtung_aussen_kosten",
+        "src_web_enter_blog_perimeterdammung_fur_kellerraume",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 100 to 120 mm. As with foam boards, with boards about 40 EUR per m2 dearer: 50 to well over 100 EUR against 10 to 30.",
+      "second_estimate": {
+        "value": {
+          "min": 240,
+          "best_estimate": 390,
+          "max": 640
+        },
+        "sources_read": [
+          "src_web_enter_blog_perimeterdaemmung_kosten",
+          "src_web_bestbuilders_guides_costs_average_cost_of_basement_tanking_p",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness 100 to 120 mm (foam) or 120 to 140 mm (cellular glass), per m2 of wall for a basement about 2.3 m below ground. No Irish price exists. Digging, waterproofing and backfill as for foam boards, about 245 EUR per m2 (Enter; BestBuilders £150 to £400 with excavation). Cellular glass 60 to 80 EUR per m2 (co2online) and 15 to 50 EUR (Enter) for the boards. Typical: boards 80 EUR, laying in bitumen adhesive 45 EUR, protection 20 EUR = 390 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.suspended_ground_floor_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 45,
+        "best_estimate": 95,
+        "max": 140
+      },
+      "sources_read": [
+        "src_web_app_knowledge_costs_floor_insulation_pricing_guide",
+        "src_web_checkatrade_blog_cost_guides_floor_insulation_cost",
+        "src_web_less_home_improvements_insulation_floor_insulation_cost"
+      ],
+      "reasoning": "No Irish price found. Thickness 150 mm. UK guides give 60 to 120 pounds per m2 where boards are lifted, 95 to 115 on average in another, and 20 to 60 from a crawl space. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. Irish houses of the period mostly have no usable crawl space, so boards are lifted.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 98,
+          "max": 155
+        },
+        "sources_read": [
+          "src_web_checkatrade_blog_cost_guides_floor_insulation_cost",
+          "src_web_less_home_improvements_insulation_floor_insulation_cost"
+        ],
+        "reasoning": "Thickness 150 mm between the joists. No Irish price for this job found. Checkatrade: suspended timber floor £95 to £115, typically £105 per m2. Less: £20 to £40 from a crawl space, £45 to £100 when the boards are lifted. Most Irish houses of 1980 with timber floors lack an accessible crawl space, so the typical case lifts and relays the boards: £72 = 98 EUR with the airtight layer. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.suspended_ground_floor_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 65,
+        "best_estimate": 115,
+        "max": 175
+      },
+      "sources_read": [
+        "src_web_app_knowledge_costs_floor_insulation_pricing_guide",
+        "src_web_checkatrade_blog_cost_guides_floor_insulation_cost"
+      ],
+      "reasoning": "No Irish price found. Thickness 140 to 160 mm. As with mineral wool, with wood-fibre about 20 EUR per m2 dearer; a UK guide gives natural materials in floors 55 to 100 pounds. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 82,
+          "best_estimate": 130,
+          "max": 200
+        },
+        "sources_read": [
+          "src_web_checkatrade_blog_cost_guides_floor_insulation_cost",
+          "src_web_less_home_improvements_insulation_floor_insulation_cost",
+          "src_web_insulationmerchant_en_ie_products_new_size_100mm_steico_spec",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness 150 mm between the joists. As for mineral wool (Checkatrade £105, Less £45 to £100 with lifted boards), with dearer material: rigid wood fibre of 100 mm £41.70 per m2 with VAT, co2online about 22 EUR for simpler boards. About 32 EUR more than mineral wool: 130 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 75,
+        "best_estimate": 115,
+        "max": 165
+      },
+      "sources_read": [
+        "src_web_less_home_improvements_insulation_roof_insulation_cost",
+        "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden"
+      ],
+      "reasoning": "No Irish price found. Thickness 150 to 200 mm. A UK guide gives a room in the roof with vapour layer, plasterboard and skim at 80 to 140 pounds per m2, with foam boards; mineral wool is cheaper by 10 to 15 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. A German guide has 60 to 120 EUR between rafters plus 20 to 30 for the lining.",
+      "second_estimate": {
+        "value": {
+          "min": 85,
+          "best_estimate": 125,
+          "max": 185
+        },
+        "sources_read": [
+          "src_web_less_home_improvements_insulation_roof_insulation_cost",
+          "src_web_service_government_uploads_system_uploads_attachment_data_fi",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda"
+        ],
+        "reasoning": "Thickness about 150 mm on slopes and knee walls and 300 mm on the flat ceiling. With membrane, plasterboard and skim. Less: room in roof £80 to £140 per m2, with PIR. BEIS cost study (GB, 2017): £1,000 plus £60 per m2, about £80 at that time for 50 m2. co2online: insulation between rafters 70 to 120 EUR. Typical £92 = 125 EUR with wool, which is cheaper than PIR but needs deeper battens. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 90,
+        "best_estimate": 128,
+        "max": 180
+      },
+      "sources_read": [
+        "src_web_less_home_improvements_insulation_roof_insulation_cost",
+        "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat"
+      ],
+      "reasoning": "No Irish price found. Thickness 100 to 140 mm between and under the rafters. A UK guide gives 80 to 140 pounds per m2 with plasterboard and skim; another 40 to 80 pounds for rigid board between rafters without the lining. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 98,
+          "best_estimate": 142,
+          "max": 200
+        },
+        "sources_read": [
+          "src_web_less_home_improvements_insulation_roof_insulation_cost",
+          "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+          "src_web_service_government_uploads_system_uploads_attachment_data_fi"
+        ],
+        "reasoning": "Thickness about 100 mm between and 40 to 50 mm under the rafters. With membrane, plasterboard and skim. Less: £80 to £140 per m2 for exactly this build-up = 109 to 191 EUR. BookaBuilder: rigid board between rafters £40 to £80 without full lining. BEIS: £1,000 plus £60 per m2 (2017). Typical £104 = 142 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[open_cell_spray_foam,closed_cell_spray_foam]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 75,
+        "best_estimate": 118,
+        "max": 175
+      },
+      "sources_read": [
+        "src_web_padmagazine_home_decor_what_is_the_estimated_cost_of_attic_i",
+        "src_web_blogspot",
+        "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat"
+      ],
+      "reasoning": "Thickness 150 to 175 mm. Irish magazine and blog prices for foam alone are 60 to 100 and 24 to 28 EUR per m2, a UK guide has 50 to 90 pounds; plasterboard, vapour layer and skim add 40 to 50 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 88,
+          "best_estimate": 130,
+          "max": 200
+        },
+        "sources_read": [
+          "src_web_blogspot",
+          "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost"
+        ],
+        "reasoning": "Thickness 150 mm open-cell or 100 mm closed-cell foam. With membrane, plasterboard and skim. Irish insulation blog: attic with vent card 25 to 33 EUR per m2 (2024), foam only. BookaBuilder: £50 to £90. Lining, membrane and skim, part of Less's £80 to £140, are about 80 EUR. Typical 50 + 80 = 130 EUR; the maximum is closed-cell foam. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[wood_fiber_rigid_board,wood_wool_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 100,
+        "best_estimate": 148,
+        "max": 215
+      },
+      "sources_read": [
+        "src_web_less_home_improvements_insulation_roof_insulation_cost",
+        "src_web_greenox_group_aufsparrendaemmung"
+      ],
+      "reasoning": "No Irish price found. Thickness 160 to 200 mm. As with foam boards; wood fibre for this thickness costs 35 to 60 EUR per m2 against 25 to 45 for PIR in a German table, and takes more work. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 112,
+          "best_estimate": 162,
+          "max": 235
+        },
+        "sources_read": [
+          "src_web_backtoearth_wood_fibre_insulation",
+          "src_web_insulationmerchant_en_ie_products_new_size_100mm_steico_spec",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost"
+        ],
+        "reasoning": "Thickness 160 to 200 mm. With membrane, plasterboard and skim. Back to Earth: materials for roof build-ups from £53 + VAT per m2. Rigid wood-fibre board of 100 mm £41.70 with VAT. Labour and lining as in Less's £80 to £140 with PIR, of which PIR is £15 to £30. Typical 65 EUR of insulation and 97 EUR of labour and lining = 162 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 88,
+        "best_estimate": 132,
+        "max": 192
+      },
+      "sources_read": [
+        "src_web_less_home_improvements_insulation_roof_insulation_cost",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da"
+      ],
+      "reasoning": "No Irish price found. Thickness 150 to 200 mm. As with mineral wool, with material 15 to 20 EUR per m2 dearer: co2online gives sheep's wool 30, flax 22, glass wool 8 EUR per m2. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 98,
+          "best_estimate": 140,
+          "max": 210
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_blogspot",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost",
+          "src_web_backtoearth_wood_fibre_insulation"
+        ],
+        "reasoning": "Thickness 160 to 200 mm. With membrane, plasterboard and skim. Material: sheep's wool 30 EUR, hemp 10 to 30 EUR per m2 (co2online); Irish blog: sheep's wool 22 to 30 EUR, hemp 11 to 14 EUR. Labour and lining from Less's £80 to £140 with PIR. Typical 42 EUR of insulation at this thickness and 98 EUR of labour, membrane and lining = 140 EUR; cellulose is at the lower end. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.room_in_roof_insulation[hemp_lime_blocks]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 110,
+        "best_estimate": 175,
+        "max": 260
+      },
+      "sources_read": [
+        "src_web_womersleys_shop_natural_insulation_hempcrete_blocks",
+        "src_web_less_home_improvements_insulation_roof_insulation_cost"
+      ],
+      "reasoning": "Weak basis: no installed price found, and blocks suit only the knee and gable walls. Thickness 80 to 120 mm. A UK supplier sells a pallet of 80 or 120 mm blocks at 345 pounds plus VAT; at about 12 m2 a pallet, seen only in a search result, that is about 40 EUR per m2 with delivery extra. Laying, lime plaster and support about 110 to 130 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 150,
+          "best_estimate": 225,
+          "max": 345
+        },
+        "sources_read": [
+          "src_web_oneanddoneprep_hemp_building_blocks_price",
+          "src_web_womersleys_shop_construction_pointing_mortar_hempcrete_block",
+          "src_web_hausjournal_lehmputz_preise"
+        ],
+        "reasoning": "Thickness 120 mm of block, laid against knee walls and gables or framed under the slopes, with lime or clay plaster. No page prices this job. Womersleys (GB): a pallet of 120 mm blocks £345 + VAT; the page does not state the area, about 8 to 10 m2 is assumed, 50 to 60 EUR per m2. A US guide gives $20 to $40 per square foot, 180 to 370 EUR per m2, for complete thicker walls. Clay plaster 35 to 75 EUR. Typical: blocks 60, mortar and framing 35, labour 75, plaster 55 = 225 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.warm_roof_insulation[eps_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 140,
+        "best_estimate": 195,
+        "max": 270
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+        "src_web_greenox_group_aufsparrendaemmung"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 160 to 220 mm. German guides give 130 to 200 and 150 to 250 EUR per m2 with taking up and re-covering the roof; reusing the tiles saves about 20 EUR of the higher figure. EPS itself costs 15 to 25 EUR.",
+      "second_estimate": {
+        "value": {
+          "min": 130,
+          "best_estimate": 190,
+          "max": 290
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+          "src_web_42watt_magazin_aufsparrendaemmung",
+          "src_web_bookmyroofer_ie_blog_posts_roof_replacement_quote_factors_20"
+        ],
+        "reasoning": "Thickness 140 to 160 mm of EPS or 160 to 200 mm of the other boards. Contains scaffold, taking off and relaying the covering, new underlay and battens, flashings, raised eaves and verges. No Irish or British price for the job found. co2online: 130 to 200 EUR per m2 including relaying the covering. 42watt (2026): 150 to 350 EUR including a new covering. Typical 190 EUR: insulation 35, relaying with new underlay and battens 80, scaffold 25, edges and fixings 50.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.warm_roof_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 160,
+        "best_estimate": 225,
+        "max": 310
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+        "src_web_greenox_group_aufsparrendaemmung"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 200 to 240 mm. As with EPS, with wood fibre at 35 to 60 EUR per m2 instead of 15 to 25, longer screws and more work.",
+      "second_estimate": {
+        "value": {
+          "min": 165,
+          "best_estimate": 235,
+          "max": 345
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+          "src_web_42watt_magazin_aufsparrendaemmung",
+          "src_web_backtoearth_wood_fibre_insulation"
+        ],
+        "reasoning": "Thickness 140 to 160 mm of EPS or 160 to 200 mm of the other boards. Contains scaffold, taking off and relaying the covering, new underlay and battens, flashings, raised eaves and verges. No Irish or British price for the job found. co2online: 130 to 200 EUR per m2; 42watt: 150 to 350 EUR, wood fibre 25 to 45 EUR per m2 of material. Back to Earth: materials for wood-fibre roof build-ups from £53 + VAT. Wood-fibre and cork boards cost more in Ireland, where they are imported in small amounts: 80 EUR of boards and 155 EUR for the rest = 235 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.warm_roof_insulation[cellular_glass_boards]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 190,
+        "best_estimate": 275,
+        "max": 400
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+        "src_web_greenox_group_aufsparrendaemmung",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 160 to 200 mm; unusual on pitched roofs. As with EPS, with boards at 80 to 130 EUR per m2 for this thickness: co2online gives 50 to well over 100 depending on thickness.",
+      "second_estimate": {
+        "value": {
+          "min": 205,
+          "best_estimate": 295,
+          "max": 430
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_aufsparrendaemmun",
+          "src_web_42watt_magazin_aufsparrendaemmung",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_energie_experten_bauen_und_sanieren_daemmung_daemmplatten"
+        ],
+        "reasoning": "Thickness 140 to 160 mm of EPS or 160 to 200 mm of the other boards. Contains scaffold, taking off and relaying the covering, new underlay and battens, flashings, raised eaves and verges. No Irish or British price for the job found. Cellular glass is rarely used on pitched roofs and no page prices the job. Boards 60 to 80 EUR (co2online) or 35 to 50 EUR (energie-experten.org) per m2, more at 160 mm: 110 EUR. A deck to carry the glued boards 35 EUR, the rest as for foam boards, 150 EUR: 295 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.rafter_insulation[stone_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 70,
+        "best_estimate": 105,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+        "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden",
+        "src_web_less_home_improvements_insulation_roof_insulation_cost"
+      ],
+      "reasoning": "No Irish price found. Thickness 150 to 175 mm. German guides give 70 to 120 EUR per m2 for insulation and fitting plus 20 to 30 for plasterboard; a UK guide has 20 to 50 pounds between rafters without lining. German prices are taken over one to one; Irish labour is of similar cost. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 95,
+          "max": 145
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost",
+          "src_web_hausjournal_daemmstoffe_preise"
+        ],
+        "reasoning": "Thickness 150 mm in the rafter depth with counter-battens. With ventilation gap, membrane and plasterboard with skim. co2online: 70 to 120 EUR per m2 by a firm. Less: £20 to £50 = 27 to 68 EUR between the rafters without lining, to which membrane, plasterboard and skim add about 45 EUR. A German example gives 63 EUR. Typical 95 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.rafter_insulation[pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 80,
+        "best_estimate": 118,
+        "max": 165
+      },
+      "sources_read": [
+        "src_web_diy_departments_recticel_instafit_polyurethane_100mm_insulat",
+        "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+        "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden"
+      ],
+      "reasoning": "No Irish installed price. Thickness 100 to 120 mm. An Irish shop sells 100 mm PIR at 25.35 EUR per m2; a UK guide has 40 to 80 pounds per m2 for rigid board between rafters; plasterboard and membrane add 30 to 40 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 78,
+          "best_estimate": 117,
+          "max": 170
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+          "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost"
+        ],
+        "reasoning": "Thickness 100 mm between and 25 to 40 mm under the rafters. With ventilation gap, membrane and plasterboard with skim. BookaBuilder: rigid board between rafters £40 to £80 = 54 to 109 EUR. co2online: 70 to 120 EUR. PIR boards £15 to £30 per m2. Typical 70 EUR for the insulation fitted and 47 EUR for membrane and lining = 117 EUR. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.rafter_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 85,
+        "best_estimate": 128,
+        "max": 185
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+        "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden",
+        "src_web_greenox_group_aufsparrendaemmung"
+      ],
+      "reasoning": "No Irish price found. Thickness 160 to 200 mm. As with stone wool, with material about 20 to 25 EUR per m2 dearer: a German table has wood fibre at 35 to 60, mineral wool boards at 20 to 35. German prices are taken over one to one; Irish labour is of similar cost.",
+      "second_estimate": {
+        "value": {
+          "min": 88,
+          "best_estimate": 130,
+          "max": 190
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+          "src_web_backtoearth_wood_fibre_insulation",
+          "src_web_insulationmerchant_en_ie_products_new_size_100mm_steico_spec",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness 160 to 180 mm. With ventilation gap, membrane and plasterboard with skim. co2online: 70 to 120 EUR per m2, wood-fibre boards about 22 EUR at small thickness. Back to Earth: materials for roof build-ups from £53 + VAT. Rigid 100 mm board £41.70. Typical 62 EUR of insulation and 68 EUR of labour, membrane and lining = 130 EUR; cork is at the upper end. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.rafter_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 82,
+        "best_estimate": 122,
+        "max": 178
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+        "src_web_ee_experten_wissen_aktuelles_dachdaemmung_von_innen_methoden",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_konventionelle_da"
+      ],
+      "reasoning": "No Irish price found. Thickness 160 to 200 mm. As with stone wool, with material 15 to 20 EUR per m2 dearer: co2online gives sheep's wool 30, flax 22 and stone wool 11 EUR per m2. German prices are taken over one to one; Irish labour is of similar cost.",
+      "second_estimate": {
+        "value": {
+          "min": 72,
+          "best_estimate": 110,
+          "max": 165
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_zwischensparrenda",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_blogspot",
+          "src_web_backtoearth_wood_fibre_insulation"
+        ],
+        "reasoning": "Thickness 160 to 180 mm. With ventilation gap, membrane and plasterboard with skim. co2online: 70 to 120 EUR per m2 for the job; sheep's wool 30 EUR, hemp 10 to 30 EUR of material. Irish blog: sheep's wool 22 to 30 EUR, hemp 11 to 14 EUR. Typical 40 EUR of insulation and 70 EUR of labour, membrane and lining = 110 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.rolled_out_attic_insulation[stone_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 24,
+        "best_estimate": 38,
+        "max": 58
+      },
+      "sources_read": [
+        "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+        "src_web_padmagazine_home_decor_what_is_the_estimated_cost_of_attic_i"
+      ],
+      "reasoning": "Good Irish basis. Thickness 300 mm in two layers. SEAI's median for attic insulation of a semi-detached house is 2,101 EUR; over the 55 m2 attic floor of the reference house that is 38 EUR per m2, with the ventilation and tank lagging the grant asks for. An Irish magazine gives mineral wool at 30 to 60 EUR per m2.",
+      "second_estimate": {
+        "value": {
+          "min": 22,
+          "best_estimate": 38,
+          "max": 55
+        },
+        "sources_read": [
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+          "src_web_pages_blog_insulation_before_renovating_dublin",
+          "src_web_checkatrade_blog_cost_guides_loft_insulation_cost"
+        ],
+        "reasoning": "Thickness 300 mm in two layers. SEAI: median cost of attic insulation January to June 2026 in a semi-detached house 2,101 EUR; over 55 m2 of attic floor 38 EUR per m2, with ventilators, tank and pipe lagging and hatch as the grant asks. A Dublin builder: 15 to 35 EUR per m2. Checkatrade (GB): £825 per semi-detached house, 20 EUR per m2, for wool alone. The SEAI median is used because it is a statistic of paid Irish jobs. Pounds are converted at 1.20 EUR (rate page opened). Fitted insulation is free of VAT in Great Britain until March 2027 (Less), so 13.5 % is added to British installed prices: 1 pound = 1.36 EUR. Prices of materials alone keep their 20 % and are converted at 1.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[stone_wool,glass_wool]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 24,
+        "best_estimate": 39,
+        "max": 62
+      },
+      "sources_read": [
+        "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+        "src_web_42watt_magazin_oberste_geschossdecke_daemmen"
+      ],
+      "reasoning": "Thickness 270 to 300 mm. The same job as rolled-out insulation: SEAI's median of 2,101 EUR for a semi-detached house is 38 EUR per m2 of the reference attic. A German guide has 20 to 35 EUR per m2, not walkable. High: boards that carry a walkway.",
+      "second_estimate": {
+        "value": {
+          "min": 20,
+          "best_estimate": 37,
+          "max": 58
+        },
+        "sources_read": [
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+          "src_web_pages_blog_insulation_before_renovating_dublin",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober"
+        ],
+        "reasoning": "Thickness 300 mm. SEAI: median cost of attic insulation January to June 2026 in a semi-detached house 2,101 EUR; over 55 m2 of attic floor 38 EUR per m2, with ventilators, tank and pipe lagging and hatch as the grant asks. A Dublin builder: 15 to 35 EUR per m2. co2online: 20 to 35 EUR for insulation that is not walked on. Glass wool is slightly cheaper than stone wool; removal of old wool is in the maximum.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[eps_rigid_board,xps_rigid_board,pir_rigid_board,phenolic_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 38,
+        "best_estimate": 62,
+        "max": 95
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+        "src_web_42watt_magazin_oberste_geschossdecke_daemmen",
+        "src_web_diy_departments_recticel_instafit_polyurethane_100mm_insulat"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 150 to 200 mm. German guides give walkable boards with a deck at 40 to 80 EUR per m2, EPS, PUR or mineral wool; without a deck about 15 less, with PIR at Irish shop prices more.",
+      "second_estimate": {
+        "value": {
+          "min": 42,
+          "best_estimate": 68,
+          "max": 105
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+          "src_web_pages_blog_insulation_before_renovating_dublin",
+          "src_web_less_home_improvements_insulation_roof_insulation_cost"
+        ],
+        "reasoning": "Thickness 140 to 150 mm PIR or 220 mm EPS. co2online: 40 to 80 EUR per m2 for a layer that can be walked on, usually rigid boards. A Dublin builder: 15 to 35 EUR for attics over all materials. PIR of rafter thickness £15 to £30 per m2. Typical: boards 38 EUR, cutting around joists, taping and fixing 30 EUR = 68 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[wood_fiber_rigid_board,wood_wool_rigid_board,cork_rigid_board]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 42,
+        "best_estimate": 70,
+        "max": 108
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 200 to 240 mm. As with foam boards; wood fibre or cork costs 21 to 28 EUR per m2 at co2online's comparison thickness, more at this one.",
+      "second_estimate": {
+        "value": {
+          "min": 55,
+          "best_estimate": 88,
+          "max": 135
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+          "src_web_insulationmerchant_en_ie_products_new_size_100mm_steico_spec",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+        ],
+        "reasoning": "Thickness 240 mm. co2online: 40 to 80 EUR per m2 for a layer that can be walked on; wood-fibre boards about 22 EUR and wood-wool boards 63 EUR per m2 at smaller thickness. Rigid wood fibre of 100 mm £41.70 in a British shop that delivers to Ireland. Typical: material 60 EUR with cheaper low-density boards, labour 28 EUR = 88 EUR. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[hemp_semi_flexible_mats,flax_flexible_insulation_blankets,sheeps_wool_flexible_insulation_blankets,cellulose_flexible_insulation_blankets,grass_insulation_semi_flexible_mats,textile_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 36,
+        "best_estimate": 57,
+        "max": 88
+      },
+      "sources_read": [
+        "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+        "src_web_blogspot"
+      ],
+      "reasoning": "Thickness 270 to 300 mm. As mineral wool, about 38 EUR per m2 from SEAI's median, with material 15 to 22 EUR dearer: an Irish blog gives sheep's wool at 22 to 30 against mineral wool at 11 to 14 EUR per m2.",
+      "second_estimate": {
+        "value": {
+          "min": 35,
+          "best_estimate": 68,
+          "max": 110
+        },
+        "sources_read": [
+          "src_web_blogspot",
+          "src_web_bookabuilderuk_blog_roof_insulation_cost_2026_loft_flat",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi"
+        ],
+        "reasoning": "Thickness 270 to 300 mm. Irish blog (2024): sheep's wool 22 to 30 EUR, hemp 11 to 14 EUR per m2, probably at 100 mm or little more. BookaBuilder: £20 to £30 for natural fibres. co2online: sheep's wool 30 EUR, hemp 10 to 30 EUR of material. SEAI's median for ordinary attic insulation, 2,101 EUR or 38 EUR per m2, contains about 25 EUR for labour and ancillary work. Typical 43 EUR of material + 25 EUR = 68 EUR; cellulose is at the lower end. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[wood_fiber_blow_in,straw_blown_in_insulation]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 28,
+        "best_estimate": 45,
+        "max": 70
+      },
+      "sources_read": [
+        "src_web_42watt_magazin_oberste_geschossdecke_daemmen",
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 250 to 300 mm. German guides give 25 to 50 EUR per m2 for blown insulation; blown wood fibre costs 20, blown straw 24 EUR as material at co2online.",
+      "second_estimate": {
+        "value": {
+          "min": 27,
+          "best_estimate": 45,
+          "max": 72
+        },
+        "sources_read": [
+          "src_web_gruenes_einblasdaemmung_kosten",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_daemmung_der_ober",
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi"
+        ],
+        "reasoning": "Thickness 300 mm. No Irish price for blown wood fibre or straw. Germany: blown insulation on a ceiling not walked on 15 to 25 EUR per m2 (gruenes.haus), in timber ceilings 25 to 50 EUR (co2online); wood fibre blown in about 20 EUR. Few Irish firms blow these materials, so travel and imported material raise the price above SEAI's 38 EUR per m2 for ordinary attic insulation: typical 45 EUR.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "envelope_cost_overlay.IE.top_floor_ceiling_insulation[straw_bale]",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 35,
+        "best_estimate": 58,
+        "max": 95
+      },
+      "sources_read": [
+        "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+        "src_web_42watt_magazin_oberste_geschossdecke_daemmen"
+      ],
+      "reasoning": "No Irish price found. German prices are taken over one to one; Irish labour is of similar cost. Thickness 350 mm, one layer of bales. co2online gives bales at 26 EUR per m2; carrying them up, cutting, a fire-retarding clay or board cover and labour about 30 EUR. No installed price was found.",
+      "second_estimate": {
+        "value": {
+          "min": 32,
+          "best_estimate": 62,
+          "max": 105
+        },
+        "sources_read": [
+          "src_web_co2online_modernisieren_und_bauen_daemmung_oekologische_daem",
+          "src_web_gruenes_strohdaemmung",
+          "src_web_seai_sites_default_files_publications_median_costs_of_indivi"
+        ],
+        "reasoning": "Thickness 350 mm, one layer of small bales, with a vapour-control layer below and a clay or board cover against fire. No page prices this job. co2online: straw bales 26 EUR per m2 of insulation. gruenes.haus: labour for straw insulation 30 to 60 EUR per m2, on walls; laying on an attic floor is quicker. Typical: bales delivered 22 EUR, membrane 5 EUR, carrying up and laying 20 EUR, cover 15 EUR = 62 EUR. Whether the ceiling joists carry the bales is not checked in the price.",
+        "agrees": true
+      }
+    }
+  ]
+}

@@ -16,13 +16,14 @@ Note on the package layout:
       is hashed into the cache key (``roadmap/cache_service_spec.md`` §3). That is why the enum lives
       there and not in ``config.py``: a configuration module has to import ``hisim.config``, and the
       closure of ``hisim.config`` -- which is computed by reading source, so every ``import`` inside a
-      function body counts as much as one at the top -- spans 45 modules and reaches ``hisim.component``,
-      the post-processing and the repository. Hashing those into every weather key would throw the
-      cached series away on edits that cannot change a single number in it.
+      function body counts as much as one at the top -- spans about 35 modules, among them the enums of
+      ``hisim.loadtypes``, the logger and the modules of the building. Hashing those into every weather key
+      would throw the cached series away on edits that cannot change a single number in it.
     - ``config.py`` -- :class:`WeatherConfig`, the station catalogue :class:`LocationEnum` and the
-      ``weather_identity`` sizing fact.
-    - ``weather.py`` -- the :class:`Weather` component: outputs, the cache lookup, the repository
-      entries and the 24 h forecast.
+      sizing fact ``heating_reference_temperature_in_celsius``.
+    - ``preparation.py`` -- the weather's step of the preparation phase: it looks the series up in the
+      cache or has it computed, and holds the finished :class:`WeatherYearSeries`.
+    - ``weather.py`` -- the :class:`Weather` component: outputs and the run's window of the prepared series.
 
 Note on the lazy facade:
     The names below resolve on first access (PEP 562), so that importing
@@ -37,8 +38,8 @@ Note on ``Weather.__module__``:
     It is pinned to this package, in ``weather.py`` beside the class rather than here, so that the class
     carries its public name however it was reached -- the pin must hold for
     ``from hisim.components.weather.weather import Weather`` too, and a lazy facade would not have run
-    yet. ``get_full_classname`` and the energy-system recorder derive a component's class path from
-    ``__module__``, and 33 recorded twins plus the generated JSON schema spell the weather
+    yet. ``get_full_classname`` derives a component's class path from
+    ``__module__``, and the energy-system files and the generated JSON schema spell the weather
     ``hisim.components.weather.Weather``.
 """
 
@@ -55,11 +56,7 @@ if TYPE_CHECKING:
     # For the type checker only. It follows imports, not module-level ``__getattr__``, so without these
     # every ``weather.Weather`` in the code base would be typed ``Any`` and no annotation on it would
     # mean anything. At runtime the names below resolve through ``__getattr__``; nothing is imported here.
-    from hisim.components.weather.calculation import (
-        WeatherDataSourceEnum,
-        calculate_direct_normal_irradiance_in_watt_per_square_meter,
-        get_coordinates,
-    )
+    from hisim.components.weather.calculation import WeatherDataSourceEnum, calculate_direct_normal_irradiance_in_watt_per_square_meter, get_coordinates
     from hisim.components.weather.config import LocationEnum, WeatherConfig
     from hisim.components.weather.weather import Weather
 

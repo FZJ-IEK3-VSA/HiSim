@@ -11,7 +11,7 @@ uses) until bead hisim-building-band-exception-b896 closes it.
 from __future__ import annotations
 
 import importlib
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type
 
@@ -59,7 +59,7 @@ class Fleet:
     MANAGER_CLASS: ClassVar[str] = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
 
 
-@lru_cache(maxsize=None)
+@cache
 def class_of(class_path: str) -> Type[Any]:
     """Return the component class a dotted path names, as a file may spell it through a package that re-exports it."""
     module_name, _, class_name = class_path.rpartition(".")
@@ -67,7 +67,7 @@ def class_of(class_path: str) -> Type[Any]:
     return component_class
 
 
-@lru_cache(maxsize=None)
+@cache
 def kind_of(class_path: str) -> Type[Any]:
     """Return the one kind base class of a component class named by its dotted path."""
     return ComponentKinds.of(class_of(class_path))
@@ -110,7 +110,7 @@ def source_of(item: Any) -> Tuple[str, str | None]:
 
 
 def twin_files() -> List[Path]:
-    """Return every recorded twin, grouped variant, composed file and RenoVisor fixture twin."""
+    """Return every recorded twin, composed file and RenoVisor fixture twin."""
     files = sorted(Fleet.ENERGY_SYSTEMS.glob("*.energy_system.yaml"))
     files += sorted(Fleet.RENOVISOR_TWINS.rglob("*.energy_system.yaml"))
     files += sorted(Fleet.TEST_TWINS.glob("*.energy_system.yaml"))
@@ -233,8 +233,9 @@ def test_every_controllable_assembly_output_names_a_controller_component() -> No
             controllable = port["controllable"]
             if "target_input" not in controllable:
                 continue
-            target = controllable.get("target_component")
-            if target is None or kinds.get(target) not in Fleet.CONTROLLER_KINDS:
+            # Without a target of its own the signal goes to the component whose output is offered, as a car's charger.
+            target = controllable.get("target_component", port["output"].split(".")[0])
+            if kinds.get(target) not in Fleet.CONTROLLER_KINDS:
                 faults.append(f"{path.name}: {port_name} targets {target!r}")
     assert not faults, "assembly dispatch targets that are not controllers:\n" + "\n".join(sorted(set(faults)))
 

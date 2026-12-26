@@ -9,11 +9,12 @@ from tests.renovisor.test_economics_context import _mockup, _oil_house, _registe
 pytestmark = pytest.mark.base
 
 
+@pytest.mark.usefixtures("collector_not_built_beside_oil")
 class TestAListedMeasureIsNotActedOn:
     """A measure matched at measure level sits in the request but installs and replaces nothing."""
 
     def test_a_listed_solar_thermal_system_on_an_oil_house_names_no_subject(self) -> None:
-        """The oil twin has no collector wiring: the measure is listed, reports no target and is no subject."""
+        """The measure is listed, reports no target and is no subject."""
         document = _oil_house()
         document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
         translated = _translated(document)
@@ -78,21 +79,3 @@ class TestAListedMeasureIsNotActedOn:
         assert line["value"] == empty_line["value"]
         assert line["note"] == empty_line["note"]
         assert "house is its own base case" in line["note"]
-
-    def test_a_listed_air_conditioner_does_not_claim_the_package_installs_one(self) -> None:
-        """The building has no air conditioner and the listed package measure installs nothing, so its none stands."""
-        document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["air_conditioners"] = "none"
-        document["package"]["measures"] = [
-            {"id": "air_conditioners", "options": {"type_of_system": "split"}}
-        ]
-        translated = _translated(document)
-        report = translated.report.to_json()
-
-        fields = {row["path"]: row for row in report["fields"]}
-        line = fields["home_inventory.already_performed_measures.air_conditioners"]
-        assert line["status"] == "approximated"
-        assert "installs one" not in line.get("note", "")
-        measure = next(row for row in report["measures"] if row["id"] == "air_conditioners")
-        assert measure["status"] == "not_implemented_yet"
-        assert measure["targets"] == []

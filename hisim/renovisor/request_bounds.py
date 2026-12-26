@@ -11,24 +11,12 @@ from dataclasses import dataclass
 from typing import Any, Callable, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_arrays import ArrayWork, PvArray, PvInstallation, as_float
 
 
 def is_number(value: Any) -> bool:
     """Return whether a value is an int or a float, a boolean never being one."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def as_float(value: Union[int, float]) -> float:
-    """Return a number of the request as a float, an integer too large for one as infinity of its sign.
-
-    Example: ``as_float(3)`` is ``3.0``, ``as_float(-10**400)`` is ``-inf``.
-    Python reads any number of digits into an ``int``, and ``float()`` raises ``OverflowError`` on one
-    of more than about 308 digits; the checks that read a number refuse a non-finite one instead.
-    """
-    try:
-        return float(value)
-    except OverflowError:
-        return math.inf if value > 0 else -math.inf
 
 
 def leaves(value: Any, prefix: str) -> Iterator[Tuple[str, Any]]:
@@ -172,7 +160,7 @@ class BoundsTable:
     #: A face record's share of its face's area, from the catalogue's note: from 0.1 to 100 percent.
     FACE_SHARE: ClassVar[Bound] = Bound(0.1, 100, origin="the catalogue's note")
 
-    #: One photovoltaic face record's peak power, and the summed power of an installation's records:
+    #: One photovoltaic face record's peak power, the power a plan adds to one, and the summed power of an installation:
     #: the assembly range of ``pv/array.power_in_watt``, whose lower end keeps the battery AUTO
     #: sizing laws (0.5 W/Wp and 1 kWh/kWp) inside their assembly ranges (D35).
     PV_FACE_POWER_IN_WATT: ClassVar[Bound] = Bound(
@@ -188,6 +176,16 @@ class BoundsTable:
         0.01,
         100,
         origin="measured against the collector assembly's area range (D35)",
+    )
+
+    #: The room temperature above which the house is cooled. Room air conditioners usually cannot be set below 16 °C, and
+    #: nobody cools a room to more than 35 °C.
+    COOLING_SET_POINT_IN_CELSIUS: ClassVar[Bound] = Bound(16, 35, origin="HiSim accepts cooling set temperatures from 16 to 35 °C")
+
+    #: The outdoor temperature a cooling point is rated at. Below 15 °C the conversion of the efficiency to 35 °C
+    #: does not hold, because a real unit keeps its condensing pressure up; above 55 °C no unit is rated.
+    COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[Bound] = Bound(
+        15, 55, origin="HiSim accepts cooling points rated at 15 to 55 °C outdoors"
     )
 
     #: Measure options, for the building's occurrences and the plan's alike.
@@ -206,6 +204,7 @@ class BoundsTable:
         "windows.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
+        "temperature_setpoints.cooling_setpoint_in_celsius": COOLING_SET_POINT_IN_CELSIUS,
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(2.5, 10, origin="measured against the W35 assembly range (D35)"),
         "heating_system.scop_en14825_w55": Bound(2.0, 10, origin="measured against the W55 assembly range (D35)"),
@@ -237,7 +236,8 @@ class BoundsTable:
             origin="HiSim: keeps a rated 0.2 kWh battery's usable capacity at the measured 0.008 kWh minimum (D35)",
         ),
         "solar_thermal_system.faces.power_in_watt": Bound(1, None, origin="the catalogue's note"),
-        "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000),
+        "air_conditioners.cooling_rating_points.outdoor_temperature_in_celsius": COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS,
+        "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000, low_exclusive=True),
         "air_conditioners.heating_rating_points.capacity_in_watt": Bound(0, 50000),
         "vehicles.cars.construction_year": YEAR,
     }
@@ -373,10 +373,9 @@ def photovoltaic_sum_violations(
 ) -> List[Tuple[str, str]]:
     """Refuse a photovoltaic installation whose face records' powers sum outside the array range.
 
-    The translator writes the records' summed power into ``pv/array.power_in_watt``
-    (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`). Each record's own bound
-    leaves a legal sum above the assembly maximum (two 60 kW records make 120 kW); the assembly
-    range is the bound for the sum. A missing or individually out-of-bound power is reported on its
+    Each record is an array of its own, but the sizing of the battery reads the power of all of them, and the array's
+    range is chosen so that this sizing stays in its own range. Each record's own bound leaves a legal sum above it (two
+    60 kW records make 120 kW), so the range is the bound for the sum too. A missing or individually out-of-bound power is reported on its
     own record and is not summed here, so one fault does not also produce a sum problem.
     """
     bound = BoundsTable.PV_FACE_POWER_IN_WATT
@@ -411,3 +410,89 @@ def photovoltaic_sum_violations(
             )
         )
     return violations
+
+
+def photovoltaic_repeated_faces(records: Sequence[Any], path: str) -> List[Tuple[str, str]]:
+    """Refuse a second photovoltaic record on a roof face, and a second one that names no face.
+
+    A face is one array, so the second record would take the place of the first and its modules would be lost. Example:
+    south with 2,000 W and south with 3,000 W is refused; the house states south with 5,000 W. A record that names half
+    a face or one that is no number is refused elsewhere and skipped here.
+
+    Args:
+        records: The face records of the building or of the plan.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the later record, message)`` per repeated face; the message names the earlier record.
+    """
+    violations: List[Tuple[str, str]] = []
+    first: Dict[Optional[Tuple[float, float]], int] = {}
+    for index, record in enumerate(records):
+        if not isinstance(record, Mapping):
+            continue
+        azimuth, tilt = (record.get(name) for name in PvInstallation.ORIENTATION)
+        if azimuth is None and tilt is None:
+            face = None
+        elif is_number(azimuth) and is_number(tilt):
+            face = (as_float(cast(float, azimuth)), as_float(cast(float, tilt)))
+        else:
+            continue
+        if face not in first:
+            first[face] = index
+            continue
+        named = "two records name no face" if face is None else f"two records name the face azimuth {face[0]:g}°, tilt {face[1]:g}°"
+        violations.append((f"{path}[{index}]", f"{named}, and one record states all modules of a face (beside {path}[{first[face]}])"))
+    return violations
+
+
+def photovoltaic_unnameable_angles(records: Sequence[Any], path: str) -> List[Tuple[str, str]]:
+    """Refuse an azimuth or a tilt too close to 0 to be written in the name of the array, such as 0.00001 degrees.
+
+    Args:
+        records: The face records of the building or of the plan.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the angle, message)`` per angle.
+    """
+    smallest = PvArray.SMALLEST_NAMED_ANGLE_IN_DEGREE
+    return [
+        (f"{path}[{index}].{name}", f"an array is named by the angles of its face, which are 0 or at least {smallest:g} degrees, got {record[name]!r}")
+        for index, record in enumerate(records)
+        if isinstance(record, Mapping)
+        for name in PvInstallation.ORIENTATION
+        if is_number(record.get(name)) and 0 < record[name] < smallest
+    ]
+
+
+def photovoltaic_extension_violations(occurrence: Any, planned_records: Any, path: str) -> List[Tuple[str, str]]:
+    """Refuse a plan that adds less power to a roof face than one simulated array can have.
+
+    Example: 3,000 W on the south face and a plan for 3,100 W there add an array of 100 W, half a module. Records with a
+    face, a share or a power that is no number are refused elsewhere, and nothing is compared then.
+
+    Args:
+        occurrence: What the building states under ``photovoltaic_system``.
+        planned_records: The plan's face records.
+        path: Their request path.
+
+    Returns:
+        One ``(request path of the power, message)`` per extension that is too small or too large.
+    """
+    installed_records = occurrence.get(PvInstallation.FACES) if isinstance(occurrence, Mapping) else None
+    for records in (installed_records or [], planned_records):
+        if not isinstance(records, list) or not all(isinstance(record, Mapping) for record in records):
+            return []
+        if any(not is_number(record[name]) for record in records for name in PvInstallation.NUMBERS if record.get(name) is not None):
+            return []
+    bound = BoundsTable.PV_FACE_POWER_IN_WATT
+    installation = PvInstallation.of(occurrence, {PvInstallation.FACES: planned_records}, path.removesuffix(f".{PvInstallation.FACES}"))
+    return [
+        (
+            f"{array.record_path}.{PvInstallation.POWER}",
+            f"the plan adds {array.power_in_watt:g} W to the modules on this face, outside HiSim's bound {bound.describe()} ({bound.origin})",
+        )
+        for array in installation.after
+        if array.work is ArrayWork.EXTENSION and array.power_in_watt is not None and not bound.holds(array.power_in_watt)
+    ]

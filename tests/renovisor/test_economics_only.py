@@ -7,7 +7,7 @@ at measure level, the list wins and the report stays as it was; the tests below 
 """
 
 import copy
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
 import pytest
 
@@ -52,7 +52,7 @@ class TestTheSpecs:
     """The table names catalogue measures and options, and says of each measure whether it changes energy use."""
 
     #: The measures that change no energy use, but for an occurrence their condition picks out.
-    ZERO_ENERGY = {
+    ZERO_ENERGY: ClassVar = {
         "facade_surface",
         "roof_covering",
         "consumer_unit",
@@ -65,7 +65,7 @@ class TestTheSpecs:
         "vehicles",
     }
     #: The measures with a condition, and the option it reads.
-    CONDITIONAL = {"roof_covering": "reflective_paint", "vehicles": "cars"}
+    CONDITIONAL: ClassVar = {"roof_covering": "reflective_paint", "vehicles": "cars"}
 
     def test_every_spec_names_a_catalogue_measure(self) -> None:
         """A spec for a measure the catalogue lacks would bind a function nobody calls."""
@@ -90,7 +90,7 @@ class TestTheSpecs:
         zero = {measure_id for measure_id, spec in EconomicsOnly.SPECS.items() if spec.energy_effect is EnergyEffect.NONE}
 
         assert zero == self.ZERO_ENERGY
-        assert len(EconomicsOnly.SPECS) == 26
+        assert len(EconomicsOnly.SPECS) == 24
 
     def test_the_electricity_only_measures_change_energy_use(self) -> None:
         """Each is an economics-only measure whose effect can be missing; a zero-energy one would be named to no purpose."""
@@ -134,10 +134,10 @@ class TestTheConditions:
     """`UnsimulatedOccurrence`: which occurrences of a measure change energy use."""
 
     #: The records of one car each.
-    HOME = {"drivetrain": "electric", "charging_location": "home"}
-    MIXED = {"drivetrain": "electric", "charging_location": "mixed"}
-    WORK = {"drivetrain": "electric", "charging_location": "work"}
-    DIESEL = {"drivetrain": "diesel"}
+    HOME: ClassVar = {"drivetrain": "electric", "charging_location": "home"}
+    MIXED: ClassVar = {"drivetrain": "electric", "charging_location": "mixed"}
+    WORK: ClassVar = {"drivetrain": "electric", "charging_location": "work"}
+    DIESEL: ClassVar = {"drivetrain": "diesel"}
 
     @pytest.mark.parametrize("options, expected", [({"reflective_paint": True}, True), ({"reflective_paint": False}, False), ({}, False)])
     def test_paints_the_roof_reflectively(self, options: Dict[str, Any], expected: bool) -> None:
@@ -208,11 +208,8 @@ class TestTheHandler:
 
     def test_an_option_value_switches_the_effect_and_an_unread_option_goes_to_the_list(self) -> None:
         """``roof_covering`` with reflective paint is NOT_SIMULATED; ``condition`` is no price input and is listed."""
-        condition = WhitelistEntry(kind=ItemKind.MEASURE, item="roof_covering.condition", note="no price input", tracked=("hisim-test",))
-        whitelist = without_measure_entries("roof_covering", extra=(condition,))
-
         applied = applied_alone(
-            {"id": "roof_covering", "options": {"type_of_system": "clay_tiles", "reflective_paint": True, "condition": "good"}}, whitelist
+            {"id": "roof_covering", "options": {"type_of_system": "clay_tiles", "reflective_paint": True, "condition": "good"}}, Whitelist.load()
         )
 
         line = applied.measures[0]
@@ -221,7 +218,7 @@ class TestTheHandler:
         assert option_lines(applied) == {
             "type_of_system": (ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE),
             "reflective_paint": (ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE),
-            "condition": (ReportStatus.NOT_IMPLEMENTED_YET, "no price input"),
+            "condition": (ReportStatus.NOT_IMPLEMENTED_YET, "The condition is not read; the cost engine renews equipment on its lifetime."),
         }
 
     def test_the_house_state_is_written_before_the_handler_runs(self) -> None:
@@ -234,7 +231,7 @@ class TestTheHandler:
 
     def test_a_measure_the_list_carries_stays_listed(self) -> None:
         """With the committed list, the measure-level entry wins: ``not_implemented_yet``, no target, not acted on."""
-        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
+        applied = applied_alone({"id": "optimize_behaviour_for_self_consumption_of_pv", "options": {}}, Whitelist.load())
 
         line = applied.measures[0]
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
@@ -320,7 +317,7 @@ class TestTheMissingEnergyEffectList:
 
     def test_a_measure_the_list_carries_is_not_listed(self) -> None:
         """With the committed list the measure is acted on by nothing, so no figure leaves its effect out."""
-        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
+        applied = applied_alone({"id": "optimize_behaviour_for_self_consumption_of_pv", "options": {}}, Whitelist.load())
 
         assert not self.report_of(applied).energy_effect_not_simulated()
 

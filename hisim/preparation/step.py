@@ -3,7 +3,7 @@
 A configuration class names its steps in the class constant ``PREPARATION_STEPS``, the way it names its sizing
 contributions in ``SIZING_CONTRIBUTIONS``::
 
-    class UtspLpgConnectorConfig(ConfigBase):
+    class LpgHouseholdConfig(ConfigBase):
         PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
             PreparationStep(
                 kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
@@ -39,6 +39,18 @@ class PreparedKind(enum.Enum):
     #: The run series of one occupancy: its households' profiles cut to the run's window, averaged to its timestep and
     #: summed. Held in memory, never cached.
     HOUSEHOLD_RUN_SERIES = "household_run_series"
+    #: The weather of a source's whole year at the run's timestep. The value is the artifact kind the weather's producer
+    #: always filed its entries under.
+    WEATHER_SERIES = "weather_series"
+    #: An array's AC, DC and solar power divided by its peak power, over the run's window. The value is the artifact kind
+    #: the PV producer always filed its entries under.
+    PV_POWER_RATIO_SERIES = "pv_series"
+    #: The solar gains through a building's windows over the run's window. The value is the artifact kind the gains'
+    #: producer always filed its entries under.
+    BUILDING_SOLAR_GAIN_SERIES = "building_solar_gains"
+    #: Where one car is and how far it drives, over the run's window at its timestep. The value is the artifact kind the
+    #: car's producer always filed its entries under.
+    CAR_DRIVING_SERIES = "car_profile"
 
 
 @dataclass(frozen=True)
@@ -99,6 +111,10 @@ class PreparationStep:
     #: returns them numbered, one for one. The LPG step gives its calcspecs the seeds 1, 2, 3, ... with it, because a
     #: seed depends on the calcspec's position in the calculation, not on one configuration alone.
     number_requests: Optional[Callable[[Sequence[Any]], Sequence[Any]]] = None
+    #: Optional: returns the component name, with its path where it has one, of the configuration whose results the step
+    #: reads, or ``None`` if the configuration states none. Without a name the plan takes the only provider and refuses
+    #: several. Example: a ``CarDriving`` states the occupancy its car belongs to, so a house may hold one occupancy per flat.
+    provider_name_of: Optional[Callable[[Any], Optional[str]]] = None
 
     def key_of(self, request: Any) -> str:
         """Return the digest a request's result is filed under, in the store and in the cache.
@@ -119,7 +135,7 @@ class PreparationStep:
     def steps_of(cls, config_class: type) -> Tuple["PreparationStep", ...]:
         """Return the steps a configuration class declares, empty for a class without preparation work.
 
-        Example: ``PreparationStep.steps_of(UtspLpgConnectorConfig)`` gives the household's two steps,
+        Example: ``PreparationStep.steps_of(LpgHouseholdConfig)`` gives the household's two steps,
         ``PreparationStep.steps_of(BatteryConfig)`` gives ``()``.
 
         Args:

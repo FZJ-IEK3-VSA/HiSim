@@ -5,48 +5,31 @@
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
 # 600 s); see golden_references/README.md. A 900 s year has a fifteenth of the 60 s year's steps.
 #
-# IN PARALLEL WITH THE REST OF CI. This workflow starts on the same push or pull request as
-# quality, tests and golden-check, on the self-hosted runners (see tests.yml), and reports as
-# ordinary checks of the pull request. It used to wait until those three were green, so that
-# the scarce GitHub-hosted runner slots were not spent on a commit a cheaper check had already
-# failed; with 32 runners of our own that saving costs more wall time than it is worth. For the
-# same reason a YAML twin that diverges from its golden in golden-check no longer keeps this
-# tier from starting: both tiers run at once and both report (owner decision 2026-10-15,
-# superseding that of 2026-09-27).
+# NOT ON PULL REQUESTS. There golden-year-in-pants.yml runs the same 46 runs against the same goldens, one test
+# file per run (tests/golden_year/), and takes from the shared cache what a pull request cannot have
+# changed; this workflow computes every run anew. It runs every night on main (nightly-main.yml), on
+# Mondays without a cache (weekly-cold-cache.yml) and by hand on any branch. The conditions on pull
+# requests below therefore never apply at present; they stay so that the trigger alone brings it back.
 #
-# THE FORK GUARD. A pull request from a fork never runs the full-year tier: the `discover` job
-# is skipped for it, and every other job depends on that one. Fork pull requests still get
-# tier 1 and everything below it; the full-year tier is for branches with push access.
-# Because the KPI-only full-year invariant tests read committed goldens (hisim-ci-speed-60sv.11),
-# a fork pull request's base tests compare committed goldens with committed goldens rather than
-# exercising live full-year code. That coverage loss is accepted: fork pull requests still run the
-# live week tier in golden-check.yml, and the live full-year gate remains for branches with push
-# access and after merge on main.
-#
-# THE FULL-YEAR PAIRS run the Python setups and, for each setup that has one, the composed
-# file (golden_check.py --mode composed, assemblies_spec.md §13 step 4): the assemblies
-# reproduce the Python setup's full-year golden too. The matrix lists those runs
-# (golden_matrix.py --with-composed). Every setup of golden_config.json runs the full year
-# (owner decision 2026-10-11: the first week of January never runs a solar collector's pump,
-# so only a year exercises the solar systems); a setup that cannot finish a year would keep a
-# week-only 'horizons' entry until its bead is fixed.
+# THE FULL-YEAR PAIRS run every unrestricted entry of golden_config.json once: a composed house for the
+# building sizer or a flat energy-system file. The first week of January never runs a solar collector's
+# pump, so only a year exercises the solar systems. An entry that names its 'parameter_sets' runs those
+# alone: the heat-pump house without an energy manager has no full-year pair.
 #
 # ONE RUN PER JOB AT 60 S. Every 60 s run is a matrix job of its own (golden_matrix.py --runs,
-# golden_check.py --jobs 1 --pairs <pair> --mode <mode>): each Python full-year pair, and separately
-# each composed file's full-year run, 31 jobs. The tier's wall time is then its slowest single run
+# golden_check.py --jobs 1 --pairs <pair> --mode <mode>): each full-year pair, 23 jobs. The tier's wall time is then its slowest single run
 # (the heat pump with the car or with solar thermal, about 10 minutes) plus a job's fixed minute or
 # so, instead of the busiest of five shards that each ran two runs at once (12 to 16 minutes
 # measured on #1002); owner decision 2026-10-15. The matrix comes heaviest first, so when the 32
 # runners are busy the long runs are queued first. A run's weight is its pair's "seconds" in
-# golden_config.json, the composed run weighing what the Python run weighs. One run peaks at
-# about 6 GiB, well inside a 16 GB runner.
+# golden_config.json. One run peaks at about 6 GiB, well inside a 16 GB runner.
 #
 # THE 900 S YEARS IN FOUR SHARDS. full_year_900s carries "pack_into_shards": 4 in golden_config.json,
-# so its 23 pairs and their 8 composed runs do not get a job each: golden_matrix.py packs them into
+# so its 23 pairs do not get a job each: golden_matrix.py packs them into
 # four shards, by the packer that cuts golden-check's week shards, each running two runs at once
 # (golden_check.py --mode python composed --jobs 2 --pairs <its pairs>). A 900 s year runs in about
 # a minute, so a job of its own would spend more on its container, checkout and install than on the
-# simulation (owner decision 2026-10-26). 35 jobs in all. Every job reads what to run from its cell:
+# simulation (owner decision 2026-10-26). 27 jobs in all. Every job reads what to run from its cell:
 # MODES, JOBS and PAIRS.
 #
 # TIMEOUTS. A hung simulation must not hold a runner until GitHub's six-hour default. A run job
@@ -56,17 +39,16 @@
 # shards in golden-update.yml), each
 # child is killed after three times its recorded seconds (at least ten minutes) and fails that
 # pair by name (scripts/runner.py, ChildRuns.timeout_in_seconds).
+# A run waits at most 15 minutes for the pylpg service, so its own message comes before any of these
+# limits (runner.py, shorter_wait_for_the_lpg_service).
 
 # The assembly nightly tier ran here until 2026-10-19; it runs daily in assemblies-nightly.yml.
 
 name: golden-year
 
 on:
-  pull_request:
-    branches: [ '**' ]
-    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
-  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
+  # No pull_request trigger: golden-year-in-pants.yml runs the same full years on pull requests; see the header.
+  # main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -75,6 +57,10 @@ on:
         description: "Skip the inputs-cache restore, so every job computes its inputs from scratch, and leave the save to the caller"
         type: boolean
         default: false
+    secrets:
+      RENOVISOR_LPG_KEY:
+        description: "The key of the backend's pylpg service (.github/actions/lpg-households)"
+        required: false
 
 permissions:
   contents: read
@@ -175,12 +161,20 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       # A run cell runs in-process (--jobs 1); a shard runs its pairs in child processes, each killed
       # after three times its recorded seconds (scripts/runner.py, ChildRuns.timeout_in_seconds).
       - name: Golden KPI check (full year, one run or one shard)
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
           # shellcheck disable=SC2086  # MODES and PAIRS are split into arguments on purpose
-          python scripts/golden_check.py --mode $MODES --jobs "$JOBS" --pairs $PAIRS
+          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode $MODES --jobs "$JOBS" --pairs $PAIRS
       - name: Upload deviation report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -190,6 +184,13 @@ jobs:
             results/golden-ref-check*/report.*
             results/golden-ref-check*/_children/*.log
           if-no-files-found: warn
+      # What the closing job lpg-profile-cap adds up.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: golden-year-${{ matrix.name }}
       # Only the files this job added, for the merge job below. Kept even when the job failed; see
       # the action for why that is safe.
       - name: Upload what this job added to the HiSim inputs cache
@@ -242,6 +243,22 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: report
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # A run that calls this workflow counts all it calls in a closing job of its own.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [discover, golden-year]
+    if: always() && needs.discover.outputs.run_goldens == 'true' && github.workflow == 'golden-year'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   summary:
     name: golden-year summary

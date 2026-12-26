@@ -7,6 +7,9 @@ Status: **decided by cmf on 2026-09-27**. Base: origin/main @ faa88f3b.
 
 `Weather.build_calculation_inputs` hands `year=C` to `WeatherSeriesInputs`. Every reader in `hisim/components/weather/calculation.py` stamps the file's rows onto C **by position** (`pd.date_range(f"{year}-01-01 …", periods=N)`):
 
+(The anchors below are those of September. Since 2026-12-22 every reader anchors its rows on 1 January in the place's
+standard time, `in_standard_time`, at 00:00 or, with hourly means, at 00:30; the test reference years and the EPW already did.)
+
 | source | reader | anchor | data year in file | shipped |
 |---|---|---|---|---|
 | DWD_TRY | read_dwd_try_data | Berlin 00:30, 8760 h | none (MM/DD/HH, MEZ) | Aachen TRY, 15 regions |
@@ -35,7 +38,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - The LPG, car and solar-thermal caches key on W when set.
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
-   - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled from the repository value `weather_year_effective` that the weather component publishes: W if set; otherwise the file's single declared year; otherwise None.
+   - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
    - The staged document echoes it when the stages carry it, else `simulation_year` as today (no change while unset).
    - The staged "same year across stages" check also covers weather_year.
 7. **RenoVisor (PR E):** `renovisor/simulation.py` `SimulationSetup.YEAR` splits into `CALENDAR_YEAR = 2019` and `WEATHER_YEAR = 2019`. The numbers are identical; the records gain a `weather_year` line. There is no request key. Later we ask RenoVisor whether they want a calendar year (e.g. = plan_start_year) and a weather choice (typical / extreme / 2045).
@@ -48,7 +51,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
   - Tests: .simulation.yaml round trip with and without the key; `get_unique_key()` pinned identical when unset; the realized record is identical when unset.
 - **B, declared data years:**
   - `WeatherSourceFiles.data_years(source, path) -> Optional[FrozenSet[int]]`, reading the year column, None for TRY, cached per content hash.
-  - `Weather.i_prepare_simulation` publishes `weather_year_effective` and logs the INFO mismatch note, plus a note in the record.
+  - `Weather.i_prepare_simulation` logs the INFO mismatch note (it also published `weather_year_effective`, which nothing read, until 2026-12-22), plus a note in the record.
   - Tests: the data_years of every shipped file (NSRDB_15MIN {2019}, DWD_10MIN {2021}, DWD_15MIN {2024}, TRY None); the note is emitted; the series are unchanged. Closes hisim-midyear-windows-9g2.1.
 - **C, select and remap:**
   - Readers filter by year when W is set; `remap_to_calendar(raw, W, C, clock)`; the refusals.
@@ -58,7 +61,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
 - No golden moves while weather_year is unset.
 
 ## Side findings (to be filed as beads)
-- `read_nsrdb_data` labels UTC NSRDB data as Europe/Berlin, probably a 1 h shift.
+- `read_nsrdb_data` labels UTC NSRDB data as Europe/Berlin, probably a 1 h shift. Confirmed and corrected on 2026-12-22.
 - `calculation.interpolate` pads 31 Dec 23:00 of the previous year with 0.0 in every column, a temperature of 0 °C included.
 - `read_dwd_10min_data`: the file is named 2021-2022 but holds 365 days.
 - `Weather.calc_sun_position` (weather.py ~458) looks unused.

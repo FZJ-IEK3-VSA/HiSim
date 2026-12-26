@@ -78,15 +78,18 @@ The last run of the **assembly nightly tier** (`assemblies-nightly.yml`, daily a
 the same line, since no pull request runs it and its failure would otherwise show only on the
 Actions page.
 
+A failed or missing scheduled run also turns the check `nightly-status` red on every pull request
+(`nightly-status.yml`, `scripts/nightly_status.py`), whatever the pull request changes. After the fix is on
+main, start the failed workflow there by hand; the check passes on the next push or re-run.
+
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
-request. Since CI moved to the self-hosted runners it waits for nothing: it starts on the same
-push or pull request as every other workflow. A wait that costs a runner is a bug, not a cost.
+request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
+request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
-four pairs at once, every pair's Python setup, its recorded YAML twin and, where it has one, its
-composed file side by side in one pool (`golden_check.py --mode all`). A shard is expected to use
+four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use
 all four cores, so "holding a runner idle" on one of them means a pair ran far past its weight
 (`"seconds"` in `scripts/golden_config.json`), and a shard near the memory limit means a pair
 outgrew its horizon's `PAIRS_AT_ONCE`. The full-year gate runs one job per run instead
@@ -181,7 +184,7 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 ## Dependency updates
 
 `.github/dependabot.yml` points Dependabot at three things: the requirements, the third-party
-actions the workflows call, and the `python` base image of `Dockerfile` and `Dockerfile.test`.
+actions the workflows call, and the `python` base image of `Dockerfile.test`.
 On the Python side it can only raise a version that is written down, so it reaches the pinned
 lines of `requirements.txt` — pandas, hplib, bslib, pyloadprofilegenerator, pyhumps, the `timezonefinder`
 ceiling — and says nothing about the unpinned majority, which already resolve to the newest

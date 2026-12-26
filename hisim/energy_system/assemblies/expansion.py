@@ -1,8 +1,8 @@
 """Expansion of imports: turning a file that imports assemblies into one flat energy-system file.
 
 ``assemblies_spec.md`` §2.3, lean v1 (§13.1). One more pure stage in front of the group expansion: it
-builds a new file and never mutates its input, it is idempotent, and a file of schema version 3 —
-every committed file — comes back as the very same object. For a file of version 4 it
+builds a new file and never mutates its input, it is idempotent, and a file with nothing
+to expand comes back as the very same object. For any other file it
 
 1. resolves every imported assembly (:mod:`.resolver`), and the assembly rules run the full library
    check on it (``hisim/setup_rules/assemblies.py``);
@@ -38,8 +38,8 @@ from hisim.energy_system.assemblies.binding import Owner, PortBinder
 from hisim.energy_system.assemblies.parameters import SITE, resolve_selection
 from hisim.energy_system.assemblies.record import ImportRecord, InstanceRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.assemblies.selection import Observer
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption
@@ -303,7 +303,7 @@ class ImportExpander:
         )
 
     def _assemble(self, units: List[Unit]) -> EnergySystemFile:
-        """Writes the flat file, schema version 3: site entries first, then each import's members."""
+        """Writes the flat file, which has no imports: site entries first, then each import's members."""
         components: Dict[str, ComponentEntry] = {}
         for unit in units:
             components[unit.name] = final_entry(unit, self.record.source_map)
@@ -311,7 +311,6 @@ class ImportExpander:
                 self.record.addresses[unit.name] = unit.identity
         return self.model.model_copy(
             update={
-                "schema_version": EnergySystemFile.SUPPORTED_SCHEMA_VERSION,
                 "components": components,
                 "imports": {},
                 "addresses": {**dict(self.model.addresses), **self.record.addresses},
@@ -328,15 +327,14 @@ def expand_imports(
 ) -> Tuple[EnergySystemFile, ImportRecord]:
     """Expands every import of a file into the flat file it stands for (``assemblies_spec.md`` §2.3).
 
-    The function is pure and idempotent. A file of schema version 3 — every committed file, and every
-    file an expansion produced — is returned as the very same object with an empty record, once the
-    assembly rules found the sequence its import record states, if it carries one, intact; a file of
-    version 4 comes back as a version-3 one.
+    The function is pure and idempotent. A file with nothing to expand, such as every file an
+    expansion produced, is returned as the very same object with an empty record, once the assembly
+    rules found the sequence its import record states, if it carries one, intact.
 
     Args:
         model: The file as read.
         resolver: Finds the assemblies; this machine's search path when omitted, which is consulted
-            only when the file imports something.
+            only when the file has imports.
         lines: The file's line index, for the source map; an empty one when the file exists only in memory.
         file: The file's path, which the faults of the assembly rules carry; ``None`` for a file read from text.
 
@@ -347,7 +345,7 @@ def expand_imports(
         EnergySystemImportsError: Listing every fault the assembly rules found (the ``EF-7x`` band).
         EnergySystemAssemblyError: ``EF-52`` for an import named like a component, a group or a variant.
     """
-    if model.schema_version == EnergySystemFile.SUPPORTED_SCHEMA_VERSION:
+    if not model.needs_expansion():
         refused = recorded_sequence_refusal(model)
         ImportExpander.judge(ExpandedImports(model, (refused,) if refused is not None else (), file))
         return model, ImportRecord()

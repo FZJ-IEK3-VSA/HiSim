@@ -17,7 +17,6 @@ The contract repository's ``openapi.yaml`` is not vendored (hisim-4p3n).
 import hashlib
 import subprocess
 import sys
-
 from pathlib import Path
 from typing import ClassVar, Tuple
 
@@ -303,10 +302,9 @@ class TestTheSpecsCheckout:
         )
         if stale:
             pytest.skip(f"{checkout} has not fetched {', '.join(stale)}, which the copies are pinned at; it is behind them")
-        for filename, (ref, path) in ContractSources.SPECS_BY_FILENAME.items():
+        for filename, (default_ref, path) in ContractSources.SPECS_BY_FILENAME.items():
             # A copy held at its pin (refresh --keep) is compared with the commit it is held at.
-            if pinned[filename].get(ContractRefresher.HELD_KEY):
-                ref = pinned[filename]["commit"]
+            ref = pinned[filename]["commit"] if pinned[filename].get(ContractRefresher.HELD_KEY) else default_ref
             shown = self._git(checkout, "show", f"{ref}:{path}")
             assert shown.returncode == 0, f"{filename} is vendored from {ref}:{path}, which the clone does not have"
             assert ContractFiles.path(filename).read_bytes() == shown.stdout, (

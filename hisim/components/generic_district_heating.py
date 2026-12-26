@@ -5,60 +5,24 @@ This module provides the :class:`DistrictHeating` component and the
 supply to space heating and domestic hot water circuits.
 """
 
-# Owned
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
+from hisim import hydronics, loadtypes as lt
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.shared import SetTemperatureConfig
-from hisim import hydronics, loadtypes as lt
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import (
-    DesignSupplyClass,
-    EnergyBalanceCarrier,
-    EnergyRole, HeatingMode,
-    LoadTypes,
-    Units,
-    ComponentType,
-    OutputAggregation,
-)
-from hisim.component import (
-    L1ControllerComponent,
-    PhysicsComponent,
-    ComponentConnection,
-    SingleTimeStepValues,
-    ComponentInput,
-    ComponentOutput,
-    OpexCostDataClass,
-    CapexCostDataClass,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    concrete,
-    preset,
-    sized_field,
-)
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, Units
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiEntry,
-    KpiTagEnumClass,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -109,17 +73,6 @@ class DistrictHeatingConfig(ConfigBase):
     #: default and the only value it supports yet: the substation has no space-heating pump and heats the flow the
     #: heat distribution system pumps, passing it on. True is refused until a pump model for that side exists.
     pumps_space_heating_loop: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the connection up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Largest thermal power the connection may draw from the network, the contracted connected
     #: load. Sizable: left ``AUTO`` it is the building's heating load exactly, the connection
     #: covering the design load with no reserve.
@@ -177,8 +130,7 @@ class DistrictHeatingConfig(ConfigBase):
         The only preset the class has, and it pins almost nothing: a connection to a network has
         no technology to name and no catalogue to pick from -- what distinguishes one from
         another is how much power it is contracted for, and that stays ``AUTO`` so it is copied
-        from the building's heating load. Space heating only, with the investment costs left to
-        the cost database.
+        from the building's heating load. Space heating only.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -276,7 +228,7 @@ class DistrictHeating(PhysicsComponent):
     ) -> None:
         """Construct all the neccessary attributes."""
         if my_display_config is None:
-            my_display_config = DisplayConfig(display_in_webtool=True)
+            my_display_config = DisplayConfig()
         self.district_heating_config = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -803,17 +755,12 @@ class DistrictHeating(PhysicsComponent):
             t_return_c=return_temperature_in_celsius,
         )
 
-    def get_cost_opex(
+    def get_component_kpi_entries(
         self,
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs.
-
-        The total heat consumption is rounded once from the unrounded sum of both parts; each part is
-        rounded separately for its own KPI. Energy cost and CO2 are derived from the unrounded total,
-        so they stay aligned with the fuel meter.
-        """
+    ) -> List[KpiEntry]:
+        """Calculates KPIs for the respective component and return all KPI entries as list."""
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
@@ -841,166 +788,33 @@ class DistrictHeating(PhysicsComponent):
                 )
         assert sh_consumption_in_kwh is not None
         assert dhw_consumption_in_kwh is not None
-        unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
-        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
+        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
         sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
         dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_consumption_in_kwh,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=sh_consumption_in_kwh,
-            loadtype=LoadTypes.DISTRICTHEATING,
-            kpi_tag=KpiTagEnumClass.DISTRICT_HEATING,
-        )
-
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: DistrictHeatingConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = ComponentType.DISTRICT_HEATING
-        kpi_tag = KpiTagEnumClass.DISTRICT_HEATING
-        unit = Units.KILOWATT
-        size_of_energy_system = concrete(config.connected_load_in_w) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
-    def get_component_kpi_entries(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> List[KpiEntry]:
-        """Calculates KPIs for the respective component and return all KPI entries as list."""
-
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
-        assert isinstance(self.config, DistrictHeatingConfig)
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
-
-        # Energy related KPIs
-        energy_consumption = KpiEntry(
-            name="Total energy consumption",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-
-        sh_energy_consumption = KpiEntry(
-            name="Energy consumption for space heating",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_space_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(sh_energy_consumption)
-
-        dhw_energy_consumption = KpiEntry(
-            name="Energy consumption for domestic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Energy costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        return [
+            KpiEntry(
+                name="Total energy consumption",
+                unit="kWh",
+                value=total_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for space heating",
+                unit="kWh",
+                value=sh_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+            KpiEntry(
+                name="Energy consumption for domestic hot water",
+                unit="kWh",
+                value=dhw_consumption_in_kwh,
+                tag=KpiTagEnumClass.DISTRICT_HEATING,
+                description=self.component_name,
+            ),
+        ]
 
 
 @dataclass_json
@@ -1383,24 +1197,6 @@ class DistrictHeatingController(L1ControllerComponent):
         else:
             raise ValueError("District Heating Controller control_signal unknown.")
         return delta_temperature_for_dhw_in_celsius, delta_temperature_for_space_heating_in_celsius
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: DistrictHeatingControllerConfig,
-        simulation_parameters: SimulationParameters,
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

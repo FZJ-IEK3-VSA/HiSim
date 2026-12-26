@@ -38,22 +38,13 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import build_lifecycle_kpi_entries
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.reporting import build_cost_summary_markdown, build_lifecycle_report_html
 from hisim.economics.reporting.assembly import _levelized_heat_cost_caption, _swing_text
-from hisim.economics.reporting.sections import (
-    _anyway_credit_cell,
-    _anyway_share_caption,
-    _timeline_detail_table,
-)
+from hisim.economics.reporting.sections import _anyway_credit_cell, _anyway_share_caption, _timeline_detail_table
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, HeatCostNaming
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.uncertainty import UncertainValue
@@ -376,7 +367,8 @@ class TestAnywayShareCaption:
     def test_a_share_below_100_percent_multiplies_out_and_is_explained(self, database):
         """The interesting case: only the repair share of a first-time improvement was anyway cost.
 
-        A `40 %` share against a `12,000 EUR` basis credits `4,800 EUR`, and all three numbers are
+        The basis is the shipped price of the 25 m2 of windows in the year the old ones, of 1993, are due,
+        with 2 % escalation a year. All three numbers are
         on the page — the share alone would state a factor whose base the reader cannot see, and
         the credit alone a figure they cannot check. The sentence that follows is what makes the
         share readable at all: below 100 % means the counterfactual would not have paid for the
@@ -386,10 +378,13 @@ class TestAnywayShareCaption:
         result = next(iter(matrix.results.values()))
         credit = result.anyway_credits["Envelope.Windows"]
         assert credit.share == pytest.approx(0.4)
-        assert credit.basis_in_euro == pytest.approx(19_507.5)
-        assert credit.credit_in_euro == pytest.approx(7_803.0)
+        windows = database.get_device_entry(ComponentType.WINDOWS_TRIPLE_GLAZED, 2026, "DE")
+        remaining_years = windows.service_life_in_years - (2026 - 1993)
+        basis_in_euro = 25.0 * windows.specific_investment.best_estimate * 1.02**remaining_years
+        assert credit.basis_in_euro == pytest.approx(basis_in_euro)
+        assert credit.credit_in_euro == pytest.approx(0.4 * basis_in_euro)
         caption = _anyway_share_caption(matrix)
-        assert "Envelope.Windows 40% x 19,508 EUR = 7,803 EUR" in caption
+        assert f"Envelope.Windows 40% x {basis_in_euro:,.0f} EUR = {0.4 * basis_in_euro:,.0f} EUR" in caption
         assert "A share below 100 % means the measure was a first-time improvement" in caption
         assert credit.basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
         assert "<b>share x like-for-like cost = credit</b>" in caption

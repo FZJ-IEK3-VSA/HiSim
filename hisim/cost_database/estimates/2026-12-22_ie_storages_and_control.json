@@ -1,0 +1,1037 @@
+{
+  "batch": "2026-12-22_ie_storages_and_control",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Ireland, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-main-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-main-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-main/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/ie-main/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page.\n2. **Official Irish sources first**: SEAI, CSO, CRU, Revenue, ESB Networks, Gas Networks Ireland, EPA, SCSI. Then Irish consumer guides, then Irish firms that sell the job. Then British pages, then German or Dutch cost studies. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date. Use one rate for all prices in pounds.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to. This holds for the VAT rules above all.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT or dividing by a size. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate`, `vat_reduced_rate`, `vat_second_reduced_rate` | the three VAT rates in force in December 2026, as fractions |\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, and until when it holds |\n| `vat_other_fuels` | VAT rate on heating oil, pellets and wood chips for a household |\n| `vat_heat_pump`, `vat_solar_panels` | VAT rate on supplying and installing a heat pump system, and solar panels on a dwelling, in December 2026 |\n| `carbon_tax_natural_gas_in_euro_per_kwh` | natural gas carbon tax in December 2026 per kWh of gross calorific value, without VAT |\n| `carbon_tax_kerosene_in_euro_per_kwh` | carbon tax on kerosene for heating in December 2026 per kWh of net calorific value, without VAT |\n| `carbon_charge_heating_in_euro_per_tonne` | the carbon charge per tonne of CO2 behind those two rates |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels in Ireland; say whether Ireland uses the exemption for countries with a carbon tax, and until when |\n| `euro_per_pound` | exchange rate with its date; null if no price in pounds is used |\n\nThe carbon tax changed during 2026 and differs by fuel. Take the rate in force in December 2026 from Revenue, for example from <https://www.revenue.ie/en/companies-and-charities/excise-and-licences/energy-taxes/natural-gas-carbon-tax/rate-of-tax.aspx> and Revenue's mineral oil tax pages.\n\n### 1b. 8 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | SEAI's factor for electricity consumption, the newest year it states: CO2 from generation in Ireland per kWh available for final consumption |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value, about 11,000 kWh a year | combustion only, per kWh of gross calorific value, SEAI's newest value |\n| `HEATING_OIL` | kerosene delivered to a household, 1,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, SEAI's value for the blend sold at the pump |\n| `PELLETS` | wood pellets, bulk or bagged, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district or group heating network, household, per kWh of heat | emissions at the heat sources of Irish networks per kWh of heat delivered, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nSEAI's quarterly *Domestic Fuels, Comparison of Energy Costs* (<https://www.seai.ie/publications/Domestic-Fuel-Cost-Comparison.pdf>), its method note (<https://www.seai.ie/publications/Fuel-Cost-Comparison-Methodology.pdf>) and its conversion factors (<https://www.seai.ie/data-and-insights/seai-statistics/conversion-factors>) come first. Check which calorific value and which taxes each figure contains, and whether a fixed charge is in it. For the supply chain of wood fuels, use the UK government's greenhouse gas conversion factors for company reporting, newest year, the well-to-tank factors of bioenergy, converted to net calorific value; mention what the Irish BER method (DEAP) says.\n\nFields per carrier:\n\n- `price_with_carbon_tax_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `carbon_tax_in_euro_per_kwh`: the carbon tax in that price, **with the VAT on it**. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own carbon tax: leave both in, and name the diesel tax in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the carbon price itself, from the paths in 1d.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network, meter, and levies charged per customer, such as the PSO levy. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, excise and levies in `working_price_in_euro_per_kwh`, as a fraction of it. The carbon tax of gas and kerosene is not in it, because it is not in that price.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the carbon price of the paths in 1d on top of the working price. The paths are for heating fuels. Emissions under the older system ETS1 are not in it, because their price is already in the working price; the carbon of wood counts as no emission. It is exactly 0 for `DIESEL`, whose carbon tax stays in the price. For `DISTRICT_HEATING`, look for how the heat of Irish networks is made and how much of the fuel is outside ETS1, and give a band.\n\n### 1c. Price escalation, one rate for each of the 8 carriers\n\n`rate_per_year`: the average nominal yearly change of `working_price_in_euro_per_kwh` from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price. Look for official projections first (SEAI National Energy Projections, CRU, EirGrid, ESRI, European Commission), then the longest Irish price statistics.\n\n### 1d. Carbon price paths for household heating fuels (natural gas and kerosene)\n\nEUR per tonne of CO2, nominal, without VAT, for 2026, 2028, 2030, 2035, 2040 and 2045, in three paths: `low`, `central` and `high`. Each is what a household pays in total: the Irish carbon tax as long as it applies, then ETS2, or both if the law lets both apply. Look up what the law and the government say about the tax after 2026, how the tax and ETS2 fit together, and what official projections and the price-stability rules of ETS2 say. The band of each point is the range you would call reasonable for that path.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any grant**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference house, the same for every item**: a two-storey semi-detached house built around 1980 with 110 m2 of floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched and tiled roof of 75 m2 over an unheated attic with 55 m2 of floor, 10 windows with 20 m2 in all, a front door of 2 m2, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection and a design heat load of 8 kW. For the two basement items, assume the same house with an unheated basement: 55 m2 of ceiling and 70 m2 of wall. **For heat generators, one kW is one kW of the 8 kW design heat load**: divide the whole job by 8, even if the device on sale is larger.\n\n### SEAI's median costs come first\n\nSEAI publishes the median cost of the jobs it paid grants for, from 23,412 upgrades completed from January to June 2026: <https://seai.ie/sites/default/files/publications/Median-costs-of-individual-energy-upgrades.pdf>. Seven of its tables belong to items below: external wall insulation, internal wall insulation, attic insulation, heat pump, windows, doors and solar PV.\n\n- Take the row \"Semi-D / End Terrace\" and divide by the reference house's size, unless a page states the usual size of the jobs behind the median; then use that and say so.\n- Before you use a table, read SEAI's grant pages and contractor documents: what does the job contain (for example a cylinder, new radiators, ventilation, the number of doors), which quality does it ask for (for example the U-value of the windows), and does the cost include VAT? Correct what differs from our item and say how.\n- `best_estimate` rests on the corrected median. Compare it with at least one other page of 2025 or 2026 and say how far they are apart.\n- The medians of the other house types, and other pages, show how far the band has to reach.\n\nFor items SEAI does not cover: Irish pages, then British cost studies. If neither prices the job, derive it from a German or Dutch cost study with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices; state the shares). These indices compare what is paid, so do not correct for the VAT rate a second time. A price of an earlier year moves to 2026 with a published CSO price index; show the factor.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT. These sentences are quoted from pages of the Irish tax office, Revenue, opened on 22 December 2026. Look at the pages yourself.\n\n- **Rates** (<https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx>): from 1 January 2026 the standard rate is 23 %, the reduced rate 13.5 % and the second reduced rate 9 %.\n- **Construction work** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/construction-services/construction-servcies.pdf>): the reduced rate applies to \"renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services; and the supply and installation, maintenance and repair of fixtures\". The standard rate applies to \"The supply of all other building materials\", to \"The supply of scaffolding, the hire of scaffolding, and the hire and erection of scaffolding\" and to \"The supply of fittings, the installation of fittings, and the supply and installation of fittings\". Decide from the page whether scaffolding is taxed apart when one contractor sells the whole job.\n- **Fixtures** (<https://revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/fixtures-and-fittings/fixtures-and-fittings.pdf>): \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" The list in its appendix 1 names among others attic insulation, boilers, central heating systems, doors, heaters, water tanks and windows.\n- **Two-thirds rule** (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>): \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" The page gives all costs without VAT. **Check this rule for every device**, state the share of goods you used, and give the rate that follows for your typical price. The cost of the goods is what the contractor pays for them.\n- **Heat pumps** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/heat-pump-heating-systems/heat-pump-heating-systems.pdf>): \"From 1 January 2025, the supply and installation of a low emission heat pump heating system is taxable at the second reduced rate.\" It \"can include key equipment such as heating controls, radiators, underfloor heating emitters and the associated pipework where required to facilitate the effective/efficient operation of a heat pump.\"\n- **Solar panels** (<https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part03-taxable-transactions-goods-ica-services/Services/solar-panels.pdf>): \"From 1 May 2023, the zero rate applies to the supply and installation of solar panels on or adjacent to immoveable goods, being private dwellings.\" The zero rate also \"applies to ancillary equipment supplied and installed with the solar panels as part of the same supply and install contract for the solar panels, such as the wiring, the controller, the combiner box, the batteries, etc.\"\n\nA rate that depends on what is sold in the same contract: the item says which contract it is.\n\n### Service life\n\nLook for a published table of service lives for building parts and devices (the Irish cost-optimal study for the EU, the German building ministry's table BBSR \"Nutzungsdauern von Bauteilen\", or VDI 2067) and give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece: `WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`; and for `ELECTRICITY_METER` and `GAS_METER`, which the network operator maintains and the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example per m2 of floor area or per kW;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- Count everything the job installs, to the job boundary above: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **`PV`**: the modules, one inverter, the mounting frame and the cables of the system of the item, per kW of peak power. No battery and no second inverter. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **`VENTILATION_SYSTEM`**: the unit with its heat exchanger, all ducts, silencers, valves, insulation and fixings of the whole house. Look first for a figure per m2 of floor area for complete ventilation systems in homes, for example in the list of life-cycle data for construction of the Swiss building authorities (KBOB, *Ökobilanzdaten im Baubereich*), and multiply it by 110 m2.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 30 items, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\n### Heat generators, unit: kW of design heat load\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system, sold as one supply-and-install contract; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with flue and connection to the existing controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing kerosene boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the heat interface unit and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with panel heaters or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting, connection and the notice to the network operator; no battery\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed **in the same contract as a solar system**. Say in the reasoning which VAT rate applies if it is added later on its own\n11. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections\n12. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger and an immersion heater, replacing an old one\n13. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the cylinder\n\n### Heat distribution, unit: m2 of floor area of the house\n\n14. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: water-based floor heating in all rooms, laid as a low system **on top of the existing floors**, with carrier board, levelling layer, manifolds and the pipes to them; the floor covering is not in the price\n15. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n16. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. Sold on its own, not with a heat pump\n\n### Meters and control, unit: one\n\n17. `ELECTRICITY_METER`: what the household pays once when ESB Networks changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n18. `GAS_METER`: what the household pays once when Gas Networks Ireland changes its gas meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Building envelope, unit: m2 of the element\n\nAssume the thickness that reaches the U-value SEAI's grants ask for and **state it in the reasoning**.\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render, scaffolding, and the changes at sills, pipes and roof edge\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with vapour control and plasterboard, skimmed, sockets and radiators moved and put back\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between and below the rafters from inside with membrane and plasterboard; the covering stays; m2 of roof slope\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off **and renewing** the roof covering; m2 of roof slope\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the old covering is taken off and **laid again**; m2 of roof slope\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on, with ventilation at the eaves kept open and pipes and tank insulated\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or a crawl space that can be entered\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n29. `EXTERIOR_DOOR`: a new insulated front door with frame, the old one removed; m2 of door\n\n### Whole-house ventilation, unit: one system for the reference house\n\n30. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms, fitted into the existing house, with commissioning; filters and servicing are maintenance\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_carbon_tax_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_carbon_tax_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/ie-main/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the carbon tax and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.specific_investment",
+      "unit": "EUR/liter",
+      "value": {
+        "min": 4.2,
+        "best_estimate": 6.2,
+        "max": 9.5
+      },
+      "sources_read": [
+        "src_web_ecowizard_heat_pump_cylinders_vaillant_allstor_buffer_cylind",
+        "src_web_pages_hot_water_cylinder_replacement_belfast",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "No Irish price. UK shop: Vaillant 300 l insulated buffer 781.19 pounds without VAT = 933 euro; a simpler make was listed at about 494 with VAT in search. Tank to the contractor about 750; valves, pipe, insulation 200; one day of two people, delivery, filling 700 = 1,650, x 1.135 = 1,870, / 300. The installation part is an estimate checked against the UK price of fitting a cylinder. Only one opened page states the price of such a tank; none states the installed job.",
+      "second_estimate": {
+        "value": {
+          "min": 3.5,
+          "best_estimate": 5.7,
+          "max": 8.5
+        },
+        "sources_read": [
+          "src_web_plumbnation_gledhill_stainless_lite_plus_indirect_buffer_sto",
+          "src_web_ecowizard_heat_pump_cylinders_vaillant_allstor_buffer_cylind",
+          "src_web_plumbersinireland_cost_guide",
+          "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+        ],
+        "reasoning": "No Irish price for a fitted 300-litre buffer tank was found. British shops: Gledhill 300 litres GBP 860.52 and Vaillant 300 litres GBP 937.43 with 20 % VAT, that is EUR 856 and 933 without VAT; EUR 895 on average. Fittings, pump and valves EUR 130, and one day of a plumber at EUR 60 to 75 an hour, EUR 480: 1,505 without VAT; x 1.135 = EUR 1,708; / 300 = 5.7 per litre. Band: simple steel tank in easy reach to a premium tank with difficult pipework.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.002,
+        "best_estimate": 0.006,
+        "max": 0.015
+      },
+      "sources_read": [],
+      "reasoning": "Air vent, valve, anode: 11 a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.003,
+          "best_estimate": 0.008,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Check of insulation, valves and expansion with the boiler service: about EUR 14 a year; 14 / 1,708 = 0.008.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 18,
+        "best_estimate": 23,
+        "max": 35
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: central water heaters 20 to 23 years; a buffer with heating water lasts at least as long.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+        ],
+        "reasoning": "As for hot-water tanks and boilers in the German table, about 20 years; estimated, because the opened tables have no line for buffer tanks.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.embodied_co2",
+      "unit": "kg/liter",
+      "value": {
+        "min": 0.5,
+        "best_estimate": 0.85,
+        "max": 1.3
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: steel 70 kg x 2.79 = 195, foam 8 kg x 4.79 = 38, fittings 20: 253 kg, / 300 = 0.85.",
+      "second_estimate": {
+        "value": {
+          "min": 0.5,
+          "best_estimate": 0.85,
+          "max": 1.3
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Steel 75 kg x 2.79 = 209; polyurethane 5 kg x 4.79 = 24; pipes and fittings 20; total 253; / 300 = 0.84. Own weights, KBOB factors.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SPACE_HEATING_STORAGE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 58 % of the price without VAT, below two-thirds. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Central heating systems and water tanks are fixtures. Goods: 895 + 130 = 1,025 of 1,505 at shop prices is 68 %; a contractor buys about 20 % cheaper, which gives 55 to 60 %, below two thirds. With shop prices, 23 % would apply.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.specific_investment",
+      "unit": "EUR/liter",
+      "value": {
+        "min": 4.0,
+        "best_estimate": 7.3,
+        "max": 11.0
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_energy_saving_immersion_heater",
+        "src_web_pages_hot_water_cylinder_replacement_belfast",
+        "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan"
+      ],
+      "reasoning": "Ireland: Selectra 300 to 750 for the cylinder alone, simple makes. UK 2026: 765 to 1,870 pounds supplied and fitted in Belfast, typical 1,318, said to be 15 % below the UK average, so about 1,550. 1,550 / 1.20 x 1.135 x 1.1941 = 1,750; 250 l with heat exchanger is a little larger than usual: 1,825, / 250. Removal of the old one, valves and certificate included.",
+      "second_estimate": {
+        "value": {
+          "min": 4.4,
+          "best_estimate": 7,
+          "max": 10.5
+        },
+        "sources_read": [
+          "src_web_plumbersinireland_guides_hot_water_cylinder_guide",
+          "src_web_bestbuilders_costs_hot_water_cylinder_cost_uk"
+        ],
+        "reasoning": "PlumbersInIreland, 2026, with labour and VAT: indirect cylinder EUR 650 to 1,300, unvented EUR 1,000 to 2,000, heat pump cylinder of 200 to 300 litres EUR 1,500 to 2,500. For 250 litres with coil and immersion heater EUR 1,750 = 7.0 per litre. British check: unvented 250 to 300 litres GBP 1,700 to 3,000 fitted. Band EUR 1,100 to 2,625.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.004,
+        "best_estimate": 0.013,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_selectra_energy_guides_energy_saving_immersion_heater"
+      ],
+      "reasoning": "Safety valve, anode, immersion heater (150 to 350 when it fails): 24 a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.015,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_bestbuilders_costs_hot_water_cylinder_cost_uk",
+          "src_web_checkatrade_blog_cost_guides_unvented_hot_water_cylinder_cos"
+        ],
+        "reasoning": "Unvented cylinders need a yearly service, GBP 80 to 150; vented ones none. Shared among both kinds and with a new immersion heater (EUR 150 to 300) once: about EUR 26 a year; 26 / 1,750 = 0.015.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 28
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "BTE: central water heaters 20 to 23 years.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [],
+        "reasoning": "Estimated from 15 to 25 years for tanks; hard water shortens it. The Irish cost-optimal study's 5 years for 'hot water systems' does not mean cylinders.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.embodied_co2",
+      "unit": "kg/liter",
+      "value": {
+        "min": 0.5,
+        "best_estimate": 0.85,
+        "max": 1.4
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: stainless or enamelled steel 45 kg x 2.7 to 2.8 = 125, coil and element 6 kg = 15, foam 9 kg x 4.79 = 43, pipes and valves 30: 213 kg, / 250.",
+      "second_estimate": {
+        "value": {
+          "min": 0.6,
+          "best_estimate": 0.97,
+          "max": 1.6
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Stainless steel tank and coil 35 kg x 4.11 = 144; case 15 kg galvanised steel x 3.64 = 55; polyurethane 6 kg x 4.79 = 29; fittings and immersion heater 15; total 243; / 250 = 0.97. Own weights, KBOB factors.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.DOMESTIC_HOT_WATER_STORAGE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 %: work on a fixture, one contract. Cost of goods to the contractor about 52 % of the price without VAT, below two-thirds. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: work on immovable goods. Water tanks and immersion heaters are fixtures. Goods: a cylinder of about EUR 700 to 900 without VAT in a job of 1,542 is 45 to 58 %, below two thirds.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 245.16,
+        "max": 245.16
+      },
+      "sources_read": [
+        "src_web_esbnetworks_docs_default_source_publications_esb_networks_da",
+        "src_web_electricireland_residential_help_billing_how_much_does_it_co"
+      ],
+      "reasoning": "ESB Networks, charges from 1 October 2026: exchange of a single-phase meter between single and double tariff 216.00 without VAT, x 1.135 = 245.16. The first change from single to double tariff is free, and so is the change to a smart meter in the network’s programme; hence 0 at the low end.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 245
+        },
+        "sources_read": [
+          "src_web_esbnetworks_docs_default_source_publications_esb_networks_da",
+          "src_web_esbnetworks_services_manage_my_meter_cyclical_meter_replacem"
+        ],
+        "reasoning": "Usually free: ESB Networks waives the exchange charge the first time a customer asks to change between a one-rate and a two-rate meter, and replaces meters in its own programmes at the cost of the network charges. A second change at the same address costs EUR 216 without VAT x 1.135 = 245, the upper end. A household that breaks its meter pays EUR 253, which is not this case.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 245.2
+        },
+        "decided_on": "2026-12-22",
+        "wording": "Yes, but keep a hydrogen price",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Exactly 0 by the rule of the brief.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the rule of the brief: ESB Networks maintains it and the standing charge pays.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 10,
+        "best_estimate": 18,
+        "max": 25
+      },
+      "sources_read": [],
+      "reasoning": "No Irish figure opened. Smart meters are designed for 10 to 20 years (seen in search); older meters stay longer. Estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 18,
+          "max": 20
+        },
+        "sources_read": [],
+        "reasoning": "Estimated from the renewal programmes of network operators; no table opened covers it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 6,
+        "best_estimate": 15,
+        "max": 30
+      },
+      "sources_read": [],
+      "reasoning": "Kind 3: 1 to 1.5 kg of plastic, copper and electronics; estimate, no declaration opened.",
+      "second_estimate": {
+        "value": {
+          "min": 5,
+          "best_estimate": 12,
+          "max": 25
+        },
+        "sources_read": [],
+        "reasoning": "Method 3. Smart meter of 1.5 kg plastic, copper and electronics: about 12 kg, own estimate; no declaration was opened.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ELECTRICITY_METER@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_esbnetworks_docs_default_source_publications_esb_networks_da",
+        "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+      ],
+      "reasoning": "13.5 %: ESB Networks states its other domestic service charges with this difference (213 with, 187 without VAT).",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_esbnetworks_docs_default_source_publications_esb_networks_da"
+        ],
+        "reasoning": "13.5 % in the charges of ESB Networks: EUR 253 with and 223 without VAT.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_gasnetworks_gas_meters_meter_replacement",
+        "src_web_gasnetworks_docs_connect_siteworks_charging_document_pdf",
+        "src_web_gasnetworks_gas_meters_meter_upgrade_programme"
+      ],
+      "reasoning": "Free: Gas Networks Ireland charges nothing for the replacement of the meter, and the meter fit of a standard credit meter is listed as no charge. A prepayment meter (110.69 in the list of 2014) and moving the meter do cost money but are other jobs.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 199.13
+        },
+        "sources_read": [
+          "src_web_gasnetworks_gas_meters_meter_replacement",
+          "src_web_gasnetworks_docs_connect_siteworks_charging_document_pdf"
+        ],
+        "reasoning": "Free in the usual case: Gas Networks Ireland replaces meters older than 20 years without charge, and exchanges like for like without charge when it finds a technical reason. A household that asks for another type pays EUR 110.68 (prepayment to credit) or 199.13 (credit to prepayment) with VAT in the Siteworks document of 2014, which follows the consumer price index since; the upper end is the published figure of 2014. Moving the meter is another job.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "Exactly 0 by the rule of the brief.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the rule of the brief: Gas Networks Ireland maintains it and the standing charge pays.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 12,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [],
+      "reasoning": "No figure opened; estimate for diaphragm meters.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [
+          "src_web_gasnetworks_gas_meters_meter_replacement"
+        ],
+        "reasoning": "Gas Networks Ireland replaces meters over 20 years old.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GAS_METER@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 5,
+        "best_estimate": 12,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+      ],
+      "reasoning": "Kind 3: 2.5 to 3.5 kg of steel or aluminium x 2.8 to 5.6; estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 4,
+          "best_estimate": 9,
+          "max": 16
+        },
+        "sources_read": [
+          "src_web_admin_dam_de_sd_web_guol1trunevh_c3_96kobilanzdaten_im_baube"
+        ],
+        "reasoning": "Method 3. Diaphragm meter 2.5 kg galvanised steel x 3.64 = 9; KBOB factor, own weight.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 600,
+        "best_estimate": 1700,
+        "max": 3600
+      },
+      "sources_read": [
+        "src_web_energiefluss24_photovoltaik_energiemanager_pv",
+        "src_web_reduco_blog_solar_energiemanagementsystem_hems_vergleich",
+        "src_web_europa_eurostat_api_dissemination_sdmx_2_1_data_prc_ppp_ind"
+      ],
+      "reasoning": "No Irish price. German guide 2026: simple devices from 280, independent controllers 700 to 900 for the box, full integration with several controllable devices and installation 1,000 to 3,500. For heat pump, battery and car charger 1,650 as a German price; Eurostat price levels for machinery: Ireland 101.3, Germany 97.4, factor 1.04 = 1,700. No British price found either. Only one opened page states an installed price; the second one says that prices are mostly not published.",
+      "second_estimate": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1100,
+          "max": 2500
+        },
+        "sources_read": [
+          "src_web_enter_blog_home_energy_management_system_vergleich",
+          "src_web_myenergi_ie_product_category_myenergi_shop_myenergi_products",
+          "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_3"
+        ],
+        "reasoning": "No Irish price for a complete installed system was found. Germany, 2026: Enter Home from EUR 499, SMA Sunny Home Manager from about EUR 550 plus installation, 1KOMMA5 EUR 599 plus a monthly fee. x 1.04 for devices (Eurostat 2025, machinery: Ireland 101.3, Germany 97.4) = about EUR 575. Ireland: the solar diverter myenergi eddi, which controls only one load, costs EUR 535 with VAT. Connecting and setting up heat pump, battery and charger, six to seven hours of an electrician with parts: about EUR 525. Total EUR 1,100. Upper end: systems with several extra meters and controllers. Often the function comes free with a battery or inverter.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.035,
+        "max": 0.08
+      },
+      "sources_read": [
+        "src_web_energiefluss24_photovoltaik_energiemanager_pv"
+      ],
+      "reasoning": "Subscription 48 to 72 a year for an independent system: 60 of 1,700. 0 for some makes.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.05,
+          "max": 0.12
+        },
+        "sources_read": [
+          "src_web_enter_blog_home_energy_management_system_vergleich"
+        ],
+        "reasoning": "Monthly fees of EUR 4.99 to 14.99 are usual in Germany; about EUR 55 a year on average, as some systems have none; / 1,100 = 0.05.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 8,
+        "best_estimate": 12,
+        "max": 18
+      },
+      "sources_read": [
+        "src_web_haustechnikdialog_shkwissen_2315_technische_lebensdauer"
+      ],
+      "reasoning": "No table lists it; electronic controls in the BTE table 10 to 15 years.",
+      "second_estimate": {
+        "value": {
+          "min": 8,
+          "best_estimate": 12,
+          "max": 15
+        },
+        "sources_read": [],
+        "reasoning": "Estimated for electronics and the support of software.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 8,
+        "best_estimate": 20,
+        "max": 50
+      },
+      "sources_read": [],
+      "reasoning": "Kind 3: controller, meters, switches, 1 to 3 kg of electronics, and cable; estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 40,
+          "max": 100
+        },
+        "sources_read": [],
+        "reasoning": "Method 3. Controller, sensors and case about 1.5 kg of electronics at roughly 20 kg CO2e per kg plus cables: 40; own estimate, no declaration was opened.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ENERGY_MANAGEMENT_SYSTEM@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0,
+        "best_estimate": 0.135,
+        "max": 0.23
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+      ],
+      "reasoning": "13.5 % if goods stay below two-thirds: box, meters and relays about 800 of 1,500 without VAT = 53 %. A simple device plugged in: 23 %. In the contract for a solar system as ancillary equipment: 0.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0.135,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part03_taxa",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 % when fixed in the switchboard as electrical work: goods about 470 of 970 without VAT, 48 %. 0 % if sold in the same contract as solar panels, as controller; 23 % if goods exceed two thirds or the device is bought alone.",
+        "agrees": true
+      }
+    }
+  ]
+}

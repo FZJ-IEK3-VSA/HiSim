@@ -1,12 +1,16 @@
-# Tier 1 of the golden-reference gate: re-runs the short (one-week) pairs on every
+# Tier 1 of the golden-reference gate: re-runs the one-week pairs of January, July and October on every
 # simulation-relevant PR (selected by scripts/ci_changes.py) and push to main,
-# comparing KPIs against the committed golden references, first
-# from the Python setups and then from their recorded '.energy_system.yaml' twins.
+# comparing KPIs against the committed golden references. Every entry of golden_config.json is an energy-system file.
 #
-# BOTH STEP LENGTHS. The week horizon holds every parameter set built by the one_week_only factory,
-# so the January week runs at 60 s (one_week_60s) and at 900 s (one_week_900s): RenoVisor's step
+# THREE WEEKS. January covers heating, July cooling, solar heat and domestic hot water alone, and the
+# first week of October the switch of the heating season, which goes off and on again in it. The full
+# years run in Pants (golden-year-in-pants.yml).
+# Whether the July and October weeks find anything the full years do not is looked at in the middle of
+# January 2027 (bead hisim-week-goldens-beside-pants-j7k2).
+#
+# BOTH STEP LENGTHS. The January and the October week run at 60 s and at 900 s: RenoVisor's step
 # length, and the only one at which the part-load rules and the start-of-step nodes act (above
-# 600 s); see golden_references/README.md.
+# 600 s); the July week runs at 60 s. See golden_references/README.md.
 #
 # SHARDS. The pairs run as a handful of shards (scripts/golden_matrix.py --shards), each
 # job running its pairs several at a time (golden_check.py --jobs, a child process per
@@ -16,34 +20,20 @@
 # is set by memory (PAIRS_AT_ONCE in golden_matrix.py); how the pairs are spread over the
 # shards is set by their measured durations ('seconds' in golden_config.json).
 #
-# THE YAML TWIN (formerly its own workflow, golden-yaml-check; AC-P3.2). Beside each Python
-# setup, in the same pool of child processes (golden_check.py --mode both), the job runs
-# its recorded twin through the declarative executor with the *same* parameters, and
-# compares its KPIs against the same committed golden references. Each mode keeps its own
-# report (results/golden-ref-check/ and results/golden-ref-check-yaml/), and both are
-# always reported. Running the two side by side rather than one mode after the other is
-# what keeps a shard near five minutes: its wall time is its longest pair, not twice that. That proves the declarative path reproduces the setups it
-# was recorded from; together with the energy-system freshness gate (the twins are what
-# recording produces) it is what lets the golden suites run on files. The oracle is the
-# KPI set, deliberately: the legacy and declarative paths name aggregator result columns
-# differently (C-P3.2 of the P3 requirements), so comparing result columns by name would
-# need the parity rig's renaming table. Do not "fix" this by comparing CSVs. One KPI
-# family carries a port name itself — the energy-management system's "Priority for
-# Input_..." — and is excluded from both sides in YAML mode (PORT_NAMED_KPIS in
-# golden_check.py, printed per pair); the parity rig compares that family exactly.
+# ONE RUN PER PAIR. golden_check.py has two more modes, `yaml` and `composed`, for the files beside a Python setup.
+# No entry is a Python setup, so their reports list every pair as skipped.
 #
-# THE COMPOSED FILES (assemblies_spec.md §13 step 4). In the same pool (golden_check.py --mode
-# all), every pair whose setup has a composed file -- energy_systems/<stem>.composed.energy_system.yaml,
-# the site plus imports of energy_systems/assemblies/, listed in hisim/energy_system/assemblies/twins.py --
-# runs that file too, its KPIs renamed to the twin's names by the table's rename map, against the same
-# golden: the assemblies reproduce the Python setup. Its report is results/golden-ref-check-composed/;
-# a setup without a composed file is listed there as skipped. The "Priority for" family is compared,
-# not excluded: the golden's legacy port names are read through the parity rig's declared table.
+# THE COMPOSED HOUSES (assemblies_spec.md §13 step 4). The twelve houses for the building sizer and
+# the heat-pump house without an energy manager are composed files,
+# energy_systems/<stem>.composed.energy_system.yaml, the site plus imports of
+# energy_systems/assemblies/. golden_config.json names the file itself, so each runs once, in python
+# mode, its KPIs renamed to the plain names of its golden by the table in
+# hisim/energy_system/assemblies/twins.py. Their "Priority for" KPIs are compared like every other.
 #
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
 #
-# The heavier full-year pairs run separately, in golden-year.yml, which starts at the same
+# The heavier full-year pairs run separately, in golden-year-in-pants.yml, which starts at the same
 # time as this workflow and does not wait for it.
 
 name: golden-check
@@ -54,14 +44,14 @@ on:
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
   # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
-  # Runnable by hand as well for july_week/year runs.
+  # Runnable by hand as well, for the three weeks together (the default), one of them or the year.
   workflow_dispatch:
     inputs:
       horizon:
-        description: "Parameter horizon to check (the Python setups, their recorded YAML twins and the composed files)"
+        description: "Parameter horizon to check"
         type: choice
-        default: week
-        options: [ week, july_week, year ]
+        default: week july_week october_week
+        options: [ week july_week october_week, week, july_week, october_week, year ]
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
     inputs:
@@ -69,6 +59,10 @@ on:
         description: "Skip the inputs-cache restore, so every job computes its inputs from scratch, and leave the save to the caller"
         type: boolean
         default: false
+    secrets:
+      RENOVISOR_LPG_KEY:
+        description: "The key of the backend's pylpg service (.github/actions/lpg-households)"
+        required: false
 
 permissions:
   contents: read
@@ -103,17 +97,18 @@ jobs:
       - id: filter
         run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       - id: gen
-        # week for automatic triggers; the chosen horizon for a manual dispatch.
+        # The three weeks for automatic triggers; the chosen horizons for a manual dispatch.
         # golden_matrix.py is stdlib-only, so no dependency install is needed here.
         env:
-          HORIZON: ${{ inputs.horizon || 'week' }}
+          HORIZONS: ${{ inputs.horizon || 'week july_week october_week' }}
         run: |
           if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
             echo 'matrix={"include":[{"name":"skipped","pairs":"","jobs":1,"count":0}]}' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "horizon=$HORIZON"
-          matrix="$(python3 scripts/golden_matrix.py --horizon "$HORIZON" --shards 4 --with-yaml --with-composed)"
+          echo "horizons=$HORIZONS"
+          # Unquoted on purpose: one argument per horizon.
+          matrix="$(python3 scripts/golden_matrix.py --horizon $HORIZONS --shards 4 --with-yaml --with-composed)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       # Kept on failure too: a job killed for running out of memory is the one
@@ -162,17 +157,23 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
-      # All three modes from one pool of `jobs` child processes: each pair's Python setup, its
-      # YAML twin and, where it has one, its composed file run side by side. One report per
-      # mode; a failure in any fails the step.
-      - name: Golden KPI check (Python setups, recorded YAML twins and composed files)
+      # Each pair's own run, `jobs` child processes at once. The modes `yaml` and `composed` run the files beside a
+      # Python setup; no entry is one, so their reports list every pair as skipped.
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+      - name: Golden KPI check
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
           # shellcheck disable=SC2086  # PAIRS is split into one argument per pair on purpose
-          python scripts/golden_check.py --mode all --jobs "$JOBS" --pairs $PAIRS
+          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode all --jobs "$JOBS" --pairs $PAIRS
       # Failure-only: a passing check needs no annotation, and the artifact carries the
-      # detail when it fails. It holds every mode's report (golden-ref-check/ is the Python
-      # run, golden-ref-check-yaml/ the twins, golden-ref-check-composed/ the composed files)
-      # and every child's log.
+      # detail when it fails. It holds the reports (golden-ref-check/ is each pair's
+      # own run) and every child's log.
       - name: Upload deviation report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -182,6 +183,13 @@ jobs:
             results/golden-ref-check*/report.*
             results/golden-ref-check*/_children/*.log
           if-no-files-found: warn
+      # What the closing job lpg-profile-cap adds up.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: golden-check-${{ matrix.name }}
       # Only the files this job added, for the merge job below. Kept even when the job failed; see
       # the action for why that is safe.
       - name: Upload what this job added to the HiSim inputs cache
@@ -234,6 +242,22 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: report
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # A run that calls this workflow counts all it calls in a closing job of its own.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [discover, golden]
+    if: always() && needs.discover.outputs.run_goldens == 'true' && github.workflow == 'golden-check'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   summary:
     name: golden-check summary

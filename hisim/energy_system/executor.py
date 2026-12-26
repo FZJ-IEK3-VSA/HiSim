@@ -40,9 +40,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
-from hisim import log
-from hisim import simulator as sim
-from hisim.preparation.store import PreparedSeriesStore
+from hisim import log, simulator as sim
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -52,13 +50,9 @@ from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import AnnotatedEmitter, write_record
 from hisim.energy_system.configure import ConfigurationOutcome, ConfiguredSystem, configure_energy_system
-from hisim.energy_system.errors import (
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemFormatError,
-)
-from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.document import RawDocument
+from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
@@ -66,11 +60,12 @@ from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import realize, verify_rerun
 from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.wiring import UnconsumedSource
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
@@ -91,8 +86,7 @@ class SimulationParametersReader:
     a second copy of it, and so a change of resolution never touches a line describing a boiler.
 
     Both spellings are read. New files are YAML like everything else in this format; the JSON
-    files the Python setups already ship keep working unchanged, because there is no reason to
-    make a caller convert one to run an energy system. The two carry exactly the same keys — YAML
+    files of ``energy_systems/parameters/`` are read as well. The two carry exactly the same keys — YAML
     is a superset of JSON — so one parser handles both once the text is loaded.
     """
 
@@ -100,7 +94,7 @@ class SimulationParametersReader:
     #: distinction is kept so an unknown suffix can be named in the message.
     YAML_SUFFIXES: Tuple[str, ...] = (".yaml", ".yml")
 
-    #: Suffix of the parameter files the Python setups already ship.
+    #: Suffix of the parameter files in ``energy_systems/parameters/``.
     JSON_SUFFIX: str = ".json"
 
     #: Keys holding a date, which arrive as ISO strings and are handed over as datetimes.
@@ -220,11 +214,18 @@ class SimulationParametersReader:
             The options in the written order.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if a name belongs to no option.
+            EnergySystemFormatError: ``EF-07`` if a name belongs to no option, or to one that was removed.
         """
         decoded: List[PostProcessingOptions] = []
         for name in written:
             option = getattr(PostProcessingOptions, str(name), None)
+            if str(name) in RemovedPostProcessingOptions.ADVICE:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"the post-processing option '{name}' was removed: {RemovedPostProcessingOptions.ADVICE[str(name)]}.",
+                    offending_value=str(name),
+                )
             if not isinstance(option, PostProcessingOptions):
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.MALFORMED_BLOCK,
@@ -556,14 +557,8 @@ class EnergySystemExecutor:
         order decides the order of the global output list and therefore the column order of a result frame,
         so it is preserved exactly.
 
-        The run metadata a Python setup has to assemble by hand — the scenario name, the
-        description and the kind of setup — the file already carries: its ``name`` becomes the scenario name that
-        post-processing writes into the pyam "scenario" column, and its ``description`` the
-        run's description, which documents the file and, since ``scenario.json`` retired with
-        its writer (F-9), reaches no artifact. Before this, a declarative run left both
-        empty: only the Python path set them, the twelve building-sizer setups writing the
-        scenario name and :mod:`hisim.hisim_main` the description. Its ``setup_kind`` is declared
-        on the simulator, as a Python setup declares its kind.
+        The file carries the metadata of the run: its ``name`` becomes the scenario name, which post-processing writes into
+        the pyam "scenario" column, its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
 
         A grouped file describes more than one system, so its name alone does not identify the
         run: the same file run twice with a different ``variants.<v>.selected`` would otherwise
@@ -584,7 +579,6 @@ class EnergySystemExecutor:
             module_directory=self.source_directory,
             module_filename=self.source_filename,
             setup_function=model.name,
-            my_module_config=None,
             my_simulation_parameters=self.simulation_parameters,
             prepared_series=self.prepared_series,
         )
@@ -661,7 +655,7 @@ def build_energy_system(
     model = EnergySystemReader.build(document, origin)
     source_lines = (
         LineIndex.from_text(path.read_text(encoding="utf-8"), path.name)
-        if model.schema_version == EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION
+        if model.needs_expansion()
         else None
     )
     executor = EnergySystemExecutor(
@@ -689,8 +683,7 @@ PARAMETERS_FILENAME = "realized.simulation.yaml"
 def write_parameters(parameters: SimulationParameters, result_directory: str) -> str:
     """Writes the parameter set a run was given, next to the record of what it built.
 
-    Rendered through the same writer the fleet recorder's library files go through, so the two
-    kinds of file are byte-for-byte the same format and either can be handed back to
+    The file has the form of the files in ``simulation_parameters/`` and can be handed back to
     ``hisim energy-system run``. Normalisation drops what describes the machine rather than the
     run -- the cache directory, the result directory, the figure format and the two derived
     counts -- so the file says what to do and not where it was done.
@@ -816,7 +809,7 @@ def run_energy_system(
     The whole lifecycle in one call, and the entry point every caller that just wants a run
     reaches for: the two files in, a finished simulation and its result directory out. What the
     run computes and how much it plots afterwards is governed entirely by the post-processing
-    options of the parameters file, exactly as it is for a Python setup.
+    options of the parameters file.
 
     Args:
         energy_system_path: Path of the ``*.energy_system.yaml`` file.

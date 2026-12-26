@@ -3,12 +3,13 @@
 Each factory builds the ``SankeyInputs`` of one hand-made ``overall`` view whose numbers can be read off the code: the
 case one rule of the drawn graph, the renderer or the automatic layout needs (a boiler fed twice by its meter, a
 battery that charges and discharges, a storage without a discharge, a system without a building, two generators
-into one buffer, a solar collector with its pump, an undeclared component with a gap, a car). No recorded run is
+into one buffer, three PV systems at one meter, a solar collector with its pump, an undeclared component with a gap, a car). No recorded run is
 committed; the figures of every real twin are laid out in the golden jobs. Two of the systems have a hand-written
 complete pin file (``heat_pump_house_pins``, ``boiler_fed_twice_pins``) that draws them with no overlap, for the
 renderer's tests before the automatic layout exists.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -123,6 +124,24 @@ class SankeySystems:
         ]
         floor_area: Kpi = ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2")
         return SankeySystems.inputs(kinds, edges, kpis=[floor_area], peak={"PV": 10_000.0})
+
+    @staticmethod
+    def three_pv_systems() -> SankeyInputs:
+        """Return the heat pump house with its PV system split over three roof sides: 20, 50 and 30 of its 100 kWh.
+
+        The one listed first is not the largest, so a test sees which of them stands in front of the meter.
+        """
+        house = SankeySystems.heat_pump_house()
+        shares = {"PV": 0.2, "PV south": 0.5, "PV west": 0.3}
+        nodes = [node for node in house.nodes if node.name != "PV"] + [ViewNode(name, "component") for name in shares]
+        links = [link for link in house.links if "PV" not in (link.source, link.target)]
+        for name, share in shares.items():
+            for link in house.links:
+                if "PV" in (link.source, link.target):
+                    ends = {end: name if getattr(link, end) == "PV" else getattr(link, end) for end in ("source", "target")}
+                    label = link.label.replace("PV.", f"{name}.")
+                    links.append(ViewLink(ends["source"], ends["target"], link.value_kwh * share, link.carrier, link.kind, label))
+        return replace(house, nodes=tuple(nodes), links=tuple(links))
 
     @staticmethod
     def heat_pump_with_defrost_and_solar_thermal() -> SankeyInputs:
@@ -248,6 +267,93 @@ class SankeySystems:
             ("Elz", "Elz · L", 6.0, "electricity", "loss", "Elz.L"),
             ("Elz", "HM", 12.0, "hydrogen", "metered", "HM.in"),
             ("HM", "h2 out", 12.0, "hydrogen", "meter_boundary", "HM.out"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
+    def boiler_house_with_waste_heat() -> SankeyInputs:
+        """Return a January week of a gas boiler house whose hot-water tank and PV inverter warm the rooms.
+
+        Both waste heats are thin bands beside a wide row, and each leaves a node with another output at its head.
+        """
+        kinds = {
+            **dict.fromkeys(("supply", "sun", "grid", "taps", "outdoors"), "boundary"),
+            **dict.fromkeys(("GM", "M"), "meter"),
+            **dict.fromkeys(("Boiler", "Buffer", "Tank", "PV", "House", "Building"), "component"),
+            **{f"{name} · L": "loss" for name in ("Boiler", "PV", "House", "Building")},
+        }
+        edges: List[Edge] = [
+            ("supply", "GM", 1356.0, "natural_gas", "meter_boundary", "GM.in"),
+            ("GM", "Boiler", 1277.0, "natural_gas", "metered", "Boiler.fuel"),
+            ("GM", "Boiler", 79.0, "natural_gas", "metered", "Boiler.fuel DHW"),
+            ("Boiler", "Buffer", 1134.0, "space_heating_heat", "transfer", "Buffer.in"),
+            ("Boiler", "Tank", 70.0, "domestic_hot_water_heat", "transfer", "Tank.in"),
+            ("Boiler", "Boiler · L", 152.0, "natural_gas", "loss", "Boiler.L"),
+            ("Buffer", "Building", 1134.0, "space_heating_heat", "transfer", "Building.heat"),
+            ("Tank", "taps", 65.0, "domestic_hot_water_heat", "boundary", "Tank.taps"),
+            ("Tank", "Building", 5.0, "room_heat", "transfer", "Building.from tank"),
+            ("sun", "PV", 16.0, "solar", "boundary", "PV.in"),
+            ("PV", "M", 14.0, "electricity", "metered", "PV.out"),
+            ("PV", "Building", 2.0, "room_heat", "transfer", "Building.from PV"),
+            ("grid", "M", 45.0, "electricity", "meter_boundary", "M.in"),
+            ("M", "House", 59.0, "electricity", "metered", "House.in"),
+            ("House", "Building", 54.0, "room_heat", "transfer", "Building.appliances"),
+            ("House", "House · L", 5.0, "electricity", "loss", "House.L"),
+            ("Building", "Building · L", 1195.0, "room_heat", "loss", "Building.L"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
+    def two_chps_and_two_batteries() -> SankeyInputs:
+        """Return a January week without a building: two CHPs, a PV system and two batteries at one electricity meter.
+
+        The chain runs from the hydrogen meter over the larger CHP to the electricity meter, so the PV system, the
+        second CHP and the batteries all have to find a side of their own. The heat of the CHPs is linked to nothing.
+        """
+        kinds = {
+            "supply": "boundary",
+            "sun": "boundary",
+            "grid": "boundary",
+            "export": "boundary",
+            "unlinked": "boundary",
+            "HM": "meter",
+            "CHP1": "component",
+            "CHP2": "component",
+            "PV": "component",
+            "M": "meter",
+            "House": "component",
+            "Bat1": "component",
+            "Bat2": "component",
+            **{f"{name} · L": "loss" for name in ("CHP1", "CHP2", "PV", "House", "Bat1", "Bat2")},
+            "Bat1 · S": "storage",
+            "Bat2 · S": "storage",
+        }
+        edges: List[Edge] = [
+            ("supply", "HM", 764.0, "hydrogen", "meter_boundary", "HM.in"),
+            ("HM", "CHP1", 681.0, "hydrogen", "metered", "CHP1.fuel"),
+            ("HM", "CHP2", 83.0, "hydrogen", "metered", "CHP2.fuel"),
+            ("CHP1", "M", 68.0, "electricity", "metered", "CHP1.out"),
+            ("CHP1", "unlinked", 207.0, "space_heating_heat", "boundary", "CHP1.heat"),
+            ("CHP1", "CHP1 · L", 406.0, "hydrogen", "loss", "CHP1.L"),
+            ("CHP2", "M", 8.0, "electricity", "metered", "CHP2.out"),
+            ("CHP2", "unlinked", 25.0, "space_heating_heat", "boundary", "CHP2.heat"),
+            ("CHP2", "CHP2 · L", 50.0, "hydrogen", "loss", "CHP2.L"),
+            ("sun", "PV", 180.0, "solar", "boundary", "PV.in"),
+            ("PV", "PV · L", 146.0, "solar", "loss", "PV.sun loss"),
+            ("PV", "M", 31.0, "electricity", "metered", "PV.out"),
+            ("PV", "PV · L", 3.0, "electricity", "loss", "PV.L"),
+            ("grid", "M", 0.7, "electricity", "meter_boundary", "M.in"),
+            ("M", "House", 58.5, "electricity", "metered", "House.in"),
+            ("M", "export", 49.5, "electricity", "meter_boundary", "M.out"),
+            ("House", "House · L", 58.5, "electricity", "loss", "House.L"),
+            ("M", "Bat1", 0.2, "electricity", "metered", "Bat1.charge"),
+            ("Bat1 · S", "Bat1", 4.6, "electricity", "storage", "Bat1.S"),
+            ("Bat1", "Bat1 · L", 4.2, "electricity", "loss", "Bat1.L"),
+            ("Bat1", "M", 0.6, "electricity", "metered", "Bat1.discharge"),
+            ("M", "Bat2", 0.4, "electricity", "metered", "Bat2.charge"),
+            ("Bat2 · S", "Bat2", 2.5, "electricity", "storage", "Bat2.S"),
+            ("Bat2", "Bat2 · L", 2.7, "electricity", "loss", "Bat2.L"),
+            ("Bat2", "M", 0.2, "electricity", "metered", "Bat2.discharge"),
         ]
         return SankeySystems.inputs(kinds, edges)
 
@@ -464,6 +570,58 @@ class SankeySystems:
             ("Building", "Building · Opaque", 710.1, "room_heat", "loss", "Building.Opaque"),
             ("Building", "Building · Vent", 134.1, "room_heat", "loss", "Building.Vent"),
             ("Building", "Building · Windows", 84.9, "room_heat", "loss", "Building.Windows"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
+    def heat_inside_chain_tree_below_a_line() -> SankeyInputs:
+        """Return a house in a cooling week: the meter's line to the air conditioner closes the chain's north side.
+
+        The PV feeds the meter, the meter the household and the air conditioner, the household heats the building
+        twice, and the air conditioner takes the building's heat to the outdoors. The PV's 6 kWh of heat to the
+        building find no route north of the chain, where the air conditioner's line spans the building; they run
+        south of it, below the household's heat.
+        """
+        kinds = {
+            "sun": "boundary",
+            "grid import": "boundary",
+            "grid export": "boundary",
+            "body heat": "boundary",
+            "outdoors": "boundary",
+            "PV": "component",
+            "PV · Loss": "loss",
+            "Meter": "meter",
+            "Household": "component",
+            "Household · Rest": "loss",
+            "Building": "component",
+            "Building · Opaque": "loss",
+            "Building · Vent": "loss",
+            "Building · Windows": "loss",
+            "Building · stored": "storage",
+            "AirConditioner": "component",
+            "AirConditioner · Rejected": "loss",
+        }
+        edges: List[Edge] = [
+            ("sun", "PV", 1041.0, "solar", "boundary", "PV.Sun"),
+            ("PV", "PV · Loss", 897.0, "solar", "loss", "PV.Loss"),
+            ("PV · Loss", "outdoors", 897.0, "solar", "loss", "PV.Loss"),
+            ("PV", "Meter", 138.0, "electricity", "metered", "PV.ElectricityOutput"),
+            ("grid import", "Meter", 56.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+            ("Meter", "grid export", 98.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+            ("Meter", "AirConditioner", 33.0, "electricity", "metered", "AirConditioner.ElectricalPowerConsumption"),
+            ("Meter", "Household", 63.0, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+            ("body heat", "Household", 29.0, "room_heat", "boundary", "Household.BodyHeat"),
+            ("Household", "Building", 56.0, "room_heat", "transfer", "Building.HeatingByDevices"),
+            ("Household", "Building", 29.0, "room_heat", "transfer", "Building.HeatingByResidents"),
+            ("Household", "Household · Rest", 7.0, "electricity", "loss", "Household.Rest"),
+            ("PV", "Building", 6.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+            ("sun", "Building", 75.0, "solar", "boundary", "Building.SolarGainThroughWindows"),
+            ("Building · Opaque", "Building", 37.0, "room_heat", "loss", "Building.Opaque"),
+            ("Building · Vent", "Building", 18.0, "room_heat", "loss", "Building.Vent"),
+            ("Building · Windows", "Building", 7.0, "room_heat", "loss", "Building.Windows"),
+            ("Building", "Building · stored", 21.0, "room_heat", "storage", "Building.Stored"),
+            ("Building", "AirConditioner", 207.0, "cooling", "transfer", "AirConditioner.HeatRemovedFromBuildingInWatt"),
+            ("AirConditioner", "AirConditioner · Rejected", 240.0, "ambient_heat", "loss", "AirConditioner.HeatRejected"),
         ]
         return SankeySystems.inputs(kinds, edges)
 

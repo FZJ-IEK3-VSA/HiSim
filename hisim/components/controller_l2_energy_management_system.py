@@ -7,24 +7,21 @@ The component with the lowest source weight is activated first.
 """
 
 import dataclasses
-from dataclasses import dataclass, field
-
-from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Tuple, Optional, cast
 from collections import OrderedDict
-from dataclasses_json import dataclass_json
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple, cast
+
 import pandas as pd
-from hisim import component as cp
-from hisim import dynamic_component
-from hisim import loadtypes as lt
-from hisim import utils
+from dataclasses_json import dataclass_json
+
+from hisim import component as cp, dynamic_component, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -57,17 +54,6 @@ class EMSConfig(ConfigBase):
     space_heating_water_storage_temperature_offset_value: float = field(
         default=10, metadata={"unit": lt.Units.CELSIUS, "minimum": 0.0}
     )
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the device up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Whether the manager sends set-temperature raises and heat-pump PV-mode power targets on PV surplus
     #: (owner decisions 2026-11-08 and 2026-12-10). When False, the manager still sums ports for its own balance,
     #: offers the surplus to the battery's L1 controller and the car, and publishes the grid balance and the
@@ -245,7 +231,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     #: The weight each kind of participant the controller ranks is fed at by default: its rank in the
     #: surplus distribution, lowest first (residents, space heating, hot water, solar thermal, the
-    #: home battery). The dynamic default connections below take their weights from here, and a
+    #: electric car, the home battery). The dynamic default connections below take their weights from here, and a
     #: controller assembly's priority list starts from these values (``assemblies_spec.md`` §4.4):
     #: the k-th further participant of one kind gets ``default + k``, refused where that reaches another
     #: kind's weight (D27). 999 (``DynamicConnectionChannel.MONITORED_ONLY_WEIGHT``) is never a rank, it
@@ -258,6 +244,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             lt.ComponentType.HEAT_PUMP_DHW: 3,
             lt.ComponentType.ELECTRIC_HEATING_DHW: 3,
             lt.ComponentType.SOLAR_THERMAL_SYSTEM: 4,
+            lt.ComponentType.CAR_BATTERY: 5,
             lt.ComponentType.BATTERY: 6,
         }
     )
@@ -595,7 +582,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         # connect_with_dynamic_connections_list, and only for a class the system setup built. The
         # methods used to create their target outputs as a side effect of being asked, which gave
         # every controller the ports of every device it could ever meet (F-1).
-        self.add_dynamic_default_connections(self.get_default_connections_from_utsp_occupancy())
+        self.add_dynamic_default_connections(self.get_default_connections_from_lpg_household())
         self.add_dynamic_default_connections(self.get_default_connections_from_pv_system())
         self.add_dynamic_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
         self.add_dynamic_default_connections(self.get_default_connections_from_heat_pump_controller_space_heating())
@@ -603,61 +590,82 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         self.add_dynamic_default_connections(self.get_default_connections_from_advanced_battery())
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_heater())
         self.add_dynamic_default_connections(self.get_default_connections_from_solar_thermal_system())
-        # self.add_dynamic_default_connections(self.get_default_connections_from_car_battery())
+        self.add_dynamic_default_connections(self.get_default_connections_from_electric_car_charger())
+        self.add_dynamic_default_connections(self.get_default_connections_from_air_conditioner())
 
-    def get_default_connections_from_pv_system(
-        self,
-    ):
-        """Get pv system default connections."""
+    def connect_with_dynamic_connections_list(self, dynamic_component_connections: List[dynamic_component.DynamicComponentConnection]) -> None:
+        """Grow the ports of one participant, but none for the charger of a car that a setup connected itself.
 
-        dynamic_connections = []
-        pv_class_name = "PVSystem"
-        dynamic_connections.append(
+        One default rank serves one car. A Python setup with several cars connects each charger at a rank of its own, for
+        example 5 and 7 beside the home battery's 6, and those connections stay the only ones. For every other participant
+        a second connection to the same output is refused.
+        """
+        fed = {(port.src_object_name, port.src_field_name) for port in self.inputs}
+        super().connect_with_dynamic_connections_list([
+            item for item in dynamic_component_connections
+            if lt.ComponentType.CAR_BATTERY not in item.source_tags or (item.source_instance_name, item.source_component_field_name) not in fed
+        ])
+
+    def get_default_connections_from_electric_car_charger(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from the charge controller of an electric car, which charges on the surplus."""
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=pv_class_name,
+                source_class_name="L1Controller",
+                source_component_field_name="BatteryChargingPowerToEMS",
+                source_load_type=lt.LoadTypes.ELECTRICITY,
+                source_unit=lt.Units.WATT,
+                source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
+                source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.CAR_BATTERY],
+            )
+        ]
+
+    def get_default_connections_from_air_conditioner(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from an air conditioner, whose consumption the manager measures and never steers.
+
+        What it draws lowers the surplus the manager shares out, and a battery covers it at night.
+        """
+        return [
+            dynamic_component.DynamicComponentConnection(
+                source_class_name="AirConditioner",
+                source_component_field_name="ElectricalPowerConsumption",
+                source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT,
+                source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+                source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
+            )
+        ]
+
+    def get_default_connections_from_pv_system(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get pv system default connections."""
+        return [
+            dynamic_component.DynamicComponentConnection(
+                source_class_name="PVSystem",
                 source_component_field_name="ElectricityOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
-                source_tags=[
-                    lt.ComponentType.PV,
-                    lt.InandOutputType.ELECTRICITY_PRODUCTION,
-                ],
+                source_tags=[lt.ComponentType.PV, lt.InandOutputType.ELECTRICITY_PRODUCTION],
                 source_weight=DynamicConnectionChannel.MONITORED_ONLY_WEIGHT,
             )
-        )
+        ]
 
-        return dynamic_connections
-
-    def get_default_connections_from_utsp_occupancy(
-        self,
-    ):
-        """Get the default connections from the LoadProfileGenerator occupancy."""
-
-        dynamic_connections = []
-        occupancy_class_name = "UtspLpgConnector"
-        dynamic_connections.append(
+    def get_default_connections_from_lpg_household(self) -> List[dynamic_component.DynamicComponentConnection]:
+        """Get the default connection from the LoadProfileGenerator occupancy."""
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=occupancy_class_name,
+                source_class_name="LpgHousehold",
                 source_component_field_name="ElectricalPowerConsumption",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
                 source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.RESIDENTS],
                 target_output=dynamic_component.DynamicComponentTargetOutput(
-                    source_output_name=f"ElectricityToOrFromGridOf{occupancy_class_name}_",
-                    source_tags=[
-                        lt.ComponentType.RESIDENTS,
-                        lt.InandOutputType.ELECTRICITY_TARGET,
-                    ],
+                    source_output_name="ElectricityToOrFromGridOfLpgHousehold_",
+                    source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
                     output_description="Target electricity for Occupancy. ",
                 ),
             )
-        )
-        return dynamic_connections
+        ]
 
-    def get_default_connections_from_more_advanced_heat_pump(
-        self,
-    ):
+    def get_default_connections_from_more_advanced_heat_pump(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get advanced heat pump default connections."""
 
         dynamic_connections = []
@@ -770,9 +778,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             )
         ]
 
-    def get_default_connections_from_electric_heater(
-        self,
-    ):
+    def get_default_connections_from_electric_heater(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get electric heater default connections."""
 
         dynamic_connections = []
@@ -821,9 +827,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         return dynamic_connections
 
-    def get_default_connections_from_advanced_battery(
-        self,
-    ):
+    def get_default_connections_from_advanced_battery(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get advanced battery default connections."""
 
         dynamic_connections = []
@@ -856,36 +860,23 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         return dynamic_connections
 
-    def get_default_connections_from_solar_thermal_system(
-        self,
-    ):
+    def get_default_connections_from_solar_thermal_system(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get solar thermal default connections."""
-
-        dynamic_connections = []
-        solar_thermal_class_name = "SolarThermalSystem"
-        dynamic_connections.append(
+        return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=solar_thermal_class_name,
+                source_class_name="SolarThermalSystem",
                 source_component_field_name="ElectricityConsumptionOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
-                source_tags=[
-                    lt.ComponentType.SOLAR_THERMAL_SYSTEM,
-                    lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED,
-                ],
+                source_tags=[lt.ComponentType.SOLAR_THERMAL_SYSTEM, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
                 source_weight=self.DEFAULT_WEIGHTS[lt.ComponentType.SOLAR_THERMAL_SYSTEM],
                 target_output=dynamic_component.DynamicComponentTargetOutput(
-                    source_output_name=f"ElectricityToOrFromGridOf{solar_thermal_class_name}_",
-                    source_tags=[
-                        lt.ComponentType.SOLAR_THERMAL_SYSTEM,
-                        lt.InandOutputType.ELECTRICITY_TARGET,
-                    ],
+                    source_output_name="ElectricityToOrFromGridOfSolarThermalSystem_",
+                    source_tags=[lt.ComponentType.SOLAR_THERMAL_SYSTEM, lt.InandOutputType.ELECTRICITY_TARGET],
                     output_description="Target electricity for solar thermal domestic hot water.",
                 ),
             )
-        )
-
-        return dynamic_connections
+        ]
 
     def sort_source_weights_and_components(
         self,
@@ -897,7 +888,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         List[ComponentInput],
         List[ComponentInput],
     ]:
-        """Sorts dynamic Inputs and Outputs according to source weights."""
+        """Sorts dynamic Inputs and Outputs by source weight, excluding producer feeds from controlled consumption."""
         measured = DynamicConnectionChannel.MONITORED_ONLY_WEIGHT
         inputs = [elem for elem in self.my_component_inputs if elem.source_weight != measured]
 
@@ -929,7 +920,13 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         production_inputs = self.get_channel_inputs(self.PRODUCTION_CHANNEL)
         consumption_uncontrolled_inputs = self.get_channel_inputs(self.CONSUMPTION_UNCONTROLLED_CHANNEL)
-        consumption_ems_controlled_inputs = self.get_channel_inputs(self.CONSUMPTION_CONTROLLED_CHANNEL)
+        producer_types = {lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL}
+        input_tags_by_label = {entry.source_component_class: entry.source_tags for entry in self.my_component_inputs}
+        consumption_ems_controlled_inputs = [
+            elem
+            for elem in self.get_channel_inputs(self.CONSUMPTION_CONTROLLED_CHANNEL)
+            if not producer_types.intersection(input_tags_by_label[elem.field_name])
+        ]
 
         return (
             inputs_sorted,
@@ -983,7 +980,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 f" Got {len(self.inputs_sorted)}, {len(self.component_types_sorted)}, and {len(self.outputs_sorted)}. "
                 "Make sure all inputs have the same source weight as the corresponding output! "
                 "Please check all your default and manual connections. \n"
-                f"Inputs: {[input.fullname for input in self.inputs_sorted]} \n"
+                f"Inputs: {[inp.fullname for inp in self.inputs_sorted]} \n"
                 f"Outputs: {[output.full_name for output in self.outputs_sorted]} \n"
             )
         self.battery_charging_limit_inputs = self.pair_battery_charging_limit_inputs(
@@ -1025,6 +1022,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         the surplus left after its own charging, it would answer every pass with that remainder, the next pass
         would send it the surplus minus that remainder, and its charging would alternate between the passes of a
         step.
+
+        A CHP or fuel cell is a producer the manager can ask to cover a deficit: its signal is the
+        deficit before it (zero when there is a surplus), while the electricity it actually produced is
+        added to the surplus after it.
 
         Args:
             available_surplus_electricity_in_watt: The surplus left before this participant, in W.
@@ -1079,12 +1080,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                     available_surplus_electricity_in_watt - electricity_demand_from_current_input_component_in_watt
                 )
 
-        # these are electricity PRODUCERS
-        elif current_component_type == lt.ComponentType.CHP:
-            available_surplus_electricity_in_watt = (
-                available_surplus_electricity_in_watt + electricity_demand_from_current_input_component_in_watt
-            )
-            stsv.set_output_value(output=current_output, value=available_surplus_electricity_in_watt)
+        # these are dispatchable electricity PRODUCERS: a CHP or fuel cell covers the deficit before it
+        elif current_component_type in (lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL):
+            stsv.set_output_value(output=current_output, value=max(-available_surplus_electricity_in_watt, 0.0))
+            available_surplus_electricity_in_watt += electricity_demand_from_current_input_component_in_watt
 
         elif current_component_type == lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT:
             if available_surplus_electricity_in_watt > 0:
@@ -1340,7 +1339,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 pump.
         """
         ranked = {
-            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted) if item_type == component_type]
+            component_type: [item for item, item_type in zip(inputs_sorted, component_types_sorted, strict=True) if item_type == component_type]
             for component_type in (lt.ComponentType.HEAT_PUMP_BUILDING, lt.ComponentType.HEAT_PUMP_DHW)
         }
         space_heating = ranked[lt.ComponentType.HEAT_PUMP_BUILDING]
@@ -1461,7 +1460,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             for key in (self.STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL, self.STORAGE_MINIMUM_CHARGING_POWER_CHANNEL)
         }
         paired: Dict[str, BatteryChargingLimitInputs] = {}
-        for participant_input, component_type in zip(inputs_sorted, component_types_sorted):
+        for participant_input, component_type in zip(inputs_sorted, component_types_sorted, strict=True):
             if component_type != lt.ComponentType.BATTERY:
                 continue
             battery_name = participant_input.src_object_name
@@ -1641,16 +1640,9 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         stsv.set_output_value(self.surplus_control_is_off_channel, 0.0 if self.ems_config.incentive_signals_are_on else 1.0)
 
         # get total production and consumptions
-        production_in_watt = (
-            sum([stsv.get_input_value(component_input=elem) for elem in self.production_inputs])
-            + district_electricity_unused
-        )
-        consumption_uncontrolled_in_watt = sum(
-            [stsv.get_input_value(component_input=elem) for elem in self.consumption_uncontrolled_inputs]
-        )
-        consumption_ems_controlled_in_watt = sum(
-            [stsv.get_input_value(component_input=elem) for elem in self.consumption_ems_controlled_inputs]
-        )
+        production_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.production_inputs) + district_electricity_unused
+        consumption_uncontrolled_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.consumption_uncontrolled_inputs)
+        consumption_ems_controlled_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.consumption_ems_controlled_inputs)
 
         # Production of Electricity positve sign
         # Consumption of Electricity negative sign
@@ -1943,44 +1935,3 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             ))
 
         return list_of_kpi_entries
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> cp.OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        # opex energy costs and co2 emissions are covered by electricity meter
-        opex_cost_data_class = cp.OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM,
-        )
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(
-        config: EMSConfig, simulation_parameters: SimulationParameters
-    ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.ENERGY_MANAGEMENT_SYSTEM
-        kpi_tag = KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM
-        unit = lt.Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class

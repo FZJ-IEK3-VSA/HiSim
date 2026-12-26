@@ -33,7 +33,6 @@ from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
 pytestmark = pytest.mark.base
@@ -436,27 +435,28 @@ class TestYearZeroShift:
         assert shifted_same.provenance_ids == (price_id, old_2030)
 
     def test_a_negative_shift_before_first_co2_point_scales_to_zero_without_crashing(self, database):
-        """De-escalating before a path's first recorded point (IE 2024 -> 2023) yields 0 EUR with no stale CO2 point id."""
+        """De-escalating before a path's first recorded point yields 0 EUR with no stale CO2 point id."""
         ledger = ProvenanceLedger()
+        path = database.get_co2_price_path("IE", "central")
+        assert path is not None
+        first_year, first_price = path.points[0]
         price_id = ledger.record(
             ParameterProvenance(
-                parameter="energy_prices_IE.NATURAL_GAS@2024.working_price_in_euro_per_kwh",
+                parameter=f"energy_prices_IE.NATURAL_GAS@{first_year}.working_price_in_euro_per_kwh",
                 value=0.1,
                 origin=ParameterOrigin.CONFIG_OVERRIDE,
                 source_text="test",
                 unit="EUR/kWh",
             )
         )
-        path = database.get_co2_price_path("IE", "central")
-        assert path is not None
-        old_2024 = database.provenance_for_co2_price(path, 2024, ledger)
-        level = YearZeroPriceLevel(years=-1, parameters=EconomicParameters(country="IE"), database=database, price_basis_year=2024, ledger=ledger)
+        old_point = database.provenance_for_co2_price(path, first_year, ledger)
+        level = YearZeroPriceLevel(years=-1, parameters=EconomicParameters(country="IE"), database=database, price_basis_year=first_year, ledger=ledger)
         entry = CashFlowEntry(
             year=1,
-            amount_in_euro=UncertainValue.exact(56.0),
+            amount_in_euro=UncertainValue.exact(first_price),
             category=CostCategory.ENERGY_CO2_PRICE,
             subject="NATURAL_GAS",
-            provenance_ids=(price_id, old_2024),
+            provenance_ids=(price_id, old_point),
         )
         shifted = level.entry(entry)
         assert shifted.amount_in_euro.best_estimate == pytest.approx(0.0)

@@ -193,6 +193,13 @@ class ComponentCostFacts:
     # and each increment are paid on their size share of the energy the enlarged installation sells, so the same
     # kWh is never paid twice.
     share_of_energy_sold: float = 1.0
+    # The share of its year-0 purchase (device, installation and planning) the subject costs because the rest of the work
+    # is in the price of another subject bought in the same year, in [0, 1]. Example: outer insulation is priced with new
+    # render and the scaffold, so cladding of 150 EUR/m2 beside it costs 40, a share of 0.27. Everything after that
+    # purchase, renewals included, is priced whole. `share_is_beside_subject` names the other subject; a staged plan that
+    # buys the two in different years sets the share back to 1.0 (`StagedEvaluator`). A stated purchase price wins.
+    purchase_share: float = 1.0
+    share_is_beside_subject: Optional[str] = None
     # True for a purchase made once and never renewed, such as an assessment or the removal of a chimney: the engine
     # books its year-0 investment and nothing after it, no replacement and no residual value at the horizon, whatever
     # service life its row states. False for every subject that wears out and is bought again.
@@ -223,10 +230,10 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg": "kg",
         "purchase_cost_override_in_euro": "EUR",
     })
-    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
-    #: technical attributes, which subsidy conditions read. One technical attribute may also be stated on its own, as
-    #: `attribute_field` names it.
-    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "technical_attributes")
+    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, the
+    #: purchase share, which needs one below 1, and the technical attributes, which subsidy conditions read. One technical
+    #: attribute may also be stated on its own, as `attribute_field` names it.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "purchase_share", "technical_attributes")
     #: The prefix of the key one technical attribute's statement is stored under, e.g. "technical_attributes.placement".
     ATTRIBUTE_FIELD_PREFIX: ClassVar[str] = "technical_attributes."
     #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
@@ -243,7 +250,8 @@ class ComponentCostFacts:
             ValueError: If the asset class is not a `ComponentType`, the size is negative or not finite, the size unit
                 is not priceable, `count` is below 1, the maintenance-rate override leaves [0, 1] in any slot, a
                 purchase-cost override is negative in any slot, a lifetime override is not positive, the share of
-                energy sold is outside (0, 1], the technical attributes are not JSON-serializable, or
+                energy sold is outside (0, 1], the purchase share is outside [0, 1] or lies below 1 without its subject
+                and origin, the technical attributes are not JSON-serializable, or
                 `stated_provenance` names a field outside `STATABLE_FIELDS` or holds something else than a
                 `StatedProvenance`.
         """
@@ -280,6 +288,10 @@ class ComponentCostFacts:
             raise ValueError(f"lifetime_of_asset_class must be a ComponentType, got {self.lifetime_of_asset_class!r}.")
         if not 0.0 < self.share_of_energy_sold <= 1.0:
             raise ValueError(f"share_of_energy_sold must lie in (0, 1], got {self.share_of_energy_sold!r}.")
+        if not 0.0 <= self.purchase_share <= 1.0:
+            raise ValueError(f"purchase_share must lie in [0, 1], got {self.purchase_share!r}.")
+        if self.purchase_share < 1.0 and (self.share_is_beside_subject is None or "purchase_share" not in self.stated_provenance):
+            raise ValueError("a purchase_share below 1 needs share_is_beside_subject and a stated origin of the share.")
         if self.lifetime_is_engine_fallback and self.lifetime_override_in_years is None:
             raise ValueError("lifetime_is_engine_fallback needs the fallback in lifetime_override_in_years.")
         try:
@@ -327,6 +339,16 @@ class ComponentCostFacts:
         return ParameterProvenance.of_override(
             subject, field_name, value, self.override_source, self.OVERRIDE_UNITS[field_name], self.stated_provenance.get(field_name)
         )
+
+    def purchase_share_record(self, subject: str) -> Optional[ParameterProvenance]:
+        """Return the record of `purchase_share`, with the origin its builder states, or None when the whole price is paid.
+
+        Example: cladding beside outer insulation is ``facade_surface.purchase_share`` = 0.27, with the comparison of the
+        two prices as its source text.
+        """
+        if self.purchase_share == 1.0:
+            return None
+        return self.stated_provenance["purchase_share"].record(f"{subject}.purchase_share", self.purchase_share, "1")
 
     def count_says_something(self) -> bool:
         """Return whether the number of units tells a reader more than the size does.

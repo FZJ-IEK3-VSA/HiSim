@@ -15,7 +15,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 
 | group | holds | may import |
 |---|---|---|
-| leaves | loadtypes, units, log, utils, hydronics, sim_repository, calculation_state, window_offset | nothing |
+| leaves | loadtypes, units, log, utils, hydronics, calculation_state, window_offset | nothing |
 | physics_constants | `hisim.physics_constants` (empty: PhysicsConfig moves there) | nothing |
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
@@ -31,7 +31,6 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | simulator | simulator, component_wrapper, evaluation_order, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
 | energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules, preparation |
-| building_sizer_utils | building_sizer_utils, system_setup_configuration | leaves, config, parameters, components |
 | cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics |
 | renovisor | `hisim.renovisor` | the foundation, component_model, components, energy_system, economics, postprocessing, preparation |
 
@@ -39,10 +38,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 leaves may import physics_constants. The YAML is the authority; the table is a reading aid. The allowed edges must be
 acyclic.
 
-`sim_repository` is a leaf (owner, 2026-12-11): a keyed store that imports only `loadtypes`, which the run's
-components share. The sizing no longer reads it: it reads the calculation's prepared series (`hisim.preparation`).
-`calculation_state` is a leaf (bead hisim-renovisor-translator-epc.23): the survey and reset registry for
-per-calculation in-memory state, importing only `log`, so every owner group can register its reset at import time.
+`calculation_state` is a leaf (beads hisim-renovisor-translator-epc.23, hisim-retire-global-logger-and-path-provider-9d4e): the AST-enforced survey of process-wide in-memory state (stdlib-only, no reset registry).
 
 ## The rules
 

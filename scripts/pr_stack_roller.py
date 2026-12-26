@@ -8,7 +8,8 @@ so an agent only spends reasoning turns when a real failure or completed golden 
 attention:
 
 * Exit code ``0``: ``ALL_GREEN`` (or ``STATUS`` in ``status`` subcommand).
-* Exit code ``1``: ``REAL_FAILURE`` (failing job metadata + extracted log tails).
+* Exit code ``1``: ``REAL_FAILURE`` (failing job metadata + extracted log tails, or the pull requests that
+  conflict with their base once nothing else is left to do).
 * Exit code ``10``: ``BLESS_READY`` (``golden-update.yml`` succeeded and opened a bless PR).
 
 Stacked pull requests targeting ``bot/**`` stay silent until this script adds the ``run-ci`` label
@@ -19,13 +20,23 @@ single-PR diff until its parent merges.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
 import re
 import subprocess
 import sys
 import threading
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+import urllib.parse
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+# Make the package importable also when this file is run as ``python scripts/pr_stack_roller.py``.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.pr_stack.carried import CarriedChecks  # noqa: E402  pylint: disable=wrong-import-position
+from scripts.pr_stack.checks import FAIL_CONCLUSIONS, CheckItem, PrEvaluation, PullRequestSnapshot, classify_pr, parse_pr_snapshot, workflows_without_success  # noqa: E402  pylint: disable=wrong-import-position
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
 RUN_CI_LABEL = "run-ci"
@@ -36,11 +47,6 @@ GOLDEN_UPDATE_WORKFLOW = "golden-update.yml"
 EXIT_ALL_GREEN = 0
 EXIT_REAL_FAILURE = 1
 EXIT_BLESS_READY = 10
-
-FAIL_CONCLUSIONS: frozenset[str] = frozenset(
-    {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-)
-CANCELLED_CONCLUSIONS: frozenset[str] = frozenset({"CANCELLED"})
 
 #: Patterns matching known transient self-hosted runner / cache / LPG infrastructure flakes.
 TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
@@ -55,7 +61,6 @@ TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"killed after\s+\d+(?:\.\d+)?\s*s.*(?:lpg|full_year)", re.IGNORECASE),
 )
 
-_RUN_JOB_URL_RE = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
 _LOCALREVIEW_MARKER_RE = re.compile(r"<!--\s*localreview:\s*([^>]+?)\s*-->")
 
 
@@ -100,93 +105,15 @@ def is_localreview_ready(pr: "PullRequestSnapshot", comments: Sequence[str]) -> 
 CommandRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
-def _default_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    """Execute a subprocess command and capture UTF-8 output."""
-    return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
+def _default_runner(cmd: Sequence[str], seconds: float = 300.0) -> subprocess.CompletedProcess[str]:
+    """Execute a subprocess command and capture UTF-8 output; one that does not end in time counts as failed.
 
-
-@dataclass(frozen=True)
-class CheckItem:
-    """One status check entry from ``gh pr view --json statusCheckRollup``."""
-
-    name: str
-    workflow: str
-    status: str
-    conclusion: str
-    details_url: str
-    run_id: Optional[int]
-    job_id: Optional[int]
-
-
-@dataclass(frozen=True)
-class PullRequestSnapshot:
-    """Immutable snapshot of a GitHub pull request's metadata and check rollup."""
-
-    number: int
-    head_ref: str
-    base_ref: str
-    head_sha: str
-    state: str
-    is_draft: bool
-    labels: Tuple[str, ...]
-    checks: Tuple[CheckItem, ...]
-
-
-@dataclass(frozen=True)
-class PrEvaluation:
-    """Classified CI state of a single pull request."""
-
-    phase: str  # "MERGED" | "CLOSED" | "GREEN" | "RUNNING" | "FAILED" | "CANCELLED" | "IDLE"
-    total_checks: int
-    passed_checks: int
-    skipped_checks: int
-    pending_checks: int
-    failed_checks: Tuple[CheckItem, ...]
-    cancelled_checks: Tuple[CheckItem, ...]
-
-
-def parse_run_and_job_ids(details_url: str) -> Tuple[Optional[int], Optional[int]]:
-    """Extract ``(run_id, job_id)`` from a GitHub Actions job URL, or ``(None, None)``."""
-    match = _RUN_JOB_URL_RE.search(details_url or "")
-    if not match:
-        return None, None
-    return int(match.group(1)), int(match.group(2))
-
-
-def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
-    """Parse ``gh pr view --json ...`` JSON into a :class:`PullRequestSnapshot`."""
-    labels = tuple(
-        str(item.get("name", ""))
-        for item in (raw.get("labels") or [])
-        if isinstance(item, Mapping) and item.get("name")
-    )
-    checks: List[CheckItem] = []
-    for entry in raw.get("statusCheckRollup") or []:
-        if not isinstance(entry, Mapping):
-            continue
-        url = str(entry.get("detailsUrl") or "")
-        run_id, job_id = parse_run_and_job_ids(url)
-        checks.append(
-            CheckItem(
-                name=str(entry.get("name") or ""),
-                workflow=str(entry.get("workflowName") or ""),
-                status=str(entry.get("status") or ""),
-                conclusion=str(entry.get("conclusion") or ""),
-                details_url=url,
-                run_id=run_id,
-                job_id=job_id,
-            )
-        )
-    return PullRequestSnapshot(
-        number=int(raw["number"]),
-        head_ref=str(raw["headRefName"]),
-        base_ref=str(raw["baseRefName"]),
-        head_sha=str(raw.get("headRefOid") or ""),
-        state=str(raw.get("state") or "OPEN"),
-        is_draft=bool(raw.get("isDraft", False)),
-        labels=labels,
-        checks=tuple(checks),
-    )
+    A connection that stalls without an error would otherwise hold up a wait of hours without anybody noticing.
+    """
+    try:
+        return subprocess.run(list(cmd), capture_output=True, text=True, check=False, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(list(cmd), 124, "", f"no answer within {seconds:g} s")
 
 
 def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]:
@@ -209,68 +136,6 @@ def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]
             ordered.append(by_number[num])
             remaining.remove(num)
     return ordered
-
-
-def _is_superseded_cancelled_check(
-    check: CheckItem,
-    latest_success_run_by_workflow: Mapping[str, int],
-) -> bool:
-    """Return True if a ``CANCELLED`` check is a stale ghost entry superseded by a newer run."""
-    if "${{" in check.name:
-        return True
-    if check.workflow and check.run_id is not None:
-        latest_ok = latest_success_run_by_workflow.get(check.workflow)
-        if latest_ok is not None and check.run_id < latest_ok:
-            return True
-    return False
-
-
-def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
-    """Classify a pull request's current CI status into a single roller phase."""
-    if pr.state == "MERGED":
-        return PrEvaluation("MERGED", 0, 0, 0, 0, (), ())
-    if pr.state == "CLOSED":
-        return PrEvaluation("CLOSED", 0, 0, 0, 0, (), ())
-
-    latest_success_run: Dict[str, int] = {}
-    for check in pr.checks:
-        if check.conclusion == "SUCCESS" and check.workflow and check.run_id is not None:
-            prev = latest_success_run.get(check.workflow)
-            if prev is None or check.run_id > prev:
-                latest_success_run[check.workflow] = check.run_id
-
-    failed = tuple(c for c in pr.checks if c.conclusion in FAIL_CONCLUSIONS)
-    all_cancelled = tuple(c for c in pr.checks if c.conclusion in CANCELLED_CONCLUSIONS)
-    cancelled = tuple(
-        c for c in all_cancelled if not _is_superseded_cancelled_check(c, latest_success_run)
-    )
-    ignored_cancelled = len(all_cancelled) - len(cancelled)
-    pending = sum(1 for c in pr.checks if c.status != "COMPLETED")
-    passed = sum(1 for c in pr.checks if c.conclusion == "SUCCESS")
-    skipped = sum(1 for c in pr.checks if c.conclusion == "SKIPPED")
-    total = len(pr.checks)
-
-    if failed:
-        phase = "FAILED"
-    elif pending > 0:
-        phase = "RUNNING"
-    elif cancelled:
-        phase = "CANCELLED"
-    elif total == 0 or (passed == 0 and skipped + ignored_cancelled == total):
-        # An unlabeled stacked PR either has 0 checks or only skipped/ghost-cancelled entries.
-        phase = "IDLE"
-    else:
-        phase = "GREEN"
-
-    return PrEvaluation(
-        phase=phase,
-        total_checks=total,
-        passed_checks=passed,
-        skipped_checks=skipped,
-        pending_checks=pending,
-        failed_checks=failed,
-        cancelled_checks=cancelled,
-    )
 
 
 def is_transient_infra_flake(log_text: str) -> Optional[str]:
@@ -304,6 +169,7 @@ class GitHubClient:
         """Initialize the GitHub CLI wrapper for ``repo``."""
         self.repo = repo
         self._run = runner
+        self.carried_checks = CarriedChecks(repo, self._run_checked)
 
     def _run_checked(self, cmd: Sequence[str]) -> str:
         proc = self._run(cmd)
@@ -312,7 +178,7 @@ class GitHubClient:
         return proc.stdout
 
     def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
-        """Fetch metadata and check rollup for one pull request."""
+        """Fetch metadata and check rollup for one pull request; a last commit without a change has the checks before it."""
         out = self._run_checked(
             [
                 "gh",
@@ -322,10 +188,10 @@ class GitHubClient:
                 "--repo",
                 self.repo,
                 "--json",
-                "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup",
+                "number,headRefName,baseRefName,headRefOid,state,isDraft,labels,statusCheckRollup,mergeable",
             ]
         )
-        return parse_pr_snapshot(json.loads(out))
+        return self.carried_checks.fill_in(parse_pr_snapshot(json.loads(out)))
 
     def list_open_prs_by_prefix(self, head_prefix: str) -> List[int]:
         """List open PR numbers whose head branch starts with ``head_prefix``."""
@@ -339,7 +205,7 @@ class GitHubClient:
                 "--state",
                 "open",
                 "--limit",
-                "100",
+                "1000",
                 "--json",
                 "number,headRefName",
             ]
@@ -347,8 +213,13 @@ class GitHubClient:
         items = json.loads(out)
         return sorted(int(item["number"]) for item in items if str(item.get("headRefName", "")).startswith(head_prefix))
 
-    def ensure_label(self, name: str = RUN_CI_LABEL) -> None:
-        """Create the ``run-ci`` label if absent (idempotent)."""
+    def ensure_label(
+        self,
+        name: str = RUN_CI_LABEL,
+        color: str = "0e8a16",
+        description: str = "Trigger CI workflows on a stacked pull request",
+    ) -> None:
+        """Create a label if absent (idempotent); by default ``run-ci``."""
         proc = self._run(
             [
                 "gh",
@@ -358,9 +229,9 @@ class GitHubClient:
                 "--repo",
                 self.repo,
                 "--color",
-                "0e8a16",
+                color,
                 "--description",
-                "Trigger CI workflows on a stacked pull request",
+                description,
             ]
         )
         if proc.returncode != 0 and "already exists" not in proc.stderr.lower():
@@ -381,16 +252,22 @@ class GitHubClient:
         )
 
     def remove_label(self, pr_number: int, label: str = RUN_CI_LABEL) -> None:
-        """Remove a label from a PR if present (ignores 404)."""
-        self._run(
+        """Remove a label from a PR if present (ignores 404).
+
+        Raises:
+            RuntimeError: If GitHub did not carry it out for another reason, so that the label may still be there.
+        """
+        proc = self._run(
             [
                 "gh",
                 "api",
                 "-X",
                 "DELETE",
-                f"repos/{self.repo}/issues/{pr_number}/labels/{label}",
+                f"repos/{self.repo}/issues/{pr_number}/labels/{urllib.parse.quote(label)}",
             ]
         )
+        if proc.returncode != 0 and "HTTP 404" not in proc.stderr:
+            raise RuntimeError(f"Could not remove label '{label}' from #{pr_number}: {proc.stderr.strip()}")
 
     def mark_ready(self, pr_number: int) -> None:
         """Convert a draft PR to ready for review."""
@@ -447,6 +324,20 @@ class GitHubClient:
             return None
         runs = json.loads(proc.stdout)
         return runs[0] if runs else None
+
+    def unfinished_runs(self, head_sha: str) -> Dict[str, int]:
+        """Return the newest run on a commit that has not finished yet, by workflow name.
+
+        A run that waits for an older one to stop has no jobs, so the checks of a pull request do not show it.
+        """
+        out = self._run_checked(
+            ["gh", "run", "list", "--repo", self.repo, "--commit", head_sha, "--limit", "100", "--json", "databaseId,workflowName,status"]
+        )
+        unfinished: Dict[str, int] = {}
+        for run in json.loads(out):
+            if run["status"] != "completed":
+                unfinished[run["workflowName"]] = max(unfinished.get(run["workflowName"], 0), int(run["databaseId"]))
+        return unfinished
 
     def find_bless_pr(self, run_id: int) -> Optional[Dict[str, Any]]:
         """Find the PR opened by ``golden-update.yml`` for ``run_id``."""
@@ -530,6 +421,27 @@ def _trigger_ci_for_pr(client: GitHubClient, pr: PullRequestSnapshot, dry_run: b
     return f"Triggered CI on #{pr.number} ({pr.head_ref}, base={pr.base_ref}) via label '{RUN_CI_LABEL}'"
 
 
+def _judge_after_unfinished_runs(client: GitHubClient, pr: PullRequestSnapshot, evaluation: PrEvaluation) -> PrEvaluation:
+    """Call a pull request running while a run that will replace its present result has not finished.
+
+    Example: a push started the CI and a label started it again. GitHub stops the first run, whose summary job then fails,
+    while the second one still waits and shows no checks.
+
+    Args:
+        client: The access to GitHub.
+        pr: The pull request.
+        evaluation: Its state by its checks: failed, cancelled, idle, or green without a success of every CI workflow.
+    """
+    if not pr.head_sha:
+        return evaluation
+    unfinished = client.unfinished_runs(pr.head_sha)
+    if evaluation.phase == "FAILED":
+        replaced = all(check.run_id is not None and check.run_id < unfinished.get(check.workflow, 0) for check in evaluation.failed_checks)
+    else:
+        replaced = any(workflow in unfinished for workflow in workflows_without_success(pr))
+    return replace(evaluation, phase="RUNNING", pending_checks=1, failed_checks=(), cancelled_checks=()) if replaced else evaluation
+
+
 def _try_retry_flakes(
     client: GitHubClient,
     pr: PullRequestSnapshot,
@@ -572,7 +484,7 @@ def _try_retry_flakes(
     return real_failures, retry_notes
 
 
-def roll_once(
+def roll_once(  # pylint: disable=too-many-return-statements  # one return per outcome of a round
     client: GitHubClient,
     config: RollerConfig,
     retries_used: Dict[Tuple[int, int], int],
@@ -586,6 +498,10 @@ def roll_once(
     """
     snapshots = order_stack([client.fetch_pr(num) for num in config.pr_numbers])
     evals: Dict[int, PrEvaluation] = {pr.number: classify_pr(pr) for pr in snapshots}
+    for pr in snapshots:
+        phase = evals[pr.number].phase
+        if phase in ("FAILED", "CANCELLED") or (phase == "GREEN" and workflows_without_success(pr)):
+            evals[pr.number] = _judge_after_unfinished_runs(client, pr, evals[pr.number])
     triggered: Dict[int, str] = triggered_shas if triggered_shas is not None else {}
     actions: List[str] = []
 
@@ -691,7 +607,7 @@ def roll_once(
         if not pr.head_sha or triggered.get(pr.number) != pr.head_sha:
             continue
         ev = evals[pr.number]
-        if ev.phase == "IDLE":
+        if ev.phase == "IDLE" and pr.mergeable != "CONFLICTING":
             # Checks have not materialized yet after labeling; keep slot reserved instead of double-triggering.
             evals[pr.number] = PrEvaluation(
                 "RUNNING", ev.total_checks, ev.passed_checks, ev.skipped_checks, 1, (), ()
@@ -732,11 +648,18 @@ def roll_once(
     active_count = len(active_blessing) + sum(1 for pr in snapshots if evals[pr.number].phase == "RUNNING")
     all_bless = config.bless_prs | config.bless_force_prs
     awaiting_localreview: Set[int] = set()
+    conflicting: List[int] = []
+    asked_again_next_round = False
     for pr in snapshots:
         if active_count >= config.max_slots:
             break
         ev = evals[pr.number]
         if pr.number in active_blessing or ev.phase not in ("IDLE", "CANCELLED"):
+            continue
+        if pr.mergeable == "CONFLICTING":
+            # GitHub starts no workflow for a pull request that conflicts with its base, so it would hold the slot for good.
+            conflicting.append(pr.number)
+            actions.append(f"Passed over #{pr.number} ({pr.head_ref}): it conflicts with {pr.base_ref}")
             continue
         if config.require_localreview:
             try:
@@ -744,6 +667,7 @@ def roll_once(
                 comments = client.pr_comment_bodies(pr.number) if LOCALREVIEW_READY_LABEL in pr.labels else []
             except RuntimeError as exc:
                 # Only this PR is held back; the other PRs of this round go on.
+                asked_again_next_round = True
                 actions.append(f"Could not read the comments of #{pr.number}, trying again next round: {exc}")
                 continue
             if not is_localreview_ready(pr, comments):
@@ -767,6 +691,10 @@ def roll_once(
                 blessing_dispatched[pr.number] = pr.head_sha
                 actions.append(f"Dispatched {GOLDEN_UPDATE_WORKFLOW} on #{pr.number} ({pr.head_ref}, force={force})")
             active_blessing.add(pr.number)
+            active_count += 1
+            continue
+        evals[pr.number] = _judge_after_unfinished_runs(client, pr, ev)
+        if evals[pr.number].phase == "RUNNING":  # a push has started it already
             active_count += 1
             continue
         note = _trigger_ci_for_pr(client, pr, config.dry_run)
@@ -795,9 +723,19 @@ def roll_once(
         for pr in snapshots
     ]
     if all(row["phase"] in ("GREEN", "MERGED", "CLOSED") for row in summary_rows):
+        incomplete = {pr.number: workflows_without_success(pr) for pr in snapshots if evals[pr.number].phase == "GREEN"}
+        incomplete = {number: workflows for number, workflows in incomplete.items() if workflows}
+        if incomplete:  # nothing runs any more, so these workflows will not report by themselves
+            return (EXIT_REAL_FAILURE, {"event": "REAL_FAILURE", "kind": "workflow-missing", "without_success": incomplete}, actions)
         return (EXIT_ALL_GREEN, {"event": "ALL_GREEN", "stack": summary_rows}, actions)
 
-    return (None, {"event": "IN_PROGRESS", "stack": summary_rows, "actions": actions}, actions)
+    only_conflicts_left = bool(conflicting) and active_count == 0 and not awaiting_localreview and not asked_again_next_round
+    payload: Dict[str, Any] = (
+        {"event": "REAL_FAILURE", "kind": "conflict", "prs": conflicting}
+        if only_conflicts_left
+        else {"event": "IN_PROGRESS", "stack": summary_rows, "actions": actions}
+    )
+    return (EXIT_REAL_FAILURE if only_conflicts_left else None, payload, actions)
 
 
 def cmd_status(client: GitHubClient, pr_numbers: Sequence[int]) -> int:

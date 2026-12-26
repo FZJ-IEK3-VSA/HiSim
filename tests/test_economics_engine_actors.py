@@ -11,24 +11,14 @@ evaluation core is in `test_economics_engine.py`; views and financing are in
 from typing import Optional
 
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import (
-    ActorScope,
-    InstallationContext,
-    Perspective,
-    SubsidyMode,
-)
-from hisim.economics.timeline import (
-    Actor,
-    CategoryRules,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CostCategory,
-)
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -103,7 +93,7 @@ def zero_rate_parameters(horizon: int = 10) -> EconomicParameters:
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
         co2_price_scenario="none",
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         feed_in_escalation_rate=0.0,
         country="DE",
         price_basis_year=2024,
@@ -318,11 +308,7 @@ class TestHeatingModernizationLevy:
         not. The basis here is 20,000 / 40,000 / 60,000, so §559's 8 % gives 1,600 / 3,200 / 4,800
         EUR/a against a 3,600 EUR/a ceiling — below it, below it, above it.
         """
-        from hisim.economics.actors import (
-            DE2024Ruleset,
-            LevyBindingMechanism,
-            ModernizationLevySubjectBasis,
-        )
+        from hisim.economics.actors import DE2024Ruleset, LevyBindingMechanism, ModernizationLevySubjectBasis
 
         ruleset = DE2024Ruleset.load()
         banded = ModernizationLevySubjectBasis(

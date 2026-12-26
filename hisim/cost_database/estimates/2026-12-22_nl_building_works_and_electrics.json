@@ -1,0 +1,1455 @@
+{
+  "batch": "2026-12-22_nl_building_works_and_electrics",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Germany, Austria, the Netherlands and Ireland, price level 2026\n\nYou collect and estimate cost data for a building renovation tool: the heating equipment and energy prices of Germany, the heat generators of Austria, 20 Dutch items, one small job in all four countries, and how prices grow with size in Ireland and the Netherlands. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/next-round-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/next-round-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/next-round/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/next-round/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Official and trade sources first.** Germany: IWU, Destatis, BDEW, Bundesnetzagentur, UBA, BAFA, KfW, BBSR, DEHSt, Verbraucherzentrale, trade associations. Austria: Statistik Austria, umweltfoerderung.at, klimaaktiv, the energy agencies of the Länder, studies such as those of e7. The Netherlands: RVO, Milieu Centraal. Ireland: SEAI, Revenue. Then consumer guides, then pages of firms that sell the job. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, or moving a price of an earlier year to 2026 with a published price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: energy prices in Germany\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, as a fraction |\n| `vat_pellets_and_wood_chips` | VAT rate on pellets and wood chips for a household |\n| `co2_price_heating_in_euro_per_tonne` | the price of national emission certificates (BEHG, nEHS) that fuel suppliers paid in 2026 |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels, and what applies in Germany until then |\n| `feed_in_rate_in_euro_per_kwh` | what the renewables act (EEG) pays for surplus solar power from a roof system of up to 10 kWp that starts in December 2026, for how many years it is fixed, and whether the law of that date still grants a fixed rate |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | UBA's factor for the German electricity mix, the newest year it states: CO2 from generation per kWh of domestic consumption |\n| `ELECTRICITY_FEED_IN` | what the household receives per kWh of surplus solar power, see `feed_in_rate_in_euro_per_kwh` | exactly 0 |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value (Brennwert), about 20,000 kWh a year | combustion only, per kWh of gross calorific value, UBA's value |\n| `HEATING_OIL` | heating oil EL delivered to a household, 3,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, UBA's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, for the blend sold at the pump |\n| `PELLETS` | wood pellets ENplus A1, 6 tonnes, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a network, single-family house, per kWh of heat | emissions of German networks per kWh of heat delivered, UBA's or AGFW's value |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nFor electricity, gas and district heating start from BDEW's price analyses and the monitoring report of the Bundesnetzagentur. For oil, pellets and chips use the price statistics of the trade (Destatis, DEPI, C.A.R.M.E.N.). Take the average of 2026 as far as it is published, not the price of one day.\n\nFields per carrier:\n\n- `price_with_co2_price_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `co2_price_in_euro_per_kwh`: the CO2 price of the national scheme in that price, **without the VAT on it**: the price per tonne times the emission factor. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own CO2 price: leave both in, and name the amount for diesel in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the CO2 price itself, without VAT. So the VAT on it stays in the working price.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network and meter. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection. For gas, say how the charges of network operators differ and what courts or the law say.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, energy or electricity tax, concession fee and levies in `working_price_in_euro_per_kwh`, as a fraction of it. Network charges are not a tax.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the CO2 price for heating fuels on top of the working price. 1 for gas and heating oil. It is exactly 0 for `DIESEL`, whose CO2 price stays in the price, for `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `PELLETS`, `WOOD_CHIPS` and `HYDROGEN`. For `DISTRICT_HEATING`, look for how the heat is made and how much of the fuel is outside the older system ETS1, and give a band.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state one of these separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference houses.**\n\n- **Germany and Austria**: a detached house of about 1970, 140 m2 of living area on two storeys, unheated basement and attic, 10 radiators, a design heat load of 10 kW, an old gas boiler or, for oil and wood boilers, an old oil boiler with its tank.\n- **The Netherlands**: a single-family house of 125 m2 on two storeys and an attic, 10 radiators, a design heat load of 10 kW.\n- **Ireland**: a two-storey semi-detached house of about 1980 with 110 m2, 10 radiators, a design heat load of 8 kW.\n\n**For heat generators, one kW is one kW of the design heat load**: divide the whole job by 10, even if the device on sale is larger.\n\n### The second size\n\nThe price of a boiler hardly grows with its power; the price of solar panels grows almost in step. The tool needs to know which. So for the items marked **(second size: ...)** also give `whole_job_at_second_size_in_euro`: the price of the **whole job** at that size, not per unit.\n\n- **How the tool uses the two prices.** It draws the curve price = a × size^b through the two best estimates and prices every size on it. The bands of the first size are scaled along. The curve is used in this range:\n\n| item | range in which the curve is used |\n|---|---|\n| heat generators | 5 to 30 kW of design heat load |\n| solar panels | 2 to 20 kW of peak power |\n| battery | 4 to 25 kWh |\n| buffer tank and combined store | 100 to 1,500 litres |\n| hot-water cylinder | 120 to 500 litres |\n| solar water heater | 3 to 15 m2 of collector |\n\n- Take both prices from the same source where one prices several sizes: a cost function, a cost study, a price list by power, or offers of one firm. Prices of two different sources differ for other reasons than size. Do not make the second price from the first times a factor.\n- The jobs at both sizes are the same job in a larger house. For a heat generator that includes what grows with the house, such as the pellet store, and leaves out what does not, such as the chimney sweep's inspection.\n- The range in the table is the one the price pair must hold for. If the pages show another course, for example a jump where a second device or another permit is needed, say so in the reasoning and at which size. If a page prices a size near an end of the range, name its price in the reasoning.\n\n### Germany: the cost functions of IWU\n\nThe housing institute IWU publishes cost functions for energy renovations from billed projects: the study of 2015 (Hinz, \"Kosten energierelevanter Bau- und Anlagenteile bei der energetischen Modernisierung von Altbauten\") and its update to the price level of 2023 (Müller et al., 2024). They cover heat generators, solar water heaters and heat distribution. For an item they cover:\n\n- Read in the study what the function contains (flue, control, cylinder, removal of the old boiler), and correct what differs from our item.\n- Move the price of 2023 to 2026 with a price index of Destatis for this kind of work. Show the factor.\n- Compare with at least one independent page of 2025 or 2026. `best_estimate` is your judgement on both together; say how far they are apart. A function gives you both sizes.\n\nFor the other items use the other sources. For heat pumps, look for medians of real offers and for the evaluation of funded heat pumps.\n\n### Austria\n\nLook for Austrian pages first and use them; a price of an earlier year moves to 2026 with an index of Statistik Austria. If no Austrian page prices the item, derive it from your German price with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices). State the shares. These indices compare what is paid, so do not correct for the VAT rate a second time. If an Austrian page and the derived price are far apart, say so and explain your choice.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\n- **Germany**: \"Die Steuer beträgt für jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" (§ 12 (1) UStG, <https://www.gesetze-im-internet.de/ustg_1980/__12.html>); paragraph 3 of the same section names what carries 0 %, among it solar panels for dwellings with the storage and other parts they need. Read which parts and which contract.\n- **Austria**: \"Der Normalsteuersatz der Umsatzsteuer beträgt 20 Prozent.\" (<https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/steuersaetze-und-steuerbefreiungen-der-umsatzsteuer.html>).\n- **The Netherlands**: the general rate is 21 %. The reduced rate of 9 % for labour on dwellings older than two years covers a closed list of work (<https://www.belastingdienst.nl>, \"laag tarief werkzaamheden aan woningen\"). Look up whether the item is on it. If both rates apply, give the effective rate and the labour share you used.\n- **Ireland**: 23 % standard, 13.5 % for the supply and installation of a fixture, \"subject to the two-thirds rule\": \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>)\n\nLook at the pages yourself.\n\n### Service life\n\nLook at a published table first: the German building ministry's (BBSR, \"Nutzungsdauern von Bauteilen\") or VDI 2067. Give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary (chimney sweep included), filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for `HOT_WATER_TANK_AND_PIPE_INSULATION`; for `FACADE_HYDROPHOBIC_COATING`, `ROOF_REFLECTIVE_PAINT`, `SHADING_INSIDE_PERMANENT`, `WINDOW_THERMAL_COVERS`, `DIY_AIR_LEAK_SEALING`, `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `HYDRAULIC_BALANCING`, `LOW_ENERGY_LIGHTING`, `WOODEN_BEAM_END_SURVEY`, which need no upkeep anyone pays for; and for `ELECTRICITY_METER` and `GAS_METER`, whose upkeep the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example in the German database ÖKOBAUDAT or in the Swiss list KBOB, *Ökobilanzdaten im Baubereich*;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `CONSUMER_UNIT`: count what is built in (support, plaster, cables, the unit), not what is removed. `WOODEN_BEAM_END_SURVEY` is exactly 0.\n- Count everything the job installs, to the job boundary above. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **Solar panels**: the modules, one inverter, the mounting frame and the cables, per kW of peak power, without a battery. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 51 entries\n\nAn entry is one item in one country; its key is the country code and the item, for example `DE.HEAT_PUMP`. Five fields each, and a sixth for the items with a second size:\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `whole_job_at_second_size_in_euro` | EUR | only for the items marked (second size) |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\nWhere the same job stands in two countries, service life and embodied CO2 are normally the same. Then repeat the value and write \"as DE\" in the reasoning, with the pages listed at the German entry.\n\n### Heat generators, unit: kW of design heat load, countries `DE` and `AT` unless stated (second size: a house of 20 kW)\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with the change of the flue and the controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the transfer station and the connection of the house to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: **`DE` only**: direct electric heating of the whole house with electric panels or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: **`DE` only**: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage, country `DE`\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 8 kW with inverter, mounting, connection and registration; no battery (second size: 16 kW)\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed in the same contract as a solar system (second size: 16 kWh)\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a combined store of 500 litres for heating and hot water, insulated, with connections (second size: 1,000 litres)\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections (second size: 800 litres)\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger, replacing an old one (second size: 400 litres)\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the store (second size: 12 m2)\n\n### Heat distribution, unit: m2 of floor area of the house\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: **`DE`**: water-based floor heating in all rooms, laid as a low system **on top of the existing floors** or milled into the screed, with manifolds and the pipes to them; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: **`DE`**: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n17. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: **`DE`, `AT` and `NL`**: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. For the Netherlands use RVO's cost figures for dwellings first (<https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>, price level June 2026, without VAT: the single-family house `egw`, single dwelling `enk`, middle size `mid`, with the surcharges) and name the measure's code; say whether its price holds new pipes and take them out\n\n### Meters and control, unit: one, country `DE`\n\n18. `ELECTRICITY_METER`: what the household pays once when the meter operator changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `GAS_METER`: the same for its gas meter\n20. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Insulating the hot-water cylinder and pipes, unit: one house, countries `DE`, `AT`, `NL` and `IE`\n\n21. `HOT_WATER_TANK_AND_PIPE_INSULATION`: a firm insulates an existing, poorly insulated hot-water system in one visit: a fitted jacket of at least 80 mm around the 250-litre cylinder, and tubular insulation, as thick as the pipe's diameter, on 15 m of hot-water pipe that can be reached, with its bends and valves. The best estimate is the price of a firm. If households usually do it themselves, say so and name the cost of the material in the reasoning; do not put it into the band\n\n### Items the first Dutch round left out, country `NL`\n\nLook at RVO's cost sheet first (see item 17), then at Dutch consumer guides and firms. The VAT rule for the Netherlands holds, and so does the job boundary of part 2: nothing stands beside a price, also not an engineer, a permit or an inspection. If no Dutch page prices an item, use Belgian or German pages and say so.\n\n22. `FACADE_HYDROPHOBIC_COATING`: unit **m2 of external wall**: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning and access it needs\n23. `ROOF_REFLECTIVE_PAINT`: unit **m2 of roof covering**: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer\n24. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: external venetian blinds, screens or awnings on the face of the wall or window, motorised with sun or time control\n25. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: the same, worked by hand\n26. `SHADING_INSIDE_PERMANENT`: unit **m2 of window**: a solar-control film fixed on the glass by a firm\n27. `WINDOW_THERMAL_COVERS`: unit **m2 of window**: thermal (insulated, lined) curtains or insulating blinds against heat loss, with their rails, bought and hung by the household\n28. `PASSIVE_STACK_VENTILATION`: unit **one house**: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets\n29. `DIY_AIR_LEAK_SEALING`: unit **one house**: the household seals air leaks itself with draught strips, sealant, foam, a letterbox cover and a chimney balloon. Materials only; its time costs nothing\n30. `CHIMNEY_REMOVAL_COMPLETE`: unit **one chimney**: a disused chimney removed from the stack above the roof down through all storeys to the ground floor, with structural support, closing the roof and making good walls, floors and ceilings; structural engineer and permit in the price\n31. `CHIMNEY_REMOVAL_INTERNAL`: unit **one chimney**: only the chimney breast inside the house removed; the stack above stays and is supported. With making good; structural engineer and permit in the price\n32. `DEHUMIDIFIER_STAND_ALONE`: unit **one appliance**: a portable dehumidifier for a house, bought by the household\n33. `DEHUMIDIFIER_VENTILATING`: unit **one house**: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed\n34. `HYDRAULIC_BALANCING`: unit **one house**: hydraulic balancing (waterzijdig inregelen) of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record\n35. `LOW_ENERGY_LIGHTING`: unit **one house**: replacing all 30 lamps of the house with LED lamps, some of them spotlights; lamps only, fitted by the household\n36. `AIR_CONDITIONER_MULTI_SPLIT`: unit **kW of rated cooling capacity**: one outdoor unit with 3 indoor units, 7 kW, installed\n37. `AIR_CONDITIONER_VRF`: unit **kW of rated cooling capacity**: a variable refrigerant flow system with 6 indoor units, 14 kW, for a large house, installed\n38. `WINDTURBINE`: unit **kW of rated electrical power**: a small wind turbine of 5 kW for one house, on its own mast, with foundation, inverter, permit and grid connection\n39. `CONSUMER_UNIT`: unit **one house**: replacing the consumer unit (meterkast, groepenkast) and the wiring of the circuits behind it, renewed together as one job, with removal of the old wiring, making good and the inspection report\n40. `WOODEN_BEAM_END_SURVEY`: unit **one survey**: finding the wooden floor-joist ends in the external wall, documenting their condition and judging their risk of rot before internal insulation, with moisture measurements and a few opened spots, by a surveyor or building physicist, as a written report. The service life is the time until a new survey is needed\n\n## Part 4: how prices grow with size, Ireland and the Netherlands\n\nFor these items the tool already has a price at the first size, which you do not know. Give the price of the **whole job at both sizes**, so that we learn how it grows. The jobs are those of part 3; the job boundary and the VAT rules are those of part 2. In Ireland a heat pump carries 9 % VAT and solar panels with their battery in one contract 0 %.\n\n| item | Ireland, both sizes | the Netherlands, both sizes |\n|---|---|---|\n| `HEAT_PUMP` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `GAS_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `OIL_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PELLET_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `WOOD_CHIP_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `DISTRICT_HEATING` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `HYDROGEN_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PV` | 4 kW and 12 kW | 4 kW and 12 kW |\n| `BATTERY` | 8 kWh and 16 kWh | 8 kWh and 16 kWh |\n| `SPACE_HEATING_STORAGE` | 300 litres and 600 litres | 500 litres and 1,000 litres |\n| `DOMESTIC_HOT_WATER_STORAGE` | 250 litres and 400 litres | 250 litres and 400 litres |\n| `SOLAR_THERMAL_SYSTEM` | 5 m2 and 10 m2 | 5 m2 and 10 m2 |\n| `THERMAL_ENERGY_STORAGE` | - | 500 litres and 1,000 litres |\n\nThe rules of \"The second size\" in part 2 hold here too: the curve, its range and one source for both prices. Two fields per entry, `whole_job_at_first_size_in_euro` and `whole_job_at_second_size_in_euro`, under `\"sizes\": {\"IE.HEAT_PUMP\": {\"fields\": ..., \"reasoning\": ..., \"sources_read\": [], \"sources_seen_in_search\": []}}` in the same file.\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_electricity_and_gas\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_co2_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_co2_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"DE.HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five or six\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/next-round/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the CO2 price, that a second size costs more than the first, and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 4000,
+        "best_estimate": 6500,
+        "max": 11000
+      },
+      "sources_read": [
+        "src_web_werkspot_sloop_afvoeren_prijzen_kosten_schoorsteen_verwijder",
+        "src_web_slimster_sloopwerk_sloopkosten_open_haard_schoorsteen_verwij",
+        "src_web_bobex_nl_be_dakwerken_schouw_afbreken"
+      ],
+      "reasoning": "Werkspot and Slimster 2026: complete chimney with breast 3,000 to 5,000 euro, some extras apart. Bobex (Belgium): 2,500 to 5,500. The extras belong to the job here: structural calculation 300 to 800, propping plan about 400 per wall, permit 300 to 600 (Slimster); container 250 to 750 (Werkspot). 4,300 + calculation 500 + propping and steel 700 + permit 450 + plaster and floors through three storeys 550 = 6,500. Asbestos is not in it.",
+      "second_estimate": {
+        "value": {
+          "min": 3500,
+          "best_estimate": 6000,
+          "max": 9500
+        },
+        "sources_read": [
+          "src_web_werkspot_sloop_afvoeren_prijzen_kosten_schoorsteen_verwijder",
+          "src_web_slimster_sloopwerk_sloopkosten_open_haard_schoorsteen_verwij"
+        ],
+        "reasoning": "Werkspot 2026: 3,000 to 5,000 euro for a complete chimney with repair of the roof; Slimster the same, without structural calculation (300 to 800), propping plan (about 400) and permit (300 to 600). Three storeys: 4,600 for the job, 1,000 for engineer, permit and propping, 400 for paint and floors. Asbestos survey and removal (from 350 euro) not contained.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 50,
+        "best_estimate": 60,
+        "max": 100
+      },
+      "sources_read": [],
+      "reasoning": "The closed roof and the walls last as long as the house; 50 to 100 years.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 60,
+          "max": 80
+        },
+        "sources_read": [],
+        "reasoning": "The rest of the house: 50 years or more, estimated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 120,
+        "best_estimate": 300,
+        "max": 700
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_592ffe6e_4c21_4a24"
+      ],
+      "reasoning": "Only what is built in. Steel 60 kg at 2.92 kg CO2e/kg = 175; plaster 0.3 m3 at 122 = 36; 1.5 m2 of roof tiles 25, timber and boards 40, mortar 20: 300 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 70,
+          "best_estimate": 180,
+          "max": 420
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_592ffe6e_4c21_4a24_2"
+        ],
+        "reasoning": "Kind 3, what is built in: small steel 20 kg x 2.9 = 58 kg, plaster 0.2 m³ x 122 = 24 kg, boards, joists and floor 40 kg, roof boarding, tiles 1.5 m² x 16.6 = 25 kg and insulation 30 kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_COMPLETE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.19,
+        "best_estimate": 0.2,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %; plastering walls of a dwelling older than two years carries 9 % on the labour, about 8 to 10 % of the price: 0.20.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.2,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "Effective rate: demolition, steel, roof, engineer and permit at 21 %; plastering and painting of the dwelling at 9 %. With plaster and paint at about 10 % of the net price: 0.21 - 0.1 x 0.12 = 0.198.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 3200,
+        "best_estimate": 5400,
+        "max": 9000
+      },
+      "sources_read": [
+        "src_web_slimster_sloopwerk_sloopkosten_open_haard_schoorsteen_verwij",
+        "src_web_werkspot_sloop_afvoeren_prijzen_kosten_schoorsteen_verwijder",
+        "src_web_bobex_nl_be_dakwerken_schouw_afbreken"
+      ],
+      "reasoning": "Slimster 2026: breast removed, flue stays, with steel to carry it: from about 3,500 euro, often more, without the calculation. Werkspot: lower part 1,700 to 3,000 where nothing has to be carried. Bobex: breast in the house 1,200 to 3,000. 3,700 + calculation 500 + propping plan 400 + permit 450 + making good 350 = 5,400.",
+      "second_estimate": {
+        "value": {
+          "min": 3000,
+          "best_estimate": 4900,
+          "max": 7800
+        },
+        "sources_read": [
+          "src_web_werkspot_sloop_afvoeren_prijzen_kosten_schoorsteen_verwijder",
+          "src_web_slimster_sloopwerk_sloopkosten_open_haard_schoorsteen_verwij"
+        ],
+        "reasoning": "Slimster: from about 3,500 euro when the flue above stays and is carried by steel, without calculation (300 to 800), propping plan (about 400) and permit (300 to 600); Werkspot 1,700 to 3,000 euro for the lower part with basic finishing and no steel. 3,700 plus 1,200 for engineer, permit and propping.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 50,
+        "best_estimate": 60,
+        "max": 100
+      },
+      "sources_read": [],
+      "reasoning": "As the complete removal.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 60,
+          "max": 80
+        },
+        "sources_read": [],
+        "reasoning": "The rest of the house: 50 years or more, estimated.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 200,
+        "best_estimate": 400,
+        "max": 800
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357"
+      ],
+      "reasoning": "Only what is built in: steel beams and brackets 110 kg at 2.92 = 320; plaster 36, boards, floor and mortar 45: 400 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 140,
+          "best_estimate": 290,
+          "max": 520
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357_2"
+        ],
+        "reasoning": "Kind 3, what is built in: steel beam and brackets 80 kg x 2.9 = 234 kg, plaster 0.2 m³ x 122 = 24 kg, boards and floor 32 kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CHIMNEY_REMOVAL_INTERNAL@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.18,
+        "best_estimate": 0.2,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "As the complete removal: 21 % with a small plastering share at 9 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.2,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "Effective rate: demolition, steel, roof, engineer and permit at 21 %; plastering and painting of the dwelling at 9 %. With plaster and paint at about 10 % of the net price: 0.21 - 0.1 x 0.12 = 0.198.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 4800,
+        "best_estimate": 8200,
+        "max": 14000
+      },
+      "sources_read": [
+        "src_web_homedeal_elektricien_elektriciteit_aanleggen_kosten",
+        "src_web_expert_zoom_nl_tijdschrift_huisverbetering_elektricien_koste",
+        "src_web_homedeal_elektricien_meterkast_vervangen_kosten",
+        "src_web_werkspot_elektriciteit_prijzen_kosten_groepenkast_plaatsen_v"
+      ],
+      "reasoning": "Homedeal 2026: rewiring a whole house 3,700 to 5,000 euro; Expert Zoom: 4,000 to 8,000 for a terraced house of 100 to 120 m2, consumer unit with 8 to 12 circuits 800 to 1,500; Homedeal: 750 to 1,000 for 8 to 10 circuits on three phases. New wires in 125 m2 6,000, unit 1,000, chasing, plastering and touching up 900, inspection report 150 (Werkspot 100 to 150), removal and waste 150 = 8,200. Where the old conduits can be used again it is much cheaper.",
+      "second_estimate": {
+        "value": {
+          "min": 5000,
+          "best_estimate": 7700,
+          "max": 12500
+        },
+        "sources_read": [
+          "src_web_expert_zoom_nl_magazine_huisverbetering_elektriciens_elektri",
+          "src_web_homedeal_elektricien_elektriciteit_aanleggen_kosten"
+        ],
+        "reasoning": "Expert Zoom 2026: rewiring a terraced house of 100 to 120 m² 4,000 to 8,000 euro, a new board with 8 to 12 groups 800 to 1,500; Homedeal: about 5,000 euro for rewiring a house including the board. Added: channels, plaster and paint about 1,000, inspection report about 250, removal of old wiring where it is not contained. 7,700 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.0005,
+        "best_estimate": 0.002,
+        "max": 0.006
+      },
+      "sources_read": [],
+      "reasoning": "A test of the residual current devices and a new breaker now and then: 16 euro a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.001,
+          "best_estimate": 0.003,
+          "max": 0.01
+        },
+        "sources_read": [],
+        "reasoning": "About 25 euro a year: an inspection now and then, a breaker or residual current device.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 25,
+        "best_estimate": 35,
+        "max": 45
+      },
+      "sources_read": [],
+      "reasoning": "No table for the Netherlands; wiring lasts 30 to 50 years, breakers and residual current devices 20 to 30.",
+      "second_estimate": {
+        "value": {
+          "min": 25,
+          "best_estimate": 30,
+          "max": 45
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 30 years for low-voltage installations and boards.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 180,
+        "best_estimate": 300,
+        "max": 600
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_b6e98ada_b4ee_41d6",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_ec113894_769a_464d",
+        "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357"
+      ],
+      "reasoning": "Only what is built in. OEKOBAUDAT 2026: three-core cable 0.42 kg CO2e/m, 400 m = 168; 55 sockets and switches at 0.44 = 24; unit with breakers 7 kg about 45; conduit, boxes 25; plaster 0.3 m3 = 36: 300 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 220,
+          "best_estimate": 450,
+          "max": 1500
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_d917dbf2_7d19_4916",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357_2",
+          "src_web_admin_dam_de_sd_web_f4po9_1lpon5_kbob_ecobau_liste_202022_v1"
+        ],
+        "reasoning": "Kind 3: 550 m of 3-core cable or wires in conduit x 0.46 = 254 kg, conduit and boxes 60 kg, board 45 kg, plaster 0.5 m³ x 122 = 61 kg, sockets and switches 30 kg. Upper end: KBOB's figure for the whole electrical installation of dwellings times 125 m².",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.CONSUMER_UNIT@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.195,
+        "best_estimate": 0.205,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %; plastering labour (about 4 % of the price) at 9 %: 0.205.",
+      "second_estimate": {
+        "value": {
+          "min": 0.19,
+          "best_estimate": 0.2,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "Effective rate: electrical work at 21 %; plastering and painting of the dwelling at 9 %. With about 8 % of the net price at the low rate: 0.21 - 0.08 x 0.12 = 0.20.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 450,
+        "best_estimate": 850,
+        "max": 1600
+      },
+      "sources_read": [
+        "src_web_homedeal_verbouwing_bouwkundige_keuring_kosten",
+        "src_web_sulerr_en_blog_building_survey_cost_netherlands_2026",
+        "src_web_slimster_vochtbestrijding_kruipruimte_inspectie",
+        "src_web_werkspot_uitbouw_renovatie_prijzen_kosten_kosten_vloerbalken"
+      ],
+      "reasoning": "No page prices this survey. Nearest: building survey of a terraced house 275 to 380 euro (Homedeal 2026), 350 to 600 with a longer report 500 to 900 (archi.sulerr); old or listed houses 600 to 1,200; foundation survey 500 to 1,500; crawl-space inspection with moisture measurement, photographs and advice 250 to 400 (Slimster). A surveyor half a day on site with measurements and a camera, opening and closing 4 to 6 spots, half a day for the report: 9 hours at about 80 euro + VAT = 850.",
+      "second_estimate": {
+        "value": {
+          "min": 450,
+          "best_estimate": 950,
+          "max": 2000
+        },
+        "sources_read": [
+          "src_web_trustoo_kosten_bouwkundige_keuring_kosten",
+          "src_web_homedeal_verbouwing_bouwkundige_keuring_kosten"
+        ],
+        "reasoning": "No page prices this survey. Trustoo: moisture inspection 250 to 350 euro, a deeper technical inspection of one part 150 to 700 on top of a building survey; Homedeal: building survey 275 to 500 euro. For locating the joist ends on two floors, moisture and drilling measurements, three to five opened spots, a risk judgement for internal insulation and a report: about 10 hours at 90 euro. Closing the opened spots is contained only roughly.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 5,
+        "best_estimate": 10,
+        "max": 15
+      },
+      "sources_read": [],
+      "reasoning": "The moisture in the wall changes with the weather and the use; a new judgement is sensible after about 10 years, or when the insulation changes.",
+      "second_estimate": {
+        "value": {
+          "min": 5,
+          "best_estimate": 10,
+          "max": 15
+        },
+        "sources_read": [],
+        "reasoning": "Estimate: 10 years, or sooner when the insulation or the moisture load changes.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOODEN_BEAM_END_SURVEY@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %: the job is not on the closed list of the reduced rate.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "21 %: not on the closed list of work with 9 % (insulating, painting, plastering, wallpapering, cleaning).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 400,
+        "best_estimate": 1350,
+        "max": 2500
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_cloudinary_duurzaambouwloket_image_upload_v1689924366_factsh",
+        "src_web_consumentenbond_cv_ketel_waterzijdig_inregelen"
+      ],
+      "reasoning": "RVO, code WB069 (best setting of the heating): 1,867 euro without VAT = 2,259 with, for 8 radiators all getting new thermostatic valves and adjustable foot valves; it also holds a return pipe (about 240 with VAT) and no room-by-room calculation. Duurzaam Bouwloket 2023: 300 to 500 euro for a terraced house, Consumentenbond: from 300, both without new valves. With 10 radiators, valves missing on half of them (5 x 100 + draining 170), calculation 250, setting and record 430: 1,350.",
+      "second_estimate": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1900,
+          "max": 2700
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_consumentenbond_cv_ketel_waterzijdig_inregelen"
+        ],
+        "reasoning": "RVO cost sheet, June 2026, WB069 (setting valves and thermostatic valves on every radiator, then balancing): 1,866.72 euro without VAT for 8 radiators in the middle house and 2,179.67 for 10. x 1.21 = 2,637, less the bypass pipe of the measure 240 = 2,400 euro when all valves are new. Consumentenbond: from about 300 euro when only set. Valves are missing on most but not all radiators and a room-by-room calculation with record is added: 1,900 euro.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 10,
+        "best_estimate": 15,
+        "max": 20
+      },
+      "sources_read": [],
+      "reasoning": "The setting holds until the heating is changed; no table. 15 years as for the pump and valves.",
+      "second_estimate": {
+        "value": {
+          "min": 10,
+          "best_estimate": 15,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_26_03"
+        ],
+        "reasoning": "BBSR 2026: 15 years for thermostatic valves; after that valves and setting are renewed.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 1,
+        "best_estimate": 15,
+        "max": 35
+      },
+      "sources_read": [
+        "src_web_oekobaudat_oekobau_dat_resource_processes_f8ea3ee8_23ca_493f"
+      ],
+      "reasoning": "Five valves of 0.3 kg of brass at 5.4 kg CO2e/kg (OEKOBAUDAT: ball valve 4.93 kg per 0.92 kg) = 8, thermostat heads 5, small parts 2: 15 kg. With all valves present about 1.",
+      "second_estimate": {
+        "value": {
+          "min": 3,
+          "best_estimate": 12,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_e5a4ebf9_0e5c_4fd8"
+        ],
+        "reasoning": "Kind 3: 10 valve bodies and heads of 0.25 to 0.35 kg brass at about 4 kg CO2e per kg; brass near ÖKOBAUDAT's copper sheet (5.1).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDRAULIC_BALANCING@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %: the job is not on the closed list of the reduced rate.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "21 %: not on the closed list of work with 9 % (insulating, painting, plastering, wallpapering, cleaning).",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.specific_investment",
+      "unit": "EUR",
+      "value": {
+        "min": 28,
+        "best_estimate": 115,
+        "max": 250
+      },
+      "sources_read": [
+        "src_web_gamma_assortiment_ok_led_peer_e27_8_5w_806_lumen_3_st_p_b295",
+        "src_web_gamma_assortiment_philips_led_spot_gu10_35w_3_stuks_niet_dim",
+        "src_web_action_nl_nl_p_3222686_lsc_led_spots",
+        "src_web_praxis_collectie_gu10_led_lampen"
+      ],
+      "reasoning": "GAMMA, December 2026: three E27 lamps of 806 lumen 11.99 euro (4.00 each), three Philips GU10 spots 15.99 (5.33 each); Praxis: spots from 3.28; Action: twelve spots 8.95 (0.75 each). 20 bulbs at 3.70 + 10 spots at 4.10 = 115 euro. Dimmable or decorative lamps cost 8 and more.",
+      "second_estimate": {
+        "value": {
+          "min": 70,
+          "best_estimate": 150,
+          "max": 320
+        },
+        "sources_read": [
+          "src_web_gamma_assortiment_philips_led_peer_e27_5_9w_mat_niet_dimbaar",
+          "src_web_gamma_assortiment_ok_led_peer_e27_8_5w_806_lumen_3_st_p_b295"
+        ],
+        "reasoning": "GAMMA: a brand lamp of 806 lumen 7.94 euro with the shop's card (10.49 to 10.99 without); own-brand packs less. Search results show 2.96 to 2.99 euro per lamp at Action. 30 lamps at an average of 5 euro. Dimmable or smart lamps are at the upper end and beyond.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the rule.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "Exactly 0 by the brief's rule.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 8,
+        "best_estimate": 15,
+        "max": 22
+      },
+      "sources_read": [
+        "src_web_ledvance_en_uk_company_sustainability_product_sustainability"
+      ],
+      "reasoning": "Signify states 15,000 hours; at 1,000 hours a year 15 years.",
+      "second_estimate": {
+        "value": {
+          "min": 10,
+          "best_estimate": 15,
+          "max": 20
+        },
+        "sources_read": [],
+        "reasoning": "Estimate: 15,000 rated hours at about 1,000 hours a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.embodied_co2",
+      "unit": "kg",
+      "value": {
+        "min": 19,
+        "best_estimate": 42,
+        "max": 75
+      },
+      "sources_read": [
+        "src_web_signify_is_content_signify_mr16_plastic_ref_929004431518_epd",
+        "src_web_ledvance_en_uk_company_sustainability_product_sustainability"
+      ],
+      "reasoning": "Signify's declaration for an MR16 spot: 0.63 kg CO2e (A1-A3); Ledvance's study for an 8 W bulb: 2.4 kg over the production stage, some years old. 20 x 1.8 + 10 x 0.63 = 42 kg.",
+      "second_estimate": {
+        "value": {
+          "min": 35,
+          "best_estimate": 75,
+          "max": 150
+        },
+        "sources_read": [],
+        "reasoning": "Estimate, kind 3: 30 lamps of 40 to 70 g with driver electronics, about 2.5 kg CO2e each. No declaration for a household lamp was opened.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.LOW_ENERGY_LIGHTING@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %: goods bought in a shop.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "21 %: goods sold at the general rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {
+        "min": 4000,
+        "best_estimate": 7000,
+        "max": 12000
+      },
+      "sources_read": [
+        "src_web_slimster_windturbine_kleine_windmolen_thuis",
+        "src_web_slimster_windturbine_wat_kost_een_windmolen",
+        "src_web_vattenfall_infowelt_energie_fossilfrei_leben_private_windkra",
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+      ],
+      "reasoning": "Slimster 2026: free-standing turbine of 5 to 10 kW 20,000 to 70,000 euro, at 5 kW near the lower half; turbine on a mast of 1 to 3 kW 8,000 to 25,000. Vattenfall (Germany): about 6,000 euro per kW, 25,000 to 30,000 for good 5 kW, before permit and foundation in hard cases. 30,000 + permit and soil 2,500 + grid connection and meter cabinet 2,500 = 35,000 euro = 7,000 per kW. RVO's 0.6 kW turbine (WB141a): 6,352 without VAT = 12,800 per kW with VAT, which shows how small sizes cost more.",
+      "second_estimate": {
+        "value": {
+          "min": 4000,
+          "best_estimate": 6700,
+          "max": 12000
+        },
+        "sources_read": [
+          "src_web_slimster_windturbine_kleine_windmolen_thuis",
+          "src_web_adac_rund_ums_haus_energie_versorgung_windkraftanlage_privat",
+          "src_web_vattenfall_infowelt_energie_fossilfrei_leben_windrad_zuhause"
+        ],
+        "reasoning": "Slimster 2026: 20,000 to 70,000 euro for a free-standing turbine of 5 to 10 kW placed; ADAC: a typical 5 kW turbine about 30,000 euro, 3,000 to 10,000 euro per kW, and mast with foundation may cost more than the generator. With permit, survey and grid connection, which the pages count only in part, about 3,500 more: 33,500 euro / 5 kW. RVO's sheet has only turbines of about 600 W.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.015,
+        "best_estimate": 0.025,
+        "max": 0.05
+      },
+      "sources_read": [],
+      "reasoning": "Yearly inspection 250 and repairs with a new inverter and bearings 625 euro: 875 of 35,000.",
+      "second_estimate": {
+        "value": {
+          "min": 0.015,
+          "best_estimate": 0.03,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_adac_rund_ums_haus_energie_versorgung_windkraftanlage_privat"
+        ],
+        "reasoning": "ADAC: about 3 % of the investment a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "0 by the brief's definition, not by estimate: the price contains the whole job, so nothing stands beside it.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [],
+      "reasoning": "Usually counted as 20 years (general knowledge); the inverter is changed once.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [],
+        "reasoning": "Estimate: 20 years, the usual design life.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.embodied_co2",
+      "unit": "kg/kW",
+      "value": {
+        "min": 800,
+        "best_estimate": 1300,
+        "max": 1900
+      },
+      "sources_read": [
+        "src_web_gov_sites_default_files_publications_zajicek_et_al_2023_pdf"
+      ],
+      "reasoning": "Austrian life-cycle study of a 5 kW turbine with tower and foundation: 8,577 kg CO2e, with transport, manufacture and end of life; without operation. Production alone about three quarters: 6,500 kg = 1,300 per kW. Tower and foundation are about half.",
+      "second_estimate": {
+        "value": {
+          "min": 500,
+          "best_estimate": 860,
+          "max": 1500
+        },
+        "sources_read": [
+          "src_web_oekobaudat_oekobau_dat_resource_processes_755a481d_a74b_4ba0_2",
+          "src_web_oekobaudat_oekobau_dat_resource_processes_8347f9a7_f4ec_4a36"
+        ],
+        "reasoning": "Kind 3: steel mast of 12 to 15 m 700 kg x 2.9 = 2,045 kg, foundation 4 m³ x 181 = 724 kg with 200 kg reinforcement 200 kg, turbine with generator and blades 230 kg x 4.5 = 1,035 kg, inverter and cable 300 kg: 4,300 kg / 5 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WINDTURBINE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.21,
+        "best_estimate": 0.21,
+        "max": 0.21
+      },
+      "sources_read": [
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "21 %: a wind turbine does not share the 0 % of solar panels.",
+      "second_estimate": {
+        "value": {
+          "min": 0.21,
+          "best_estimate": 0.21,
+          "max": 0.21
+        },
+        "sources_read": [
+          "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+        ],
+        "reasoning": "21 %: the Dutch zero rate covers solar panels on dwellings, not wind turbines; the rate is the general one.",
+        "agrees": true
+      }
+    }
+  ]
+}

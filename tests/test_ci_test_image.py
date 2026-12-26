@@ -13,7 +13,7 @@ import yaml
 pytestmark = pytest.mark.base
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-PINNED_LINTER_VERSIONS = {"pylint": "4.2.0", "prospector": "1.21.0"}
+PINNED_LINTER_VERSIONS = {"pylint": "4.2.0", "ruff": "0.17.8", "prospector": "1.21.0"}
 UNPINNED_LINTERS = ("mypy",)
 _LINTERS_LOCK = "requirements-ci-linters.txt"
 _RUNTIME_REQS = "requirements.txt"
@@ -189,12 +189,12 @@ def test_test_image_unifies_runtime_and_linter_install_with_unpinned_mypy() -> N
 def test_test_image_parser_requires_install_instruction_and_handles_single_line() -> None:
     """Pins echoed in a RUN echo or wrapped on one line are judged as installs, not text."""
     echoed = _dockerfile_instructions(
-        "RUN echo \\\n    mypy \\\n    pylint==4.2.0 \\\n    prospector==1.21.0\n"
+        "RUN echo \\\n    mypy \\\n    pylint==4.2.0 \\\n    ruff==0.17.8 \\\n    prospector==1.21.0\n"
     )
     assert not _uv_pip_install_args(echoed)
 
     single_line = _dockerfile_instructions(
-        "RUN uv pip install --system -r requirements.txt mypy pylint==4.2.0 prospector==1.21.0\n"
+        "RUN uv pip install --system -r requirements.txt mypy pylint==4.2.0 ruff==0.17.8 prospector==1.21.0\n"
     )
     installs = _uv_pip_install_args(single_line)
     assert len(installs) == 1
@@ -203,7 +203,7 @@ def test_test_image_parser_requires_install_instruction_and_handles_single_line(
 
 
 def test_test_image_constraints_pin_only_non_shared_linter_dependencies() -> None:
-    """``requirements-ci-linters.txt`` pins pylint/prospector's linter-only closure, not mypy or runtime deps."""
+    """``requirements-ci-linters.txt`` pins the linter-only closure, not mypy or runtime deps."""
     lock_pins = _read_exact_pins(REPOSITORY_ROOT / _LINTERS_LOCK)
     assert len(lock_pins) > len(PINNED_LINTER_VERSIONS), "transitive linter dependencies are not pinned"
     for linter, version in PINNED_LINTER_VERSIONS.items():
@@ -225,12 +225,12 @@ def test_quality_jobs_use_baked_linters_with_clean_guarded_transition_installs()
     assert "uv pip install --system mypy" in mypy_commands
     assert "mypy==" not in mypy_commands
 
-    for job_name, linter in (("pylint", "pylint"), ("codequality", "prospector")):
+    for job_name, linter in (("pylint", "pylint"), ("codequality", "ruff"), ("codequality", "prospector")):
         version = PINNED_LINTER_VERSIONS[linter]
         commands = "\n".join(_job_run_commands(workflow["jobs"][job_name]))
         assert "PackageNotFoundError" in commands, job_name
         assert f"m.version('{linter}')" in commands, job_name
-        assert f"v == '{version}'" in commands, job_name
+        assert f"'{version}'" in commands, job_name  # in quotes only where the version is compared
         expected_install = (
             f"uv pip install --system --constraint {_LINTERS_LOCK} {linter}=={version}"
         )
@@ -250,3 +250,16 @@ def test_worked_examples_runs_in_the_prebuilt_test_image_without_installs() -> N
     steps = job["steps"]
     assert not any(str(step.get("uses", "")).startswith("actions/setup-python") for step in steps)
     assert "pip install" not in "\n".join(_job_run_commands(job))
+
+
+def test_every_workflow_with_a_job_in_the_test_image_may_download_it() -> None:
+    """Catches a job in the image in a workflow without ``packages: read``, which ends with "Docker pull failed"."""
+    workflows = [_load_workflow(path.name) for path in sorted((REPOSITORY_ROOT / ".github" / "workflows").glob("*.yml"))]
+    in_the_image = [
+        (job.get("permissions", workflow.get("permissions", {})), name)
+        for workflow in workflows
+        for name, job in workflow["jobs"].items()
+        if isinstance(job.get("container"), dict) and "hisim-test" in job["container"]["image"]
+    ]
+    assert len(in_the_image) > 5, "the jobs in the image are found"
+    assert not [name for permissions, name in in_the_image if permissions.get("packages") not in ("read", "write")]

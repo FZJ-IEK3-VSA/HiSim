@@ -218,6 +218,8 @@ class CostingInput(str, enum.Enum):
     SERVICE_LIFE = "service_life"
     #: The stated price of the whole year-0 purchase (`purchase_cost_override_in_euro`).
     PURCHASE_QUOTE = "purchase_quote"
+    #: The share of the year-0 purchase paid beside another subject's (`ComponentCostFacts.purchase_share`).
+    PURCHASE_SHARE = "purchase_share"
     #: The age of a kept existing asset, which dates its first replacement.
     KEPT_ASSET_AGE = "kept_asset_age"
     #: The removal cost of the asset the subject replaces: the register's statement or the replaced asset's row.
@@ -301,8 +303,8 @@ class DeviceCosting:
     def purchase_ids_by_category(self) -> Dict[CostCategory, Tuple[int, ...]]:
         """Return the ids each of the three year-0 blocks of `purchase_blocks` is computed from, by its category.
 
-        Without a stated purchase price the investment cites device and installation, planning its row field and
-        removal the replaced asset's record. A stated price is split in the proportions of all three blocks, so each
+        Without a stated purchase price the investment cites device and installation, planning its row field, both the
+        share of the price where only one is paid, and removal the replaced asset's record. A stated price is split in the proportions of all three blocks, so each
         part cites the quote and every block.
 
         Returns:
@@ -312,8 +314,8 @@ class DeviceCosting:
             quoted = self.ids_of(*self.QUOTED_PURCHASE_INPUTS)
             return {CostCategory.INVESTMENT: quoted, CostCategory.PLANNING: quoted, CostCategory.REMOVAL: quoted}
         return {
-            CostCategory.INVESTMENT: self.ids_of(*self.INVESTMENT_INPUTS),
-            CostCategory.PLANNING: self.ids_of(CostingInput.PLANNING),
+            CostCategory.INVESTMENT: self.ids_of(*self.INVESTMENT_INPUTS, CostingInput.PURCHASE_SHARE),
+            CostCategory.PLANNING: self.ids_of(CostingInput.PLANNING, CostingInput.PURCHASE_SHARE),
             CostCategory.REMOVAL: self.ids_of(CostingInput.REMOVAL),
         }
 
@@ -324,15 +326,16 @@ class DeviceCosting:
 
     @property
     def purchased_gross_ids(self) -> Tuple[int, ...]:
-        """The ids `purchased_gross` is computed from: the gross investment's, or with a stated price the quote's split."""
+        """The ids `purchased_gross` is computed from: the gross investment's and the share paid, or with a stated price the quote's split."""
         if self.purchase_override is None:
-            return self.gross_investment_ids
+            return self.ids_of(*self.GROSS_INVESTMENT_INPUTS, CostingInput.PURCHASE_SHARE)
         return self.ids_of(*self.QUOTED_PURCHASE_INPUTS)
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
         """Return the year-0 purchase as `(investment, planning, removal)`, the three year-0 categories.
 
-        Without a stated purchase price these are the building blocks themselves. A stated price (a reader's quote)
+        Without a stated purchase price these are the building blocks themselves, the first two times the share paid
+        beside another subject's purchase (`ComponentCostFacts.purchase_share`, 1.0 for most). A stated price (a reader's quote)
         covers the whole job, so it is split in the proportions of the database's best-estimate blocks; a scheme
         funding planning alone still sees a planning share. When the database's blocks sum to zero, the whole quote is
         investment.
@@ -342,7 +345,9 @@ class DeviceCosting:
         """
         investment = self.device_cost + self.installation_cost
         if self.purchase_override is None:
-            return investment, self.planning_cost, self.removal_cost_of_replaced
+            if self.facts.purchase_share == 1.0:
+                return investment, self.planning_cost, self.removal_cost_of_replaced
+            return investment.scale(self.facts.purchase_share), self.planning_cost.scale(self.facts.purchase_share), self.removal_cost_of_replaced
         total = (
             investment.best_estimate
             + self.planning_cost.best_estimate
@@ -361,10 +366,10 @@ class DeviceCosting:
     def purchased_gross(self) -> UncertainValue:
         """The gross investment of the year-0 purchase: investment plus planning, removal excluded.
 
-        Equals `gross_investment` without a stated purchase price, else the quote less its removal share. The year-0
+        Equals `gross_investment` times the share paid without a stated purchase price, else the quote less its removal share. The year-0
         purchase is written down from it, and a coupled-cost anyway credit is a share of it.
         """
-        if self.purchase_override is None:
+        if self.purchase_override is None and self.facts.purchase_share == 1.0:
             return self.gross_investment
         investment, planning, _removal = self.purchase_blocks()
         return investment + planning
@@ -643,6 +648,9 @@ def resolve_device(
     purchase_override = facts.purchase_cost_override_in_euro
     if purchase_override is not None:
         input_ids[CostingInput.PURCHASE_QUOTE] = override_record("purchase_cost_override_in_euro", purchase_override)
+    share_record = facts.purchase_share_record(subject)
+    if share_record is not None:
+        input_ids[CostingInput.PURCHASE_SHARE] = (ledger.record(share_record),)
     if facts.embodied_co2_override_in_kg is not None:
         embodied_co2 = facts.embodied_co2_override_in_kg
         input_ids[CostingInput.EMBODIED_CO2] = override_record("embodied_co2_override_in_kg", embodied_co2)

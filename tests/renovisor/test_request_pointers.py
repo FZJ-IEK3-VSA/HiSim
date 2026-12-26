@@ -17,7 +17,6 @@ from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_economics_context import _builder, _mockup
 from tests.renovisor.test_embodied_co2_inputs import _layer
 from tests.renovisor.test_kpis import layers_of
@@ -33,8 +32,8 @@ def resolve(document: Any, pointer: str) -> Any:
         IndexError: If a list index is out of range.
     """
     value = document
-    for token in pointer.split("/")[1:]:
-        token = token.replace("~1", "/").replace("~0", "~")
+    for raw_token in pointer.split("/")[1:]:
+        token = raw_token.replace("~1", "/").replace("~0", "~")
         value = value[int(token)] if isinstance(value, list) else value[token]
     return value
 
@@ -187,7 +186,7 @@ class TestTheBuiltContext:
     def test_what_the_translator_computes_is_its_config_override_without_a_pointer(self):
         """The facade layer's placement and the array's peak power are no request field: the translator's CONFIG_OVERRIDE."""
         statements = dict(self._statements(_mockup()))
-        for name in ("attributes.external_insulation.placement", "attributes.PVSystem.peak_power_in_kwp"):
+        for name in ("attributes.external_insulation.placement", "attributes.pv-azimuth_180_tilt_30-PVSystem.peak_power_in_kwp"):
             computed = statements[name]
             assert (computed.origin, computed.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
             assert str(computed.source_text).startswith(RequestCostOrigins.TRANSLATOR_COMPUTATION.format(what=""))

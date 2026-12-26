@@ -1,0 +1,381 @@
+{
+  "batch": "2026-12-22_nl_size_curves",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: Germany, Austria, the Netherlands and Ireland, price level 2026\n\nYou collect and estimate cost data for a building renovation tool: the heating equipment and energy prices of Germany, the heat generators of Austria, 20 Dutch items, one small job in all four countries, and how prices grow with size in Ireland and the Netherlands. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/next-round-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/next-round-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/next-round/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/next-round/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory; `.xlsx` and `.csv` files are saved one row per line. Run one call at a time. Look at what was saved: an error or consent page is not a read page. For an interface that returns JSON, save the answer yourself in the same form: the lines `URL: `, `TITLE: ` and `OPENED: `, an empty line, then the text.\n2. **Official and trade sources first.** Germany: IWU, Destatis, BDEW, Bundesnetzagentur, UBA, BAFA, KfW, BBSR, DEHSt, Verbraucherzentrale, trade associations. Austria: Statistik Austria, umweltfoerderung.at, klimaaktiv, the energy agencies of the Länder, studies such as those of e7. The Netherlands: RVO, Milieu Centraal. Ireland: SEAI, Revenue. Then consumer guides, then pages of firms that sell the job. Say in the reasoning which kind a price rests on.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own, but compare it with one other page. One page may serve many items. If you found fewer, say so and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. **If a page you open contradicts a rule or a statement of this brief, say so in the reasoning of the item** and give the value the page leads to.\n9. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, or moving a price of an earlier year to 2026 with a published price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and firms (cheap and expensive cases), not how unsure you are. For a published single number all three are equal. For an estimated factor or rate the band covers the values you would call reasonable.\n\n## Part 1: energy prices in Germany\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_electricity_and_gas` | VAT rate on household electricity and gas in December 2026, as a fraction |\n| `vat_pellets_and_wood_chips` | VAT rate on pellets and wood chips for a household |\n| `co2_price_heating_in_euro_per_tonne` | the price of national emission certificates (BEHG, nEHS) that fuel suppliers paid in 2026 |\n| `ets2_start_year` | first year in which ETS2 puts a price on heating and road fuels, and what applies in Germany until then |\n| `feed_in_rate_in_euro_per_kwh` | what the renewables act (EEG) pays for surplus solar power from a roof system of up to 10 kWp that starts in December 2026, for how many years it is fixed, and whether the law of that date still grants a fixed rate |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff all day, 2,500 to 5,000 kWh a year | UBA's factor for the German electricity mix, the newest year it states: CO2 from generation per kWh of domestic consumption |\n| `ELECTRICITY_FEED_IN` | what the household receives per kWh of surplus solar power, see `feed_in_rate_in_euro_per_kwh` | exactly 0 |\n| `NATURAL_GAS` | natural gas, per kWh of **gross** calorific value (Brennwert), about 20,000 kWh a year | combustion only, per kWh of gross calorific value, UBA's value |\n| `HEATING_OIL` | heating oil EL delivered to a household, 3,000 litres, per kWh of net calorific value | combustion only, per kWh of net calorific value, UBA's value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value, for the blend sold at the pump |\n| `PELLETS` | wood pellets ENplus A1, 6 tonnes, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a network, single-family house, per kWh of heat | emissions of German networks per kWh of heat delivered, UBA's or AGFW's value |\n| `HYDROGEN` | hydrogen from a pipe instead of natural gas, per kWh of gross calorific value, if it were sold to households today. Use a study's price for households, **not** the price at a filling station | 0 at the point of use by definition |\n\nFor electricity, gas and district heating start from BDEW's price analyses and the monitoring report of the Bundesnetzagentur. For oil, pellets and chips use the price statistics of the trade (Destatis, DEPI, C.A.R.M.E.N.). Take the average of 2026 as far as it is published, not the price of one day.\n\nFields per carrier:\n\n- `price_with_co2_price_in_euro_per_kwh`: what one more kWh costs the household, with VAT and every tax, without fixed amounts, before any time-limited credit from the state.\n- `co2_price_in_euro_per_kwh`: the CO2 price of the national scheme in that price, **without the VAT on it**: the price per tonne times the emission factor. Only for `NATURAL_GAS` and `HEATING_OIL`; exactly 0 for the others. The price of electricity contains the carbon cost of power stations and the price of diesel its own CO2 price: leave both in, and name the amount for diesel in the reasoning.\n- `working_price_in_euro_per_kwh`: the first minus the second. The tool adds the CO2 price itself, without VAT. So the VAT on it stays in the working price.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts with VAT: supply, network and meter. 0 for a fuel that is delivered.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection. For gas, say how the charges of network operators differ and what courts or the law say.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh with the scope of the table.\n- `tax_and_levy_share`: VAT, energy or electricity tax, concession fee and levies in `working_price_in_euro_per_kwh`, as a fraction of it. Network charges are not a tax.\n- `co2_price_exposure`: the share, 0 to 1, of the carrier's emissions on which a household pays the CO2 price for heating fuels on top of the working price. 1 for gas and heating oil. It is exactly 0 for `DIESEL`, whose CO2 price stays in the price, for `ELECTRICITY`, `ELECTRICITY_FEED_IN`, `PELLETS`, `WOOD_CHIPS` and `HYDROGEN`. For `DISTRICT_HEATING`, look for how the heat is made and how much of the fuel is outside the older system ETS1, and give a band.\n\n## Part 2: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy**, in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state one of these separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price. Items that are listed here on their own (a cylinder, a buffer tank, radiators) are not in the price of another item: if a source's price contains them, take them out and say how much.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the size given.\n\n**Reference houses.**\n\n- **Germany and Austria**: a detached house of about 1970, 140 m2 of living area on two storeys, unheated basement and attic, 10 radiators, a design heat load of 10 kW, an old gas boiler or, for oil and wood boilers, an old oil boiler with its tank.\n- **The Netherlands**: a single-family house of 125 m2 on two storeys and an attic, 10 radiators, a design heat load of 10 kW.\n- **Ireland**: a two-storey semi-detached house of about 1980 with 110 m2, 10 radiators, a design heat load of 8 kW.\n\n**For heat generators, one kW is one kW of the design heat load**: divide the whole job by 10, even if the device on sale is larger.\n\n### The second size\n\nThe price of a boiler hardly grows with its power; the price of solar panels grows almost in step. The tool needs to know which. So for the items marked **(second size: ...)** also give `whole_job_at_second_size_in_euro`: the price of the **whole job** at that size, not per unit.\n\n- **How the tool uses the two prices.** It draws the curve price = a × size^b through the two best estimates and prices every size on it. The bands of the first size are scaled along. The curve is used in this range:\n\n| item | range in which the curve is used |\n|---|---|\n| heat generators | 5 to 30 kW of design heat load |\n| solar panels | 2 to 20 kW of peak power |\n| battery | 4 to 25 kWh |\n| buffer tank and combined store | 100 to 1,500 litres |\n| hot-water cylinder | 120 to 500 litres |\n| solar water heater | 3 to 15 m2 of collector |\n\n- Take both prices from the same source where one prices several sizes: a cost function, a cost study, a price list by power, or offers of one firm. Prices of two different sources differ for other reasons than size. Do not make the second price from the first times a factor.\n- The jobs at both sizes are the same job in a larger house. For a heat generator that includes what grows with the house, such as the pellet store, and leaves out what does not, such as the chimney sweep's inspection.\n- The range in the table is the one the price pair must hold for. If the pages show another course, for example a jump where a second device or another permit is needed, say so in the reasoning and at which size. If a page prices a size near an end of the range, name its price in the reasoning.\n\n### Germany: the cost functions of IWU\n\nThe housing institute IWU publishes cost functions for energy renovations from billed projects: the study of 2015 (Hinz, \"Kosten energierelevanter Bau- und Anlagenteile bei der energetischen Modernisierung von Altbauten\") and its update to the price level of 2023 (Müller et al., 2024). They cover heat generators, solar water heaters and heat distribution. For an item they cover:\n\n- Read in the study what the function contains (flue, control, cylinder, removal of the old boiler), and correct what differs from our item.\n- Move the price of 2023 to 2026 with a price index of Destatis for this kind of work. Show the factor.\n- Compare with at least one independent page of 2025 or 2026. `best_estimate` is your judgement on both together; say how far they are apart. A function gives you both sizes.\n\nFor the other items use the other sources. For heat pumps, look for medians of real offers and for the evaluation of funded heat pumps.\n\n### Austria\n\nLook for Austrian pages first and use them; a price of an earlier year moves to 2026 with an index of Statistik Austria. If no Austrian page prices the item, derive it from your German price with the price levels Eurostat publishes per country (table `prc_ppp_ind_1`, newest year: the line for residential buildings for construction work, the line for machinery and equipment for devices). State the shares. These indices compare what is paid, so do not correct for the VAT rate a second time. If an Austrian page and the derived price are far apart, say so and explain your choice.\n\n### VAT rule\n\n`vat_rate` is the VAT contained in the price, as a fraction of the price without VAT.\n\n- **Germany**: \"Die Steuer beträgt für jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" (§ 12 (1) UStG, <https://www.gesetze-im-internet.de/ustg_1980/__12.html>); paragraph 3 of the same section names what carries 0 %, among it solar panels for dwellings with the storage and other parts they need. Read which parts and which contract.\n- **Austria**: \"Der Normalsteuersatz der Umsatzsteuer beträgt 20 Prozent.\" (<https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/steuersaetze-und-steuerbefreiungen-der-umsatzsteuer.html>).\n- **The Netherlands**: the general rate is 21 %. The reduced rate of 9 % for labour on dwellings older than two years covers a closed list of work (<https://www.belastingdienst.nl>, \"laag tarief werkzaamheden aan woningen\"). Look up whether the item is on it. If both rates apply, give the effective rate and the labour share you used.\n- **Ireland**: 23 % standard, 13.5 % for the supply and installation of a fixture, \"subject to the two-thirds rule\": \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\" (<https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx>)\n\nLook at the pages yourself.\n\n### Service life\n\nLook at a published table first: the German building ministry's (BBSR, \"Nutzungsdauern von Bauteilen\") or VDI 2067. Give the years until the part is typically renewed.\n\n### Rule for maintenance\n\nIt is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary (chimney sweep included), filters, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance. `maintenance_rate_per_year` is the yearly amount divided by the price; give the amount in euro in the reasoning.\n\n- It is **exactly 0** for `HOT_WATER_TANK_AND_PIPE_INSULATION`; for `FACADE_HYDROPHOBIC_COATING`, `ROOF_REFLECTIVE_PAINT`, `SHADING_INSIDE_PERMANENT`, `WINDOW_THERMAL_COVERS`, `DIY_AIR_LEAK_SEALING`, `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `HYDRAULIC_BALANCING`, `LOW_ENERGY_LIGHTING`, `WOODEN_BEAM_END_SURVEY`, which need no upkeep anyone pays for; and for `ELECTRICITY_METER` and `GAS_METER`, whose upkeep the standing charge pays for.\n- For **every other item** it is a band whose `best_estimate` is above 0.\n\n### Method for embodied CO2\n\nProduction of the installed materials, life-cycle stages A1 to A3, in kg CO2e per item unit. Choose the first of these that exists, and say which one you used:\n\n1. a published figure for the whole system or job, for example in the German database ÖKOBAUDAT or in the Swiss list KBOB, *Ökobilanzdaten im Baubereich*;\n2. a manufacturer's declaration for the device (EPD, or TM65 for the A1 to A3 lines only), plus the other materials by weight;\n3. a list of the materials with their weights, multiplied by published factors.\n\nIf a figure of kind 1 or 2 exists, use kind 3 only to check it. Name the source of every factor and, for kinds 2 and 3, list the weights.\n\n- `CHIMNEY_REMOVAL_COMPLETE`, `CHIMNEY_REMOVAL_INTERNAL`, `CONSUMER_UNIT`: count what is built in (support, plaster, cables, the unit), not what is removed. `WOODEN_BEAM_END_SURVEY` is exactly 0.\n- Count everything the job installs, to the job boundary above. Do not count refrigerant leakage, transport to the site, later replacements, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- **Solar panels**: the modules, one inverter, the mounting frame and the cables, per kW of peak power, without a battery. Use the newest published assessment of crystalline silicon modules **as they are sold in Europe today, made in China**, name its year, and do not use figures for modules built before 2020.\n- **Floor heating**: pipe, manifold, the carrier or insulation board and the levelling layer of the item.\n\n## Part 3: 51 entries\n\nAn entry is one item in one country; its key is the country code and the item, for example `DE.HEAT_PUMP`. Five fields each, and a sixth for the items with a second size:\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined in part 2 |\n| `whole_job_at_second_size_in_euro` | EUR | only for the items marked (second size) |\n| `service_life_in_years` | a | years until the part is typically renewed |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | see the VAT rule |\n\nWhere the same job stands in two countries, service life and embodied CO2 are normally the same. Then repeat the value and write \"as DE\" in the reasoning, with the pages listed at the German entry.\n\n### Heat generators, unit: kW of design heat load, countries `DE` and `AT` unless stated (second size: a house of 20 kW)\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor unit and indoor unit or controls, connected to the existing heating system; **no** hot-water cylinder, **no** buffer tank, **no** new radiators\n2. `GAS_HEATER`: a condensing gas boiler with the change of the flue and the controls, replacing an old boiler\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed, flue and a pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed, flue and a chip store\n6. `DISTRICT_HEATING`: the transfer station and the connection of the house to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: **`DE` only**: direct electric heating of the whole house with electric panels or an electric boiler; say which one your price is for\n8. `HYDROGEN_HEATER`: **`DE` only**: a condensing boiler for pure hydrogen, as if it were sold like a gas boiler; use the price a study or manufacturer has announced, and say that it is not on sale if that is so\n\n### Solar, battery and storage, country `DE`\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 8 kW with inverter, mounting, connection and registration; no battery (second size: 16 kW)\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with what connects it to the house, installed in the same contract as a solar system (second size: 16 kWh)\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a combined store of 500 litres for heating and hot water, insulated, with connections (second size: 1,000 litres)\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 300 litres in the heating circuit, insulated, with connections (second size: 800 litres)\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: an insulated hot-water cylinder of 250 litres with a heat exchanger, replacing an old one (second size: 400 litres)\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump, pipes and control; **without** the store (second size: 12 m2)\n\n### Heat distribution, unit: m2 of floor area of the house\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: **`DE`**: water-based floor heating in all rooms, laid as a low system **on top of the existing floors** or milled into the screed, with manifolds and the pipes to them; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: **`DE`**: new panel radiators of the usual size in all rooms with thermostatic valves, replacing the old ones. **The existing pipes in walls and floors stay**: the price holds the short changes of pipe at each radiator, draining, filling and flushing, and no new pipe runs. The job is sold on its own, not with a heat pump\n17. `HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`: **`DE`, `AT` and `NL`**: the same job with larger radiators that heat the house with water of 45 °C. The existing pipes stay here too. For the Netherlands use RVO's cost figures for dwellings first (<https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>, price level June 2026, without VAT: the single-family house `egw`, single dwelling `enk`, middle size `mid`, with the surcharges) and name the measure's code; say whether its price holds new pipes and take them out\n\n### Meters and control, unit: one, country `DE`\n\n18. `ELECTRICITY_METER`: what the household pays once when the meter operator changes its electricity meter at the household's request; not a private sub-meter. If it is free, the price is 0: say so\n19. `GAS_METER`: the same for its gas meter\n20. `ENERGY_MANAGEMENT_SYSTEM`: a home energy management system that controls heat pump, battery and car charger by solar output and price, installed and set up\n\n### Insulating the hot-water cylinder and pipes, unit: one house, countries `DE`, `AT`, `NL` and `IE`\n\n21. `HOT_WATER_TANK_AND_PIPE_INSULATION`: a firm insulates an existing, poorly insulated hot-water system in one visit: a fitted jacket of at least 80 mm around the 250-litre cylinder, and tubular insulation, as thick as the pipe's diameter, on 15 m of hot-water pipe that can be reached, with its bends and valves. The best estimate is the price of a firm. If households usually do it themselves, say so and name the cost of the material in the reasoning; do not put it into the band\n\n### Items the first Dutch round left out, country `NL`\n\nLook at RVO's cost sheet first (see item 17), then at Dutch consumer guides and firms. The VAT rule for the Netherlands holds, and so does the job boundary of part 2: nothing stands beside a price, also not an engineer, a permit or an inspection. If no Dutch page prices an item, use Belgian or German pages and say so.\n\n22. `FACADE_HYDROPHOBIC_COATING`: unit **m2 of external wall**: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning and access it needs\n23. `ROOF_REFLECTIVE_PAINT`: unit **m2 of roof covering**: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer\n24. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: external venetian blinds, screens or awnings on the face of the wall or window, motorised with sun or time control\n25. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: unit **m2 of window**, all 10 windows in one job: the same, worked by hand\n26. `SHADING_INSIDE_PERMANENT`: unit **m2 of window**: a solar-control film fixed on the glass by a firm\n27. `WINDOW_THERMAL_COVERS`: unit **m2 of window**: thermal (insulated, lined) curtains or insulating blinds against heat loss, with their rails, bought and hung by the household\n28. `PASSIVE_STACK_VENTILATION`: unit **one house**: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets\n29. `DIY_AIR_LEAK_SEALING`: unit **one house**: the household seals air leaks itself with draught strips, sealant, foam, a letterbox cover and a chimney balloon. Materials only; its time costs nothing\n30. `CHIMNEY_REMOVAL_COMPLETE`: unit **one chimney**: a disused chimney removed from the stack above the roof down through all storeys to the ground floor, with structural support, closing the roof and making good walls, floors and ceilings; structural engineer and permit in the price\n31. `CHIMNEY_REMOVAL_INTERNAL`: unit **one chimney**: only the chimney breast inside the house removed; the stack above stays and is supported. With making good; structural engineer and permit in the price\n32. `DEHUMIDIFIER_STAND_ALONE`: unit **one appliance**: a portable dehumidifier for a house, bought by the household\n33. `DEHUMIDIFIER_VENTILATING`: unit **one house**: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed\n34. `HYDRAULIC_BALANCING`: unit **one house**: hydraulic balancing (waterzijdig inregelen) of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record\n35. `LOW_ENERGY_LIGHTING`: unit **one house**: replacing all 30 lamps of the house with LED lamps, some of them spotlights; lamps only, fitted by the household\n36. `AIR_CONDITIONER_MULTI_SPLIT`: unit **kW of rated cooling capacity**: one outdoor unit with 3 indoor units, 7 kW, installed\n37. `AIR_CONDITIONER_VRF`: unit **kW of rated cooling capacity**: a variable refrigerant flow system with 6 indoor units, 14 kW, for a large house, installed\n38. `WINDTURBINE`: unit **kW of rated electrical power**: a small wind turbine of 5 kW for one house, on its own mast, with foundation, inverter, permit and grid connection\n39. `CONSUMER_UNIT`: unit **one house**: replacing the consumer unit (meterkast, groepenkast) and the wiring of the circuits behind it, renewed together as one job, with removal of the old wiring, making good and the inspection report\n40. `WOODEN_BEAM_END_SURVEY`: unit **one survey**: finding the wooden floor-joist ends in the external wall, documenting their condition and judging their risk of rot before internal insulation, with moisture measurements and a few opened spots, by a surveyor or building physicist, as a written report. The service life is the time until a new survey is needed\n\n## Part 4: how prices grow with size, Ireland and the Netherlands\n\nFor these items the tool already has a price at the first size, which you do not know. Give the price of the **whole job at both sizes**, so that we learn how it grows. The jobs are those of part 3; the job boundary and the VAT rules are those of part 2. In Ireland a heat pump carries 9 % VAT and solar panels with their battery in one contract 0 %.\n\n| item | Ireland, both sizes | the Netherlands, both sizes |\n|---|---|---|\n| `HEAT_PUMP` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `GAS_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `OIL_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PELLET_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `WOOD_CHIP_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `DISTRICT_HEATING` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `HYDROGEN_HEATER` | 8 kW and 16 kW | 10 kW and 20 kW |\n| `PV` | 4 kW and 12 kW | 4 kW and 12 kW |\n| `BATTERY` | 8 kWh and 16 kWh | 8 kWh and 16 kWh |\n| `SPACE_HEATING_STORAGE` | 300 litres and 600 litres | 500 litres and 1,000 litres |\n| `DOMESTIC_HOT_WATER_STORAGE` | 250 litres and 400 litres | 250 litres and 400 litres |\n| `SOLAR_THERMAL_SYSTEM` | 5 m2 and 10 m2 | 5 m2 and 10 m2 |\n| `THERMAL_ENERGY_STORAGE` | - | 500 litres and 1,000 litres |\n\nThe rules of \"The second size\" in part 2 hold here too: the curve, its range and one source for both prices. Two fields per entry, `whole_job_at_first_size_in_euro` and `whole_job_at_second_size_in_euro`, under `\"sizes\": {\"IE.HEAT_PUMP\": {\"fields\": ..., \"reasoning\": ..., \"sources_read\": [], \"sources_seen_in_search\": []}}` in the same file.\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_electricity_and_gas\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"price_with_co2_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all eight\"},\n      \"reasoning\": {\"price_with_co2_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"DE.HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five or six\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/next-round/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros, the subtraction of the CO2 price, that a second size costs more than the first, and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, which items have fewer than two pages behind the price, and which pages contradict this brief. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_NL.HEAT_PUMP@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.408,
+        "best_estimate": 0.444,
+        "max": 0.444
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_cbs_nl_nl_longread_rapportages_2025_prijsontwikkeling_van_wa",
+        "src_web_slimster_warmtepomp_warmtepomp_kosten_lucht_water_warmtepomp"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 14,700 and 20,000 EUR, so ln(20,000/14,700) / ln(20/10) = 0.444. The band is the range between the two estimators' exponents. First size: RVO, code WB420, propane monobloc instead of a boiler, radiators kept: 6 kW 12,555, 8 kW 13,407, 12 kW 14,623 euro without VAT, with a cylinder of 150 litres (1,568 direct, 1,907 with surcharges). Without cylinder and with 21 % VAT: 12,900, 13,900 and 15,400 euro. At 10 kW 14,700. These are prices of an efficient contractor; the market asks more (Slimster: 9 to 12 kW with cylinder up to 16,000). CBS found 6,800 euro for 6 to 10 kW and 12,600 for 11 to 20 kW on invoices of 2024 (corrected to prices of early 2021, hybrid devices included). Second size: RVO's course (exponent 0.26 from 6 to 12 kW) would give 17,600 at 20 kW, but its list ends at 12 kW. Above about 16 kW two outdoor units are needed; CBS's step between its classes is a factor of 1.85 for about twice the power. Between the two: 20,000 euro, exponent 0.44. At 5 kW the curve gives 10,800, RVO's course 12,300.",
+      "second_estimate": {
+        "value": {
+          "min": 0.408,
+          "best_estimate": 0.408,
+          "max": 0.444
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_slimster_warmtepomp_warmtepomp_kosten_lucht_water_warmtepomp",
+          "src_web_verbraucherzentrale_rlp_media_34390_download"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 14,700 and 19,500 EUR, so ln(19,500/14,700) / ln(20/10) = 0.408. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB420 (propane monobloc instead of a condensing boiler, with 150 litre cylinder and engineering): 13,406.57 euro for 8 kW and 14,622.57 for 12 kW without VAT; about 14,050 for 10 kW, x 1.21 = 17,000, less the cylinder 2,300: 14,700 euro. Slimster: 9,000 to 12,000 for small and middle houses, 11,000 to over 14,000 for large ones. Second size: WB420 has the power 0.22 between 6 and 12 kW, because only the price of the device changes; German offers about 0.44, with electrical supply and hydraulics growing. Power 0.41. A second unit is common above 16 kW.",
+        "agrees": true
+      },
+      "owner_decision": {
+        "value": 0.426,
+        "decided_on": "2026-12-22",
+        "wording": "Steeper curve: average of both estimators; small heat pumps come out about 15% too cheap, large ones fit better.",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_NL.GAS_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.151,
+        "best_estimate": 0.151,
+        "max": 0.222
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_sulerr_en_blog_building_survey_cost_netherlands_2026"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 4,350 and 4,830 EUR, so ln(4,830/4,350) / ln(20/10) = 0.151. The band is the range between the two estimators' exponents. First size: RVO, code WB032a, condensing boiler with new flue instead of an old boiler, middle house (mostly 25 kW device): 3,597 euro without VAT x 1.21 = 4,350. Second size: Same code, largest house (mostly the 35 kW device): 3,992 x 1.21 = 4,830. The smallest device on sale serves up to about 20 kW of heat load, so the course is flat below that and has a small step above. A guide of 2026 names 1,500 to 3,500 euro for the simple exchange of a combi boiler. At 5 kW: 3,458 x 1.21 = 4,180 (curve 3,920).",
+      "second_estimate": {
+        "value": {
+          "min": 0.151,
+          "best_estimate": 0.222,
+          "max": 0.222
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_homedeal_cv_ketel_cv_ketel_prijzen"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 3,300 and 3,850 EUR, so ln(3,850/3,300) / ln(20/10) = 0.222. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB032a (condensing boiler instead of an older one, with new flue): 3,596.89 euro without VAT, 4,352 with it. Homedeal 2026: 1,600 to 2,200 euro for CW3 to CW4 and 2,100 to 2,900 for CW5 to CW6. 3,300 euro, because the job includes flue and control. Second size: The same sources: RVO 3,992.35 euro for the largest house (35 kW boiler), Homedeal about 30 % more for the next classes. Power 0.22.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.OIL_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.322,
+        "best_estimate": 0.322,
+        "max": 0.365
+      },
+      "sources_read": [
+        "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
+        "src_iwu_2015_hinz_component_costs",
+        "src_web_iwu_fileadmin_publikationen_energie_2025_diefenbach_et_al_be",
+        "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_4"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 16,000 and 20,000 EUR, so ln(20,000/16,000) / ln(20/10) = 0.322. The band is the range between the two estimators' exponents. First size: Hardly sold in the Netherlands; no Dutch page prices it. German price 16,500 euro; Eurostat 2025: residential buildings Netherlands 129.5 against Germany 151.6 (0.854), equipment 105.6 against 97.4 (1.084), half each 0.97: 16,000 euro. Second size: German course: IWU 2025 300 x P + 11,000 gives a factor of 1.21, Hinz 1.38; 1.25 = 20,000 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.322,
+          "best_estimate": 0.365,
+          "max": 0.365
+        },
+        "sources_read": [
+          "src_web_schwaebisch_hall_wohnen_und_leben_energie_sparen_heizung_neu",
+          "src_web_selectra_energy_guides_boilers_oil_boiler",
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 7,300 and 9,400 EUR, so ln(9,400/7,300) / ln(20/10) = 0.365. The band is the range between the two estimators' exponents. First size: No Dutch page prices an oil boiler; they are hardly sold. Dutch gas price times the German ratio of oil to gas (1.23) would be 4,100 euro, the German price itself 14,500. An Irish guide: 2,700 to 5,400 euro. 7,300 euro is a judgement between them. Second size: German function: power 0.43; 0.36 used, as the smaller Dutch job is mostly device.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.PELLET_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.266,
+        "best_estimate": 0.269,
+        "max": 0.269
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 33,200 and 40,000 EUR, so ln(40,000/33,200) / ln(20/10) = 0.269. The band is the range between the two estimators' exponents. First size: RVO, code WB184, pellet boiler 10 kW with buffer, particle filter, silo filled by hand and new pipes in the boiler room, middle house: 27,479 euro without VAT x 1.21 = 33,200. Second size: Same code, largest house: 29,553 x 1.21 = 35,800, but with the same 10 kW boiler and only more pipes. The larger boiler and automatic store: Fraunhofer (Germany) factor 1.23 from 10 to 20 kW, IWU 1.33. 33,200 x 1.2 = 40,000 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.266,
+          "best_estimate": 0.266,
+          "max": 0.269
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 26,200 and 31,500 EUR, so ln(31,500/26,200) / ln(20/10) = 0.266. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB160 (pellet boiler of 10 kW with electrostatic filter, buffer of 500 litres, engineering, instead of an old boiler): 23,400.89 euro without VAT, x 1.21 = 28,300, less the buffer 1,900. A store beyond the day hopper is hardly contained, but the filter of about 6,000 is more than most households buy; the two roughly cancel. Second size: RVO varies only pipes and radiators with the size of the house (24,679.74 euro for the largest). The German functions give 0.3 to 0.4 for boiler, store and flue. Power 0.27.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.WOOD_CHIP_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.219,
+        "best_estimate": 0.338,
+        "max": 0.338
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_greenox_group_hackschnitzelheizung"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 36,000 and 45,500 EUR, so ln(45,500/36,000) / ln(20/10) = 0.338. The band is the range between the two estimators' exponents. First size: No Dutch page. RVO's pellet boiler 33,200 euro plus about 3,000 for the agitator store, as in the German estimate. Second size: Factor 1.27: one boiler serves up to about 20 kW, the store grows. Greenox's table by size: 15 to 30 kW 20,000 to 35,000, 40 to 50 kW 35,000 to 55,000, steeper above 30 kW.",
+      "second_estimate": {
+        "value": {
+          "min": 0.219,
+          "best_estimate": 0.219,
+          "max": 0.338
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_energiefluss24_waermepumpe_hackschnitzelheizung",
+          "src_web_aroundhome_heizung_hackschnitzelheizung"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 30,500 and 35,500 EUR, so ln(35,500/30,500) / ln(20/10) = 0.219. The band is the range between the two estimators' exponents. First size: No Dutch price for a house was found. The Dutch pellet price plus the German difference between chip and pellet boiler (2,000 to 3,000 euro) and a larger store: 30,500 euro. Second size: The boiler is the same model at both sizes; power 0.22 as in the German guide.",
+        "agrees": true
+      },
+      "owner_decision": {
+        "value": 0.2,
+        "decided_on": "2026-12-22",
+        "wording": "Yes, all three (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_NL.DISTRICT_HEATING@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.226,
+        "best_estimate": 0.226,
+        "max": 0.259
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_grassau_fileadmin_grassau_buergerservice_zpdf_einrichtungen"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 6,500 and 7,600 EUR, so ln(7,600/6,500) / ln(20/10) = 0.226. The band is the range between the two estimators' exponents. First size: RVO, code WB046: 4,069 euro without VAT for the middle house = 4,920 with, with a one-off connection charge of only 1,750 (it is set to the price of a boiler) and no transfer station, which the network lends. Real connection charges for existing houses are higher; best estimate 6,500. Second size: RVO's largest house: 4,260, 5 % more; Grassau (Germany) 7 % more from 15 to 30 kW; Fraunhofer 33 % from 10 to 20 kW. Factor 1.17: 7,600 euro. A step in the charges is not visible within the range.",
+      "second_estimate": {
+        "value": {
+          "min": 0.226,
+          "best_estimate": 0.259,
+          "max": 0.259
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 5,600 and 6,700 EUR, so ln(6,700/5,600) / ln(20/10) = 0.259. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB046 (connection to a heat network instead of boiler and geyser, with a connection fee of 1,750 euro): 4,068.66 euro without VAT, 4,923 with it. The sheet says the fee depends on the supplier; dearer connections in existing streets raise the best estimate. Second size: RVO: 4,259.92 euro for the largest house, nearly no growth; German functions 0.4 to 0.5. Power 0.26.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.HYDROGEN_HEATER@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.162,
+        "best_estimate": 0.162,
+        "max": 0.181
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+        "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek"
+      ],
+      "reasoning": "The whole job at 10 and at 20 kW: 5,900 and 6,600 EUR, so ln(6,600/5,900) / ln(20/10) = 0.162. The band is the range between the two estimators' exponents. First size: Not on sale. RVO's gas boiler 4,350 euro plus 1,500 for the hydrogen device, as in Germany (DVGW 5 % more, Fraunhofer 2,500 euro). Second size: Gas boiler at 20 kW 4,830 plus 1,750.",
+      "second_estimate": {
+        "value": {
+          "min": 0.162,
+          "best_estimate": 0.181,
+          "max": 0.181
+        },
+        "sources_read": [
+          "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
+          "src_web_theecoexperts_boilers_hydrogen_boiler_costs",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "The whole job at 10 and at 20 kW: 4,500 and 5,100 EUR, so ln(5,100/4,500) / ln(20/10) = 0.181. The band is the range between the two estimators' exponents. First size: Not on sale. The Dutch gas boiler (3,300 euro) plus about 1,200 for burner, fittings and meter; Fraunhofer ISE takes 2,500 euro in Germany, British makers promise no surcharge. Second size: The gas boiler at 20 kW plus nearly the same surcharge.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.PV@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.682,
+        "best_estimate": 0.834,
+        "max": 0.834
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_verbraucherzentrale_wissen_energie_erneuerbare_energien_was"
+      ],
+      "reasoning": "The whole job at 4 and at 12 kW: 4,200 and 10,500 EUR, so ln(10,500/4,200) / ln(12/4) = 0.834. The band is the range between the two estimators' exponents. First size: RVO, codes WB234 and WB419, panels of 225 W per m2 on a pitched roof, no VAT added (0 % on panels for dwellings): 11.7 m2 or 2.6 kW 2,620 to 2,660 euro, 19.5 m2 or 4.4 kW 3,655 to 4,240, 23.4 m2 or 5.3 kW 4,710 to 5,050. At 4 kW about 3,700; market prices with scaffold and extra group about 500 higher: 4,200. Second size: RVO's course from 2.6 to 5.3 kW: exponent 0.83 (serial) to 0.95 (micro-inverters). With 0.83 the price at 12 kW is 10,500 euro. Real offers in Germany grow more slowly (consumer advice centre: exponent 0.52), from a much higher level. Above about 5.5 kW a three-phase inverter and connection are needed; that is a step of a few hundred euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.682,
+          "best_estimate": 0.682,
+          "max": 0.834
+        },
+        "sources_read": [
+          "src_web_zonneplan_zonnepanelen_kosten",
+          "src_web_slimster_zonnepanelen_kosten_zonnepanelen"
+        ],
+        "reasoning": "The whole job at 4 and at 12 kW: 4,350 and 9,200 EUR, so ln(9,200/4,350) / ln(12/4) = 0.682. The band is the range between the two estimators' exponents. First size: Zonneplan 2026: 3,829 to 5,929 euro for 10 panels of 475 W (4.75 kW); Slimster 3,700 to 4,700 euro for 10 panels. At 4 kW about 4,350 euro. VAT 0 %. Second size: The same lists: 6,609 to 9,409 and 5,600 to 7,600 euro for 20 panels, power 0.65 to 0.72. Extended to 12 kW with 0.68: 9,200 euro. Most houses need a three-phase inverter above about 5 to 6 kW and a stronger connection near 17 kW.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.BATTERY@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.531,
+        "best_estimate": 0.531,
+        "max": 0.531
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_belastingdienst_wps_wcm_connect_bldcontentnl_belastingdienst_5"
+      ],
+      "reasoning": "The whole job at 8 and at 16 kWh: 8,100 and 11,700 EUR, so ln(11,700/8,100) / ln(16/8) = 0.531. The band is the range between the two estimators' exponents. First size: RVO, codes WB439, WB441, WB442: battery fitted with inverter 5 kWh 5,471, 10 kWh 7,416, 20 kWh 10,991 euro without VAT. Straight line between 5 and 10: 8 kWh 6,638 + 21 % = 8,030; on the fitted curve 8,100. Second size: Between 10 and 20 kWh: 16 kWh 9,561 x 1.21 = 11,570; on the curve 11,700. Exponent 0.44 from 5 to 10 and 0.57 from 10 to 20 kWh. Batteries carry 21 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0.531,
+          "best_estimate": 0.531,
+          "max": 0.531
+        },
+        "sources_read": [
+          "src_web_slimster_thuisbatterij_10_kwh",
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+        ],
+        "reasoning": "The whole job at 8 and at 16 kWh: 6,300 and 9,100 EUR, so ln(9,100/6,300) / ln(16/8) = 0.531. The band is the range between the two estimators' exponents. First size: Slimster, 2026: 5,500 to 7,500 euro for 8 to 10 kWh with inverter, fitting and VAT. RVO: 7,416.24 euro without VAT for 10 kWh. 6,300 euro for 8 kWh. Second size: Slimster 7,000 to 9,500 euro for 15 kWh; RVO 10,991 euro without VAT for 20 kWh; power 0.44 to 0.57. Power 0.53.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.THERMAL_ENERGY_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.545,
+        "best_estimate": 0.545,
+        "max": 0.557
+      },
+      "sources_read": [
+        "src_web_greenox_group_waermespeicher",
+        "src_web_bobex_nl_be_warmtepomp_onderdelen_buffervat"
+      ],
+      "reasoning": "The whole job at 500 and at 1000 liter: 3,700 and 5,400 EUR, so ln(5,400/3,700) / ln(1000/500) = 0.545. The band is the range between the two estimators' exponents. First size: No Dutch page prices a combined store. German estimate for the same job: 3,600 euro (store 2,300, fitting 1,300); Dutch price level 0.97, VAT 21 instead of 19 % is in the level: 3,500; Bobex's buffer tanks are dearer: 3,700. Second size: Germany 5,200 euro at 1,000 litres, exponent 0.53; Bobex's tanks grow faster (exponent about 1). 5,400 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.545,
+          "best_estimate": 0.557,
+          "max": 0.557
+        },
+        "sources_read": [
+          "src_web_leospardo_ratgeber_waermepumpe_kombispeicher",
+          "src_web_greenox_group_waermespeicher",
+          "src_web_heizungsdiscount24_pdf_kermi_waermepumpe_waermespeicher_prei"
+        ],
+        "reasoning": "The whole job at 500 and at 1000 liter: 3,500 and 5,150 EUR, so ln(5,150/3,500) / ln(1000/500) = 0.557. The band is the range between the two estimators' exponents. First size: No Dutch price was found. The German build-up (1,900 to 3,000 euro for 500 litres with fitting, dearer when itemised) at about the same price level: 3,500 euro. Second size: GREENOX and Kermi: power 0.63 for the tank, less for montage. Power 0.56.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SPACE_HEATING_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.575,
+        "best_estimate": 0.678,
+        "max": 0.678
+      },
+      "sources_read": [
+        "src_web_bobex_nl_be_warmtepomp_onderdelen_buffervat",
+        "src_web_greenox_group_waermespeicher",
+        "src_web_energiefluss24_waermepumpe_pufferspeicher"
+      ],
+      "reasoning": "The whole job at 500 and at 1000 liter: 3,000 and 4,800 EUR, so ln(4,800/3,000) / ln(1000/500) = 0.678. The band is the range between the two estimators' exponents. First size: Bobex (Belgium): tank of 400 to 500 litres 1,600 to 2,700 euro. 500 litres 2,000 (Greenox 900 to 1,800) plus fitting 1,000 = 3,000. Second size: Bobex: 700 to 1,000 litres 3,700 to 4,800; Greenox and energiefluss24: 1,800 to 2,800. Tank 3,500 + fitting 1,300 = 4,800 euro. The step above 500 litres in Bobex's list comes from insulation delivered apart and bigger connections.",
+      "second_estimate": {
+        "value": {
+          "min": 0.575,
+          "best_estimate": 0.575,
+          "max": 0.678
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_greenox_group_waermespeicher",
+          "src_web_heizungsdiscount24_pdf_kermi_waermepumpe_waermespeicher_prei"
+        ],
+        "reasoning": "The whole job at 500 and at 1000 liter: 2,350 and 3,500 EUR, so ln(3,500/2,350) / ln(1000/500) = 0.575. The band is the range between the two estimators' exponents. First size: RVO's sheet contains a 500 litre buffer in WB160: 1,310 euro direct cost, with surcharges and VAT 1,930. With pipes, insulation and disposal 2,350 euro. GREENOX (Germany) 900 to 1,800 plus montage. Second size: GREENOX: 2,000 to 2,800 euro for 1,000 litres (layered tank) plus montage; Kermi's list from 488 to 750 litres has the power 0.7. Power 0.57.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.DOMESTIC_HOT_WATER_STORAGE@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.401,
+        "best_estimate": 0.401,
+        "max": 0.461
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+        "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_haustechnik_ko_2"
+      ],
+      "reasoning": "The whole job at 250 and at 400 liter: 4,100 and 4,950 EUR, so ln(4,950/4,100) / ln(400/250) = 0.401. The band is the range between the two estimators' exponents. First size: RVO, codes WB427 and WB428, indirect cylinder instead of a kitchen heater: 100 litres 3,326, 200 litres 4,002 euro without VAT, exponent 0.27. At 250 litres 4,248. Less removal of the gas heater, chasing and new pipe (749 direct, 911 with surcharges), which a cylinder change does not need: 3,337 x 1.21 = 4,040, removal of the old cylinder 60 = 4,100. Second size: At 400 litres 4,816 less 911 = 3,905 x 1.21 = 4,730 on RVO's course; cylinders above 300 litres are a smaller series and dearer (Greenox, Schwaebisch Hall): 4,950 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.401,
+          "best_estimate": 0.461,
+          "max": 0.461
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_heizungsdiscount24_pdf_kermi_waermepumpe_waermespeicher_prei"
+        ],
+        "reasoning": "The whole job at 250 and at 400 liter: 3,100 and 3,850 EUR, so ln(3,850/3,100) / ln(400/250) = 0.461. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB428 (indirect cylinder of 200 litres instead of a kitchen geyser): 4,002.07 euro without VAT, 4,840 with it, of which about 1,300 for taking out the geyser, breaking work and new pipe. About 3,100 euro for changing a 250 litre cylinder. Second size: The sheet: 3,325.58 euro for 100 and 4,002.07 for 200 litres, power 0.27; Kermi's list 0.35. Large cylinders grow faster: power 0.46.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_NL.SOLAR_THERMAL_SYSTEM@2026.scaling_exponent",
+      "unit": "1",
+      "value": {
+        "min": 0.694,
+        "best_estimate": 0.766,
+        "max": 0.766
+      },
+      "sources_read": [
+        "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won"
+      ],
+      "reasoning": "The whole job at 5 and at 10 m2: 5,000 and 8,500 EUR, so ln(8,500/5,000) / ln(10/5) = 0.766. The band is the range between the two estimators' exponents. First size: RVO, code WB133c: two collectors of 2.5 m2 with two small tanks 5,924 euro without VAT. Without the tanks (about 1,800 of it): 4,120 x 1.21 = 5,000 euro. Second size: RVO: 2.5 m2 3,467 (WB133b), 5.0 m2 5,924, 7.11 m2 with 300 litres 7,498 (WB134). Without tanks 2,570, 4,120 and 5,500: exponent 0.73. At 10 m2 7,000 x 1.21 = 8,500 euro.",
+      "second_estimate": {
+        "value": {
+          "min": 0.694,
+          "best_estimate": 0.694,
+          "max": 0.766
+        },
+        "sources_read": [
+          "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+          "src_web_consumentenbond_zonneboiler_zonneboiler_kosten_opbrengsten"
+        ],
+        "reasoning": "The whole job at 5 and at 10 m2: 5,500 and 8,900 EUR, so ln(8,900/5,500) / ln(10/5) = 0.694. The band is the range between the two estimators' exponents. First size: RVO cost sheet, June 2026, WB133c (5.0 m², two stores of 120 litres): 5,924.10 euro without VAT, 7,168 with it, less about 1,600 for the stores. Milieu Centraal by way of Consumentenbond: about 5,800 euro for 4 m² with 180 litres. 5,500 euro without store. Second size: RVO: 7,497.80 euro without VAT for 7.11 m² with 300 litres; Milieu Centraal from 4,000 (2.5 m²) to 5,800 (4 m²), power 0.67 to 0.79. Power 0.69.",
+        "agrees": true
+      }
+    }
+  ]
+}

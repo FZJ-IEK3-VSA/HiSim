@@ -49,17 +49,11 @@ from hisim.component import (
     SingleTimeStepValues,
 )
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Many, Sizable, Size, Sum
-from hisim.config import concrete, preset, sized_field
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Many, Sizable, Size, Sum, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicComponentConnection,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -96,7 +90,7 @@ class MockComponent(Component):
     cost_relevance = CostRelevance.FREE_OF_COST
 
     #: KPI name to ``(output, aggregation)``: the KPI is the output's series over the run, aggregated.
-    SUM_KPIS: Dict[str, Tuple[str, KpiAggregation]] = {}
+    SUM_KPIS: ClassVar[Dict[str, Tuple[str, KpiAggregation]]] = {}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: Any) -> None:
         """Builds the component; the subclass's constructor adds its ports and default connections."""
@@ -245,7 +239,7 @@ class MockOccupancyConfig(ConfigBase):
 class MockOccupancy(MockComponent, DataSourceComponent):
     """Outputs a hot-water draw and an electricity consumption.
 
-    Stands in for the residents' occupancy (``UtspLpgConnector``) in the mock assemblies.
+    Stands in for the residents' occupancy (``LpgHousehold``) in the mock assemblies.
     """
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockOccupancyConfig) -> None:
@@ -389,7 +383,7 @@ class MockTank(MockComponent, PhysicsComponent):
     STANDBY_KPI = "Standby heat losses"
 
     #: The standby loss over the run in kWh (a power in W summed over 15-minute steps).
-    SUM_KPIS = {STANDBY_KPI: ("HeatLoss", KpiAggregation.POWER_IN_KWH)}
+    SUM_KPIS: ClassVar = {STANDBY_KPI: ("HeatLoss", KpiAggregation.POWER_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockTankConfig) -> None:
         """Builds the tank."""
@@ -438,7 +432,7 @@ class MockHeater(MockComponent, PhysicsComponent):
     ENERGY_KPI = "Heater energy"
 
     #: The electricity the heater drew over the run in kWh (a power in W summed over 15-minute steps).
-    SUM_KPIS = {ENERGY_KPI: ("ElectricityInput", KpiAggregation.POWER_IN_KWH)}
+    SUM_KPIS: ClassVar = {ENERGY_KPI: ("ElectricityInput", KpiAggregation.POWER_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockHeaterConfig) -> None:
         """Builds the heater."""
@@ -811,7 +805,7 @@ class MockBoiler(MockComponent, PhysicsComponent):
 
     FUEL_KPI = "Boiler fuel"
 
-    SUM_KPIS = {FUEL_KPI: ("FuelUse", KpiAggregation.ENERGY_IN_KWH)}
+    SUM_KPIS: ClassVar = {FUEL_KPI: ("FuelUse", KpiAggregation.ENERGY_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockBoilerConfig) -> None:
         """Builds the boiler: the circuit's mass flow and supply leg out, its return leg in, gas in."""
@@ -920,7 +914,7 @@ class MockCylinder(MockComponent, PhysicsComponent):
 
     HEAT_KPI = "Cylinder heat received"
 
-    SUM_KPIS = {HEAT_KPI: ("HeatReceived", KpiAggregation.POWER_IN_KWH)}
+    SUM_KPIS: ClassVar = {HEAT_KPI: ("HeatReceived", KpiAggregation.POWER_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockCylinderConfig) -> None:
         """Builds the cylinder: the circuit's mass flow and supply leg in, its return leg out."""
@@ -974,7 +968,7 @@ class MockBattery(MockComponent, PhysicsComponent):
 
     CAPACITY_KPI = "Battery capacity"
 
-    SUM_KPIS = {CAPACITY_KPI: ("Capacity", KpiAggregation.MEAN)}
+    SUM_KPIS: ClassVar = {CAPACITY_KPI: ("Capacity", KpiAggregation.MEAN)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockBatteryConfig) -> None:
         """Builds the battery: the charging power in, the capacity and the AC power out."""
@@ -1036,7 +1030,7 @@ class MockAggregator(DynamicComponent):
     cost_relevance = CostRelevance.FREE_OF_COST
 
     #: KPI name to ``(output, aggregation)``.
-    SUM_KPIS: Dict[str, Tuple[str, KpiAggregation]] = {}
+    SUM_KPIS: ClassVar[Dict[str, Tuple[str, KpiAggregation]]] = {}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: Any) -> None:
         """Builds the dynamic component; the subclass's constructor adds its outputs and its feeds."""
@@ -1158,7 +1152,7 @@ class MockGasMeter(MockAggregator, MeterComponent):
         ),
     )
 
-    SUM_KPIS = {CONSUMPTION_KPI: ("GasConsumption", KpiAggregation.ENERGY_IN_KWH)}
+    SUM_KPIS: ClassVar = {CONSUMPTION_KPI: ("GasConsumption", KpiAggregation.ENERGY_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockGasMeterConfig) -> None:
         """Builds the meter and the default feed it declares from the boiler."""
@@ -1248,7 +1242,7 @@ class MockEnergyManager(MockAggregator, L2ControllerComponent):
     PRODUCTION_CHANNEL = L2GenericEnergyManagementSystem.PRODUCTION_CHANNEL
     CONSUMPTION_UNCONTROLLED_CHANNEL = L2GenericEnergyManagementSystem.CONSUMPTION_UNCONTROLLED_CHANNEL
 
-    SUM_KPIS = {GRID_BALANCE_KPI: ("TotalElectricityToOrFromGrid", KpiAggregation.POWER_IN_KWH)}
+    SUM_KPIS: ClassVar = {GRID_BALANCE_KPI: ("TotalElectricityToOrFromGrid", KpiAggregation.POWER_IN_KWH)}
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockEnergyManagerConfig) -> None:
         """Builds the manager: its two outputs and the flows it observes, at the real manager's weights."""

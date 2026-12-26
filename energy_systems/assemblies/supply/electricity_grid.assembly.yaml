@@ -4,7 +4,7 @@
 # declare, a CONSUMPTION port as consumption and a PRODUCTION port as production, beside an energy manager too: a meter reads physics
 # ports only, never the manager's balance (bead hisim-component-physics-4g9.39), and bills the grid exchange itself.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: supply/electricity_grid
 description: Public grid connection with its bidirectional meter.

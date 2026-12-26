@@ -132,8 +132,12 @@ Making the fields nullable was rejected: every run that replaces a device would 
 
 **D9 — Envelope price estimates live in a HiSim-side overlay keyed by country, measure id and optionally material
 id, with full provenance, used only when the request carries no cost block for the measure; CI fails when the
-vendored `materials.yaml` covers an overlay row; every overlay row is also offered to the materials team in a
-renovisorissues issue** (owner, 2026-12-20; was Q3). `hisim/renovisor/contract/materials.yaml` is the materials
+vendored `materials.yaml` covers an overlay row** (owner, 2026-12-20; was Q3). *Changed 2026-12-22:* the first
+version also had every overlay row offered to the materials team in a renovisorissues issue, and a row without its
+issue failed loading. The owner dropped that: "the materials team might take some of our prices into their database,
+but we'll use the estimates to fill in everything missing so that we can calculate things now. and i'll need an
+overview of things they might need to correct." So a row is committed as soon as its estimates agree, no issue is
+posted, and the owner passes the team the doubtful entries of `materials.yaml` himself. `hisim/renovisor/contract/materials.yaml` is the materials
 team's file: generated from their spreadsheet, vendored and pinned by hash, so HiSim cannot edit it. Its
 `measure_costs` section holds 17 rows of euro per m2 for Ireland, keyed by measure and partly by material, covering
 10 of the 18 measure ids, with no source field; other countries have none `[survey]`. A measure without a cost block
@@ -152,6 +156,13 @@ with human sources. Consequence: no result changes through the lookup; German re
 placeholders until each is replaced; a derived row inherits the unknown VAT status of its 2024 operand (bead
 hisim-cost-data-l07.4). A lookup that prefers better evidence was rejected: it needs an order between the classes,
 which D4 avoids. Bead hisim-cost-de-2026-index-derived-3oj5.
+**Changed on 2026-12-22** (owner: "Yes, new 2026 prices"): the German placeholders are replaced by new estimates for
+2026 by the procedure of §4.7, two blind estimates per value, not by the 2024 values times a price index. The reason:
+several 2024 values lie 40 to 70 % below newer pages (a gas boiler for 10 kW 5,760 EUR against 16,800 in the cost
+functions of the housing institute IWU), so an index would carry an old error into 2026. The round covers the 19 classes,
+the German energy prices of 2026 that cite the placeholder, and the Austrian heat generators, whose rows of 2025 look
+as old. The rows of 2024 (Germany) and 2025 (Austria) stay, so calculations for those years do not move. The
+placeholders for 2026 and 2035 go. The rule of the lookup stays.
 
 **D11 — An AI judgement estimate is recorded in one batch file per estimate batch under
 `hisim/cost_database/estimates/`: date, model, the brief, the sources read with their excerpts, the reasoning per
@@ -218,8 +229,8 @@ request carries no economic parameters; the backend's staged `--parameters` bloc
 `CONFIG_OVERRIDE`, and a scenario that changes a field drops that field's statement. Units: a numeric record
 always has one (`calendar year` for years, `1` for shares), a categorical record none.
 
-**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
-material footprint per m2 and the element areas) are recorded, although they are not cost-database values.
+**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its inputs (the
+material footprint per m2, the thickness it holds for, the installed thicknesses and the areas) are recorded, although they are not cost-database values.
 
 D22 to D28 are HiSim's answers to the open questions of the step-4 proposal (owner, 2026-12-21). They go to the
 frontend and backend teams as proposals; the teams may still object.
@@ -492,7 +503,7 @@ Some figures are not built from cash-flow entries and cite records directly: ope
 maximum of every subsidy scheme, awarded or not, the billed peak of a capacity charge, and the delivered heat the
 levelized cost of heat divides by (`divisor_parameters`). They carry their ids beside the figure
 (`operational_provenance_ids_by_carrier`, `sunk_cost_provenance_ids_by_subject`, `delivered_heat_provenance_ids`).
-The embodied-CO2 KPI of `result.json` rests on request values only (D21); its records live in the RenoVisor KPI
+The embodied-CO2 KPI of `result.json` rests on no value of the cost database (D21); its records live in the RenoVisor KPI
 block's own ledger (`KpiBlock.inputs`), since `hisim/economics` may not import
 `hisim.renovisor`.
 
@@ -637,7 +648,7 @@ Order of work:
    the input carries in the RenoVisor reference runs. The one run measured so far (§7) gives, for Ireland: heat pump
    32.6 %, electricity price 23.9 %, feed-in 11.3 % (sourced, to be re-read), heat distribution 10.1 %, buffer
    storage 7.9 %, photovoltaics 6.6 %, external insulation 5.2 % (request band), hot-water cylinder 2.3 %. For
-   Germany the first pull requests are the index-derived 2026 rows of D10 (bead
+   Germany the 2026 rows are estimated anew instead of derived with an index (D10 as changed on 2026-12-22, bead
    hisim-cost-de-2026-index-derived-3oj5). The removal costs of boilers and oil tanks (D8, bead
    hisim-cost-removal-boiler-oil-tank-6q9x) belong to this group.
 3. **The gaps**, in the same order of weight: envelope installed prices where `materials.yaml` has none (§4.8); the
@@ -660,9 +671,9 @@ and material ids:
   measure: basement_ceiling_insulation
   materials: null                     # or a list of material ids of materials.yaml; null prices any material
   price_in_euro_per_m2: {min: …, best_estimate: …, max: …}
+  reference_thickness_in_mm: 100      # the layer the price holds for; null for windows and external_doors
   price_scope: installed
   provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_...]}
-  offered_in: "renovisorissues #<n>"  # the issue that offers the row to the materials team
 ```
 
 - **Rows.** One row per material group: `materials` is a list, as in `materials.yaml`, so materials of one price
@@ -675,14 +686,23 @@ and material ids:
   block travels with the override into the ledger: the override is stated as a `DATABASE_ENTRY` with the row's
   location, sources, class, author, band basis and price scope (`StatedDataEntry`), because HiSim sourced it, unlike the stated
   values of §4.5, last row. Without a row the measure stays unpriced as today.
+- **Thickness** (owner, 2026-12-22: "Yes, this rule (Recommended)"; "Scale, and ask for the field (Recommended)"). A
+  price per m2 used for every thickness makes a thicker layer free. So a price is a fixed part plus an amount per
+  centimetre (`hisim/renovisor/insulation_price_growth.yaml`). A row's price grows by the amount in euro from its
+  reference thickness. The request's price names no thickness; it is taken to hold for the measure's usual one and
+  grows by the share of the job that grows, and the result says so. The best estimate grows by the amount in euro; the
+  lower and the upper end are multiplied by their own ratio, which keeps the lower end of a thin layer above zero
+  (owner, 2026-12-24). The amounts come from the Dutch RVO cost sheet,
+  which prices one job at several thicknesses; where it has no such series, one agent estimated them, with a band, and
+  the next blind round estimates them again (bead hisim-insulation-amounts-per-cm-blind-5e27).
 - **Sources.** The overlay's source ids resolve against `hisim/cost_database/sources.json`; the same loader rules
   and checks apply (§4.1, §4.3).
 - **Retirement.** The loader refuses an overlay row when the vendored `materials.yaml` has a `measure_costs` row
   for its country and measure that prices one of its materials (a team row without a material prices every material,
   and so does an overlay row with `materials: null`, which stands only where the team prices nothing), and a test under `tests/renovisor/` loads the shipped file. The contract refresh
   that brings the team's price therefore deletes the row.
-- **Offer.** A row without `offered_in` fails loading; the issues are tracked by bead
-  hisim-envelope-overlay-offer-materials-team-j8l3 (`external`).
+- **No offer** (owner, 2026-12-22, D9). A row names no issue. What the team might need to correct in `materials.yaml`
+  is tracked by bead hisim-envelope-overlay-offer-materials-team-j8l3 (`external`).
 - **The existing envelope rows** of `devices_<C>.json` keep supplying service life, maintenance rate and embodied
   CO2 of an envelope subject, as today, rated like every other row.
 
@@ -796,10 +816,10 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-field-data-intake-mdvd (P3, `external`) | D2, §4.3: the pilot partners' aggregate format agreed and the first delivery loaded as anonymous field data | – |
 | hisim-cost-reread-human-sources-hc87 (P2) | Step 5: the existing human sources re-read, excerpts and copies stored, values re-rated, `price_scope` confirmed | – |
 | hisim-cost-data-l07.7 (P2, existing) | Step 5: the July placeholders of DE and IE replaced | – |
-| hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10: German 2026 placeholders replaced by index-derived rows | – |
+| hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10 as changed: German 2026 placeholders and Austrian generators replaced by new estimates for 2026 | – |
 | hisim-cost-removal-boiler-oil-tank-6q9x (P2) | Step 5, D8: removal costs of boilers and oil tanks | – |
 | hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows, and the amendment of the September decisions in `roadmap/renovisor/challenges.md` | – |
-| hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: each overlay row offered to the materials team | – |
+| hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: the materials team checks the doubtful entries of `materials.yaml` | – |
 | hisim-cost-ie-lt-radiator-row-nddy (P3) | Step 5: the Irish low-temperature radiator row | – |
 | hisim-wec7 (P2, existing) | Step 5: the Netherlands | – |
 | hisim-cost-at-missing-classes-e9vw (P3) | Step 5: Austria's 18 missing asset classes | – |

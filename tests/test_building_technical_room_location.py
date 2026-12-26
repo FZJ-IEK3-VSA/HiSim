@@ -66,7 +66,7 @@ class GermanClasses:
 
 def resolved(config: BuildingConfig) -> BuildingConfig:
     """Resolve a building configuration against the weather's two facts, as a system does."""
-    return config.resolve(SizingContext(heating_reference_temperature_in_celsius=-7.0, weather_identity="weather"))
+    return config.resolve(SizingContext(heating_reference_temperature_in_celsius=-7.0))
 
 
 @pytest.mark.base

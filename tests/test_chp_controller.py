@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.advanced_fuel_cell import CHP, CHPConfig
 from hisim.components.controller_l1_chp import CHPController, CHPControllerConfig
+from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.config import ComponentID
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import AggregatorFeed
@@ -41,6 +41,121 @@ def test_the_component_publishes_the_offer_on_its_command_port() -> None:
     controller.i_simulate(0, values, False)
 
     assert values.values[controller.electricity_target_channel.global_index] == 1250.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("component_type", [lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL])
+def test_the_manager_offers_a_deficit_to_a_chp_or_fuel_cell(component_type: lt.ComponentType) -> None:
+    """Catches a CHP or fuel cell the manager leaves at zero, or offers only on a surplus.
+
+    The offer is the deficit before the participant and zero on a surplus; the electricity the
+    participant actually produced still enters the surplus after it.
+    """
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    manager = L2GenericEnergyManagementSystem(
+        my_simulation_parameters=parameters,
+        config=EMSConfig.preset_optimize_own_consumption("EMS"),
+    )
+    production = cp.ComponentOutput(
+        object_name="CHP",
+        field_name="ElectricityOutput",
+        load_type=lt.LoadTypes.ELECTRICITY,
+        unit=lt.Units.WATT,
+        component_id=ComponentID(name="CHP"),
+    )
+    target = cp.ComponentOutput(
+        object_name="EMS",
+        field_name="Target",
+        load_type=lt.LoadTypes.ELECTRICITY,
+        unit=lt.Units.WATT,
+        component_id=ComponentID(name="EMS"),
+    )
+    production.global_index = 0
+    target.global_index = 1
+    measured = cp.ComponentInput("EMS", "Measured", lt.LoadTypes.ELECTRICITY, lt.Units.WATT, True)
+    measured.source_output = production
+
+    for available_surplus_in_watt, production_in_watt, expected_target_in_watt, expected_left_in_watt in [
+        (-1500.0, 0.0, 1500.0, -1500.0),
+        (2000.0, 0.0, 0.0, 2000.0),
+        (-500.0, 1200.0, 500.0, 700.0),
+    ]:
+        values = cp.SingleTimeStepValues(2)
+        values.values[production.global_index] = production_in_watt
+        left_in_watt = manager.control_electricity_component_iterative(
+            available_surplus_electricity_in_watt=available_surplus_in_watt,
+            stsv=values,
+            current_component_type=component_type,
+            current_input=measured,
+            current_output=target,
+        )
+        assert values.values[target.global_index] == pytest.approx(expected_target_in_watt, abs=1e-9)
+        assert left_in_watt == pytest.approx(expected_left_in_watt, abs=1e-9)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("component_type", [lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL])
+def test_total_consumption_does_not_include_generation_of_a_dispatched_producer(
+    component_type: lt.ComponentType,
+) -> None:
+    """Catches a CHP's or fuel cell's generation being added to reported household consumption."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    manager = L2GenericEnergyManagementSystem(
+        my_simulation_parameters=parameters,
+        config=EMSConfig.preset_optimize_own_consumption("EMS"),
+    )
+    occupancy_output = cp.ComponentOutput(
+        "Occupancy",
+        "ElectricalPowerConsumption",
+        lt.LoadTypes.ELECTRICITY,
+        lt.Units.WATT,
+        component_id=ComponentID(name="Occupancy"),
+    )
+    producer_output = cp.ComponentOutput(
+        "CHP",
+        "ElectricityOutput",
+        lt.LoadTypes.ELECTRICITY,
+        lt.Units.WATT,
+        component_id=ComponentID(name="CHP"),
+    )
+    manager.add_component_input_and_connect(
+        source_object_name="Occupancy",
+        source_component_output="ElectricalPowerConsumption",
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
+    manager.inputs[-1].source_output = occupancy_output
+    manager.add_component_input_and_connect(
+        source_object_name="CHP",
+        source_component_output="ElectricityOutput",
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[component_type, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],
+        source_weight=3,
+    )
+    manager.inputs[-1].source_output = producer_output
+    target = manager.add_component_output(
+        source_output_name="Target",
+        source_tags=[component_type, lt.InandOutputType.ELECTRICITY_TARGET],
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_weight=3,
+        output_description="Target electricity for the producer.",
+    )
+    manager.i_prepare_simulation()
+    all_outputs = [occupancy_output, producer_output, *manager.outputs]
+    for index, output in enumerate(all_outputs):
+        output.global_index = index
+    values = cp.SingleTimeStepValues(len(all_outputs))
+    values.set_output_value(occupancy_output, 1000.0)
+    values.set_output_value(producer_output, 800.0)
+
+    manager.i_simulate(0, values, False)
+
+    assert values.values[target.global_index] == pytest.approx(1000.0)
+    assert values.values[manager.total_electricity_consumption_channel.global_index] == pytest.approx(1000.0)
 
 
 @pytest.mark.base

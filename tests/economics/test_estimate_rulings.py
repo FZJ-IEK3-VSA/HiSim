@@ -7,7 +7,7 @@ of the shipped cost database and break one rule per test.
 
 import os
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
@@ -25,11 +25,11 @@ pytestmark = pytest.mark.base
 class Ruling:
     """A valid correction and a valid owner decision about the example's PV price, and the registry entries they name."""
 
-    PARAMETER = "devices_IE.PV@2026.specific_investment"
+    PARAMETER = "devices_IE.PV@2027.specific_investment"
     PAGE_ID = "src_web_tax_office_example"
     DECISION_ID = "src_owner_decision_2027_01_20"
     EXCERPT = "Relaying the tiles is taxed at the general rate."
-    CHECK = {"by": "A. Person", "on": "2027-01-21", "what": "the page against the value"}
+    CHECK: ClassVar = {"by": "A. Person", "on": "2027-01-21", "what": "the page against the value"}
     ROW_NOTE = "The price was corrected for a wrong VAT rule; no second estimate confirms the correction."
 
     @classmethod

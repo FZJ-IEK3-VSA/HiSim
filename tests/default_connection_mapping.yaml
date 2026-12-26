@@ -19,7 +19,7 @@ dynamic:
       - [MoreAdvancedHeatPumpHPLib, ThermalOutputPowerTotalHeatpump, HEATING, WATT, [HEAT_DELIVERED], 999]
   L2GenericEnergyManagementSystem:
     optimize_own_consumption:
-      - [UtspLpgConnector, ElectricalPowerConsumption, ELECTRICITY, WATT, [RESIDENTS, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 1]
+      - [LpgHousehold, ElectricalPowerConsumption, ELECTRICITY, WATT, [RESIDENTS, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 1]
       - [PVSystem, ElectricityOutput, ELECTRICITY, WATT, [PV, ELECTRICITY_PRODUCTION], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerSH, ELECTRICITY, WATT, [HEAT_PUMP_BUILDING, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 2]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerDHW, ELECTRICITY, WATT, [HEAT_PUMP_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
@@ -33,6 +33,8 @@ dynamic:
       - [ElectricHeating, ElectricOutputShPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_SH, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 2]
       - [ElectricHeating, ElectricOutputDhwPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [SOLAR_THERMAL_SYSTEM, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 4]
+      - [L1Controller, BatteryChargingPowerToEMS, ELECTRICITY, WATT, [CAR_BATTERY, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 5]
+      - [AirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 generated:
   Building:
     german_single_family_home:
@@ -58,24 +60,34 @@ generated:
       - [GenericHeatPump, ElectricityOutput, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [PVSystem, ElectricityOutput, ELECTRICITY, WATT, [PV, ELECTRICITY_PRODUCTION], 999]
       - [IdealizedElectricHeater, ElectricityConsumptionInWatt, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
-      - [UtspLpgConnector, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
+      - [LpgHousehold, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerSH, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerForCooling, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerBrinePump, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerHeatingRod, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [MoreAdvancedHeatPumpHPLib, ElectricalInputPowerDHW, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
-      - [SimpleAirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [Transformer, ElectricityDeliveredInWatt, ELECTRICITY, WATT, [ELECTRICITY_PRODUCTION], 999]
       - [Transformer, ElectricityReceivedInWatt, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 static:
   AirConditioner:
+    cooling_only_split:
+      - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
     samsung_ac120:
       - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   AirConditionerController:
     standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirWithoutAirConditionerInCelsius, TemperatureIndoorAirWithoutAirConditionerInCelsius]
+      - [Building, IndoorAirResponseToHeatInKelvinPerWatt, IndoorAirResponseToHeatInKelvinPerWatt]
+      - [AirConditioner, GreatestCoolingPowerInWatt, GreatestCoolingPowerInWatt]
+      - [AirConditioner, GreatestHeatingPowerInWatt, GreatestHeatingPowerInWatt]
+      - [AirConditioner, MinimumPowerShare, MinimumPowerShare]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
@@ -92,13 +104,15 @@ static:
       - [Weather, DiffuseHorizontalIrradiance, DiffuseHorizontalIrradiance]
       - [Weather, GlobalHorizontalIrradiance, GlobalHorizontalIrradiance]
       - [Weather, TemperatureOutside, TemperatureOutside]
-      - [UtspLpgConnector, HeatingByResidents, HeatingByResidents]
-      - [UtspLpgConnector, HeatingByDevices, HeatingByDevices]
+      - [LpgHousehold, HeatingByResidents, HeatingByResidents]
+      - [LpgHousehold, HeatingByDevices, HeatingByDevices]
       - [HeatDistribution, ThermalPowerDelivered, ThermalPowerDelivered]
       - [HeatDistribution, HeatDeliveredInWatt, HeatReceivedInWatt]
       - [HeatDistribution, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [ElectricHeating, ThermalOutputShPower, ThermalPowerDelivered]
       - [ElectricHeating, ThermalOutputShPower, HeatReceivedInWatt]
+      - [AirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByAirConditionerInWatt]
+      - [AirConditioner, HeatDeliveredInWatt, HeatDeliveredByAirConditionerInWatt]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [RoomThermostat, SetHeatingTemperatureInCelsius, SetHeatingTemperatureInCelsius]
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]
@@ -108,7 +122,10 @@ static:
     hydrogen:
       - [CHPController, ElectricityTargetInWatt, ElectricityFromCHPTarget]
   Car:
-    for_household electric:
+    diesel:
+      - [CarDriving, DrivenDistanceInMeter, DrivenDistanceInMeter]
+    electric:
+      - [CarDriving, DrivenDistanceInMeter, DrivenDistanceInMeter]
       - [CarBattery, AcBatteryDischargingPower, ElectricityFromCarBatteryInWatt]
   CarBattery:
     standard:
@@ -354,7 +371,7 @@ static:
   L1Controller:
     for_charging_station_set:
       - [Car, ElectricityOutput, ElectricityNeededByCar]
-      - [Car, CarLocation, CarLocation]
+      - [CarDriving, CarLocation, CarLocation]
       - [CarBattery, StateOfChargeAtStartOfStep, StateOfChargeAtStartOfStep]
       - [CarBattery, AcBatteryChargingPower, AcBatteryChargingPower]
       - [L2GenericEnergyManagementSystem, SurplusControlIsOff, SurplusControlIsOff]
@@ -416,6 +433,7 @@ static:
       - [MoreAdvancedHeatPumpHPLib, ElectricalPowerAtFullLoadSpaceHeatingInWatt, ElectricalPowerAtFullLoadSpaceHeatingInWatt]
       - [MoreAdvancedHeatPumpHPLib, ThermalOutputPowerSH, DeliveredThermalPowerSpaceHeatingInWatt]
       - [MoreAdvancedHeatPumpHPLib, ThermalPowerAtMinimumLoadSpaceHeatingInWatt, ThermalPowerAtMinimumLoadSpaceHeatingInWatt]
+      - [MoreAdvancedHeatPumpHPLib, MaximalSpaceHeatingSupplyTemperatureInCelsius, MaximalSpaceHeatingSupplyTemperatureInCelsius]
   PVSystem:
     rooftop:
       - [Weather, TemperatureOutside, TemperatureOutside]
@@ -430,14 +448,6 @@ static:
     reference_band:
       - [L2GenericEnergyManagementSystem, BuildingTemperatureModifierInKelvin, EnergyManagerTemperatureModifierInKelvin]
       - [NightSetbackController, BuildingTemperatureModifierInKelvin, NightSetbackTemperatureModifierInKelvin]
-  SimpleAirConditioner:
-    standard:
-      - [Weather, TemperatureOutside, TemperatureOutside]
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
-      - [SimpleAirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
-  SimpleAirConditionerController:
-    standard:
-      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
   SimpleCHP:
     gas:
       - [L1CHPController, CHPControllerOnOffSignal, CHPControllerOnOffSignal]
@@ -456,7 +466,7 @@ static:
       - [GenericBoiler, WaterOutputMassFlowDhw, WaterMassFlowRateFromHeatGenerator]
       - [DistrictHeating, WaterOutputDhwTemperature, WaterTemperatureFromHeatGenerator]
       - [DistrictHeating, WaterOutputDhwMassFlowRate, WaterMassFlowRateFromHeatGenerator]
-      - [UtspLpgConnector, WaterConsumption, WaterConsumption]
+      - [LpgHousehold, WaterConsumption, WaterConsumption]
       - [SolarThermalSystem, WaterTemperatureOutput, WaterTemperatureFromSecondaryHeatGenerator]
       - [SolarThermalSystem, WaterMassFlowOutput, WaterMassFlowRateFromSecondaryHeatGenerator]
       - [ElectricHeating, WaterOutputDhwTemperature, WaterTemperatureFromHeatGenerator]

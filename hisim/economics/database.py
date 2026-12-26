@@ -32,8 +32,8 @@ from hisim.economics.catalog_entries import (
     ResolvedPriceEntry,
     _uncertainty_band,
 )
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.evidence_vocabulary import PriceScope
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
@@ -240,9 +240,10 @@ class CostDatabase:
 
         Each row must state a provenance block with resolvable sources for every field `DeviceEntry.provenance_keys`
         names (`_read_field_evidence`) and its `price_scope`. Monetary
-        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Five constraints are
+        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Six constraints are
         enforced: service life must be positive, `per_unit` must be a known unit, a stated `embodied_co2.per_unit` must
-        equal it, `energy_related_cost_share` must lie in [0, 1], and `maintenance_rate_per_year` must lie in [0, 1].
+        equal it, `energy_related_cost_share` must lie in [0, 1], `maintenance_rate_per_year` must lie in [0, 1], and
+        the price has to follow the size as `DeviceEntry.check_size_law` says.
         Optional fields default to zero cost, share 1.0 and no override.
 
         Args:
@@ -298,7 +299,9 @@ class CostDatabase:
                 notes=item.get("notes"),
                 data_file=file_name,
                 price_scope=price_scope,
+                reference_size=DeviceEntry.reference_size_from(specific_investment_raw, context),
             )
+            entry.check_size_law(context)
             if entry.service_life_in_years <= 0:
                 raise CostDataError(f"{context}: service_life_in_years must be > 0.")
             DeviceEntry.check_maintenance_rate_per_year(
@@ -511,6 +514,8 @@ class CostDatabase:
         {
             EnergyCarrier.NATURAL_GAS: LoadTypes.GAS,
             EnergyCarrier.HYDROGEN: LoadTypes.GREEN_HYDROGEN,
+            # LPG is burned by the simulated gas boiler and its row quotes kWh, on the gross calorific value as natural gas.
+            EnergyCarrier.LPG: LoadTypes.GAS,
             EnergyCarrier.HEATING_OIL: LoadTypes.OIL,
             EnergyCarrier.PELLETS: LoadTypes.PELLETS,
             EnergyCarrier.WOOD_CHIPS: LoadTypes.WOOD_CHIPS,
@@ -716,7 +721,7 @@ class CostDatabase:
         value: Any = getattr(entry, parameter_field, None)
         if not isinstance(value, (UncertainValue, float, str)):
             value = str(value)
-        return ledger.record(self.database_record(entry, parameter_field, value, None))
+        return ledger.record(self.database_record(entry, parameter_field, value, entry.size_law_detail(parameter_field)))
 
     @staticmethod
     def database_record(

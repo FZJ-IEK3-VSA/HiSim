@@ -2,7 +2,8 @@
 
 Holds ``BuildingConfig`` with its named default preset, its TABULA constructor and the sizing
 facts it contributes to every other component of a scenario. The physics behind those facts is
-``BuildingModelParameters`` in ``model_parameters.py``, which the contribution calls.
+``BuildingModelParameters`` in ``model_parameters.py``, which the contribution calls. It also declares the building's
+preparation step, whose functions are in ``preparation.py``.
 """
 
 # pylint: disable=cyclic-import
@@ -16,20 +17,10 @@ from typing import ClassVar, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    FactContribution,
-    OwnFields,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingLaw,
-    constructor,
-    law,
-    preset,
-    sized_field,
-)
+from hisim.components.building import solar_gains
+from hisim.components.building.preparation import SolarGainsStep
+from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnFields) -> lt.InstallationLocation:
@@ -54,9 +45,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
     """
     del ctx
     # Imported here because model_parameters.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
-        BuildingModelParameters,
-    )
+    from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
     cellar_code = BuildingModelParameters.cellar_code_of(own.value_of("building_code"))
     return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
@@ -70,14 +59,17 @@ class BuildingConfig(ConfigBase):
     The named default variant is :meth:`preset_german_single_family_home`, and any other
     building comes from :meth:`for_tabula_code`. The building is the *source* of the sizing
     facts every other component sizes against (see :attr:`SIZING_CONTRIBUTIONS`) and therefore
-    has few sizable fields of its own: the two the weather provides — the identity of the
-    weather it is computed with and the outside design temperature it is computed against — and
-    the technical room's location, which its own TABULA row decides. Its presets are plain concrete
+    has few sizable fields of its own: the outside design temperature it is computed against, which
+    the weather provides, and the technical room's location, which its own TABULA row decides. Its presets are plain concrete
     archetypes, and a setup that deviates from one — a different TABULA code, an explicit envelope
     U-value, a measured maximum thermal demand — takes the preset and assigns the field.
     """
 
     MAIN_CLASS = "hisim.components.building.Building"
+
+    #: How far above the heating set temperature the occupants stop airing in the heating season, in K. Assumed. At the
+    #: set temperature itself the heating would replace what the windows let out.
+    AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as
@@ -102,7 +94,8 @@ class BuildingConfig(ConfigBase):
     initial_internal_temperature_in_celsius: float = 22.0
     #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
     #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. 22 °C is the default initial temperature, an estimate.
+    #: whole step. In the heating season they stop at least 1 K above the heating set temperature. 22 °C is the
+    #: default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
@@ -120,30 +113,25 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
-    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
-    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
-    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
-    #: the room for hours, and the cooling would depend on the length of the timestep.
+    #: Whether the occupants open the windows when the room is too warm and the outside is cooler, on every day of the
+    #: year. Off, they never do. In a house with a cooling device they leave the windows shut on the days it may cool,
+    #: outside the heating season. Side by side, the device would hold the room at the temperature above which the
+    #: windows open, so one short step above it would air the room for hours, and the cooling would depend on the length
+    #: of the timestep.
     enable_opening_windows: bool = False
+    #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
+    #: system with ``cooling_enabled``, a reversible air conditioner or heat pump. The connection does not tell, since a
+    #: heat distribution system has the same one with and without cooling. A device that cools with this off and
+    #: ``enable_opening_windows`` on stops the run. An air conditioner beside the heating needs no statement.
+    heating_device_also_cools: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
     #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
     #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
     #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
-    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
-    #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
+    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), the
+    #: windows beside a cooling device and heating-season comfort KPIs still follow ``HeatingSeason``.
     both_set_points_every_step: bool = False
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the building up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
     #: Outside design temperature the heating load is computed against, sized from the weather
     #: by the sizing engine. The design condition belongs to the place the building stands in
@@ -152,12 +140,6 @@ class BuildingConfig(ConfigBase):
     heating_reference_temperature_in_celsius: Sizable[float] = sized_field(
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )
-
-    #: The weather this building is computed with, as ``WeatherConfig.identity()`` spells it,
-    #: sized from the weather by the sizing engine. It is not cache-key material -- the
-    #: solar-gains series are keyed by their producer, under the weather's own artifact key --
-    #: but it is sizing wire format, spelled out in every recorded twin and in the schema.
-    weather_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
 
     #: Where the building's technical room is, the heated zone or an unheated space: the place where every device
     #: stands unless its own configuration names another one. Left ``AUTO`` by every preset, it is derived from the
@@ -173,8 +155,8 @@ class BuildingConfig(ConfigBase):
         """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
-        comparison false and silently disable airing, so it is refused at configuration construction.
+        outdoors says so in its own configuration. A non-finite closing temperature would silently keep the windows
+        shut or give a meaningless open share, so it is refused at configuration construction.
 
         Raises:
             ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a
@@ -197,6 +179,22 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
                 f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
+
+    def aired_temperature_in_celsius(self, is_heating_season: bool, set_heating_temperature_in_celsius: float) -> float:
+        """Return the room air temperature the occupants air down to in this step, in °C.
+
+        It is the configured closing temperature, and in the heating season at least
+        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the heating set temperature, so that airing never makes the heating
+        run. For example, with a 22 °C closing temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in
+        one heated to 24 °C.
+
+        Args:
+            is_heating_season: Whether this day belongs to the heating season.
+            set_heating_temperature_in_celsius: The effective heating set temperature of this step, in °C.
+        """
+        if not is_heating_season:
+            return self.window_closing_temperature_in_celsius
+        return max(self.window_closing_temperature_in_celsius, set_heating_temperature_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:
@@ -221,9 +219,7 @@ class BuildingConfig(ConfigBase):
         del ctx
         # Imported here because model_parameters.py imports this module; the call is long after both
         # are loaded.
-        from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
-            BuildingModelParameters,
-        )
+        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
         information = BuildingModelParameters(config=config)
         return {
@@ -246,6 +242,19 @@ class BuildingConfig(ConfigBase):
                 "technical_room_location",
             ),
             compute=sizing_facts,
+        ),
+    )
+
+    #: The building's one preparation step: the solar gains through its windows
+    #: over the run's window, computed from the prepared weather, keyed by the producer's code and inputs and filed in
+    #: the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.BUILDING_SOLAR_GAIN_SERIES,
+            reads=(PreparedKind.WEATHER_SERIES,),
+            requests_of=SolarGainsStep.requests_of,
+            produce_missing=SolarGainsStep.produce_missing,
+            key_module=solar_gains,
         ),
     )
 

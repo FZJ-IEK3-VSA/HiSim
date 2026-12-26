@@ -473,13 +473,14 @@ class PylpgWorkspace:
         """
         calculation_directory = str(executor.calculation_directory)
         log.information(f"Running the LoadProfileGenerator in '{calculation_directory}'.")
-        completed = subprocess.run(  # pylint: disable=subprocess-run-check
+        completed = subprocess.run(
             [executor.lpg_simengine_filepath(), "processhousejob", "-j", "calcspec.json"],
             cwd=calculation_directory,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             errors="replace",
+            check=False,
         )
         return GeneratorRun(return_code=completed.returncode, output=completed.stdout or "")
 

@@ -6,21 +6,14 @@ from typing import ClassVar, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import dynamic_component
-from hisim import loadtypes as lt
-from hisim.component import ComponentInput, OpexCostDataClass
+from hisim import component as cp, dynamic_component, loadtypes as lt
+from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
+from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 DEFAULT_SOURCE_WEIGHT = 999
 
@@ -117,7 +110,7 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         self,
         my_simulation_parameters: SimulationParameters,
         config: HeatingMeterConfig,
-        my_display_config: DisplayConfig = DisplayConfig(display_in_webtool=True),
+        my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initialize the component."""
         self.config: HeatingMeterConfig = config
@@ -143,7 +136,6 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         self.state: HeatingMeterState = HeatingMeterState(cumulative_production_in_watt_hour=0, cumulative_consumption_in_watt_hour=0)
         self.previous_state: HeatingMeterState = self.state.self_copy()
 
-        #
         self.heat_available_in_watt_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.HeatAvailableInWatt,
@@ -198,6 +190,7 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.CumulativeConsumption} will follow.",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.cumulative_heat_production_channel: cp.ComponentOutput = self.add_output(
@@ -206,6 +199,7 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT_HOUR,
             output_description=f"here a description for {self.CumulativeProduction} will follow.",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.add_dynamic_default_connections(self.get_default_connections_from_heat_distribution_system())
@@ -361,46 +355,6 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         self.state.cumulative_production_in_watt_hour = cumulative_production_in_watt_hour
         self.state.cumulative_consumption_in_watt_hour = cumulative_consumption_in_watt_hour
 
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs for district heating consumption."""
-        total_used_energy_in_kwh: Optional[float] = None
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.HeatConsumption:
-                    total_used_energy_in_watt = postprocessing_results.iloc[:, index].loc[
-                        postprocessing_results.iloc[:, index] > 0.0
-                    ]
-                    total_used_energy_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                        power_timeseries_in_watt=total_used_energy_in_watt,
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                    )
-
-        if total_used_energy_in_kwh is None:
-            total_used_energy_in_kwh = 0.0
-
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-
-        opex_cost_per_simulated_period_in_euro = total_used_energy_in_kwh * euro_per_unit
-        co2_per_simulated_period_in_kg = total_used_energy_in_kwh * co2_per_unit
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=0,
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_used_energy_in_kwh,
-            loadtype=lt.LoadTypes.HEATING,
-            kpi_tag=KpiTagEnumClass.HEATING_METER
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List[cp.ComponentOutput],
@@ -430,32 +384,8 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
             description=self.component_name,
         )
         list_of_kpi_entries.append(total_heating_energy_consumption_in_building_in_kwh_entry)
-        # try to get opex costs
-        opex_costs = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
-        opex_costs_in_euro_entry = KpiEntry(
-            name="Opex costs of heat consumption from grid",
-            unit="Euro",
-            value=opex_costs.opex_energy_cost_in_euro,
-            tag=KpiTagEnumClass.HEATING_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex_costs_in_euro_entry)
-        co2_footprint_in_kg_entry = KpiEntry(
-            name="CO2 footprint of heat consumption from grid",
-            unit="kg",
-            value=opex_costs.co2_footprint_in_kg,
-            tag=KpiTagEnumClass.HEATING_METER,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_in_kg_entry)
 
         return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(config: HeatingMeterConfig, simulation_parameters: SimulationParameters) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
 
 @dataclass

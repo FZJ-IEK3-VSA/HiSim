@@ -15,6 +15,7 @@ ones fail only on entries whose classes are not converted yet — the same gap t
 validator pins, seen from the other side.
 """
 
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, cast
@@ -26,13 +27,12 @@ from dataclasses_json import LetterCase, config as dataclasses_json_config, data
 
 from hisim.components.building import Building
 from hisim.config import ComponentID, ConfigBase
+from hisim.energy_system import EnergySystemEmitter, load_energy_system
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
-from hisim.energy_system.schema_export import (
-    build_schema,
-    default_schema_path,
-    schema_is_current,
-)
+from hisim.energy_system.schema_export import build_schema, default_schema_path, schema_is_current
 from tests.test_energy_system_classes import ExpectedFailures
 from tests.test_energy_system_loader import Mockups
 
@@ -59,7 +59,7 @@ class Documents:
             The document as plain data.
         """
         return {
-            "schema_version": 3,
+            "schema_version": 6,
             "name": "one entry under test",
             "setup_kind": "demo",
             "components": {cls.ENTRY_NAME: entry},
@@ -167,14 +167,14 @@ class Twins:
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent.parent / "energy_systems"
 
     #: A recorded twin whose building entry carries a sparse ``config`` block.
-    WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
+    WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_solar_thermal.energy_system.yaml"
 
-    #: A recorded twin whose car charge controller carries a nested ``JsonReference``.
+    #: A composed file whose expanded car charge controller carries a nested ``JsonReference``.
     WITH_CAR_CHARGING_STATION: ClassVar[Path] = (
-        DIRECTORY / "household_heatpump_car_building_sizer.energy_system.yaml"
+        DIRECTORY / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
     )
 
-    #: The class path the recorder writes for the building: its package path.
+    #: The class path a run's record writes for the building: its package path.
     BUILDING_CLASS_PATH: ClassVar[str] = ComponentClassScan.path_of(Building)
 
     @classmethod
@@ -208,6 +208,19 @@ class Twins:
         """
         return cast(Dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
 
+    @classmethod
+    def load_expanded(cls, path: Path) -> Dict[str, Any]:
+        """Reads one composed document, expands its imports, and returns the flat schema-v3 mapping.
+
+        Args:
+            path: The composed energy-system file.
+
+        Returns:
+            The expanded flat document as plain data.
+        """
+        expanded, _ = expand_imports(load_energy_system(path), AssemblyResolver.default())
+        return EnergySystemEmitter.to_document(expanded)
+
 
 @pytest.fixture(name="schema", scope="module")
 def fixture_schema() -> Dict[str, Any]:
@@ -228,7 +241,7 @@ def fixture_converted() -> Tuple[Tuple[str, Dict[str, Any]], ...]:
     branches = build_schema(classes)["$defs"]["entry"]["allOf"]
     return tuple(
         (ComponentClassScan.path_of(component), branch["then"]["properties"])
-        for component, branch in zip(classes, branches)
+        for component, branch in zip(classes, branches, strict=True)
     )
 
 
@@ -479,22 +492,26 @@ def test_component_id_is_omitted_from_config_properties_and_refused_by_the_schem
 @pytest.mark.base
 def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(validator: Any) -> None:
     """Catches ``JsonReference`` fields accepting unknown keys or scalar shorthands on real components."""
-    twin = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    assert errors_of(validator, twin) == []
+    expanded_entry = Twins.load_expanded(Twins.WITH_CAR_CHARGING_STATION)["components"]["car-L1EVChargeControl"]
+    base_entry: Dict[str, Any] = {
+        "class": expanded_entry["class"],
+        "config": copy.deepcopy(expanded_entry["config"]),
+    }
+    assert errors_of(validator, Documents.with_entry(base_entry)) == []
 
-    bad_outer = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    bad_outer["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["UnknownKey"] = "bad"
-    assert errors_of(validator, bad_outer)
+    bad_outer = copy.deepcopy(base_entry)
+    bad_outer["config"]["charging_station_set"]["UnknownKey"] = "bad"
+    assert errors_of(validator, Documents.with_entry(bad_outer))
 
-    bad_guid = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    bad_guid["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
-    assert errors_of(validator, bad_guid)
+    bad_guid = copy.deepcopy(base_entry)
+    bad_guid["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
+    assert errors_of(validator, Documents.with_entry(bad_guid))
 
-    shorthand = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
-    shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
-    assert errors_of(validator, shorthand)
+    shorthand = copy.deepcopy(base_entry)
+    shorthand["config"]["charging_station_set"] = "Charging At Home with 11 kW"
+    assert errors_of(validator, Documents.with_entry(shorthand))
 
-    occupancy_class = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    occupancy_class = "hisim.components.lpg_household.LpgHousehold"
     valid_list = Documents.with_entry(
         {
             "class": occupancy_class,
@@ -535,9 +552,9 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
 def test_the_committed_schema_refuses_import_level_fields_beside_instances(validator: Any) -> None:
     """Catches a schema that accepts imports the reader refuses with EF-70 for instances beside import-level fields."""
     def document(extra: Dict[str, Any]) -> Dict[str, Any]:
-        """Build a schema v4 import document carrying extra import-level keys beside instances."""
+        """Build a document with an import carrying extra import-level keys beside instances."""
         return {
-            "schema_version": 4,
+            "schema_version": 6,
             "name": "imports under test",
             "setup_kind": "demo",
             "imports": {
@@ -560,13 +577,24 @@ def test_the_committed_schema_refuses_import_level_fields_beside_instances(valid
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("imports", [{}, {"imports": {"pv": {"assembly": "mock/labelled_array"}}}], ids=["flat", "with imports"])
+def test_the_committed_schema_accepts_the_one_format_number_with_and_without_imports(validator: Any, imports: Dict[str, Any]) -> None:
+    """Catches a schema that still ties the format number to the imports, or accepts a retired number."""
+    document = {"name": "format number", "setup_kind": "demo", "components": {}, **imports}
+
+    assert errors_of(validator, {"schema_version": 6, **document}) == []
+    for retired in (3, 4, 5):
+        assert errors_of(validator, {"schema_version": retired, **document})
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
 def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
     validator: Any, reserved: str
 ) -> None:
     """Catches the schema accepting a reserved field written as an ordinary import parameter."""
     document = {
-        "schema_version": 4,
+        "schema_version": 6,
         "name": "imports under test",
         "setup_kind": "demo",
         "imports": {
@@ -588,14 +616,14 @@ def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
 def test_the_committed_schema_bounds_an_installation_year(validator: Any, form: str, year: int) -> None:
     """Catches the published schema accepting a typo year the reader refuses."""
     def document(installation_year: int) -> Dict[str, Any]:
-        """Build a schema v4 import or instance document carrying ``installation_year``."""
+        """Build a document with an import or an instance carrying ``installation_year``."""
         entry: Dict[str, Any] = {"assembly": "mock/labelled_array"}
         if form == "import":
             entry["installation_year"] = installation_year
         else:
             entry["instances"] = {"east": {"installation_year": installation_year}}
         return {
-            "schema_version": 4,
+            "schema_version": 6,
             "name": "imports under test",
             "setup_kind": "demo",
             "imports": {"boiler": entry},
@@ -662,9 +690,9 @@ def test_every_converted_class_rejects_an_unknown_preset(
 ) -> None:
     """Catches a class whose branch forgot to close the preset list (AC-P2.6).
 
-    A converted class may legitimately have no preset at all — ``CarConfig`` has none, because
-    every one of its builders needs the name of the LoadProfileGenerator profile the car drives
-    by. The schema then spells its ``preset`` member as ``false``, forbidding the key outright,
+    A converted class may legitimately have no preset at all — ``CarDrivingConfig`` has none, because
+    its builder needs the names of the occupancy and of the car whose driving it publishes.
+    The schema then spells its ``preset`` member as ``false``, forbidding the key outright,
     and the closed-list promise still has to hold: *every* preset name must be refused, not
     merely the unknown ones.
     """
@@ -798,8 +826,8 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     Built over two classes rather than over the repository, so that the shape of what the
     generator produces is checked without the result depending on how far the conversion has got.
     """
-    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
-    from hisim.components.weather import Weather  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.weather import Weather  # pylint: disable=import-outside-toplevel  # one test only
 
     schema = build_schema([GenericBoiler, Weather])
     entry = schema["$defs"]["entry"]

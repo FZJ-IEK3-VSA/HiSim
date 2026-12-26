@@ -1,7 +1,7 @@
 """Every declared preparation step reads no sized field and makes requests that can be keyed (preparation spec §4.4).
 
 The test walks every configuration class of ``hisim.components`` that declares ``PREPARATION_STEPS``, builds each of
-its presets and calls each step's ``requests_of`` through the phase's :class:`UnsizedConfigView`, with stub results for
+its presets, or what its constructor builds, and calls each step's ``requests_of`` through the phase's :class:`UnsizedConfigView`, with stub results for
 what the step reads. It fails for a step that raises, among others for one that reads a sized field, for a ``reads``
 entry no class provides, and for a request that is not a frozen dataclass with a canonical JSON. A test double whose
 step reads a sized field shows that the check fails it.
@@ -18,6 +18,7 @@ from hisim.lpg import household_result
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import ComponentSweep
+from tests.functions_for_testing import LocalLpgStandIn, synthetic_weather_year
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -37,6 +38,14 @@ class Declarations:
     STUB_KEY: ClassVar[str] = "0" * 64
 
     @classmethod
+    def stub_result_of(cls, kind: PreparedKind) -> Any:
+        """Return what stands in for an upstream result: a weather over the run, or a household with the sweep's car."""
+        if kind is PreparedKind.WEATHER_SERIES:
+            return synthetic_weather_year(cls.PARAMETERS.timesteps, cls.PARAMETERS.seconds_per_timestep)
+        household = LocalLpgStandIn.profile_of(1000.0)
+        return dataclasses.replace(household, cars=[dataclasses.replace(household.cars[0], car_name="SweepCar")])
+
+    @classmethod
     def problems_of(cls, config_class: type, provided: Set[PreparedKind]) -> List[str]:
         """Return what is wrong with the class's steps, for every preset; empty when nothing is.
 
@@ -48,16 +57,19 @@ class Declarations:
             One line per problem, naming the class, the preset and the step.
         """
         problems: List[str] = []
-        for preset_name, builder in presets_of(config_class).items():
-            config = builder.build("Instance")
+        built = {preset_name: builder.build("Instance") for preset_name, builder in presets_of(config_class).items()}
+        built.update({label: build("Instance") for label, build in ComponentSweep.CONSTRUCTED.get(config_class, ())})
+        if not built:
+            problems.append(f"{config_class.__name__} has no preset and no entry in ComponentSweep.CONSTRUCTED, so its steps are not checked")
+        for preset_name, config in built.items():
             for step in PreparationStep.steps_of(config_class):
                 where = f"{config_class.__name__}.{preset_name} {step.kind.name}"
                 problems.extend(f"{where} reads {kind.name}, which no class provides" for kind in step.reads if kind not in provided)
-                upstream = {kind: (PreparedResult(key=cls.STUB_KEY, result=None),) for kind in step.reads}
+                upstream = {kind: (PreparedResult(key=cls.STUB_KEY, result=cls.stub_result_of(kind)),) for kind in step.reads}
                 try:
                     requests = step.requests_of(UnsizedConfigView(config, step.kind), cls.PARAMETERS, upstream)
                     for request in requests:
-                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:
+                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:  # noqa: B009  # internal dataclass metadata
                             problems.append(f"{where} makes a request that is not a frozen dataclass: {request!r}")
                         else:
                             step.key_of(request)

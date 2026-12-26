@@ -8,7 +8,7 @@ the document the backend serves comes out valid on the end of it.
 
 The plan is the one step 10 §7 names: the mockup's baseline and its five-measure package, both
 in year 0 -- the ordinary "what does the package cost against doing nothing" question -- run over
-a single January day so the whole case finishes in seconds.
+the first week of January so the whole case finishes in seconds.
 """
 
 import copy
@@ -29,14 +29,11 @@ from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
-
 from tests.renovisor.cost_inputs_example import CostInputsExample
 from tests.renovisor.test_request_pointers import resolve
 
 pytestmark = pytest.mark.system_setups
 
-#: Where the recorded twins the translator writes into live.
-BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
 #: The ``--parameters`` block the plan is priced with: the shape ``economics-backend-spec.md``
 #: §2.1 sends and ``economics_result.json`` publishes, with no country in it.
@@ -48,9 +45,8 @@ STAGED_PARAMETERS = {
     "subsidy_mode": "full",
 }
 
-#: The same block with a reader's quote for the hot-water lagging, the one measure of the mockup's package HiSim holds
-#: no price for. Without it the plan's investment is unknown and the document withholds every figure it enters
-#: (``UnpricedInvestment``), so the tests of those figures price the plan with it.
+#: The same block with a reader's quote for the hot-water lagging in place of the cost database's price, so that the
+#: worked example shows a quoted row.
 PRICED_PARAMETERS = {
     **STAGED_PARAMETERS,
     "investment_overrides": [
@@ -59,16 +55,16 @@ PRICED_PARAMETERS = {
 }
 
 #: Independently recorded annual delivered heat of the mockup's gas reference and heat-pump package
-#: runs (the one-day run annualized by its simulated period fraction), in kWh by carrier. Pinned so
+#: runs (the one-week run annualized by its simulated period fraction), in kWh by carrier. Pinned so
 #: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
 DELIVERED_HEAT_ORACLE_IN_KWH = {
     "reference": {
-        "SPACE_HEATING_HEAT": 39158.87132327387,
-        "DOMESTIC_HOT_WATER_HEAT": 4666.607733333979,
+        "SPACE_HEATING_HEAT": 56646.0746927918,
+        "DOMESTIC_HOT_WATER_HEAT": 3279.237866667232,
     },
     "plan": {
-        "SPACE_HEATING_HEAT": 23715.98930308013,
-        "DOMESTIC_HOT_WATER_HEAT": 4635.923394910298,
+        "SPACE_HEATING_HEAT": 37469.20975390444,
+        "DOMESTIC_HOT_WATER_HEAT": 3258.0176342880945,
     },
 }
 
@@ -86,15 +82,14 @@ def _document(with_measures: bool) -> Dict[str, Any]:
 
 
 def _run(document: Dict[str, Any], directory: Path, name: str) -> Path:
-    """Run one request over a single January day and return its output directory."""
+    """Run one request over the first week of January, whose array sells electricity, and return its output directory."""
     request_path = directory / f"{name}.json"
     request_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
     out = directory / name
     code = Calculation(
         request_path=request_path,
         output_directory=out,
-        period=Period.ONE_DAY_15MIN,
-        base_files_directory=BASE_FILES,
+        period=Period.ONE_WEEK_15MIN,
     ).run()
     assert code == ExitCode.FINISHED, f"the {name} run did not finish"
     return out
@@ -251,7 +246,7 @@ class TestThePlanStartYear:
         """
         assert dated_document["parameters"]["plan_start_year"] == dated_document["parameters"]["price_basis_year"]
         for variant in ("reference", "plan"):
-            row = {row["subject"]: row for row in dated_document[variant]["by_subject"]}["DHWStorage"]
+            row = {row["subject"]: row for row in dated_document[variant]["by_subject"]}["dhw-DHWStorage"]
             due = row["replacement_years"][0]
             assert due == row["installation_year"] + row["service_life_years"] - self.START == 2, variant
             calendar = dated_document[variant]["annual"][due]["calendar_year"]
@@ -277,14 +272,14 @@ class TestThePlanStartYear:
         for variant in ("reference", "plan"):
             before = {row["subject"]: row for row in document[variant]["by_subject"]}
             after = {row["subject"]: row for row in later[variant]["by_subject"]}
-            meter = after["ElectricityMeter"]
-            assert meter["replacement_years"][0] == before["ElectricityMeter"]["replacement_years"][0] - 3, variant
+            meter = after["grid-ElectricityMeter"]
+            assert meter["replacement_years"][0] == before["grid-ElectricityMeter"]["replacement_years"][0] - 3, variant
             due = meter["replacement_years"][0]
             assert later[variant]["annual"][due]["calendar_year"] == meter["installation_year"] + round(
                 meter["service_life_years"]
             ), variant
-            assert after["DHWStorage"]["replacement_years"][0] == 1, variant
-        package_heat_pump = {row["subject"]: row for row in later["plan"]["by_subject"]}["MoreAdvancedHeatPumpHPLib"]
+            assert after["dhw-DHWStorage"]["replacement_years"][0] == 1, variant
+        package_heat_pump = {row["subject"]: row for row in later["plan"]["by_subject"]}["heating-HeatPump"]
         assert package_heat_pump["installation_year"] == start
 
     def test_it_dates_the_money_and_does_not_change_it(self, dated_document, priced_document) -> None:
@@ -621,11 +616,11 @@ class TestTheResultInputs:
             Draft202012Validator(bundle).evolve(schema=bundle["$defs"]["resultJsonAdditions"]).validate(document)
 
     def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
-        """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
+        """Electricity's factor and energy, then the insulation's footprint, its two thicknesses and its area, numbered by first citation."""
         _directory, _baseline, package = runs
         document = json.loads((package / "result.json").read_text(encoding="utf-8"))
-        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
-        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", "REQUEST", "REQUEST"]
+        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]}
+        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", *["REQUEST"] * 4]
         request = json.loads((_directory / "package.json").read_text(encoding="utf-8"))
         for entry in document["input_values"]:
             assert entry["request_stage"] is None
@@ -671,10 +666,10 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_kept_parts_are_attributed_to_no_stage(self, document) -> None:
         """The cylinder, the meter and the kept envelope: stage null, as on the reference (#65)."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in ("DHWStorage", "ElectricityMeter", "envelope_roof", "envelope_window"):
+        for subject in ("dhw-DHWStorage", "grid-ElectricityMeter", "envelope_roof", "envelope_window"):
             assert rows[subject]["investment_by_stage"] == [], subject
             assert rows[subject]["stage"] is None, subject
-        assert rows["MoreAdvancedHeatPumpHPLib"]["stage"] == 1
+        assert rows["heating-HeatPump"]["stage"] == 1
 
     def test_a_scheme_states_its_maximum_for_the_whole_measure(self, document) -> None:
         """Every heating_system row of a scheme states the sum of its subjects' maxima (#65)."""
@@ -708,7 +703,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         ]
         assert len(warmer) >= 2, warmer
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        buffer = rows["SimpleHotWaterStorage"]
+        buffer = rows["heating-Buffer"]
         assert buffer["measure_id"] == "heating_system"
         own = sorted(row["max_amount_in_euro"]["best"] for row in warmer)
         measure = warmer[0]["max_amount_for_measure_in_euro"]["best"]
@@ -722,9 +717,13 @@ class TestTheEquipmentTheHouseAlreadyHas:
         assert "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE" not in schemes
 
     def test_the_new_emitters_are_the_heating_installations_and_so_is_their_grant(self, document) -> None:
-        """The mockup's heat_distribution_system replaces the radiators; the grant follows the measure."""
+        """The mockup's low-temperature radiators replace radiators of another kind: a row of their own, which gets the grant."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        assert rows["HeatDistributionSystem"]["measure_id"] == "heat_distribution_system"
+        assert "HeatDistributionSystem" not in rows
+        emitters = rows["HeatDistributionSystem#exchange_stage1"]
+        assert emitters["measure_id"] == "heat_distribution_system"
+        assert emitters["replaces_subjects"] == ["HeatDistributionSystem"]
+        assert emitters["subsidy_in_euro"]["best"] == pytest.approx(-2000.0)
         grants = [
             row for row in document["plan"]["subsidies"] if row["scheme"] == "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE"
         ]
@@ -743,14 +742,14 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
         _directory, _baseline, package = runs
         extract = json.loads((package / "results" / "economic_inputs.json").read_text(encoding="utf-8"))
-        (facts,) = [entry["facts"] for entry in extract["cost_facts"] if entry["subject"] == "SimpleHotWaterStorage"]
+        (facts,) = [entry["facts"] for entry in extract["cost_facts"] if entry["subject"] == "heating-Buffer"]
         assert facts["asset_class"] == "SPACE_HEATING_STORAGE"
         entry = CostDatabase(None).get_device_entry(
             ComponentType.SPACE_HEATING_STORAGE, document["parameters"]["price_basis_year"], "IE"
         )
         price = entry.investment_for_size(facts["size"])
 
-        row = {row["subject"]: row for row in document["plan"]["by_subject"]}["SimpleHotWaterStorage"]
+        row = {row["subject"]: row for row in document["plan"]["by_subject"]}["heating-Buffer"]
         assert row["measure_id"] == "heating_system"
         assert row["stage"] == 1
         assert [stage["stage"] for stage in row["investment_by_stage"]] == [1]
@@ -775,7 +774,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_cylinder_the_radiators_and_the_meters_are_kept(self, document) -> None:
         """Kept equipment carries no measure and no purchase in any stage."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in ("DHWStorage", "ElectricityMeter"):
+        for subject in ("dhw-DHWStorage", "grid-ElectricityMeter"):
             assert rows[subject]["measure_id"] is None, subject
             assert rows[subject]["investment_by_stage"] == [], subject
 
@@ -786,35 +785,26 @@ class TestTheEquipmentTheHouseAlreadyHas:
                 split = sum(stage["investment_in_euro"][slot] for stage in row["investment_by_stage"])
                 assert split == pytest.approx(row["investment_in_euro"][slot], abs=0.01), (row["subject"], slot)
 
-    def test_the_hot_water_lagging_has_its_unpriced_row(self, document) -> None:
-        """The measure the plan bought is on the cost list, flagged and explained (renovisorissues #58)."""
+    def test_the_hot_water_lagging_has_its_row(self, document) -> None:
+        """The measure the plan bought is on the cost list, priced from the cost database (renovisorissues #58)."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
         row = rows["hot_water_tank_and_pipe_insulation"]
         assert row["measure_id"] == "hot_water_tank_and_pipe_insulation"
         assert row["stage"] == 1
-        assert row["unpriced"] is True
-        assert "hisim-5j3h" in row["note"] and "renovisorissues #39" in row["note"]
-        assert row["service_life_years"] is None and row["installation_year"] is None
+        assert row["unpriced"] is False
+        assert row["investment_in_euro"]["best"] > 0.0
+        assert row["investment_origin"] == "cost_database"
+        assert row["service_life_years"] is not None
         reference = {row["subject"] for row in document["reference"]["by_subject"]}
         assert "hot_water_tank_and_pipe_insulation" not in reference
 
-    def test_the_unpriced_lagging_withholds_the_investment_figures(self, document) -> None:
-        """A plan that buys an unpriced measure states no investment, NPV or payback year and names it (#87).
-
-        The lagging has no price anywhere (hisim-5j3h), so the package's investment is unknown, not the sum of its
-        priced rows; the document says so instead of stating figures over part of it.
-        """
-        comparison = document["comparison"]
-        assert comparison["discounted_payback_year"] == {"min": None, "best": None, "max": None}
-        assert comparison["npv_delta_in_euro"] is None
-        assert document["plan"]["totals"]["investment_year0_in_euro"] is None
-        assert document["plan"]["totals"]["npv_in_euro"] is None
-        reason = document["unpriced_investment"]
-        assert reason["code"] == "unpriced_subjects"
-        assert "hot_water_tank_and_pipe_insulation" in reason["unpriced_subjects"]
-        rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        for subject in reason["unpriced_subjects"]:
-            assert rows[subject]["unpriced"] is True and rows[subject]["measure_id"] is not None
+    def test_the_mockups_plan_is_priced_in_full(self, document) -> None:
+        """Every measure of the contract's own package has a price in Ireland, so no figure is withheld (#87)."""
+        assert document["unpriced_investment"] is None
+        assert not [row["subject"] for row in document["plan"]["by_subject"] if row["unpriced"] and row["measure_id"] is not None]
+        assert document["comparison"]["npv_delta_in_euro"] is not None
+        assert document["plan"]["totals"]["investment_year0_in_euro"] is not None
+        assert document["plan"]["totals"]["npv_in_euro"] is not None
 
     def test_every_measure_a_stage_carries_out_has_a_row(self, document) -> None:
         """What the document refuses to be written without, checked on the written file."""
@@ -830,7 +820,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         the price basis year, so its replacement falls 2008 + 20 - 2026 = 2 years into the horizon.
         """
         for variant in ("reference", "plan"):
-            row = {row["subject"]: row for row in document[variant]["by_subject"]}["DHWStorage"]
+            row = {row["subject"]: row for row in document[variant]["by_subject"]}["dhw-DHWStorage"]
             assert (row["service_life_years"], row["service_life_origin"]) == (20.0, "cost_database"), variant
             assert (row["installation_year"], row["installation_year_origin"]) == (2008, "request"), variant
             basis = document["parameters"]["price_basis_year"]
@@ -840,14 +830,14 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_meters_are_dated_at_mid_life(self, document) -> None:
         """The request dates no meter, so the translator's mid-life year stands, and the row says so.
 
-        The cost database gives a meter 16 years, so a meter of unknown age counts as installed in
-        2026 - 16 / 2 = 2018: literals, so a change to the life or the rule shows up here.
+        The cost database gives a meter 18 years, so a meter of unknown age counts as installed in
+        2026 - 18 / 2 = 2017: literals, so a change to the life or the rule shows up here.
         """
-        row = {row["subject"]: row for row in document["reference"]["by_subject"]}["ElectricityMeter"]
+        row = {row["subject"]: row for row in document["reference"]["by_subject"]}["grid-ElectricityMeter"]
         assert row["installation_year_origin"] == "mid_life_default"
-        assert (row["service_life_years"], row["service_life_origin"]) == (16.0, "cost_database")
+        assert (row["service_life_years"], row["service_life_origin"]) == (18.0, "cost_database")
         assert document["parameters"]["price_basis_year"] == 2026
-        assert row["installation_year"] == 2018
+        assert row["installation_year"] == 2017
 
     def test_what_the_package_buys_is_installed_in_its_stages_year(self, document) -> None:
         """The heat pump is bought by the package stage, which starts in the plan's year 0.
@@ -857,7 +847,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         the engine ages everything else at.
         """
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        heat_pump = rows["MoreAdvancedHeatPumpHPLib"]
+        heat_pump = rows["heating-HeatPump"]
         assert document["parameters"]["weather_year"] != document["parameters"]["price_basis_year"]
         assert heat_pump["installation_year"] == 2026
         assert heat_pump["installation_year_origin"] == "stage"
@@ -1004,7 +994,7 @@ class TestTheReadersQuote:
     """The mockup's package re-priced with a heat-pump quote, with no new simulation (#53, #54).
 
     The package is stage 1; its heating_system installs an air-source heat pump and the buffer
-    beside it, and its hot_water_tank_and_pipe_insulation is a measure HiSim holds no price for.
+    beside it, and its hot_water_tank_and_pipe_insulation is a job the cost database prices.
     """
 
     QUOTE = 11800.0
@@ -1053,10 +1043,10 @@ class TestTheReadersQuote:
             assert quoted[subject]["service_life_years"] == plain[subject]["service_life_years"]
 
     def test_the_lagging_is_priced_by_its_quote(self, quoted_document, document) -> None:
-        """Unpriced without a quote, priced with one."""
+        """The database's price without a quote, the quote with one."""
         plain = {row["subject"]: row for row in document["plan"]["by_subject"]}[self.LAGGING]
         quoted = {row["subject"]: row for row in quoted_document["plan"]["by_subject"]}[self.LAGGING]
-        assert plain["unpriced"] is True
+        assert plain["unpriced"] is False and plain["investment_origin"] == "cost_database"
         assert quoted["unpriced"] is False
         assert quoted["investment_in_euro"]["best"] == pytest.approx(self.LAGGING_QUOTE)
         assert quoted["investment_origin"] == "reader_quote"

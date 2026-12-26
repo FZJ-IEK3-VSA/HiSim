@@ -16,14 +16,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_figures import UnpricedInvestment
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
-
-from tests.economics.synthetic_stages import (
-    SyntheticPlan,
-    baseline_stage,
-    brownfield_perspective,
-    heat_pump_stage,
-    write_database,
-)
+from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base
 
@@ -121,6 +114,7 @@ class TestTheDocument:
             for plan, reference in zip(
                 _slots(StagedDocument.energy_bill_year1(result.plan)),
                 _slots(StagedDocument.energy_bill_year1(result.reference)),
+                strict=True,
             )
         ]
         assert delta == {

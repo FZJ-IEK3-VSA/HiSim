@@ -15,15 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
-from scripts.duplicate_purposes.models import (
-    DuplicatePurposeError,
-    ExtractionDefaults,
-    ExtractionSummary,
-    FunctionPurpose,
-    PurposeText,
-    SkipRules,
-    _function_arguments,
-)
+from scripts.duplicate_purposes.models import DuplicatePurposeError, ExtractionDefaults, ExtractionSummary, FunctionPurpose, PurposeText, SkipRules, _function_arguments
 
 
 class _LocalNameCollector(ast.NodeVisitor):
@@ -49,41 +41,41 @@ class _LocalNameCollector(ast.NodeVisitor):
         """Collect a parameter name."""
         self.add(node.arg)
 
-    def visit_Name(self, node: ast.Name) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Name(self, node: ast.Name) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect names bound or deleted by assignments, loops and comprehensions."""
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             self.add(node.id)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect a nested function's name without descending into its own scope."""
         self.add(node.name)
 
-    def visit_AsyncFunctionDef(  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_AsyncFunctionDef(  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         self, node: ast.AsyncFunctionDef
     ) -> None:
         """Collect a nested coroutine's name without descending into its own scope."""
         self.add(node.name)
 
-    def visit_Lambda(self, node: ast.Lambda) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Lambda(self, node: ast.Lambda) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Keep a lambda in its own scope out of the enclosing function's bound names."""
         del node
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect a nested class's name without descending into its own scope."""
         self.add(node.name)
 
-    def visit_Import(self, node: ast.Import) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Import(self, node: ast.Import) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect local import bindings."""
         for alias in node.names:
             self.add(alias.asname or alias.name.split(".")[0])
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect names imported from another module."""
         for alias in node.names:
             if alias.name != "*":
                 self.add(alias.asname or alias.name)
 
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Collect an exception target name and continue into the handler body."""
         if node.name:
             self.add(node.name)
@@ -109,7 +101,7 @@ class _NameNormaliser(ast.NodeTransformer):
         self.counter[0] += 1
         return name
 
-    def visit_Name(self, node: ast.Name) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Name(self, node: ast.Name) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Rename a local variable reference to its positional placeholder."""
         if node.id in self.mapping:
             return ast.copy_location(ast.Name(id=self.mapping[node.id], ctx=node.ctx), node)
@@ -121,20 +113,20 @@ class _NameNormaliser(ast.NodeTransformer):
             node.arg = self.mapping[node.arg]
         return node
 
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Rename an exception target while transforming its handler body."""
         if node.name and node.name in self.mapping:
             node.name = self.mapping[node.name]
         return self.generic_visit(node)
 
-    def visit_Import(self, node: ast.Import) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Import(self, node: ast.Import) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Rename local import aliases while keeping the imported module name intact."""
         for alias in node.names:
             if alias.asname and alias.asname in self.mapping:
                 alias.asname = self.mapping[alias.asname]
         return node
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Rename local imported names that the enclosing scope binds."""
         for alias in node.names:
             if alias.asname and alias.asname in self.mapping:
@@ -143,11 +135,11 @@ class _NameNormaliser(ast.NodeTransformer):
                 alias.asname = self.mapping[alias.name]
         return node
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Trim a nested function's docstring and normalise its own bound names."""
         return self._normalise_function(node)
 
-    def visit_AsyncFunctionDef(  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_AsyncFunctionDef(  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         self, node: ast.AsyncFunctionDef
     ) -> ast.AST:
         """Trim a nested coroutine's docstring and normalise its own bound names."""
@@ -177,7 +169,7 @@ class _NameNormaliser(ast.NodeTransformer):
             self.mapping = original
         return node
 
-    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
         """Normalise lambda parameters and body in their own nested scope."""
         node.args.defaults = [self.visit(item) for item in node.args.defaults]
         node.args.kw_defaults = [self.visit(item) if item is not None else None for item in node.args.kw_defaults]

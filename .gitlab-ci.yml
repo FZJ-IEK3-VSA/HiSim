@@ -91,7 +91,7 @@ ruff:
   before_script:
     # Pinned: an unpinned linter release turns the pipeline red on its own schedule, and
     # this job gates everything else.
-    - uv pip install -q --system "ruff==0.15.18"
+    - uv pip install -q --system "ruff==0.17.8"
   script:
     - ruff check --output-format concise .
 
@@ -109,14 +109,13 @@ prospector:
     - if [ -f requirements.txt ]; then uv pip install -q --system -r requirements.txt; fi
     - uv pip install -q --system -e .
   # Every target always runs, exit code aggregated -- see the note on the mypy job for why
-  # sequential script lines are wrong here. PYTHONPATH=scripts on the tests/ run so the
-  # top-level `hpc_harness` package resolves, matching the GitHub step.
+  # sequential script lines are wrong here.
   script:
     - |
       rc=0
       prospector setup.py || rc=1
-      prospector system_setups/ || rc=1
-      PYTHONPATH=scripts prospector tests/ || rc=1
+      prospector examples/ || rc=1
+      prospector tests/ || rc=1
       prospector hisim/ || rc=1
       prospector docs/ || rc=1
       exit $rc
@@ -144,14 +143,14 @@ mypy:
   #
   # All three targets ALWAYS run and the exit code is aggregated at the end. As plain
   # sequential script lines GitLab aborts the job at the first failure, so a type error in
-  # `hisim` hid every error in `system_setups/` and `tests/` -- and finding them would cost
+  # `hisim` hid every error in `examples/` and `tests/` -- and finding them would cost
   # one full pipeline each. This mirrors `if: always()` on the GitHub steps
   # (.github/workflows/quality.yml), which is why GitHub reported all three and this did not.
   script:
     - |
       rc=0
       mypy --no-color-output --show-error-codes -p hisim --config-file mypy.ini || rc=1
-      mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini system_setups/ || rc=1
+      mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini examples/ || rc=1
       mypy --no-color-output --show-error-codes --config-file mypy_moderate.ini tests/ || rc=1
       exit $rc
 
@@ -161,8 +160,7 @@ basic-execution:
     - ruff
   extends: .uv_graphviz_project_setup
   script:
-    - cd system_setups
-    - python ../hisim/hisim_main.py household_heatpump_building_sizer.py
+    - python hisim/hisim_main.py energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml simulation_parameters/one_day_15min_export.simulation.yaml
 
 pytest-base:
   extends: .pytest_template
@@ -212,7 +210,7 @@ pytest-others:
     - cd tests
     - |
       markers="not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2"
-      markers="$markers and not local_lpg and not postprocessingoptions and not nightly and not assemblies"
+      markers="$markers and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not golden_year"
       coverage run --parallel-mode --source=../hisim -m pytest \
         -m "$markers" \
         --durations=20 \
@@ -287,7 +285,7 @@ coverage:
 # They produced RELEASE ARTEFACTS (container images, sdist/wheel, the PyPI upload, the
 # JOSS paper PDF), which is not what this pipeline is for -- it exists to run code checks
 # and report their failures. GitHub Actions still owns publishing
-# (.github/workflows/docker-image.yml, docker-test-image.yml, pypi-publish.yml), so
+# (.github/workflows/docker-test-image.yml, pypi-publish.yml), so
 # nothing is lost; `git log -- .gitlab-ci.yml` has the definitions if they are wanted back.
 #
 # Two side effects worth knowing:

@@ -78,6 +78,7 @@ class SubsidyInputRecords:
         "technical_attributes.scop": "1",
         "technical_attributes.u_value": "W/(m2*K)",
         "technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin": "W/(m2*K)",
+        "technical_attributes.layer_resistance_in_m2_kelvin_per_watt": "m2*K/W",
     })
     #: What the record of a subject's share of the energy sold says.
     SHARE_OF_ENERGY_SOLD_DETAIL: ClassVar[str] = (

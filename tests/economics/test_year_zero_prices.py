@@ -29,7 +29,6 @@ from hisim.economics.staged_parameters import StagedParameters
 from hisim.economics.subsidies import BenefitKind, LumpSumBenefit, PayoutKind
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -39,12 +38,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
-from tests.economics.test_investment_overrides import (
-    HEATING_QUOTE,
-    QUOTE,
-    _entries,
-    _stages,
-)
+from tests.economics.test_investment_overrides import HEATING_QUOTE, QUOTE, _entries, _stages
 
 pytestmark = pytest.mark.base
 
@@ -124,7 +118,7 @@ class TestAStartYearEqualToTheBasisYear:
         """Reference, every stage and the plan, entry for entry; the totals too."""
         plain, dated = _price(database, None, catalog), _price(database, BASIS, catalog)
         for before, after in [(plain.reference, dated.reference), (plain.plan, dated.plan)] + list(
-            zip(plain.per_stage, dated.per_stage)
+            zip(plain.per_stage, dated.per_stage, strict=True)
         ):
             assert entry_signature(after.timeline.entries) == entry_signature(before.timeline.entries)
             assert after.total_npv_in_euro == before.total_npv_in_euro
@@ -138,7 +132,8 @@ class TestAStartYearOneYearAfterTheBasisYear:
     """start = basis + 1 under a 2 % investment rate."""
 
     @pytest.fixture(name="pair", scope="class")
-    def fixture_pair(self, database):
+    @classmethod
+    def fixture_pair(cls, database):
         """The plan priced without a start year and starting one year after the basis year."""
         return _price(database, None), _price(database, BASIS + 1)
 

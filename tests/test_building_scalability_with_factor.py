@@ -6,14 +6,11 @@ The window areas are scaled via the ratio of window area to wall area.
 """
 import numpy as np
 import pytest
-from hisim import component
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components import weather
-from hisim.components import building
+
+from hisim import component, log, utils
+from hisim.components import building, lpg_household, weather
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim import log
-from hisim import utils
 from tests import functions_for_testing as fft
 
 
@@ -37,8 +34,6 @@ def test_building_scalability() -> None:
         year=2021, seconds_per_timestep=seconds_per_timestep
     )
 
-    repo = component.SimRepository()
-
     # # in case ou want to check on all TABULA buildings -> run test over all building_codes
     # d_f = pd.read_csv(
     #     utils.HISIMPATH["housing"],
@@ -51,8 +46,7 @@ def test_building_scalability() -> None:
     # for building_code in d_f["Code_BuildingVariant"]:
     #     if isinstance(building_code, str):
     # Set Residence
-    # The weather config comes first because the building config copies its identity (weather_identity);
-    # the weather component itself is added further down, as before.
+    # The weather config comes first, because the building is sized for its design temperature.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_residence_config = (
@@ -61,7 +55,6 @@ def test_building_scalability() -> None:
     my_residence_config.absolute_conditioned_floor_area_in_m2 = (
         absolute_conditioned_floor_area_in_m2
     )
-    my_residence_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's (D-21).
     my_residence_config.heating_reference_temperature_in_celsius = (
         my_weather_config.heating_reference_temperature_in_celsius
@@ -72,26 +65,20 @@ def test_building_scalability() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_residence.set_sim_repo(repo)
-    my_residence.i_prepare_simulation()
-
     log.information(my_residence_config.building_code)
 
     # Set Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_occupancy.set_sim_repo(repo)
-    fft.prepare_components(my_occupancy)
-    my_occupancy.i_prepare_simulation()
+    fft.prepare_alone(my_occupancy)
 
     # Set Weather
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_together(my_weather, my_residence)
 
     number_of_outputs = fft.get_number_of_outputs(
         [my_occupancy, my_weather, my_residence]
@@ -150,7 +137,6 @@ def test_building_scalability() -> None:
         my_residence_config.absolute_conditioned_floor_area_in_m2 = (
             absolute_conditioned_floor_area_in_m2_scaled
         )
-        my_residence_config.weather_identity = my_weather_config.identity()
         my_residence_config.heating_reference_temperature_in_celsius = (
             my_weather_config.heating_reference_temperature_in_celsius
         )
@@ -159,16 +145,19 @@ def test_building_scalability() -> None:
             config=my_residence_config,
             my_simulation_parameters=my_simulation_parameters,
         )
-        my_residence.set_sim_repo(repo)
-        my_residence.i_prepare_simulation()
+        fft.prepare_together(my_weather, my_residence)
         my_residence.i_simulate(0, stsv, False)
 
-        opaque_surfaces_with_scaling = [my_residence.model_parameters.facade_area_in_m2,
-                                       my_residence.model_parameters.roof_area_in_m2,
-                                       my_residence.model_parameters.floor_area_in_m2]
+        opaque_surfaces_with_scaling = [
+            my_residence.model_parameters.facade_area_in_m2,
+            my_residence.model_parameters.roof_area_in_m2,
+            my_residence.model_parameters.floor_area_in_m2,
+        ]
 
-        window_and_door_surfaces_with_scaling = [my_residence.model_parameters.window_area_in_m2,
-                                                my_residence.model_parameters.door_area_in_m2,]
+        window_and_door_surfaces_with_scaling = [
+            my_residence.model_parameters.window_area_in_m2,
+            my_residence.model_parameters.door_area_in_m2,
+        ]
 
         # scaled_window_area = window_area / total_wall_area * scaled_total_wall_area
         # = window_area / (4 * sqrt(conditioned_floor_area) * room_height) * 4 * sqrt(scaled_conditioned_floor_area) * room_height

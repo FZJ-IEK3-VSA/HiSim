@@ -2,7 +2,7 @@
 
 The derivation turns a configuration naming a TABULA code into a building description whose source names the code, the
 heat capacity class and every override that acted. ``BuildingModelParameters`` computes the model parameters from that
-description alone, the ``Building`` takes its window geometries from it, and a building whose opaque conductance does
+description alone, its window geometries among them, and a building whose opaque conductance does
 not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
 
@@ -13,6 +13,7 @@ import pytest
 
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, WindowDescription
 from hisim.components.building.solar_gains import WindowGeometry
+from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from tests.test_building_one_day_snapshot import OneDaySnapshot
 
@@ -134,15 +135,46 @@ def test_the_window_geometries_are_the_former_ones() -> None:
 
 
 @pytest.mark.base
-def test_the_building_takes_its_window_geometries_from_the_model_parameters() -> None:
-    """Fails if the ``Building`` assembles its windows anywhere else than from the description."""
+def test_the_geometries_of_a_description_are_its_solar_windows_in_order() -> None:
+    """Fails if a number of a window is lost or swapped, or a building of two windows does not give two geometries."""
+    default_windows = TabulaBuildingDerivation(_config()).description.solar_windows
+    south_window = dataclasses.replace(default_windows[0], area_in_m2=2.0, tilt_angle_in_degrees=45.0, frame_area_fraction_reduction_factor=0.25)
+    description = dataclasses.replace(TabulaBuildingDerivation(_config()).description, solar_windows=(default_windows[4], south_window))
+
+    assert BuildingModelParameters.window_geometries_of_description(description) == (
+        DEFAULT_HOME_WINDOW_GEOMETRIES[4],
+        dataclasses.replace(DEFAULT_HOME_WINDOW_GEOMETRIES[0], area_in_m2=2.0, tilt_angle_in_degrees=45.0, frame_area_fraction_reduction_factor=0.25),
+    )
+
+
+@pytest.mark.base
+def test_the_building_reports_the_window_area_of_the_model_parameters() -> None:
+    """Fails if the ``Building`` adds up its windows from anywhere else than the description."""
     building = Building(
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    assert building.window_geometries is building.model_parameters.window_geometries()
-    assert building.window_geometries == DEFAULT_HOME_WINDOW_GEOMETRIES
+    assert building.model_parameters.window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
     assert building.total_scaled_windows_area == 25.0
+
+
+@pytest.mark.base
+def test_a_surcharge_of_zero_stays_zero_only_where_the_corrections_file_confirms_it() -> None:
+    """Fails if a confirmed 0 becomes 0.1 W/(m2 K), or if any other row with a 0 keeps it."""
+    column = "delta_U_ThermalBridging"
+    frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
+    codes_with_zero = set(frame.loc[frame[column] == 0, "Code_BuildingVariant"])
+    confirmed_codes = {cell.building_code for cell in TabulaCorrections.shipped().cells if cell.column == column and cell.corrected_value == 0}
+    assert len(confirmed_codes) >= 8 and confirmed_codes <= codes_with_zero
+    unconfirmed_codes = sorted(code for code in codes_with_zero - confirmed_codes if code.startswith("DE.N."))[:3]
+    assert len(unconfirmed_codes) == 3
+
+    for building_code in confirmed_codes:
+        parameters = BuildingModelParameters(_config(building_code))
+        assert parameters.description.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin == 0.0
+        assert parameters.heat_conductance_thermal_bridging_in_watt_per_kelvin == 0.0
+    for building_code in unconfirmed_codes:
+        assert TabulaBuildingDerivation(_config(building_code)).description.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin == 0.1
 
 
 @pytest.mark.base

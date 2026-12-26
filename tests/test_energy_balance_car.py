@@ -30,10 +30,12 @@ class Expected:
 
     #: The car household of the spec's §9, row PR 5b.
     SETUP: ClassVar[str] = "household_heatpump_car_building_sizer"
-    #: The car battery's name in the twin.
-    CAR_BATTERY: ClassVar[str] = "CarBattery_1"
-    #: The car's name in the twin: the LoadProfileGenerator's car with its index.
-    CAR: ClassVar[str] = "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0"
+    #: The car battery's name in the composed setup.
+    CAR_BATTERY: ClassVar[str] = "car-CarBattery"
+    #: The car's name in the composed setup.
+    CAR: ClassVar[str] = "car-Car"
+    #: The charge controller's name in the composed setup.
+    CHARGE_CONTROLLER: ClassVar[str] = "car-L1EVChargeControl"
 
     #: The ports of the two components as ``component -> output or input -> (role, carrier)``.
     PORTS: ClassVar[Dict[str, Dict[str, Tuple[str, str]]]] = {
@@ -52,7 +54,7 @@ class Expected:
 
     #: Links of the connected diagram as (carrier, source, target).
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
-        ("electricity", "ElectricityMeter", CAR_BATTERY),
+        ("electricity", "grid-ElectricityMeter", CAR_BATTERY),
         ("vehicle_electricity", CAR_BATTERY, CAR),
         ("electricity", CAR_BATTERY, f"{CAR_BATTERY} · InverterLossInWatt"),
         ("electricity", CAR_BATTERY, f"{CAR_BATTERY} · CellLossInWatt"),
@@ -113,14 +115,14 @@ def test_the_electricity_meter_reads_the_car_s_charging_and_publishes_what_it_re
     (meter,) = report["meters"]
     reads = {(read["component"], read["output"]) for read in meter["reads"]}
     assert (Expected.CAR_BATTERY, "AcBatteryChargingPower") in reads
-    assert not {component for component, _ in reads} & {Expected.CAR, "L1EVChargeControl_1"}
+    assert not {component for component, _ in reads} & {Expected.CAR, Expected.CHARGE_CONTROLLER}
     assert (Expected.CAR_BATTERY, "AcBatteryDischargingPower") not in reads
     assert meter["verdict"] == "agrees" and meter["failing_steps"] == 0 and meter["worst_step"] is None
     assert meter["enforced"] is True
     assert abs(meter["residual_kwh"]) <= 1e-6 and meter["largest_step_residual_kwh"] <= 1e-9
     assert not report["unmetered"]["ports"] and not report["unlinked"]
     exempt = {entry["component"]: entry["reason"] for entry in report["exempt"]}
-    assert exempt["L1EVChargeControl_1"] == "an L1 controller decides for its device, it moves no energy"
+    assert exempt[Expected.CHARGE_CONTROLLER] == "an L1 controller decides for its device, it moves no energy"
 
 
 @pytest.mark.extendedbase2
@@ -129,4 +131,4 @@ def test_the_connected_diagram_draws_the_car_from_the_meter_to_driving(results: 
     links = overall_links(results)
     assert Expected.LINKS <= links
     nodes = {node for _, source, target in links for node in (source, target)}
-    assert not {f"undeclared: {Expected.CAR}", f"undeclared: {Expected.CAR_BATTERY}", "L1EVChargeControl_1"} & nodes
+    assert not {f"undeclared: {Expected.CAR}", f"undeclared: {Expected.CAR_BATTERY}", Expected.CHARGE_CONTROLLER} & nodes

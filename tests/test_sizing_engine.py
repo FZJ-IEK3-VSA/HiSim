@@ -17,26 +17,11 @@ from typing import ClassVar, Dict, Optional
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim.config import (
-    AUTO,
-    ComponentID,
-    ConfigBase,
-    ConfigSizingError,
-    Many,
-    Self,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingError,
-    SizingFactEngine,
-    Sum,
-    law,
-    sized_field,
-)
+from hisim.config import AUTO, ComponentID, ConfigBase, ConfigSizingError, Many, Self, Sizable, Size, SizingContext, SizingError, SizingFactEngine, Sum, law, sized_field
 from hisim.config.contributions import FactContribution
 from hisim.config.engine import resolve_all
-from hisim.config.sizing import resolve_config
 from hisim.config.report import LookupMode
+from hisim.config.sizing import resolve_config
 from hisim.loadtypes import HeatDistributionSystemType
 
 
@@ -237,7 +222,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     resolved = resolve_all(
         [hds, boiler, building, controller, thermostat],
         seed=SizingContext(
-            weather_identity="pilot weather", heating_reference_temperature_in_celsius=-7.0
+            heating_reference_temperature_in_celsius=-7.0
         ),
     )  # deliberately shuffled
     resolved_hds, resolved_boiler = resolved[0], resolved[1]

@@ -20,11 +20,11 @@ from __future__ import annotations
 
 import argparse
 import ast
-from datetime import date
 import json
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
@@ -139,7 +139,7 @@ class CriteriaCheck:
 
     @staticmethod
     def _table_cells(line: str) -> List[str]:
-        """Return the stripped cells of one Markdown table row (honoring ``\\|``), or empty for a non-row."""
+        r"""Return the stripped cells of one Markdown table row (honoring ``\|``), or empty for a non-row."""
         stripped = line.strip()
         if not stripped.startswith("|"):
             return []
@@ -393,7 +393,7 @@ class CriteriaCheck:
         return isinstance(owner, ast.Attribute) and owner.attr == "mark" and isinstance(owner.value, ast.Name) and owner.value.id == "pytest"
 
     @classmethod
-    def _criterion_nodes(cls, expression: ast.AST) -> List[ast.AST]:
+    def _criterion_nodes(cls, expression: ast.AST) -> List[ast.AST]:  # pylint: disable=too-many-return-statements  # one per form of a mark
         """Return criterion marker calls or bare attributes in an expression (lists, ``+``, ``pytest.param``)."""
         if isinstance(expression, ast.Call):
             if cls._is_mark_attr(expression.func, "criterion"):

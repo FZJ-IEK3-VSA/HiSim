@@ -26,16 +26,7 @@ from typing import Any, ClassVar, Dict, List, Type
 import numpy as np
 import yaml
 
-from hisim.energy_system.model import (
-    AggregatorFeed,
-    ComponentEntry,
-    DefaultInputs,
-    EnergySystemFile,
-    ExplicitWire,
-    Group,
-    InputItem,
-    Variant,
-)
+from hisim.energy_system.model import AggregatorFeed, ComponentEntry, DefaultInputs, EnergySystemFile, ExplicitWire, Group, InputItem, Variant
 
 
 class CanonicalDumper(yaml.SafeDumper):
@@ -80,8 +71,7 @@ class CanonicalDumper(yaml.SafeDumper):
         done here instead of at import time so importing this module has no side effect; calling it twice is
         harmless.
 
-        The coverage is wider than a recording needs, and deliberately so. A configuration written
-        by the recorder passes
+        The coverage is wider than a record needs, and deliberately so. A configuration in a record passes
         :meth:`hisim.energy_system.record.ConfigBlockWriter.plain` first, and that refuses every
         numpy box except ``np.float64`` — which is a ``float`` and needs no representer — with
         ``EF-60``, because a record has to state values a plain reader can check. What the
@@ -227,10 +217,8 @@ class EnergySystemEmitter:
     def render(cls, document: Dict[str, Any]) -> str:
         """Renders an already-built document in the canonical style.
 
-        The two steps are separable because more than one producer builds the document itself: the
-        run record annotates it, and the grouping pass assembles one column's realization out of a
-        grouped file and the knobs that column sets. All of them have to come out in the same
-        bytes as an ordinary dump, which they only do if there is one renderer.
+        The two steps are separable because the run record annotates the document before it is rendered, and has to
+        come out in the same bytes as an ordinary dump, which it only does if there is one renderer.
 
         Args:
             document: The plain nested mapping mirroring the file, keys already in canonical order.

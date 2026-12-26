@@ -1,3 +1,112 @@
 [tool.black]
 line-length = 170
 target-version = ["py312"]
+
+[tool.ruff]
+line-length = 170
+target-version = "py312"
+extend-exclude = ["obsolete", "roadmap", "*.ipynb"]
+
+[tool.ruff.lint]
+# Ruff counts the layout rules below (E1, E2, E3, E502, W391) as previews. They are switched on one by one,
+# so a new ruff version cannot add a preview rule by itself.
+preview = true
+explicit-preview-rules = true
+select = [
+    # Replaces prospector's pyflakes, pycodestyle, pydocstyle and pep8-naming; .prospector.yml holds what is left
+    "F",      # pyflakes
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "I",      # isort
+    "D",      # pydocstyle (Google convention)
+    # Rules of pydocstyle that the Google convention leaves out and this repository keeps
+    "D204", "D215", "D400", "D404", "D408", "D409",
+    # Layout of the code (pycodestyle): blank lines, spaces around operators, indentation
+    "E111", "E112", "E113", "E114", "E115", "E116", "E117", "E201", "E202",
+    "E204", "E211", "E221", "E222", "E223", "E224", "E225", "E226",
+    "E227", "E228", "E231", "E241", "E242", "E251", "E252", "E261",
+    "E262", "E265", "E266", "E271", "E272", "E273", "E274", "E275",
+    "E301", "E302", "E303", "E304", "E305", "E306", "E502", "W391",
+    # Names (pep8-naming), the rules that prospector knew
+    "N801", "N802", "N803", "N804", "N805", "N806", "N807",
+    "N811", "N812", "N813", "N814", "N815", "N816", "N817",
+    # Replaces pylint rules implemented natively in Ruff
+    "PL",     # pylint (PLC, PLE, PLR, PLW)
+    "RET505", # no-else-return
+    "RET506", # no-else-raise
+    "RET507", # no-else-continue
+    "RET508", # no-else-break
+    "UP009",  # utf8-encoding-declaration
+    "UP015",  # redundant-open-modes
+    "UP017",  # datetime-timezone-utc
+    "UP018",  # unnecessary-literal-constructor
+    "UP024",  # os-error-alias
+    "UP031",  # consider-using-f-string (% formatting)
+    "UP032",  # consider-using-f-string (.format)
+    "UP033",  # lru-cache-with-maxsize-none
+    "UP034",  # extraneous-parentheses
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "PIE",    # flake8-pie
+    "NPY",    # NumPy-specific rules
+    "RUF012", # mutable class attributes must be annotated with typing.ClassVar
+    "RUF021", # parenthesize chained and/or expressions
+    "RUF100", # unused noqa directive
+    "RUF102", # unknown rule in noqa directive
+    "T20",    # no print() in hisim/ (except hisim/log.py)
+    "SIM101", # consider-merging-isinstance
+    "SIM118", # consider-iterating-dictionary
+    "SIM201", # unnecessary-negation (!=)
+    "SIM202", # unnecessary-negation (==)
+    "SIM208", # unnecessary-negation (double negation)
+    "SIM210", # simplifiable-if-expression
+    "SIM211", # simplifiable-if-expression
+    "SIM212", # simplifiable-if-expression
+    "SIM220", # condition-evals-to-constant
+    "SIM221", # condition-evals-to-constant
+    "SIM222", # condition-evals-to-constant
+    "SIM223", # condition-evals-to-constant
+    "A001",   # redefined-builtin (variable)
+    "A002",   # redefined-builtin (argument)
+    "T10",    # forgotten-debug-statement
+    "TRY201", # try-except-raise
+    "TRY302", # try-except-raise
+    "G001",   # logging-format-interpolation (.format)
+    "G002",   # logging-not-lazy (%)
+    "G003",   # logging-not-lazy (+)
+    "G004",   # logging-fstring-interpolation
+]
+ignore = [
+    # Formatting / docstring style
+    "E203",    # whitespace before ':' (conflicts with black)
+    "D202",    # no blank lines allowed after function docstring
+    "D210",    # no whitespaces allowed surrounding docstring text
+    "D211",    # no blank lines allowed before class docstring
+    # Pylint / bugbear / pie rules intentionally kept off
+    "B008",    # function-call-in-default-argument
+    "PIE790",  # unnecessary-placeholder (pass / ...)
+    "PLC0415", # import-outside-toplevel
+    "PLR0911", # too-many-return-statements (checked by pylint, whose comments name the reason of each exception)
+    "PLR0912", # too-many-branches
+    "PLR0913", # too-many-arguments
+    "PLR0915", # too-many-statements
+    "PLR0917", # too-many-positional-arguments
+    "PLR2004", # magic-value-comparison
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hisim", "tests", "scripts", "tools"]
+combine-as-imports = true
+split-on-trailing-comma = false
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"hisim/log.py" = ["T201"]
+"tests/**" = ["T20"]
+"scripts/**" = ["T20"]
+"tools/**" = ["T20"]
+"examples/**" = ["T20"]
+"docs/**" = ["T20"]
+"setup.py" = ["T20"]

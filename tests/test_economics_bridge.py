@@ -43,31 +43,25 @@ import pytest
 
 import hisim.simulator as sim
 from hisim import loadtypes, utils
+from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics import bridge, serialization
-from hisim.economics.bridge import EconomicContext
+from hisim.economics.bridge import EconomicContext, SubjectCostOverride
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDataError, CostDatabase
+from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import CheckIds, CheckStatus, run_plausibility_checks
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.uncertainty import UncertainValue
-from hisim.components import (
-    building,
-    electricity_meter,
-    generic_pv_system,
-    idealized_electric_heater,
-    loadprofilegenerator_utsp_connector,
-    weather,
-)
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.fake_component_source import NamedComponentSource
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
@@ -75,8 +69,8 @@ from tests.idealized_heater_rig import controller_between, heat_into
 # PATH needed to build simulator, resolved from this file so the test is cwd-independent.
 PATH: Path = (
     Path(__file__).resolve().parents[1]
-    / "system_setups"
-    / "household_for_test_economics_bridge.py"
+    / "energy_systems"
+    / "household_for_test_economics_bridge.energy_system.yaml"
 )
 
 
@@ -89,10 +83,8 @@ def test_the_bridge_setup_path_is_absolute() -> None:
 @utils.measure_execution_time
 @pytest.mark.extendedbase
 def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
-    """One-day simulation; the lifecycle engine writes its exports next to the legacy CSVs."""
+    """One-day simulation; the lifecycle engine writes its complete export set."""
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
     # LIFECYCLE_COST_AUDIT_HEATMAP adds the opt-in ledger heatmap beside cost_audit.csv.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
@@ -107,9 +99,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
-    # The weather config is built first because the PV and building configs copy its identity
-    # (weather_identity) and the sizing kernel refuses a config that still carries an unresolved
-    # field, exactly as the shipped system setups do it.
+    # The weather config is built first, because the building is sized for its design temperature.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(
         config=my_weather_config,
@@ -118,7 +108,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=loadtypes.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -127,7 +116,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         my_simulation_parameters=my_simulation_parameters,
     )
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -141,8 +129,8 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         config=my_building_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-        config=loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector"),
+    my_occupancy = lpg_household.LpgHousehold(
+        config=lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household"),
         my_simulation_parameters=my_simulation_parameters,
     )
     my_electricity_meter = electricity_meter.ElectricityMeter(
@@ -201,11 +189,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
 
     result_directory = Path(my_sim._simulation_parameters.result_directory)  # pylint: disable=W0212
 
-    # Legacy outputs are still written (the parallel engine never touches them).
-    assert (result_directory / "investment_cost_co2_footprint.csv").is_file()
-    assert (result_directory / "operational_costs_co2_footprint.csv").is_file()
-
-    # The new engine wrote its exports (§10 rule 3).
+    # The lifecycle cost engine wrote its exports.
     for file_name in (
         "lifecycle_costs.json",
         "component_costs.json",
@@ -215,7 +199,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         "economic_inputs.json",
         "cost_provenance.json",
         "cost_audit.csv",
-        "cost_parity_report.csv",
         # The audit's own figure, written only with LIFECYCLE_COST_AUDIT_HEATMAP.
         "cost_audit_timeline_heatmap.png",
         # LIFECYCLE_COST_REPORT outputs. The per-perspective charts carry the perspective they
@@ -742,6 +725,29 @@ class TestContextMerge:
         logged = capsys.readouterr().out
         assert "BatteryControllr" in logged and "PVSystem" in logged and "not zeroed" in logged
         assert inputs.cost_facts[0].facts.investment_cost_override_in_euro is None
+
+    def test_a_component_is_filed_under_the_subject_its_caller_names(self):
+        """Its class and size stay those of the component; only the name, the register rule and the size's origin are the caller's."""
+        inputs = self._inputs()
+        before = inputs.cost_facts[0].facts
+        origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="the calculation request", request_pointer="/size")
+        override = SubjectCostOverride(own_register_entry=True, subject="solar_roof", size_origin=origin)
+
+        bridge._merge_context(inputs, EconomicContext(subject_cost_overrides={"PVSystem": override}))  # pylint: disable=protected-access
+
+        assert [item.subject for item in inputs.cost_facts] == ["solar_roof"]
+        facts = inputs.cost_facts[0].facts
+        assert (facts.asset_class, facts.size, facts.own_register_entry) == (before.asset_class, before.size, True)
+        assert facts.stated_provenance["size"] == origin
+
+    def test_a_subject_that_exists_already_is_refused(self):
+        """Two rows of one name could not be told apart in the result."""
+        inputs = self._inputs()
+        other = bridge.SubjectCostFacts("solar_roof", inputs.cost_facts[0].facts)
+        context = EconomicContext(extra_cost_facts=[other], subject_cost_overrides={"PVSystem": SubjectCostOverride(subject="solar_roof")})
+
+        with pytest.raises(ValueError, match="files a component under solar_roof"):
+            bridge._merge_context(inputs, context)  # pylint: disable=protected-access
 
     def test_a_costless_subject_keeps_its_facts_but_costs_nothing(self):
         """Part of another purchase (renovisorissues #77), so every amount of its own is zero.

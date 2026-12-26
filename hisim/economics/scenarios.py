@@ -16,7 +16,7 @@ import dataclasses
 import itertools
 import json
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
@@ -45,7 +45,7 @@ class ScenarioLimits:
     SCENARIO_ERROR_THRESHOLD = 100_000
 
     #: EconomicParameters fields that must not be swept, with explanatory errors.
-    NON_SWEEPABLE = {
+    NON_SWEEPABLE: ClassVar = {
         "cost_database_path":
             "a whole-dataset swap is a run-level choice — sweep individual datapoints via overlays",
         "subsidy_catalog_path":
@@ -178,9 +178,9 @@ class ScenarioSet:
             level_lists = [sorted(axis.levels.items()) for axis in self.axes]
             for combination in itertools.product(*level_lists):
                 scenario = Scenario(
-                    id="|".join(f"{axis.name}={level_name}" for axis, (level_name, _) in zip(self.axes, combination))
+                    id="|".join(f"{axis.name}={level_name}" for axis, (level_name, _) in zip(self.axes, combination, strict=True))
                 )
-                for axis, (_level_name, value) in zip(self.axes, combination):
+                for axis, (_level_name, value) in zip(self.axes, combination, strict=True):
                     if axis.is_data_overlay:
                         scenario.data_overlays[axis.fieldname] = value
                     else:
@@ -216,7 +216,7 @@ def _is_data_overlay_path(fieldname: str) -> bool:
     path.
     """
     stem = fieldname.split(".", 1)[0]
-    return stem.startswith("devices_") or stem.startswith("energy_prices_")
+    return stem.startswith(("devices_", "energy_prices_"))
 
 
 def _validate_parameter_path(fieldname: str, allow_dict_root: bool = False) -> None:
@@ -629,7 +629,7 @@ class CubeKpis:
     row is omitted.
     """
 
-    BY_NAME: Dict[str, Callable[[LifecycleCostResult], Any]] = {
+    BY_NAME: ClassVar[Dict[str, Callable[[LifecycleCostResult], Any]]] = {
         "total_npv_in_euro": lambda result: result.total_npv_in_euro,
         "equivalent_annual_cost_in_euro": lambda result: result.equivalent_annual_cost_in_euro,
         "monthly_cost_year1_in_euro": lambda result: result.monthly_cost_year1_in_euro,
@@ -663,7 +663,7 @@ def export_cube_csv(cube: ScenarioCube, path: str, variant: str = "default") -> 
 
 
 def export_cube_json(cube: ScenarioCube, path: str, variant: str = "default") -> None:
-    """Write ``scenario_cube.json``: every cell as a full serialized `LifecycleCostResult`, for the webtool.
+    """Write ``scenario_cube.json``: every cell as a full serialized `LifecycleCostResult`, for downstream consumers.
 
     Includes `base_scenario`, since most readings of a cube are relative to the base cell.
 

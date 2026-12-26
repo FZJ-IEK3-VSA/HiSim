@@ -22,8 +22,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
@@ -31,17 +30,13 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
+from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.subjects import BuiltSystem
-from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
@@ -53,12 +48,12 @@ class Expected:
     """The configuration of the July week, the floor and the bounds the run must hold."""
 
     #: The heat-pump sizer twin, with cooling in its space-heating controller's mode 2 and in the distribution valve. Its
-    #: occupants keep the windows shut, as in every house with a cooling device.
+    #: occupants keep the windows shut in this week, since the building knows that its heating device cools too.
     SETUP: ClassVar[str] = "household_heatpump_building_sizer"
     OVERRIDES: ClassVar[Mapping[str, Mapping[str, Any]]] = {
-        "MoreAdvancedHeatPumpHPLibControllerSH": {"mode": 2},
+        "heating-ControllerSH": {"mode": 2},
         "HeatDistributionController": {"cooling_enabled": True},
-        "Building": {"enable_opening_windows": False},
+        "Building": {"heating_device_also_cools": True},
     }
     WEEK: ClassVar[Tuple[str, str]] = ("2021-07-01", "2021-07-08")
     STEP_LENGTHS_IN_SECONDS: ClassVar[Tuple[int, ...]] = (60, 900, 3600)
@@ -91,6 +86,7 @@ class CoolingControllerStep:
         ),
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius: Expected.FLOOR_IN_CELSIUS,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     @staticmethod
@@ -220,7 +216,7 @@ def electricity_read_by_the_meter(report: Dict[str, Any], *, output: str) -> flo
         read["total_kwh"]
         for meter in report["meters"]
         for read in meter["reads"]
-        if read["component"] == "MoreAdvancedHeatPumpHPLib" and read["output"] == output
+        if read["component"] == "heating-HeatPump" and read["output"] == output
     ]
     assert len(reads) == 1, report["meters"]
     return float(reads[0])
@@ -577,14 +573,14 @@ def test_the_cooling_charge_is_booked_and_metered_and_every_balance_closes(
     for meter in report["meters"]:
         assert meter["verdict"] == "agrees", meter
 
-    drawn = cooling_link(report, sender="SimpleHotWaterStorage", receiver="MoreAdvancedHeatPumpHPLib")
+    drawn = cooling_link(report, sender="heating-Buffer", receiver="heating-HeatPump")
     assert drawn["sent_kwh"] > 0.0 and drawn["sent_kwh"] == drawn["received_kwh"]
     assert drawn["verdict"] == "closes"
     assert energy_in_kilowatt_hour(
-        results, "MoreAdvancedHeatPumpHPLib", "ThermalPowerDrawnForCooling", seconds_per_timestep
+        results, "heating-HeatPump", "ThermalPowerDrawnForCooling", seconds_per_timestep
     ) > 0.0
     cooling_electricity_in_kilowatt_hour = energy_in_kilowatt_hour(
-        results, "MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerForCooling", seconds_per_timestep
+        results, "heating-HeatPump", "ElectricalInputPowerForCooling", seconds_per_timestep
     )
     assert cooling_electricity_in_kilowatt_hour > 0.0
     assert electricity_read_by_the_meter(
@@ -603,7 +599,7 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     floor_in_celsius = np.asarray(
         result_column(
             results,
-            "MoreAdvancedHeatPumpHPLibControllerSH",
+            "heating-ControllerSH",
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CoolingSupplyTemperatureFloorInCelsius,
         )
     )
@@ -615,10 +611,10 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
         set_temperature_in_celsius - Expected.LOWER_OFFSET_IN_KELVIN, Expected.FLOOR_IN_CELSIUS
     )
     buffer_end_in_celsius = result_column(
-        results, "SimpleHotWaterStorage", "WaterTemperatureAtEndOfStepInCelsius"
+        results, "heating-Buffer", "WaterTemperatureAtEndOfStepInCelsius"
     )
-    cooling = result_column(results, "MoreAdvancedHeatPumpHPLib", "ThermalPowerDrawnForCooling") > 0.0
-    outlet_in_celsius = result_column(results, "MoreAdvancedHeatPumpHPLib", "TemperatureOutputSH")
+    cooling = result_column(results, "heating-HeatPump", "ThermalPowerDrawnForCooling") > 0.0
+    outlet_in_celsius = result_column(results, "heating-HeatPump", "TemperatureOutputSH")
     distribution_supply_in_celsius = result_column(results, "HeatDistributionSystem", "WaterTemperatureInlet")
     assert cooling.any()
     assert buffer_end_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
@@ -652,7 +648,7 @@ def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and
         (names[link["source"]], names[link["target"]], link["carrier"], link["value_kwh"])
         for link in diagrams["cooling_subsystem"]["links"]
     ]
-    component = "MoreAdvancedHeatPumpHPLib"
+    component = "heating-HeatPump"
     inflow = sum(value for source, target, _, value in links if target == component)
     outflow = sum(value for source, _, _, value in links if source == component)
     throughput = inflow + outflow
@@ -660,12 +656,12 @@ def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and
     cooling = sum(
         value
         for source, target, carrier, value in links
-        if carrier == "cooling" and target == component and source == "SimpleHotWaterStorage"
+        if carrier == "cooling" and target == component and source == "heating-Buffer"
     )
     electricity = sum(
         value
         for source, target, carrier, value in links
-        if carrier == "electricity" and target == component and source == "ElectricityMeter"
+        if carrier == "electricity" and target == component and source == "grid-ElectricityMeter"
     )
     rejected = sum(
         value

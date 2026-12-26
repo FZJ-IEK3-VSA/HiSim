@@ -41,6 +41,12 @@ suffixed every component KPI. A fleet-wide rule for that name would therefore ha
 different series in the pairs that never renamed it. The
 ``"*"`` key below is supported for a rename that really is fleet-wide, and is empty today.
 
+A renamed component
+-------------------
+A leaf series is identified by the component's member name, so a renamed component needs an entry in
+:class:`MemberRenames`: without it its series end at the rename and new ones begin, and an old flat key that
+continues into both is refused.
+
 How to add a rename
 -------------------
 1. Find the commit that renamed it: ``git log --format='%H %s' -- golden_references/`` and
@@ -57,8 +63,9 @@ two measurements rather than two spellings of one.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, Mapping, Tuple
+from typing import ClassVar, Dict, Mapping, Optional, Pattern, Tuple
 
 #: Marker for the pair-independent section of :data:`KPI_RENAMES`.
 FLEET_WIDE = "*"
@@ -106,6 +113,76 @@ class PairRename:
     commit: str
     pr: int
     note: str = ""
+
+
+@dataclass(frozen=True)
+class MemberRename:
+    """One claim that KPIs of the component ``old`` are reported by the component ``new`` since a change.
+
+    Attributes:
+        old: The component's member name in the older goldens.
+        new: The member name in the newer ones.
+        change: What renamed it.
+        kpi: The one KPI the claim is about, or ``None`` for every KPI of the component.
+    """
+
+    old: str
+    new: str
+    change: str
+    kpi: Optional[str] = None
+
+
+class MemberRenames:
+    """The renamed components of the leaf-form goldens, and how a leaf is known today."""
+
+    #: The energy manager's rank of a device under the input's old name, ``Priority for Input_<source>_<output>_<position>``.
+    #: A source may hold an underscore, an output holds none.
+    NUMBERED_INPUT: ClassVar[Pattern[str]] = re.compile(r"Priority for Input_(?P<source>.+)_(?P<output>[A-Za-z0-9]+)_\d+")
+
+    DECLARED: ClassVar[Tuple[MemberRename, ...]] = (
+        MemberRename(
+            old="Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+            new="CarDriving_1",
+            kpi="Distance driven",
+            change="the car's driving became a data source of its own, which reports the distance (#1617)",
+        ),
+        MemberRename(
+            old="UTSPConnector",
+            new="Household",
+            change="the household component's name lost the UTSP (preparation_phase_spec.md, D8)",
+        ),
+        MemberRename(
+            old="SimpleAirConditioner",
+            new="AirConditioner",
+            change="the assembly of the cooled house holds HiSim's one air conditioner (air_conditioner_spec.md, D1)",
+        ),
+    )
+
+    @classmethod
+    def today(cls, member: str, kpi: str) -> Tuple[str, str]:
+        """Return the member name and the KPI name a leaf has today.
+
+        The energy manager names a KPI after the input it reads, so the old name is replaced inside a KPI name too, and
+        an input numbered by its position gets the name an energy-system file gives it.
+        Example: ``("L2EMSElectricityController", "Priority for Input_UTSPConnector_ElectricalPowerConsumption_2")`` gives
+        the same member and ``"Priority for ElectricalPowerConsumptionFromHousehold"``.
+
+        Args:
+            member: The member name a golden carries.
+            kpi: The KPI's name in it.
+
+        Returns:
+            The two names, renamed where a declared rename applies.
+        """
+        for rename in cls.DECLARED:
+            if rename.kpi is None:
+                kpi = kpi.replace(rename.old, rename.new)
+            if member == rename.old and rename.kpi in (None, kpi):
+                member = rename.new
+        numbered = cls.NUMBERED_INPUT.fullmatch(kpi)
+        if numbered is not None:
+            kpi = f"Priority for {numbered['output']}From{numbered['source']}"
+        return member, kpi
 
 
 def _renamed(commit: str, pr: int, *pairs: Tuple[str, str]) -> Tuple[KpiRename, ...]:
@@ -213,7 +290,7 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
             ),
             (
                 "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
+                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
@@ -248,7 +325,7 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
             ),
             (
                 "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # noqa: E501  # pylint: disable=line-too-long
+                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",

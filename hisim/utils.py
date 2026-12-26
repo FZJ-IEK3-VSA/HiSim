@@ -1,15 +1,13 @@
 """ Contains various utility functions and utility classes. """
 
+import copy
 import gc
 import inspect
 import json
 import os
-from functools import lru_cache
-from functools import reduce as freduce
-from functools import wraps
+from functools import lru_cache, reduce as freduce, wraps
 from timeit import default_timer as timer
 from typing import Any, Dict, List
-import copy
 
 import psutil
 
@@ -36,7 +34,6 @@ def get_input_directory() -> str:
 # Retrieves hisim directory absolute path
 hisim_abs_path = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))  # type: ignore
 hisim_inputs = os.path.join(hisim_abs_path, "inputs")
-hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "report")  # noqa
 
 HISIMPATH: Dict[str, Any] = {
     "inputs": hisim_inputs,
@@ -53,11 +50,6 @@ HISIMPATH: Dict[str, Any] = {
         "housing",
         "data_processed",
         "heater_efficiencies.csv",
-    ),
-    "fuel_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_fuels.csv"),
-    "component_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_devices.csv"),
-    "occupancy_scaling_factors_per_country": os.path.join(
-        hisim_inputs, "loadprofiles", "WHY_reference_data", "scaling_factors_demand.csv"
     ),
     "occupancy": {
         "CHR01 Couple both at Work": {
@@ -106,34 +98,6 @@ HISIMPATH: Dict[str, Any] = {
                 "SumProfiles.HH1.Warm Water.csv",
             ),
         },
-        "AVG": {
-            "number_of_residents": [
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.High.HH1.json",
-                ),
-                os.path.join(
-                    hisim_inputs,
-                    "loadprofiles",
-                    "WHY_reference_data",
-                    "BodilyActivityLevel.Low.HH1.json",
-                ),
-            ],
-            "electricity_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "AVG.csv",
-            ),
-            "water_consumption": os.path.join(
-                hisim_inputs,
-                "loadprofiles",
-                "WHY_reference_data",
-                "WarmWater.csv",
-            ),
-        },
     },
     "photovoltaic": {
         "sandia_modules_new": os.path.join(hisim_inputs, "photovoltaic", "data_processed", "sandia_modules_new.csv"),
@@ -151,7 +115,6 @@ HISIMPATH: Dict[str, Any] = {
         "data_raw",
         "VDI 4655",
     ),
-    "report": os.path.join(hisim_abs_path, "results", "report.pdf"),
     "advanced_battery": {
         "parameter": os.path.join(hisim_abs_path, "inputs", "advanced_battery", "parameter", "PerModPAR.xlsx"),
         "reference_case": os.path.join(
@@ -206,7 +169,7 @@ def _load_smart_appliances_file() -> Dict[str, Any]:
     return data
 
 
-def load_smart_appliance(name: str) -> Any:  # noqa
+def load_smart_appliance(name: str) -> Any:
     """Load a single smart appliance entry by name.
 
     The smart-devices database is parsed once per process (see
@@ -230,7 +193,7 @@ def load_smart_appliance(name: str) -> Any:  # noqa
     return copy.deepcopy(_load_smart_appliances_file()[name])
 
 
-def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # noqa
+def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:
     """Returns the paths for the SQL exported files from the Load Profile Generator.
 
     Args:
@@ -254,7 +217,7 @@ def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # 
     raise ValueError("Target export from Load Profile Generator does not exist")
 
 
-def measure_execution_time(my_function):  # noqa
+def measure_execution_time(my_function):
     """Utility function that works as decorator for measuring execution time.
 
     Args:
@@ -279,7 +242,7 @@ def measure_execution_time(my_function):  # noqa
     return function_wrapper_for_measuring_execution_time
 
 
-def measure_memory_leak(my_function):  # noqa
+def measure_memory_leak(my_function):
     """Decorator that measures RSS memory delta before/after a call.
 
     Logs the difference in MB via ``log.trace``. Intended for profiling
@@ -309,7 +272,7 @@ def measure_memory_leak(my_function):  # noqa
     return function_wrapper_for_measuring_memory_leak
 
 
-def measure_memory_leak_with_error(my_function):  # noqa
+def measure_memory_leak_with_error(my_function):
     """Decorator that measures RSS memory delta and raises if it exceeds 100 MB.
 
     Logs the difference in MB via ``log.information`` and raises

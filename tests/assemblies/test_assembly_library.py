@@ -8,18 +8,17 @@ from typing import Tuple
 
 import pytest
 
-from hisim import cli
-from hisim import loadtypes as lt
+from hisim import cli, loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, preset, sized_field
 from hisim.config.sizing import declared_field_unit
-from hisim.setup_rules.assemblies import LibraryChecker
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemAssemblyError
+from hisim.setup_rules.assemblies import LibraryChecker
 from tests.assemblies.helpers import Library, Mocks, Real, expand_text, site
 
 #: A valid assembly every case of the library check changes in one place.
 BASE = f"""\
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: test/base
 parameters:
@@ -113,7 +112,7 @@ def test_a_parameter_feeding_a_field_without_a_unit_is_refused(tmp_path: Path) -
     """Catches D16 b: a numeric parameter feeding a field that declares no unit, or a nested value."""
     pv = textwrap.dedent(
         f"""\
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: test/pv
         parameters:
@@ -555,7 +554,7 @@ def test_a_port_condition_on_a_reachable_unstated_numeric_value_is_accepted(
 ) -> None:
     """Catches a numeric condition refused when its fed field really takes ``AUTO`` or ``none``."""
     text = f"""\
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: {name}
 parameters:
@@ -590,7 +589,7 @@ def test_a_numeric_condition_under_a_parameter_selected_preset_checks_every_sele
 ) -> None:
     """Catches inspecting a dynamic preset only under the selector's default, refusing a reachable none."""
     text = f"""\
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: test/preset_condition
 parameters:
@@ -756,7 +755,7 @@ def test_describe_prints_a_carrier_need_without_outputs_as_a_need(capsys: pytest
 def test_facts_lists_an_imports_parameters_and_selected_variants_as_knobs(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    """Catches ``facts`` on a version-4 file showing no knobs although its imports' parameters drive it."""
+    """Catches ``facts`` on a file with imports showing no knobs although its imports' parameters drive it."""
     monkeypatch.setenv(AssemblyResolver.ENVIRONMENT_VARIABLE, str(Mocks.LIBRARY))
     assert cli.main(["energy-system", "facts", str(Mocks.HOUSE)]) == 0
     knobs = capsys.readouterr().out.split("knobs", 1)[1].split("facts provided", 1)[0]

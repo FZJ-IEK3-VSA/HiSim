@@ -7,7 +7,7 @@ modulation range, so the COP is the same, and the delivered heat is the house's.
 
 Two kinds of check, by cost:
 
-* :class:`HeatPumpResolutionRuns` runs the grouped heat-pump twin for the first four weeks of 2021 at 60, 900 and
+* :class:`HeatPumpResolutionRuns` runs the composed heat-pump house for the first four weeks of 2021 at 60, 900 and
   3600 s, without its energy manager (``metered_directly``), and asserts the heat the distribution system delivers to
   the building and the heat pump's space-heating electricity at 900 s within 1 % of 60 s, the tolerance of the
   modelling guide, and the hot-water electricity too, since the hot-water charge runs a part-load fraction above 600 s
@@ -29,20 +29,21 @@ import yaml
 
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
+from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from scripts.golden_kpis import load_golden
 from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class HeatPumpResolutionRuns:
-    """Four weeks of the grouped heat-pump twin at one resolution, and the energies read from its outputs."""
+    """Four weeks of the composed heat-pump house at one resolution, and the energies read from its outputs."""
 
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The twin, with its electricity-management variant: the heat pump's own control, no energy manager.
-    TWIN: ClassVar[str] = "household_heatpump_building_sizer.grouped"
-    VARIANT: ClassVar[Tuple[str, str]] = ("electricity_management", "metered_directly")
+    #: The house, which is run without its battery and energy manager: the heat pump's own control.
+    HOUSE: ClassVar[str] = "household_heatpump_building_sizer.composed.energy_system.yaml"
 
     #: The window: the first four weeks of 2021, the heating season's core, where the machine modulates and cycles.
     WINDOW: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2021-01-29T00:00:00")
@@ -59,7 +60,7 @@ class HeatPumpResolutionRuns:
 
     @classmethod
     def energies(cls, seconds_per_timestep: int, factory: pytest.TempPathFactory) -> Dict[str, float]:
-        """The window's energies of the twin at one resolution, in kWh, each run once per test process.
+        """The window's energies of the house at one resolution, in kWh, each run once per test process.
 
         Returns:
             ``delivered_heat_in_kwh``: the heat the distribution system delivered to the building;
@@ -76,14 +77,10 @@ class HeatPumpResolutionRuns:
 
     @classmethod
     def run(cls, seconds_per_timestep: int, work: Path) -> Dict[str, float]:
-        """Run the twin over :attr:`WINDOW` at one resolution in ``work`` and sum its energies."""
-        document = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
-        variant, option = cls.VARIANT
-        document["variants"][variant]["selected"] = option
-        energy_system = work / "twin.energy_system.yaml"
-        energy_system.write_text(
-            yaml.safe_dump(document, sort_keys=False).replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
-        )
+        """Run the house over :attr:`WINDOW` at one resolution in ``work`` and sum its energies."""
+        house = dump_energy_system(metered_directly_shape(load_energy_system(cls.ROOT / "energy_systems" / cls.HOUSE)))
+        energy_system = work / "house.energy_system.yaml"
+        energy_system.write_text(house.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = work / "window.simulation.yaml"
         start, end = cls.WINDOW
         parameters.write_text(
@@ -113,7 +110,7 @@ class HeatPumpResolutionRuns:
             """Return the energy of ``component``'s power output ``field``, in W, over the window, in kWh."""
             return float(column(component, field).sum()) * hours_per_step / 1000.0
 
-        heat_pump = "MoreAdvancedHeatPumpHPLib"
+        heat_pump = "heating-HeatPump"
         starts_counter = column(heat_pump, MoreAdvancedHeatPumpHPLib.CounterOnOff)
         return {
             "delivered_heat_in_kwh": energy_in_kwh("HeatDistributionSystem", HeatDistribution.ThermalPowerDelivered),

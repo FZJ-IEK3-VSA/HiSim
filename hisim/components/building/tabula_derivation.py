@@ -2,7 +2,8 @@
 
 A TABULA building is specified by a TABULA/EPISCOPE code and a few adjustments of the configuration: the heat
 capacity class, the floor area or the base area, the apartment count and the area and U-value overrides of the five
-envelope elements. :class:`TabulaBuildingDerivation` reads the row the code names, scales it to the floor area,
+envelope elements. :class:`TabulaBuildingDerivation` reads the row the code names, in which the corrections of the
+published table (:class:`~hisim.components.building.tabula_corrections.TabulaCorrections`) are in place, scales it to the floor area,
 weights the U-values of the element's sub-areas, takes the transmission adjustment factors from the row, estimates a
 missing door, rescales the per-direction windows, takes C_m and A_m from the heat capacity class and derives the
 apartment count. Its result is a :class:`hisim.components.building.description.BuildingDescription`, the same object an
@@ -23,13 +24,8 @@ import pandas as pd
 
 from hisim import log, utils
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import (
-    BuildingDescription,
-    ElementDescription,
-    ElementOrigin,
-    OpaqueElementDescription,
-    WindowDescription,
-)
+from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, OpaqueElementDescription, WindowDescription
+from hisim.components.building.tabula_corrections import TabulaCorrections
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -45,8 +41,9 @@ class ZeroReferenceWindowAreaError(ValueError):
     * A window area configured for such a row would count in the transmission losses while it
       vanished from every orientation.
     * A row that states its windows only per direction -- zero reference areas but a non-zero
-      per-direction total, as ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003`` do -- would silently
-      lose every window it has, whether or not a window area is configured.
+      per-direction total -- would silently lose every window it has, whether or not a window area is
+      configured. The published table has three such rows, ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003``;
+      the corrections file gives them their total (:class:`TabulaCorrections`).
 
     A row with no window data anywhere keeps a window area and scaling factor of 0. A caller
     who wants windows has to name a row whose reference window areas carry them.
@@ -333,7 +330,10 @@ class TabulaBuildingDerivation:
 
     @classmethod
     def read_housing_reference_dataframe(cls) -> pd.DataFrame:
-        """Return the TABULA housing CSV as a DataFrame, reading the file at most once per process.
+        """Return the TABULA housing CSV, corrected, as a DataFrame, reading the file at most once per process.
+
+        The corrections of ``inputs/housing/tabula_corrections.yaml`` are in place (:class:`TabulaCorrections`);
+        the file itself is as published.
 
         ``BuildingModelParameters`` used to re-parse the 3281-row CSV on every instantiation,
         which dominated the construction cost of the class (cleanup phase 3, hazard 5).
@@ -343,12 +343,14 @@ class TabulaBuildingDerivation:
         """
         housing_reference_dataframe = cls._housing_reference_dataframe
         if housing_reference_dataframe is None:
-            housing_reference_dataframe = pd.read_csv(
-                utils.HISIMPATH["housing"],
-                decimal=",",
-                sep=";",
-                encoding="cp1252",
-                low_memory=False,
+            housing_reference_dataframe = TabulaCorrections.shipped().applied_to(
+                pd.read_csv(
+                    utils.HISIMPATH["housing"],
+                    decimal=",",
+                    sep=";",
+                    encoding="cp1252",
+                    low_memory=False,
+                )
             )
             cls._housing_reference_dataframe = housing_reference_dataframe
         return housing_reference_dataframe
@@ -377,6 +379,7 @@ class TabulaBuildingDerivation:
                 frame["Code_BuildingVariant"],
                 frame[cls.DOOR_ELEMENT.area_columns[0]],
                 frame[cls.DOOR_ELEMENT.u_value_columns[0]],
+                strict=True,
             ):
                 match = cls.NATIONAL_CODE_PATTERN.match(code) if isinstance(code, str) else None
                 if match is None or not (door_area_in_m2 > 0 and door_u_value > 0):
@@ -467,7 +470,7 @@ class TabulaBuildingDerivation:
         gets TABULA's estimated door area.
         """
         # Reference area [m^2] (TABULA: Reference floor area A_C_Ref )Ref: ISO standard 7.2.2.2
-        self.conditioned_floor_area_in_m2_tabula_ref = float((self.buildingdata_ref["A_C_Ref"].values[0]))
+        self.conditioned_floor_area_in_m2_tabula_ref = float(self.buildingdata_ref["A_C_Ref"].values[0])
 
         (self.scaling_factor_according_to_conditioned_living_area, self.scaled_conditioned_floor_area_in_m2) = (
             self.get_scaling_factor_according_to_conditioned_living_area(
@@ -630,13 +633,15 @@ class TabulaBuildingDerivation:
 
         The TABULA row's ``delta_U_ThermalBridging``, or
         :py:attr:`THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN` for a
-        row that reports 0 (findings log entry 6). The row is read-only after lookup: rows with
+        row that reports 0 (findings log entry 6), unless the corrections file confirms the 0
+        (:py:meth:`TabulaCorrections.states`). The row is read-only after lookup: rows with
         delta_U_ThermalBridging == 0 used to be patched to 0.1 in place before being read back,
         so the object's view of the row silently differed from the file; the correction is an
         explicit value instead. Whether 0.1 W/(m2 K) is good physics is a design-review question.
         """
-        delta_u_thermalbridging_from_tabula = self.buildingdata_ref["delta_U_ThermalBridging"].values[0]
-        if delta_u_thermalbridging_from_tabula == 0:
+        column = "delta_U_ThermalBridging"
+        delta_u_thermalbridging_from_tabula = self.buildingdata_ref[column].values[0]
+        if delta_u_thermalbridging_from_tabula == 0 and not TabulaCorrections.shipped().states(self.buildingcode, column):
             return self.THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN
         return float(delta_u_thermalbridging_from_tabula)
 
@@ -937,7 +942,7 @@ class TabulaBuildingDerivation:
             u_value = (
                 self._left_associated_float_sum(
                     sub_u_value * sub_area_in_m2
-                    for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2)
+                    for sub_u_value, sub_area_in_m2 in zip(u_values, reference_areas_in_m2, strict=True)
                 )
                 / total_reference_area_in_m2
             )
@@ -951,9 +956,7 @@ class TabulaBuildingDerivation:
         ]
         positive_area_sub_elements = [
             (sub_u_value, sub_area_in_m2, sub_adjustment_factor)
-            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in zip(
-                u_values, reference_areas_in_m2, adjustment_factors
-            )
+            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in zip(u_values, reference_areas_in_m2, adjustment_factors, strict=True)
             if sub_area_in_m2 > 0
         ]
         if not positive_area_sub_elements:

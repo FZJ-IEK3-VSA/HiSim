@@ -73,19 +73,18 @@ or a test does the same explicitly with ``config.resolve(SizingContext(...))``.
 
 """
 
-# Import packages from standard library or the environment e.g. pandas, numpy etc.
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import ClassVar, Optional
+
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-from hisim.component import PhysicsComponent, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim import loadtypes
+from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
+from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json
@@ -200,7 +199,7 @@ class ComponentNameConfig(ConfigBase):
 #
 # ``compute`` receives the (by then resolved) config and the context, and returns exactly
 # the declared facts; the engine then hands them to whichever sibling config declares a law
-# reading them. ``weather.py`` and ``loadprofilegenerator_utsp_connector.py`` hold the two
+# reading them. ``weather.py`` and ``lpg_household.py`` hold the two
 # smallest real examples, ``building/model_parameters.py`` the largest.
 #
 # The template declares no contribution of its own, because a contributed fact name must
@@ -325,8 +324,8 @@ class ComponentName(PhysicsComponent):
         The ``Simulator`` calls this once on every component, before the first timestep,
         and this is where a real component does the work that is done once rather than
         every step: open a data file and read the profile it drives, precompute a table
-        the timesteps only look up, or read a fact another component wrote into the
-        simulation repository (``self.simulation_repository``) while the system was built.
+        the timesteps only look up, or look up its own precomputed series from
+        ``self.prepared_series``.
 
         A component with nothing to prepare still has to define the method. The base
         class, :meth:`hisim.component.Component.i_prepare_simulation`, raises

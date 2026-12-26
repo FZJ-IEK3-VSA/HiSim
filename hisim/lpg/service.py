@@ -552,6 +552,25 @@ class PylpgServiceSource:
     #: The routes of the pylpg engine.
     ROUTE: ClassVar[str] = "/api/v1/pylpg"
 
+    #: The files the service packs into a household's zip, as paths of the result folder; ``*`` stands for any part of a file
+    #: name. Without the list it packs everything, which fails a household with two cars on the service's limit of 190 MB.
+    #: The list is part of the service's job id, so changing it has every household computed again. The two ``NoFlex``
+    #: files of warm water and heat gains are not read yet; they are in it for the component that will run the flexible
+    #: appliances (renovisorissues #146).
+    REQUESTED_RESULT_FILES: ClassVar[Tuple[str, ...]] = (
+        LpgResultFileNames.ELECTRICITY,
+        LpgResultFileNames.ELECTRICITY_WITHOUT_FLEXIBLE_APPLIANCES,
+        LpgResultFileNames.WARM_WATER,
+        LpgResultFileNames.INNER_DEVICE_HEAT_GAINS,
+        "Results/SumProfiles.NoFlex.HH1.Warm Water.csv",
+        "Results/SumProfiles.NoFlex.HH1.Inner Device Heat Gains.csv",
+        LpgResultFileNames.HIGH_ACTIVITY,
+        LpgResultFileNames.LOW_ACTIVITY,
+        LpgResultFileNames.FLEXIBILITY_EVENTS,
+        LpgResultFileNames.CAR_LOCATIONS_PATTERN,
+        LpgResultFileNames.DRIVING_DISTANCES_PATTERN,
+    )
+
     #: The channel whose pylpg version computes the households.
     CHANNEL: ClassVar[str] = "prod"
 
@@ -684,8 +703,9 @@ class PylpgServiceSource:
     def request_json_of(calcspec: LpgCalcSpec) -> Dict[str, Any]:
         """Return a calcspec's request as the service takes it: the local source's request without this machine's paths.
 
-        Example: the request of CHR01 holds ``House`` and ``CalcSpec`` with ``RandomSeed``, ``StartDate`` and ``EndDate``, but
-        neither ``PathToDatabase`` nor ``CalcSpec.OutputDirectory``, which the service sets itself.
+        Example: the request of CHR01 holds ``House``, ``CalcSpec`` with ``RandomSeed``, ``StartDate`` and ``EndDate``, and
+        ``ResultFiles``, the list :attr:`REQUESTED_RESULT_FILES`. It holds neither ``PathToDatabase`` nor
+        ``CalcSpec.OutputDirectory``, which the service sets itself.
 
         Args:
             calcspec: the household.
@@ -703,6 +723,7 @@ class PylpgServiceSource:
         content: Dict[str, Any] = json.loads(cast(Any, request).to_json())
         del content["PathToDatabase"]
         del content["CalcSpec"]["OutputDirectory"]
+        content["ResultFiles"] = list(PylpgServiceSource.REQUESTED_RESULT_FILES)
         return content
 
     def submitted(self, version: str, calcspec: LpgCalcSpec, end: float) -> ServiceJob:
@@ -826,7 +847,7 @@ class PylpgServiceSource:
     def unpack(cls, archive: Path, folder: Path) -> None:
         """Unpack the files the reader reads and delete the archive.
 
-        A household with a car has 3.5 GB of result files, of which the reader reads 0.1 GB, so the others stay packed.
+        The zip holds the files of :attr:`REQUESTED_RESULT_FILES`, two of which the reader does not read yet; they stay packed.
 
         Args:
             archive: the zip.
@@ -842,7 +863,7 @@ class PylpgServiceSource:
     def is_read(name: str) -> bool:
         """Return whether the reader reads a file of the result folder.
 
-        Example: ``Results/SumProfiles.HH1.Electricity.csv`` and ``Results/Carstate.Car 2, 22kW.HH1.json`` are read,
+        Example: ``Results/SumProfiles.HH1.Electricity.csv`` and ``Results/CarLocation.Car 2, 22kW.HH1.json`` are read,
         ``Results.HH1/TransportationDeviceStates.json`` is not.
 
         Args:
@@ -852,10 +873,9 @@ class PylpgServiceSource:
             bool: whether it is one of the files :class:`hisim.lpg.result_files.LpgResultFileNames` names.
         """
         patterns: Tuple[str, ...] = (
-            LpgResultFileNames.CAR_STATES_PATTERN,
             LpgResultFileNames.CAR_LOCATIONS_PATTERN,
             LpgResultFileNames.DRIVING_DISTANCES_PATTERN,
         )
-        return name in (*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY) or any(
+        return name in (*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY_EVENTS) or any(
             fnmatch.fnmatchcase(name, pattern) for pattern in patterns
         )

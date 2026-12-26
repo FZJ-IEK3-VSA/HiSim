@@ -69,14 +69,9 @@ The stages that need the component classes live in their own modules and are del
       and what JSON Schema accepts the values one configuration field holds.
     - :mod:`hisim.energy_system.schema_export` — the generated JSON Schema of the format, which an
       editor binds to through the ``# yaml-language-server:`` line at the top of a file.
-    - :mod:`hisim.energy_system.parity` — the resolved wiring of an assembled system as plain,
-      comparable data, the table translating the port names two build paths give one connection,
-      and the comparison of two result frames. It is what proves that a system built from a file
-      and the same system built by Python are the same system.
-    - :mod:`hisim.energy_system.recording` — the only part of this package that runs the other way:
-      it observes a system a Python ``setup_function`` built and writes the file describing it.
+    - :mod:`hisim.energy_system.parity` — the comparison of the results of two runs.
     - :mod:`hisim.energy_system.imports_model` and :mod:`hisim.energy_system.imports_reader` — the
-      blocks schema version 4 adds (imports, the binding verbs, ports, the placeholders), shared by
+      blocks assemblies add (imports, the binding verbs, ports, the placeholders), shared by
       the energy-system file and the assembly file, with :mod:`hisim.energy_system.source_lines` and
       :mod:`hisim.energy_system.address_table`; and :mod:`hisim.energy_system.assemblies`, the
       assemblies of ``assemblies_spec.md`` §13.1, whose expansion of imports runs in front of the
@@ -106,6 +101,7 @@ load_energy_system`` — is the canonical spelling; the submodules are equally i
 for code that prefers the fully-qualified path.
 """
 
+from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import (
     EnergySystemBindingError,
     EnergySystemCatalogueError,
@@ -114,11 +110,11 @@ from hisim.energy_system.errors import (
     EnergySystemErrorId,
     EnergySystemFormatError,
     EnergySystemRecordError,
-    EnergySystemRecordingError,
     EnergySystemSizingError,
     EnergySystemWiringError,
 )
-from hisim.energy_system.names import NameRules
+from hisim.energy_system.groups import DroppedInputItem, ExpansionRecord, GroupExpander, ShrunkSizingList, VariantSelection, enabled_component_names, expand_groups
+from hisim.energy_system.loader import EnergySystemReader, dump_energy_system, load_energy_system, parse_energy_system
 from hisim.energy_system.model import (
     AggregatorFeed,
     ComponentEntry,
@@ -133,22 +129,7 @@ from hisim.energy_system.model import (
     Variant,
     VariantOption,
 )
-from hisim.energy_system.emitter import EnergySystemEmitter
-from hisim.energy_system.groups import (
-    DroppedInputItem,
-    ExpansionRecord,
-    GroupExpander,
-    ShrunkSizingList,
-    VariantSelection,
-    enabled_component_names,
-    expand_groups,
-)
-from hisim.energy_system.loader import (
-    EnergySystemReader,
-    dump_energy_system,
-    load_energy_system,
-    parse_energy_system,
-)
+from hisim.energy_system.names import NameRules
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver, PathVariable
 
 __all__ = [
@@ -168,7 +149,6 @@ __all__ = [
     "EnergySystemFormatError",
     "EnergySystemReader",
     "EnergySystemRecordError",
-    "EnergySystemRecordingError",
     "EnergySystemSizingError",
     "EnergySystemWiringError",
     "ExpansionRecord",

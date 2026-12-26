@@ -18,7 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
@@ -29,40 +29,14 @@ from hisim.economics.exports import ExportFileNames, write_provenance_ledgers
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, load_default_bundle
-from hisim.economics.serialization import (
-    read_inputs,
-    read_stored_country,
-    read_stored_parameters,
-    read_stored_price_basis_year,
-)
-from hisim.economics.staged import (
-    InvestmentOverride,
-    Stage,
-    StagedEngineError,
-    StagedEvaluationError,
-    StagedEvaluator,
-)
-from hisim.economics.staged_document import (
-    BandOrderError,
-    MeasureWithoutRowError,
-    StagedDocument,
-    SubsidyReconciliationError,
-)
+from hisim.economics.serialization import read_inputs, read_stored_country, read_stored_parameters, read_stored_price_basis_year
+from hisim.economics.staged import InvestmentOverride, Stage, StagedEngineError, StagedEvaluationError, StagedEvaluator
+from hisim.economics.staged_document import BandOrderError, MeasureWithoutRowError, StagedDocument, SubsidyReconciliationError
+from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameter_origins import StagedParameterOrigins
-from hisim.economics.staged_parameters import (
-    ParameterKeys,
-    ParameterProblem,
-    ParameterProblemCodes,
-    StagedParameters,
-)
-from hisim.economics.staged_record import (
-    EconomicsStageRecord,
-    MainSubjectError,
-    MainSubjectRule,
-    StageCatalogue,
-    StageRecordError,
-)
+from hisim.economics.staged_parameters import ParameterKeys, ParameterProblem, ParameterProblemCodes, StagedParameters
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, StageCatalogue, StageRecordError
 from hisim.economics.staged_renewal_prices import RenewalPrices
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.loadtypes import ComponentType
@@ -76,8 +50,12 @@ class StageMapping:
         measure_ids: Cost subject -> the catalogue measure that created it.
         unpriced: The subjects with no price behind them.
         costless: The subjects of a measure that costs nothing to carry out.
-        notes: Subject -> the sentence its ``by_subject`` row carries as ``note``.
+        notes: Subject -> the sentence its ``by_subject`` row of the plan carries as ``note``.
+        reference_notes: The same for the rows of the reference, which is stage 0.
         catalogue: The translator's measure tables, which every stage states alike.
+        records: Per stage, its own record, with the subjects under their names in the plan. A quote is placed with
+            the record of its stage, since the merged fields describe the plan as a whole. Example: the measure for
+            surplus solar power buys an energy manager in stage 1 and nothing in stage 2, which installs a battery.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
         energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
@@ -88,7 +66,9 @@ class StageMapping:
     unpriced: List[str]
     costless: List[str]
     notes: Dict[str, str]
+    reference_notes: Dict[str, str]
     catalogue: StageCatalogue
+    records: List[EconomicsStageRecord]
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
 
@@ -97,7 +77,10 @@ class StageMapping:
 
         Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
         """
-        return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
+        return replace(
+            self, unpriced=[subject for subject in self.unpriced if subject not in notes],
+            notes={**self.notes, **notes}, reference_notes={**self.reference_notes, **notes},
+        )
 
 
 class StagedCli:
@@ -355,7 +338,9 @@ class StagedCli:
     STAGE_CATALOGUE_MISMATCH_CODE: ClassVar[str] = "stage.catalogue.mismatch"
 
     @classmethod
-    def read_mapping(cls, directories: List[str], arguments: Optional[List[str]] = None) -> "StageMapping":
+    def read_mapping(
+        cls, directories: List[str], arguments: Optional[List[str]] = None, names_by_stage: Optional[Sequence[Mapping[str, str]]] = None
+    ) -> "StageMapping":
         """Return the merged subject-to-measure map, subject flags and measure tables over every stage directory.
 
         Each stage directory must have the translator's `mapping_report.json`, in itself or its parent, with its
@@ -370,6 +355,8 @@ class StagedCli:
         Args:
             directories: The stage directories, in stage order.
             arguments: The `--stage` arguments they came from, for the refusal message; the directories when not given.
+            names_by_stage: Per stage, the names its records' subjects have in the plan where they differ
+                (`ExchangedSubjects.names_by_stage`); none differ when not given.
 
         Returns:
             The `StageMapping`.
@@ -382,9 +369,11 @@ class StagedCli:
         measures: Dict[str, Optional[str]] = {}
         unpriced: List[str] = []
         costless: List[str] = []
+        notes_by_stage: List[Mapping[str, str]] = []
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
         not_simulated: List[Tuple[str, ...]] = []
+        records: List[EconomicsStageRecord] = []
         catalogue: Optional[StageCatalogue] = None
         for index, directory in enumerate(directories):
             record = cls.read_record(directory, index, spelled[index])
@@ -398,6 +387,8 @@ class StagedCli:
                         report=cls.MAPPING_REPORT_FILE_NAME,
                     )
                 )
+            if names_by_stage is not None:
+                record = ExchangedSubjects.in_record(record, names_by_stage[index])
             if catalogue is None:
                 catalogue = record.catalogue
             elif record.catalogue != catalogue:
@@ -410,15 +401,21 @@ class StagedCli:
                 raise StagedEvaluationError(
                     message, [{"path": "stages", "code": cls.STAGE_CATALOGUE_MISMATCH_CODE, "message": message}]
                 )
-            measures.update(record.subjects)
+            records.append(record)
+            paid_earlier = cls.subjects_paid_earlier(record, measures, costless)
+            measures.update({subject: measure_id for subject, measure_id in record.subjects.items() if subject not in paid_earlier})
             for subject in record.unpriced_subjects:
                 if subject not in unpriced:
                     unpriced.append(subject)
             for subject in record.costless_subjects:
-                if subject not in costless:
+                if subject not in costless and subject not in paid_earlier:
                     costless.append(subject)
             not_simulated.append(record.energy_effect_not_simulated)
-            notes.update(record.subject_notes)
+            # The note is the one of the last stage that has the subject. A new heat pump takes the name of the old one it
+            # replaces, so a stage that creates a subject without a note takes the earlier stage's away.
+            notes = {subject: note for subject, note in notes.items() if subject not in record.subjects or subject in paid_earlier}
+            notes.update({subject: note for subject, note in record.subject_notes.items() if subject not in paid_earlier})
+            notes_by_stage.append(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
             raise StagedEvaluationError("a plan has at least one stage, and this one has none.")
@@ -427,10 +424,31 @@ class StagedCli:
             unpriced=unpriced,
             costless=costless,
             notes=notes,
+            reference_notes=dict(notes_by_stage[0]),
             catalogue=catalogue,
             replaces=replaces,
             energy_effect_not_simulated=not_simulated,
+            records=records,
         )
+
+    @staticmethod
+    def subjects_paid_earlier(record: EconomicsStageRecord, measures: Mapping[str, Optional[str]], costless: Sequence[str]) -> Set[str]:
+        """Return the subjects a stage calls costless although an earlier stage of the plan paid for them.
+
+        Their rows hold the earlier purchase, so they keep its measure and its note. Example: stage 1 buys an energy manager for
+        the use of surplus solar power, and stage 2 installs a battery that would have brought one. The energy manager stays the
+        purchase of stage 1, and the measure gets no second row that says nothing was bought.
+
+        Args:
+            record: The stage's record.
+            measures: Subject -> measure, merged from the stages before.
+            costless: The costless subjects of the stages before.
+        """
+        paid = {subject: measure_id for subject, measure_id in measures.items() if measure_id is not None and subject not in costless}
+        return {
+            subject for subject in record.costless_subjects
+            if subject in paid or (record.subjects.get(subject) == subject and subject in paid.values())
+        }
 
     @classmethod
     def mapping_report_path(cls, directory: str) -> Optional[str]:
@@ -548,7 +566,7 @@ class StagedCli:
         Raises:
             StagedEvaluationError: If two stages state different values.
         """
-        if len(set(value for _directory, value in stated)) > 1:
+        if len({value for _directory, value in stated}) > 1:
             listed = ", ".join(f"{directory} -> {value}" for directory, value in stated)
             message = (
                 f"the stages of this plan disagree about the {name} they were priced with "
@@ -724,8 +742,10 @@ class StagedCli:
 
         Each quote must name a stage of the plan and a catalogue measure that costs something, that the stage carries
         out (`carried_out_by_stage`) and whose main subject the stage pays for rather than carries over; every fault is
-        a problem row (exit 2), reported together. The main subject is resolved by the measure's `MainSubjectRule` from
-        the stages' measure tables, over the subjects the translator assigned to the measure in that stage.
+        a problem row (exit 2), reported together. A measure can cost something in one house and nothing in another:
+        one whose every subject the stage's record calls costless is refused like one that never costs anything. The main
+        subject is resolved by the measure's `MainSubjectRule` from the stages' measure tables, over the subjects the
+        translator assigned to the measure in that stage.
 
         Args:
             parsed: The parsed parameter block.
@@ -752,18 +772,31 @@ class StagedCli:
             entry_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}[{quote.position}]"
             if any(problem.path.startswith(entry_path) for problem in problems):
                 continue
+            record = mapping.records[quote.stage]
             subjects: Dict[str, Optional[ComponentType]] = {
                 facts.subject: facts.facts.asset_class
                 for facts in stages[quote.stage].inputs.cost_facts
-                if mapping.measure_ids.get(facts.subject) == quote.measure_id
+                if record.subjects.get(facts.subject) == quote.measure_id
             }
-            if mapping.measure_ids.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
-                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in any stage
+            if record.subjects.get(quote.measure_id) == quote.measure_id and quote.measure_id not in subjects:
+                subjects[quote.measure_id] = None  # a measure-only subject: no cost facts in the stage
+            if subjects and set(subjects) <= set(record.costless_subjects):
+                code_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}.{ParameterKeys.OVERRIDE_MEASURE_ID}"
+                reasons = "; ".join(record.subject_notes[subject] for subject in sorted(subjects) if subject in record.subject_notes)
+                problems.append(
+                    ParameterProblem(
+                        path=f"{entry_path}.{ParameterKeys.OVERRIDE_MEASURE_ID}",
+                        code=ParameterProblemCodes.COSTLESS.format(path=code_path),
+                        message=f"{quote.measure_id!r} costs nothing in stage {quote.stage}, so there is no price a quote could "
+                        f"replace ({reasons}).",
+                    )
+                )
+                continue
             rule: Optional[MainSubjectRule] = catalogue.main_subjects.get(quote.measure_id)
             if rule is None:
                 raise MainSubjectRule.undeclared(quote.measure_id, quote.stage)
-            main_subject, others = rule.resolve(quote.measure_id, quote.stage, subjects)
             charged = StagedEvaluator.charged_subjects(stages, quote.stage)
+            main_subject, others = rule.resolve(quote.measure_id, quote.stage, subjects, charged)
             if subjects.get(main_subject) is not None and main_subject not in charged:
                 code_path = f"{StagedParameters.OVERRIDE_ENTRY_PATH}.{ParameterKeys.OVERRIDE_MEASURE_ID}"
                 problems.append(
@@ -846,6 +879,9 @@ class StagedCli:
             ]
             directories = [directory for _stage, directory in stages_and_directories]
             stages = [stage for stage, _directory in stages_and_directories]
+            # From here on a device of another kind in the place of the old one has a subject of its own.
+            names_by_stage = ExchangedSubjects.names_by_stage(stages)
+            stages = ExchangedSubjects.in_stages(stages, names_by_stage)
             parsed, perspective_id = cls.parameters(args, directories)
             # The financing and subsidy dimensions the parameter block may state are properties of the
             # perspective, so they are applied to the bundle's row before anything is priced.
@@ -873,7 +909,7 @@ class StagedCli:
 
         progress.enter(Phase.EVALUATING)
         try:
-            mapping = cls.read_mapping(directories, args.stage)
+            mapping = cls.read_mapping(directories, args.stage, names_by_stage)
             overrides = cls.investment_overrides(parsed, stages, mapping)
             renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
             stages = list(renewals.stages)
@@ -910,6 +946,7 @@ class StagedCli:
             cost_provenance=ExportFileNames.PROVENANCE_FILE_NAME,
             costless_subjects=mapping.costless,
             subject_notes=mapping.notes,
+            reference_notes=mapping.reference_notes,
             replaces_subjects=mapping.replaces,
             energy_effect_not_simulated=mapping.energy_effect_not_simulated,
         )

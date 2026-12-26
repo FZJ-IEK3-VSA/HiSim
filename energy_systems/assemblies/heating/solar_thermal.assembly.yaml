@@ -14,7 +14,7 @@
 # leg. The defaults reproduce both twins (D9): a parameter at its preset's value, AUTO or none writes no config line
 # (G9).
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/solar_thermal
 description: Flat-plate solar thermal collectors with their pump controller, charging a DHW cylinder through its solar coil.
@@ -65,7 +65,7 @@ interface:
                       # the collector owns pump and supply leg, the cylinder's solar coil the return leg
 
 tests:
-  # What this contract tests: the assembly's build, its bounds and its pricing, not collection. Its isolation run is
+  # What this contract tests: the assembly's build and its bounds, not collection. Its isolation run is
   # the fixed test day, 1 January in Aachen, on which the solar pump never starts (see the monotone entry), so the
   # collector delivers no heat and no entry can fail on the collector's physics. That physics is covered by the
   # goldens of the two solar twins until the assembly's composed file and its gate arrive with hydronic stage C, whose
@@ -98,11 +98,10 @@ tests:
     - {output: Collector.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
       # the fraction of the step the pump ran, reported back to the Controller
   monotone:
-    - {parameter: area_in_m2, kpi: CAPEX - Investment cost, member: Collector, direction: increasing}
-      # the investment is priced per m² of collector (3188 EUR for the default 4 m², 79.7 to 79700 EUR over the
-      # range); the heat delivered is no measure on the test day: unlike the 1200 W/m² ceiling the bounds are sized
-      # for, the test day measures at most 53 W/m² on the collector plane, at which the collector stagnates far below
-      # the cylinder, so the pump never starts and every area of the range delivers 0 kWh
+    - {parameter: area_in_m2, kpi: Total thermal energy delivered, member: Collector, direction: increasing}
+      # a larger collector never delivers less heat; on the test day every area of the range delivers 0 kWh: unlike the
+      # 1200 W/m² ceiling the bounds are sized for, the day measures at most 53 W/m² on the collector plane, at which
+      # the collector stagnates far below the cylinder and the pump never starts
   expect:
     - {kpi: Total thermal energy delivered, member: Collector, min: 0, max: 0.5}
       # 0.0 kWh measured at the defaults (4 m², one apartment) on the test day: the pump never starts

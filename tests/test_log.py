@@ -4,11 +4,11 @@ Covers :meth:`LogPrio.get_prio_string` (mapping an ``int`` priority to its short
 abbreviation, falling back to ``"???"`` for unknown keys), the :class:`LogPrio`
 enum and ``LOGGING_DEFAULT_LEVEL`` constants, and :func:`hisim.log.console`
 (stdout/stderr/stream routing, keyword-only options, and isolation from
-``log.logger`` buffers and ``hisim_simulation.log``).
+``log.current_logger()`` buffers and ``hisim_simulation.log``).
 """
 
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -73,27 +73,25 @@ def test_get_prio_string_accepts_bare_int_for_enum_members() -> None:
 def test_get_prio_string_is_side_effect_free() -> None:
     """``get_prio_string`` must not depend on or mutate module/class state."""
 
-    level_before = log.Logger.logging_level
-    path_before = log.Logger.logging_path
-    buffer_before = log.Logger.log_buffer
+    logger = log.current_logger()
+    before = (logger.logging_level, logger.logging_path, logger.log_buffer)
 
     # Call with a known and an unknown value.
     LogPrio.get_prio_string(LogPrio.INFORMATION)
     LogPrio.get_prio_string(42)
 
-    assert log.Logger.logging_level == level_before
-    assert log.Logger.logging_path == path_before
-    assert log.Logger.log_buffer == buffer_before
+    assert (logger.logging_level, logger.logging_path, logger.log_buffer) == before
 
 
 @pytest.mark.base
 def test_console_writes_unchanged_text_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
     """Console prints a command result without a prefix or a log-file copy."""
+    active = log.current_logger()
     before = (
-        log.logger.logging_path,
-        log.logger.log_buffer,
-        log.logger.profile_buffer,
-        log.logger.before_result_dir_created,
+        active.logging_path,
+        active.log_buffer,
+        active.profile_buffer,
+        active.before_result_dir_created,
     )
 
     log.console("a result")
@@ -102,30 +100,32 @@ def test_console_writes_unchanged_text_to_stdout(capsys: pytest.CaptureFixture[s
     assert captured.out == "a result\n"
     assert captured.err == ""
     assert (
-        log.logger.logging_path,
-        log.logger.log_buffer,
-        log.logger.profile_buffer,
-        log.logger.before_result_dir_created,
+        active.logging_path,
+        active.log_buffer,
+        active.profile_buffer,
+        active.before_result_dir_created,
     ) == before
 
 
 @pytest.mark.base
 def test_console_writes_error_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
     """Console sends error=True to stderr unchanged without touching logger state."""
-    before = (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer)
+    active = log.current_logger()
+    before = (active.logging_path, active.log_buffer, active.profile_buffer)
 
     log.console("a problem", error=True)
 
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "a problem\n"
-    assert (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer) == before
+    assert (active.logging_path, active.log_buffer, active.profile_buffer) == before
 
 
 @pytest.mark.base
 def test_console_writes_to_given_stream_without_using_the_logger(capsys: pytest.CaptureFixture[str]) -> None:
     """Console writes to an explicit stream instead of stdout or stderr."""
-    before = (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer)
+    active = log.current_logger()
+    before = (active.logging_path, active.log_buffer, active.profile_buffer)
     stream = io.StringIO()
 
     log.console("to the caller", stream=stream)
@@ -133,22 +133,14 @@ def test_console_writes_to_given_stream_without_using_the_logger(capsys: pytest.
     assert stream.getvalue() == "to the caller\n"
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == ""
-    assert (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer) == before
+    assert (active.logging_path, active.log_buffer, active.profile_buffer) == before
 
 
 @pytest.mark.base
 def test_console_does_not_write_to_log_file_after_setup(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Even after Logger.setup() opens hisim_simulation.log, log.console writes no log-file copy."""
-    saved_state = (
-        log.logger.logging_path,
-        log.logger.logging_level,
-        log.logger.before_result_dir_created,
-        log.logger.log_buffer,
-        log.logger.profile_buffer,
-    )
-    try:
-        log.logger.reset()
-        log.logger.setup(str(tmp_path))
+    with log.scoped_logger() as active:
+        active.setup(str(tmp_path))
         log_file = tmp_path / "hisim_simulation.log"
         before_text = log_file.read_text(encoding="utf-8")
 
@@ -162,15 +154,7 @@ def test_console_does_not_write_to_log_file_after_setup(tmp_path: Path, capsys: 
         assert captured.err == "stderr line\n"
         assert stream.getvalue() == "stream line\n"
         assert log_file.read_text(encoding="utf-8") == before_text
-        assert log.logger.log_buffer == ""
-    finally:
-        (
-            log.logger.logging_path,
-            log.logger.logging_level,
-            log.logger.before_result_dir_created,
-            log.logger.log_buffer,
-            log.logger.profile_buffer,
-        ) = saved_state
+        assert active.log_buffer == ""
 
 
 @pytest.mark.base
@@ -191,18 +175,18 @@ def test_every_message_carries_the_time_it_was_logged(tmp_path: Path, capsys: py
     class Clock(datetime):
         """A clock the test sets."""
 
-        current = datetime(2026, 12, 22, 16, 8, 31, tzinfo=timezone.utc)
+        current = datetime(2026, 12, 22, 16, 8, 31, tzinfo=UTC)
 
         @classmethod
         def now(cls, tz: Any = None) -> Any:
             """Return the set time; the logger must ask for UTC."""
-            assert tz is timezone.utc
+            assert tz is UTC
             return cls.current
 
     monkeypatch.setattr(log, "datetime", Clock)
     logger = log.Logger()
     logger.log(LogPrio.INFORMATION, "buffered")
-    Clock.current = datetime(2026, 12, 22, 16, 9, 0, tzinfo=timezone.utc)
+    Clock.current = datetime(2026, 12, 22, 16, 9, 0, tzinfo=UTC)
     logger.setup(str(tmp_path))
     logger.log(LogPrio.WARNING, "written")
 

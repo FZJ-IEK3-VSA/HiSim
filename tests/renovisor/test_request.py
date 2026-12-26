@@ -1412,7 +1412,6 @@ class TestThePackage:
             (28, "surface_heating", "conventional_gas_heating", [], SET_POINT_PATH),
             (28, "surface_heating", "air_source_heat_pump", [], SET_POINT_PATH),
             (28, "surface_heating", "district_heating", [], SET_POINT_PATH),
-            (28, "low_temperature_radiator", "conventional_gas_heating", [], SET_POINT_PATH),
             (28, "surface_heating", "conventional_gas_heating", [HEAT_PUMP], SET_POINT_PATH),
             (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING],
              SET_POINT_PATH),
@@ -1422,8 +1421,6 @@ class TestThePackage:
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
              "package.measures[2].options.heating_setpoint_in_celsius"),
             (28, "surface_heating", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
-            (21, "low_temperature_radiator", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
-             "package.measures[1].options.heating_setpoint_in_celsius"),
             (21, "surface_heating", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
              "package.measures[1].options.heating_setpoint_in_celsius"),
         ],
@@ -1431,7 +1428,6 @@ class TestThePackage:
             "own floor heating, gas",
             "own floor heating, heat pump",
             "own floor heating, district heating",
-            "own low-temperature radiators, simulated as floor heating",
             "kept floor heating",
             "new floor heating",
             "floor heating of the base case, replaced by radiators",
@@ -1439,7 +1435,6 @@ class TestThePackage:
             "the first water circuit of an electrically heated house",
             "a measure raising the set point over new floor heating",
             "floor heating kept beside planned warm-air heating",
-            "low-temperature radiators kept beside planned warm-air heating and a measure raising the set point",
             "floor heating kept beside planned warm-air heating and a measure raising the set point",
         ],
     )
@@ -1457,7 +1452,7 @@ class TestThePackage:
         assert problems == [(path, ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value)]
         message = refused_message(document)
         assert "the room set point of 28 °C is not below the design return of 28 °C" in message
-        assert "surface_heating emitters" in message or "low_temperature_radiator emitters, simulated as surface_heating" in message
+        assert "surface_heating emitters" in message
 
     @pytest.mark.parametrize(
         "set_point, emitters, generator, measures",
@@ -1465,6 +1460,7 @@ class TestThePackage:
             (27, "surface_heating", "conventional_gas_heating", []),
             (27, "surface_heating", "air_source_heat_pump", [room_temperature(27)]),
             (28, "conventional_radiator", "air_source_heat_pump", []),
+            (28, "low_temperature_radiator", "air_source_heat_pump", []), (28, "low_temperature_radiator", "conventional_gas_heating", []),
             (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP]),
             (28, "surface_heating", "electric_heating", []),
             (27, "surface_heating", "conventional_gas_heating", [WARM_AIR]),
@@ -1474,6 +1470,7 @@ class TestThePackage:
             "floor heating at 27 °C",
             "floor heating with a measure to 27 °C",
             "radiators at 28 °C",
+            "low-temperature radiators at 28 °C beside a heat pump, returning at 35 °C", "low-temperature radiators with a boiler",
             "kept radiators at 28 °C",
             "floor heating stated in an electrically heated house, which runs no water circuit",
             "floor heating at 27 °C kept beside planned warm-air heating",

@@ -1,0 +1,4853 @@
+{
+ "catalog_snapshot_date": "2026-12-22",
+ "review_status": "AI_GENERATED_NEEDS_EXAMINATION",
+ "overall_cap_share": null,
+ "schemes": [
+  {
+   "id": "NL_ISDE_HEAT_PUMP_BASE_2026",
+   "display_name": "ISDE 2026, closed since December 2026: heat pump grant, fixed part (EUR 1,025) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.3",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/warmtepomp",
+   "source_ids": [
+    "src_rvo_isde_heat_pump_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "HEAT_PUMP"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": "<=",
+      "value": 70
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 1025
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_HEAT_PUMP_PER_KW_2026",
+   "display_name": "ISDE 2026, closed since December 2026: heat pump grant, part per kW (EUR 225 per kW) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.3",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/warmtepomp",
+   "source_ids": [
+    "src_rvo_isde_heat_pump_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "HEAT_PUMP"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": "<=",
+      "value": 70
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "PER_UNIT",
+    "amount": 225,
+    "size_unit": "kW"
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_HEAT_NETWORK_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for a connection to a heat network (EUR 3,775) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.5",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/aansluiting-warmtenet",
+   "source_ids": [
+    "src_rvo_isde_heat_network_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "DISTRICT_HEATING"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 3775
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_VENTILATION_2026",
+   "display_name": "ISDE 2026, closed since December 2026: ventilation grant, only beside insulation (EUR 400) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/ventilatie",
+   "source_ids": [
+    "src_rvo_isde_ventilation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "VENTILATION_SYSTEM",
+     "DEMAND_CONTROLLED_EXTRACT_VENTILATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 400
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ROOF_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for roof insulation (EUR 16.25 per m2, up to 200 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "ROOF_INSULATION_BETWEEN_JOISTS",
+     "ROOF_INSULATION_OVER_JOISTS",
+     "WARM_ROOF_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 200.0,
+      "amount_per_unit": 16.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3250.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ROOF_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for roof insulation beside a second measure (another EUR 16.25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "ROOF_INSULATION_BETWEEN_JOISTS",
+     "ROOF_INSULATION_OVER_JOISTS",
+     "WARM_ROOF_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 200.0,
+      "amount_per_unit": 16.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3250.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ATTIC_FLOOR_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for attic floor insulation (EUR 4 per m2, up to 130 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "TOP_CEILING_UPPER_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 4
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 520
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ATTIC_FLOOR_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for attic floor insulation beside a second measure (another EUR 4 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "TOP_CEILING_UPPER_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 4
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 520
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FACADE_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for facade insulation, outside or inside (EUR 20.25 per m2, up to 170 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_EXTERNAL_INSULATION",
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "!=",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 20.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3442.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FACADE_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for facade insulation, outside or inside beside a second measure (another EUR 20.25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_EXTERNAL_INSULATION",
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "!=",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 20.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3442.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_CAVITY_WALL_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for cavity wall insulation (EUR 5.25 per m2, up to 170 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "==",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 5.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 892.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_CAVITY_WALL_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for cavity wall insulation beside a second measure (another EUR 5.25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "==",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 5.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 892.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FLOOR_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for floor insulation (EUR 5.5 per m2, up to 130 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "BASEMENT_CEILING_BOTTOM_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 5.5
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 715.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FLOOR_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for floor insulation beside a second measure (another EUR 5.5 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "BASEMENT_CEILING_BOTTOM_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 5.5
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 715.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_NEW_FRAMES_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for triple or vacuum glass in new frames (EUR 111 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 111
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 4995
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_NEW_FRAMES_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for triple or vacuum glass in new frames beside a second measure (another EUR 111 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 111
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 4995
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_HR_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for HR++ glass (EUR 25 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.6
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1125
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_HR_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for HR++ glass beside a second measure (another EUR 25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.6
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1125
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_0_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for insulating door up to 1.0 W/m2K, only beside new glass (EUR 111 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 111
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 4995
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_0_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for insulating door up to 1.0 W/m2K, only beside new glass beside a second measure (another EUR 111 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 111
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 4995
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_5_2026",
+   "display_name": "ISDE 2026, closed since December 2026: grant for insulating door up to 1.5 W/m2K, only beside new glass (EUR 25 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1125
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_5_DOUBLED_2026",
+   "display_name": "ISDE 2026, closed since December 2026: doubling for insulating door up to 1.5 W/m2K, only beside new glass beside a second measure (another EUR 25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-18",
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, third paragraph",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1125
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_HEAT_PUMP_BASE_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: heat pump grant, fixed part (EUR 1,025) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.3, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/warmtepomp",
+   "source_ids": [
+    "src_rvo_isde_heat_pump_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "HEAT_PUMP"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": "<=",
+      "value": 70
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 1025
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_HEAT_PUMP_PER_KW_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: heat pump grant, part per kW (EUR 120 per kW) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.3, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/warmtepomp",
+   "source_ids": [
+    "src_rvo_isde_heat_pump_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "HEAT_PUMP"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": "<=",
+      "value": 70
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "PER_UNIT",
+    "amount": 120,
+    "size_unit": "kW"
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_HEAT_NETWORK_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for a connection to a heat network (EUR 3,775) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.5, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/aansluiting-warmtenet",
+   "source_ids": [
+    "src_rvo_isde_heat_network_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "DISTRICT_HEATING"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 3775
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_VENTILATION_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: ventilation grant, only beside insulation (EUR 400) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/ventilatie",
+   "source_ids": [
+    "src_rvo_isde_ventilation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "VENTILATION_SYSTEM",
+     "DEMAND_CONTROLLED_EXTRACT_VENTILATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "LUMP_SUM",
+    "amount": 400
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ROOF_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for roof insulation (EUR 16.25 per m2, up to 200 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "ROOF_INSULATION_BETWEEN_JOISTS",
+     "ROOF_INSULATION_OVER_JOISTS",
+     "WARM_ROOF_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 200.0,
+      "amount_per_unit": 16.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3250.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ROOF_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for roof insulation beside a second measure (another EUR 16.25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "ROOF_INSULATION_BETWEEN_JOISTS",
+     "ROOF_INSULATION_OVER_JOISTS",
+     "WARM_ROOF_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 200.0,
+      "amount_per_unit": 16.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3250.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ATTIC_FLOOR_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for attic floor insulation (EUR 4 per m2, up to 130 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "TOP_CEILING_UPPER_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 4
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 520
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_ATTIC_FLOOR_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for attic floor insulation beside a second measure (another EUR 4 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "TOP_CEILING_UPPER_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 4
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 520
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FACADE_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for facade insulation, outside or inside (EUR 20.25 per m2, up to 170 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_EXTERNAL_INSULATION",
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "!=",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 20.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3442.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FACADE_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for facade insulation, outside or inside beside a second measure (another EUR 20.25 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_EXTERNAL_INSULATION",
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "!=",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 20.25
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 3442.5
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_CAVITY_WALL_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for cavity wall insulation (EUR 6 per m2, up to 170 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "==",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 6
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1020
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_CAVITY_WALL_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for cavity wall insulation beside a second measure (another EUR 6 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WALL_INTERNAL_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 10
+     },
+     {
+      "field": "measure.technical_attributes.placement",
+      "op": "==",
+      "value": "external_wall_cavity"
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 1.1
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 170.0,
+      "amount_per_unit": 6
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1020
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FLOOR_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for floor insulation (EUR 5.5 per m2, up to 130 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "BASEMENT_CEILING_BOTTOM_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 5.5
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 715.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_FLOOR_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for floor insulation beside a second measure (another EUR 5.5 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "BASEMENT_CEILING_BOTTOM_INSULATION"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 20
+     },
+     {
+      "field": "measure.technical_attributes.layer_resistance_in_m2_kelvin_per_watt",
+      "op": ">=",
+      "value": 3.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "ExteriorDoor"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 130.0,
+      "amount_per_unit": 5.5
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 715.0
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_NEW_FRAMES_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for triple or vacuum glass in new frames (EUR 55 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 55
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 2475
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_NEW_FRAMES_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for triple or vacuum glass in new frames beside a second measure (another EUR 55 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 55
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 2475
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_HR_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for HR++ glass (EUR 30 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.6
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 30
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1350
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_GLASS_HR_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for HR++ glass beside a second measure (another EUR 30 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "WINDOWS_TRIPLE_GLAZED"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.size",
+      "op": ">=",
+      "value": 3
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.6
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 30
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1350
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_0_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for insulating door up to 1.0 W/m2K, only beside new glass (EUR 55 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 55
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 2475
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_0_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for insulating door up to 1.0 W/m2K, only beside new glass beside a second measure (another EUR 55 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.0
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 55
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 2475
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_5_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: grant for insulating door up to 1.5 W/m2K, only beside new glass (EUR 30 per m2, up to 45 m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 30
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1350
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  },
+  {
+   "id": "NL_ISDE_DOOR_1_5_DOUBLED_2027",
+   "display_name": "ISDE 2027, applications from 5 January 2027: doubling for insulating door up to 1.5 W/m2K, only beside new glass beside a second measure (another EUR 30 per m2) [AI draft — needs examination]",
+   "jurisdiction": {
+    "country": "NL",
+    "region": null
+   },
+   "valid_from": "2026-11-27",
+   "valid_to": null,
+   "legal_basis": "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — ISDE for owner-occupiers, Regeling nationale EZ-, LVVN- en KGG-subsidies, article 4.5.4, second paragraph, as amended by Staatscourant 2026, 40906",
+   "url": "https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/isolatiemaatregelen",
+   "source_ids": [
+    "src_rvo_isde_insulation_2026",
+    "src_nl_isde_regulation_2026",
+    "src_rvo_isde_changes_2027",
+    "src_nl_isde_amendment_2027"
+   ],
+   "evidence_class": "judgement",
+   "author": "ai",
+   "applies_to": {
+    "asset_classes": [
+     "EXTERIOR_DOOR"
+    ],
+    "measure_kinds": [
+     "INSTALL",
+     "REPLACE"
+    ]
+   },
+   "eligibility": {
+    "all": [
+     {
+      "field": "applicant.actor",
+      "op": "==",
+      "value": "OWNER_OCCUPIER"
+     },
+     {
+      "field": "applicant.main_residence",
+      "op": "==",
+      "value": true
+     },
+     {
+      "field": "building.construction_year",
+      "op": "<=",
+      "value": 2018
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": ">",
+      "value": 1.0
+     },
+     {
+      "field": "measure.technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin",
+      "op": "<=",
+      "value": 1.5
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WindowsTripleGlazed"
+       }
+      ]
+     },
+     {
+      "any": [
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationBetweenJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "RoofInsulationOverJoists"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WarmRoofInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "TopCeilingUpperInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallExternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "WallInternalInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "BasementCeilingBottomInsulation"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "HeatPump"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "SolarThermalSystem"
+       },
+       {
+        "field": "package.installed_asset_classes",
+        "op": "contains",
+        "value": "DistrictHeating"
+       }
+      ]
+     }
+    ]
+   },
+   "benefit": {
+    "kind": "TIERED_PER_UNIT",
+    "tiers": [
+     {
+      "up_to": 45.0,
+      "amount_per_unit": 30
+     }
+    ],
+    "size_unit": "m2",
+    "cap_in_euro": 1350
+   },
+   "eligible_cost": {
+    "categories": [
+     "INVESTMENT",
+     "PLANNING",
+     "REMOVAL"
+    ],
+    "cap_per_dwelling_unit_in_euro": [],
+    "basis": "GROSS",
+    "proration": "NONE"
+   },
+   "cumulation": {
+    "group": "NL_ISDE",
+    "combined_rate_cap": null,
+    "excludes": []
+   },
+   "payout": {
+    "kind": "UPFRONT_GRANT"
+   }
+  }
+ ]
+}

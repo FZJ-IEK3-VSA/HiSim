@@ -32,8 +32,28 @@ jobs:
     uses: ./.github/workflows/golden-check.yml
     with:
       cold_cache: false
+    secrets:
+      RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
 
   golden-year:
     uses: ./.github/workflows/golden-year.yml
     with:
       cold_cache: false
+    secrets:
+      RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+
+  # One cap for the whole workflow run: fails when the pylpg service had to compute more than
+  # 10 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # The called workflows leave their own closing jobs out of a run like this one.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [tests, golden-check, golden-year]
+    if: always()
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "10"

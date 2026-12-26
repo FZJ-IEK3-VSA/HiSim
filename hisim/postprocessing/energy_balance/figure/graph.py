@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
-
 from types import MappingProxyType
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink
@@ -447,7 +446,7 @@ class Trees:
         edges: List[TreeEdge] = []
         attached.append(root)
         if graph.chain and root == graph.chain[0]:
-            for anchor, placed in zip(graph.chain, graph.chain[1:]):
+            for anchor, placed in zip(graph.chain, graph.chain[1:], strict=False):
                 link = min(
                     (
                         graph.links[f.link_id]

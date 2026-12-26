@@ -18,7 +18,7 @@ kinds:
   DistrictHeating:           {title: "District heating\nsubstation", color: "#bc6c25"}
   ElectricHeating:           {title: "Electric heater", color: "#d1495b"}
   SolarThermalSystem:        {title: "Solar thermal", color: "#f2d14c"}
-  SimpleAirConditioner:      {title: "Air conditioner", color: "#48cae4"}
+  AirConditioner:            {title: "Air conditioner", color: "#48cae4"}
   # storages and distribution
   SimpleHotWaterStorage:     {title: "Buffer", color: "#f4a261"}
   SimpleDHWStorage:          {title: "Hot-water tank", color: "#f6bd60"}
@@ -26,15 +26,15 @@ kinds:
   undeclared:                {title: "undeclared", color: "#c9c9c9"}
   # consumers
   Building:                  {title: "Building", color: "#9c89b8"}
-  UtspLpgConnector:          {title: "Household", color: "#84a59d"}
+  LpgHousehold:          {title: "Household", color: "#84a59d"}
   Battery:                   {title: "Battery", color: "#90be6d"}
   CarBattery:                {title: "Car battery", color: "#6a994e"}
   Car:                       {title: "Car", color: "#4f7f52"}
 
 port_names:
   PVSystem.ElectricityOutput: "PV electricity (AC)"
-  UtspLpgConnector.ElectricalPowerConsumption: "Household electricity"
-  SimpleAirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
+  LpgHousehold.ElectricalPowerConsumption: "Household electricity"
+  AirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
   ElectricityFromGridInWatt: "Grid import"
   ElectricityToGridInWatt: "Grid export"
   ChargingPower: "Battery charging"

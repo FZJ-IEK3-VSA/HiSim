@@ -33,13 +33,12 @@ import dataclasses
 import traceback
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim.energy_system.emitter import EnergySystemEmitter
+from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, Refusals, value_key
-from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.request import Problem, Request, RequestError
 from hisim.renovisor.verify.leaves import ABSENT, Change, RequestLeaves, SystemLeaves, edit_sources
 from hisim.renovisor.verify.probes import Completeness, MissingProbe, ProbeBases, VerificationProbe
@@ -218,14 +217,13 @@ class ArtefactCache:
     Each translation is :meth:`ProbeRunner.translate`, the capability run's own pipeline.
 
     Args:
-        base_files_directory: Where the recorded twins live.
         whitelist: The list the translations run against; one instance, its hit record cleared
             before every translation.
     """
 
-    def __init__(self, base_files_directory: Optional[Path] = None, whitelist: Optional[Whitelist] = None) -> None:
+    def __init__(self, whitelist: Optional[Whitelist] = None) -> None:
         """Create an empty cache; nothing is translated until :meth:`get`."""
-        self._runner = ProbeRunner(base_files_directory, whitelist)
+        self._runner = ProbeRunner(whitelist)
         self._artefacts: Dict[str, Artefacts] = {}
         self._requested: Set[str] = set()
         self.lookups = 0
@@ -764,10 +762,9 @@ class VerificationRunner:
     """Runs tier 1 over the probe set and returns the report.
 
     Args:
-        base_files_directory: Where the recorded twins live.
         whitelist: The list the translations run against.
-        cache: An :class:`ArtefactCache` to keep across runs, which then decides the base files
-            and the list instead of the two arguments above; a fresh cache per run when omitted.
+        cache: An :class:`ArtefactCache` to keep across runs, which then decides the list
+            instead of the argument above; a fresh cache per run when omitted.
             A translation is a function of the request as long as nobody patches the translator,
             so only a caller that never does -- the path-verification tests, not the command --
             shares one.
@@ -780,12 +777,10 @@ class VerificationRunner:
 
     def __init__(
         self,
-        base_files_directory: Optional[Path] = None,
         whitelist: Optional[Whitelist] = None,
         cache: Optional[ArtefactCache] = None,
     ) -> None:
         """Store the inputs; nothing runs until :meth:`run`."""
-        self._directory = base_files_directory
         self._whitelist = whitelist
         self._cache = cache
         self._last_results: Tuple[ProbeResult, ...] = ()
@@ -832,7 +827,7 @@ class VerificationRunner:
         :attr:`results`, never silently dropped.
         """
         verification_probes = ProbeBases.build(probes)
-        cache = self._cache if self._cache is not None else ArtefactCache(self._directory, self._whitelist)
+        cache = self._cache if self._cache is not None else ArtefactCache(self._whitelist)
         cache.start_run()
         results: List[ProbeResult] = []
         for probe in verification_probes:

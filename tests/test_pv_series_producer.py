@@ -23,16 +23,9 @@ import pytest
 
 from hisim.caching import CacheKey, CanonicalJson, Fingerprints, ImportClosure, ProducerLayering
 from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.generic_pv_system.calculation import (
-    ARTIFACT_KIND,
-    GenericInverter,
-    PVLibModuleAndInverterEnum,
-    PvSeriesInputs,
-    PvWeatherSeries,
-)
-from hisim.components.weather import WeatherDataSourceEnum
+from hisim.components.generic_pv_system.calculation import ARTIFACT_KIND, GenericInverter, PVLibModuleAndInverterEnum, PvSeriesInputs, PvWeatherSeries
+from hisim.components.weather import WeatherDataSourceEnum, calculation as weather_calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs
-from hisim.components.weather import calculation as weather_calculation
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
@@ -105,7 +98,7 @@ def weather_inputs(**overrides: Any) -> WeatherSeriesInputs:
 
 
 def calculation_inputs(**overrides: Any) -> PvSeriesInputs:
-    """A baseline PV DTO for the default rooftop array, with any field replaced.
+    """A baseline PV DTO for the default rooftop array without system losses, with any field replaced.
 
     Args:
         **overrides: fields to change from the baseline.
@@ -126,6 +119,7 @@ def calculation_inputs(**overrides: Any) -> PvSeriesInputs:
         "inverter_database_content_hash": "c" * 64,
         "tilt_in_degrees": 30.0,
         "azimuth_in_degrees": 180.0,
+        "system_loss_in_percent": 0.0,
         "number_of_timesteps": 96,
         "window_start": "2021-01-01T00:00:00",
         "module_database_path": "/home/somebody/HiSim/hisim/inputs/photovoltaic/cec_modules.csv",
@@ -169,9 +163,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     the paths of the module databases live, which is why the component resolves them and passes them
     in.
 
-    Catches: a producer reaching for ``Component``, ``loadtypes``, ``utils`` or the singleton
-    repository, which would make it uncallable without a simulator and its key hostage to unrelated
-    edits.
+    Catches: a producer reaching for ``Component``, ``loadtypes`` or ``utils``, which would make it
+    uncallable without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(pv_calculation)
 
@@ -246,12 +239,11 @@ def test_an_edit_to_the_weather_producer_moves_the_pv_key(
 
     This is the Merkle property the spec asks for, exercised rather than asserted: the weather's key
     is built from a copy of the real weather producer, the copy's direct normal irradiance is changed
-    the way #628 changed it, and the resulting weather digest -- the string the weather component
-    publishes and the PV DTO carries -- is followed into the PV key.
+    the way #628 changed it, and the resulting weather digest -- the prepared key the PV step
+    puts into the PV DTO -- is followed into the PV key.
 
-    Catches: a PV key that pins the weather by configuration rather than by artifact, which is what
-    ``weather_identity`` used to do and what let a corrected irradiance leave every downstream cache
-    entry in place.
+    Catches: a PV key that pins the weather by configuration rather than by artifact, which once
+    let a corrected irradiance leave every downstream cache entry in place.
     """
     probe = _probe(tmp_path, monkeypatch, "weather_producer_probe_for_pv", weather_calculation)
     inputs = weather_inputs()
@@ -280,6 +272,7 @@ def test_what_changes_the_series_changes_the_key() -> None:
 
     assert digest_of(baseline) != digest_of(calculation_inputs(tilt_in_degrees=35.0))
     assert digest_of(baseline) != digest_of(calculation_inputs(azimuth_in_degrees=170.0))
+    assert digest_of(baseline) != digest_of(calculation_inputs(system_loss_in_percent=14.0))
     assert digest_of(baseline) != digest_of(calculation_inputs(module_name="Hanwha HSL60P6-PA-4-250T [2013]"))
     another_inverter = calculation_inputs(inverter_name="ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_")
     assert digest_of(baseline) != digest_of(another_inverter)
@@ -348,13 +341,11 @@ def test_the_content_hash_reads_the_file_and_refuses_a_missing_one(tmp_path: pat
 
 @pytest.mark.base
 def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
-    """The array's size, its price and its identity are not fields, and must not become fields.
+    """The array's size and its identity are not fields, and must not become fields.
 
     The produced series is a *ratio* -- AC power over peak power -- which the component multiplies by
     the configured power in ``i_simulate``, so two arrays of different size on the same roof share one
-    entry. Cost, CO2 and identity fields never decide a physics result (spec §3.1), and
-    ``weather_identity`` is superseded by the artifact key, which covers the weather's code and data
-    as well as its configuration.
+    entry. The identity never decides a physics result.
 
     Catches: the whole ``PVSystemConfig`` being poured into the DTO, which is how the legacy key
     worked and why repricing a fuel used to invalidate a year of pvlib.
@@ -364,21 +355,11 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
     assert not fields & {
         "power_in_watt",
         "share_of_maximum_pv_potential",
-        "source_weight",
-        "location",
         "time",
-        "predictive_control",
-        "prediction_horizon",
         "component_id",
-        "weather_identity",
-        "device_co2_footprint_in_kg",
-        "investment_costs_in_euro",
-        "lifetime_in_years",
-        "maintenance_costs_in_euro_per_year",
-        "subsidy_as_percentage_of_investment_costs",
     }
     material = CacheKey.for_producer(ARTIFACT_KIND, pv_calculation, calculation_inputs()).material
-    for absent in ("power", "cost", "co2", "component_id", "weather_identity"):
+    for absent in ("power", "cost", "co2", "component_id"):
         assert absent not in material
 
 
@@ -417,7 +398,7 @@ class ClearSkyDay:
 
     @classmethod
     def inputs(cls) -> PvSeriesInputs:
-        """The default rooftop array's inputs on 21 June 2021: the bundled CEC databases, the generic PVWatts inverter, clear sky.
+        """The rooftop array's inputs on 21 June 2021: the bundled CEC databases, the generic PVWatts inverter, no system loss, clear sky.
 
         Returns:
             PvSeriesInputs: the DTO, its weather computed by pvlib's clear-sky model.
@@ -610,6 +591,31 @@ def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free()
     )
     np.testing.assert_array_equal(without.ac_power_ratios, without.dc_power_ratios)
     np.testing.assert_allclose(without.dc_power_ratios, [380.0 / 435.16, 1.0 / 435.16, 0.0], rtol=1e-12)
+
+
+@pytest.mark.base
+def test_the_system_loss_comes_off_the_dc_power_before_the_inverter_limits_it() -> None:
+    """At a loss of 14 % each inverter receives 86 % of the module's DC power and delivers up to its full rating.
+
+    The generic inverter is rated at 1 / 1.1 W AC per watt peak and takes in at most 0.93914 W DC. A module at 1.2 W per
+    watt peak leaves it 1.032 W, so it delivers its whole rating; one at 1.0 W leaves it 0.86 W, which is below the
+    limit and gives 0.86 times 0.96883 W. The named 475 W microinverter behind a module of 700 W gives 475 W; behind one
+    of 300 W it receives 258 W and gives 252 W. Catches: a loss taken off the AC power, which would leave 86 % of the
+    rating, or a named inverter that receives the power before the loss.
+    """
+    generic = dataclasses.replace(ClearSkyDay.inputs(), system_loss_in_percent=14.0)
+    power_in_watt = np.array([1.2, 1.0, np.nan])
+    ratios = pv_calculation.dc_and_ac_power_ratios(generic, None, np.full(3, 40.0), power_in_watt, 1.0)
+    np.testing.assert_allclose(ratios.dc_power_ratios, [1.032, 0.86, 0.0], rtol=1e-12)
+    np.testing.assert_allclose(ratios.ac_power_ratios, [1.0 / 1.1, 0.833190, 0.0], rtol=1e-6)
+
+    named = dataclasses.replace(generic, inverter_name=PvWattsHand.MICROINVERTER_ROW)
+    inverter = pv_calculation.read_inverter(named)
+    limited = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([700.0]), 435.16)
+    np.testing.assert_allclose(limited.dc_power_ratios, [0.86 * 700.0 / 435.16], rtol=1e-12)
+    np.testing.assert_allclose(limited.ac_power_ratios, [inverter["Paco"] / 435.16], rtol=1e-12)
+    below_the_rating = pv_calculation.dc_and_ac_power_ratios(named, inverter, np.array([40.0]), np.array([300.0]), 435.16)
+    np.testing.assert_allclose(below_the_rating.ac_power_ratios * 435.16, [252.07], rtol=1e-4)
 
 
 class PvWattsHand:

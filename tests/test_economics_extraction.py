@@ -47,7 +47,7 @@ import importlib
 import json
 import os
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
@@ -55,11 +55,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, bridge
-from hisim.economics.bridge import (
-    _peaks_from_power_series,
-    _sum_output_column,
-    build_evaluation_inputs,
-)
+from hisim.economics.bridge import _peaks_from_power_series, _sum_output_column, build_evaluation_inputs
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
@@ -240,8 +236,7 @@ class FuelMeter(NamedComponentSource):
     The config still carries a `heating_value_of_fuel_in_kwh_per_liter`, deliberately set to a
     value (10.0) that differs from the `PhysicsConfig` one, because the point of the stub is that
     the extraction no longer reads it: the meter's kWh reach `energy_bought_in_kwh` untouched and
-    it is the *price* that gets divided by a heating value, at resolution time. The field survives
-    for the component's own legacy OPEX report only.
+    it is the *price* that gets divided by a heating value, at resolution time.
     """
 
     cost_relevance = CostRelevance.METER
@@ -359,11 +354,7 @@ def _fail_evaluation(inputs) -> str:
         The `UnresolvableSubjectsError` message; the call fails the test if nothing is raised.
     """
     from hisim.economics.database import CostDatabase
-    from hisim.economics.evaluator import (
-        EconomicEvaluator,
-        UnresolvableSubjectsError,
-        require_resolvable_subjects,
-    )
+    from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
     from hisim.economics.parameters import EconomicParameters
 
     evaluator = EconomicEvaluator(
@@ -783,7 +774,7 @@ class TestUnresolvedSubjects:
 class TestEnergyFlowHookAdoption:
     """The §3.4 hook is the meter path; the adapter table is the fallback (issue #18)."""
 
-    _ALL_OUTPUTS = [
+    _ALL_OUTPUTS: ClassVar = [
         _Output("ElectricityMeter", "ElectricityFromGrid"),
         _Output("ElectricityMeter", "ElectricityToGrid"),
         _Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT),
@@ -862,11 +853,7 @@ class TestFaithfulness:
     def test_unresolvable_subject_is_written_and_then_fails_the_evaluation(self, tmp_path):
         """The file holds every extracted subject; evaluating it is a hard error (§8, D7)."""
         from hisim.economics.database import CostDatabase
-        from hisim.economics.evaluator import (
-            EconomicEvaluator,
-            UnresolvableSubjectsError,
-            require_resolvable_subjects,
-        )
+        from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
         from hisim.economics.serialization import write_inputs
 
@@ -946,57 +933,6 @@ class TestTheElectricityMeterHookRefusesAMissingColumn:
         assert missing in str(raised.value)
         assert "ElectricityMeter" in str(raised.value)
         assert "D7" in str(raised.value)
-
-
-class TestOverrideSourceCoversEveryOverride:
-    """§3.10: whatever is overridden needs provenance, not only an overridden investment."""
-
-    def test_a_lifetime_only_override_still_carries_its_source(self):
-        """Catches a config-declared lifetime or CO2 override arriving unattributed.
-
-        `override_source` used to be set only when `investment_costs_in_euro` was present, so a
-        config that overrode the lifetime alone produced facts that `has_overrides()` reports as
-        overridden with no source behind them — which strict mode (§9.3) rejects and the provenance
-        ledger records as an unattributed number.
-        """
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub(lifetime_in_years=30.0)
-
-        facts = pv_system.get_cost_facts()
-
-        assert facts.lifetime_override_in_years == 30.0
-        assert facts.has_overrides()
-        assert facts.override_source
-
-    def test_no_override_at_all_still_carries_no_source(self):
-        """The other half: a component that overrides nothing must not claim a source."""
-        from hisim.components.generic_pv_system import PVSystem
-
-        pv_system = PVSystem.__new__(PVSystem)
-        pv_system.config = _PvConfigStub()
-
-        facts = pv_system.get_cost_facts()
-
-        assert not facts.has_overrides()
-        assert facts.override_source is None
-
-
-class _PvConfigStub:
-    """The five `PVSystemConfig` fields `PVSystem.get_cost_facts` reads."""
-
-    def __init__(
-        self,
-        investment_costs_in_euro=None,
-        lifetime_in_years=None,
-        device_co2_footprint_in_kg=None,
-    ) -> None:
-        """A 5 kW array with the given (optional) per-field overrides."""
-        self.power_in_watt = 5000.0
-        self.investment_costs_in_euro = investment_costs_in_euro
-        self.lifetime_in_years = lifetime_in_years
-        self.device_co2_footprint_in_kg = device_co2_footprint_in_kg
 
 
 def _device(class_name: str, **constants: str):
@@ -1274,7 +1210,7 @@ _ENERGY_BALANCE_MODULES = {
     "Battery": "advanced_battery_bslib",
     "MoreAdvancedHeatPumpHPLib": "more_advanced_heat_pump.heat_pump",
     "GenericHeatPump": "generic_heat_pump",
-    "UtspLpgConnector": "loadprofilegenerator_utsp_connector",
+    "LpgHousehold": "lpg_household",
     "ElectricityMeter": "electricity_meter",
     "L2GenericEnergyManagementSystem": "controller_l2_energy_management_system",
     "BatteryController": "controller_l1_battery", "CHPController": "controller_l1_chp",
@@ -1289,7 +1225,6 @@ _ENERGY_BALANCE_MODULES = {
     "Car": "generic_car",
     "ElectricHeating": "generic_electric_heating",
     "AirConditioner": "air_conditioner",
-    "SimpleAirConditioner": "simple_air_conditioner",
     "IdealizedElectricHeater": "idealized_electric_heater",
     "SolarThermalSystem": "solar_thermal_system",
     "Transformer": "transformer_rectifier",

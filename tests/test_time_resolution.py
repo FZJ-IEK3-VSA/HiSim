@@ -8,45 +8,37 @@ import shutil
 from math import isclose, isnan
 from typing import Any, ClassVar, Dict, List, Tuple, Type
 from uuid import uuid4
+
 import pandas as pd
 import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
-from hisim import utils
-from hisim import log
-from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
+from hisim import loadtypes as lt, log, utils
 from hisim.components import (
-    building,
-    weather,
-    loadprofilegenerator_utsp_connector,
-    generic_pv_system,
     advanced_battery_bslib,
+    building,
     controller_l2_energy_management_system,
-    simple_water_storage,
-    heat_distribution_system,
     electricity_meter,
+    generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-
-from hisim import loadtypes as lt
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.config import SizingContext, concrete
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.testing_utils import TestingUtils
 from tests.time_resolution_tolerances import RELAXED_TOLERANCES
-
 
 LEGACY_CLUSTER_HOUSE_RELATIVE_TOLERANCE: float = RELAXED_TOLERANCES[
     "legacy_cluster_house_yearly_similarity"
@@ -392,7 +384,7 @@ class StorageHeatBalance:
         storage_class: Any = cls.STORAGES[storage_name][0]
         primary = cls.values(result_dict, storage_name, storage_class.ThermalEnergyFromHeatGenerator)
         secondary = cls.values(result_dict, storage_name, storage_class.ThermalEnergyFromSecondaryHeatGenerator)
-        return [a + b for a, b in zip(primary, secondary)]
+        return [a + b for a, b in zip(primary, secondary, strict=True)]
 
     @classmethod
     def passed_on_in_watt_hour(cls, result_dict: Dict, storage_name: str) -> List[float]:
@@ -408,7 +400,7 @@ class StorageHeatBalance:
         storage_class: Any = cls.STORAGES[storage_name][0]
         charged = cls.charged_in_watt_hour(result_dict, storage_name)
         stored = cls.values(result_dict, storage_name, storage_class.ThermalEnergyIncreaseInStorage)
-        return [heat_in - increase for heat_in, increase in zip(charged, stored)]
+        return [heat_in - increase for heat_in, increase in zip(charged, stored, strict=True)]
 
     @classmethod
     def assert_balanced(cls, result_dict: Dict, storage_name: str) -> None:
@@ -432,6 +424,7 @@ class StorageHeatBalance:
             for loss, released in zip(
                 cls.values(result_dict, storage_name, storage_class.HeatLossInWatt),
                 cls.values(result_dict, storage_name, storage_class.HeatToHeatedZoneInWatt),
+                strict=True,
             )
         ]
         for charged, draw, loss_power_in_watt, stored in zip(
@@ -439,6 +432,7 @@ class StorageHeatBalance:
             cls.values(result_dict, storage_name, draw_field_name),
             loss_powers_in_watt,
             cls.values(result_dict, storage_name, storage_class.ThermalEnergyIncreaseInStorage),
+            strict=True,
         ):
             drawn_in_watt_hour = draw_sign * draw
             lost_in_watt_hour = loss_power_in_watt * cls.RUN_DURATION_IN_HOURS
@@ -454,7 +448,6 @@ class StorageHeatBalance:
 def test_cluster_house_for_several_time_resolutions():
     """Test cluster house for several time resolutions."""
 
-    opex_consumption_dict: Dict = {}
     yearly_results_dict: Dict = {}
     run_id = uuid4().hex
     # do not use seconds per timestep = 60 because test takes then too long
@@ -462,10 +455,9 @@ def test_cluster_house_for_several_time_resolutions():
         print("\n")
         print("Seconds per timestep ", seconds_per_timestep)
         # run simulation of cluster house
-        result_dict, opex_consumption_dict = run_cluster_house(
+        result_dict = run_cluster_house(
             seconds_per_timestep=seconds_per_timestep,
             yearly_result_dict=yearly_results_dict,
-            opex_consumptions_dict=opex_consumption_dict,
             run_id=run_id,
         )
 
@@ -479,18 +471,18 @@ def test_cluster_house_for_several_time_resolutions():
     # PostProcessingChartController.get_variable_name_and_unit_from_ppdt_results_column,
     # which builds the variable name from the component output's pretty name
     # (object_name == component_name). The load-profile generator is configured
-    # with the name "UTSPConnector"
-    # (the name every setup passes to UtspLpgConnectorConfig.preset_couple_both_at_work), so its class
-    # name "UtspLpgConnector" does not appear in the yearly-result keys -- match
+    # with the name "Household"
+    # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
+    # name "LpgHousehold" does not appear in the yearly-result keys -- match
     # the configured name instead. PVSystem's and Weather's configured names equal
     # their class names, so their get_classname() matches their yearly-result keys.
-    utsp_connector_name = (
-        loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector").component_id.name
+    lpg_household_name = (
+        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household").component_id.name
     )
     # Predefined-input components whose aggregated yearly results must be stable
     # across the three time resolutions (15/30/60 min).
     invariant_yearly_component_names = [
-        utsp_connector_name,
+        lpg_household_name,
         generic_pv_system.PVSystem.get_classname(),
         weather.Weather.get_classname(),
     ]
@@ -546,65 +538,6 @@ def test_cluster_house_for_several_time_resolutions():
             f"{storage_name}: the heat passed on, charged less stored, {passed_on_in_watt_hour} Wh, differs by more "
             f"than {StorageHeatBalance.PASSED_ON_RELATIVE_TOLERANCE:.0%} across time resolutions."
         )
-    # go through all opex consumptions and compare if results are all the same
-    print("\n")
-    print("Opex consumptions in kWh")
-    # The opex CSV (operational_costs_co2_footprint.csv) indexes components by their
-    # configured component name (Component.component_name == config.component_id.name for this
-    # single-building simulation), not by the Python class name. The load-profile
-    # generator is configured with the name "UTSPConnector"
-    # (the name every setup passes to UtspLpgConnectorConfig.preset_couple_both_at_work), so its class
-    # name "UtspLpgConnector" does not appear in the opex keys -- match the
-    # configured name instead. PVSystem's configured name equals its class name, so
-    # PVSystem.get_classname() matches its opex key. The opex CSV also contains
-    # empty separator rows whose index is read as NaN (a float); skip those before
-    # treating the key as a string so the substring checks below do not raise a
-    # TypeError.
-    # Predefined-input components whose opex "Total energy consumption [kWh]" must be
-    # stable across time resolutions. Weather is deliberately excluded here: it only
-    # provides input data and its get_cost_opex returns the default OpexCostDataClass
-    # (kpi_tag=None), so it is skipped when the opex CSV is written and therefore has
-    # no consumption row. Weather is still asserted in the yearly-results loop above.
-    # utsp_connector_name is defined above, next to the yearly-results loop, because
-    # both the yearly-results and opex CSVs key components by the configured name.
-    invariant_opex_component_names = [
-        utsp_connector_name,
-        generic_pv_system.PVSystem.get_classname(),
-    ]
-    # Track which invariant components were actually seen so the similarity checks
-    # below cannot silently go dead (e.g. if a component is renamed and the substring
-    # match no longer hits any opex key).
-    seen_invariant_components = set()
-    for key, values in opex_consumption_dict.items():
-        if not isinstance(key, str):
-            continue
-        is_invariant = False
-        for component_name in invariant_opex_component_names:
-            if component_name in key:
-                is_invariant = True
-                seen_invariant_components.add(component_name)
-                # for these components the consumption must be similar as they are
-                # predefined input data
-                assert values_are_similar(lst=values), f"{key}: {values} not all similar."
-        if not values_are_similar(lst=values):
-            print(key, values, "not all similar. ")
-            if not is_invariant:
-                # Computed (non-invariant) components legitimately vary across
-                # time resolutions, but should stay within a multiplicative
-                # factor -- a larger divergence signals a numerical regression.
-                assert values_are_same_order_of_magnitude(lst=values), (
-                    f"{key}: {values} differ by more than a factor of "
-                    f"{OrderOfMagnitude.FACTOR} (observed max/min ratio = "
-                    f"{OrderOfMagnitude.observed_ratio(values):.1f}) across time resolutions, indicating "
-                    f"a likely regression."
-                )
-
-    missing_invariant_components = set(invariant_opex_component_names) - seen_invariant_components
-    assert not missing_invariant_components, (
-        f"Expected invariant opex components {sorted(missing_invariant_components)} not found in opex "
-        f"results; available keys: {list(opex_consumption_dict)}."
-    )
-
     print(
         "Please make sure that your data is correctly resampled. "
         "In some cases different time resolutions can lead to different calculation results."
@@ -612,8 +545,8 @@ def test_cluster_house_for_several_time_resolutions():
 
 
 def run_cluster_house(
-    seconds_per_timestep: int, yearly_result_dict: Dict, opex_consumptions_dict: Dict, run_id: str
-) -> Tuple[Dict, Dict]:  # noqa: too-many-statements
+    seconds_per_timestep: int, yearly_result_dict: Dict, run_id: str
+) -> Dict:
     """The test should check if a normal simulation works with the electricity grid implementation."""
 
     # =========================================================================================================================================================
@@ -630,8 +563,6 @@ def run_cluster_house(
     )
     if os.path.isdir(my_simulation_parameters.result_directory):
         shutil.rmtree(my_simulation_parameters.result_directory)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
     my_simulation_parameters.post_processing_options.append(
@@ -666,15 +597,13 @@ def run_cluster_house(
     # =================================================================================================================================
     # Build Basic Components
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.for_location(
         "Weather", weather.LocationEnum[weather_location], heating_reference_temperature_in_celsius
     )
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the archetype lookup runs on the config.
     my_building_config = my_building_config.resolve(
@@ -694,12 +623,12 @@ def run_cluster_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy_config.data_acquisition_mode = (
-        loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
+        lpg_household.LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
     )
 
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     # Add to simulator
@@ -712,11 +641,9 @@ def run_cluster_house(
 
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
-    my_photovoltaic_system_config.location = weather_location
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
             roof_area_in_m2=my_building_model_parameters.roof_area_in_m2,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -951,23 +878,14 @@ def run_cluster_house(
         f"yearly_{my_simulation_parameters.duration.days}_days.csv",
     )
     yearly_results = pd.read_csv(yearly_results_path, usecols=["variable", "value"])
-    # Get opex consumptions
-    opex_results_path = os.path.join(my_simulation_parameters.result_directory, "operational_costs_co2_footprint.csv")
 
-    opex_df = pd.read_csv(opex_results_path, index_col=0, sep=";")
-
-    # append results to result dictionaries
-    if yearly_result_dict == {} and opex_consumptions_dict == {}:
+    # append results to result dictionary
+    if yearly_result_dict == {}:
         yearly_result_dict.update(
             {yearly_results["variable"][i]: [yearly_results["value"][i]] for i in range(len(yearly_results))}
         )
-        for j in range(len(opex_df)):
-            opex_consumptions_dict.update({opex_df.index[j]: [opex_df["Total energy consumption [kWh]"].iloc[j]]})
     else:
         for i in range(len(yearly_results)):
             yearly_result_dict[yearly_results["variable"][i]].append(yearly_results["value"][i])
 
-        for j in range(len(opex_df)):
-            opex_consumptions_dict[opex_df.index[j]].append(opex_df["Total energy consumption [kWh]"].iloc[j])
-
-    return yearly_result_dict, opex_consumptions_dict
+    return yearly_result_dict

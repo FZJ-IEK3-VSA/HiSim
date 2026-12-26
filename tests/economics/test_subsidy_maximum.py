@@ -45,7 +45,6 @@ from hisim.economics.subsidies import (
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_scheme,
@@ -378,12 +377,7 @@ class TestTheMeasuresMaximum:
 
     def test_every_row_of_the_measure_states_the_sum_of_its_subjects(self, tmp_path) -> None:
         """Two rows, each with its own maximum and the measure's, 30 % of heat pump + buffer."""
-        from tests.economics.test_investment_overrides import (  # pylint: disable=import-outside-toplevel
-            BUFFER_INVESTMENT_IN_EURO,
-            MEASURE_IDS,
-            _parameters as override_parameters,
-            _stages,
-        )
+        from tests.economics.test_investment_overrides import BUFFER_INVESTMENT_IN_EURO, MEASURE_IDS, _parameters as override_parameters, _stages  # pylint: disable=import-outside-toplevel
 
         scheme = _scheme(
             "SHARE",

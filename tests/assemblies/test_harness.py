@@ -27,16 +27,11 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
-from hisim.energy_system.assemblies.model import MonotoneDeclaration, MonotoneDirection
+from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.checks import (
-    AssemblyCheckFailure,
-    HeatDelivery,
-    MemberContract,
-    offending_pair,
-)
+from hisim.energy_system.assemblies.testing.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
 from hisim.energy_system.assemblies.testing.isolation import (
     SUBJECT,
     IsolationRun,
@@ -51,14 +46,7 @@ from hisim.energy_system.assemblies.testing.isolation import (
     run_isolation,
     unmetered_carriers,
 )
-from hisim.energy_system.assemblies.model import MemberTemplate
-from hisim.energy_system.assemblies.testing.partners import (
-    ServedKey,
-    TestPartner,
-    TestPartnerMissingError,
-    TestPartnerRegistry,
-    TestPartnerRegistryError,
-)
+from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
 from hisim.energy_system.assemblies.testing.samples import (
     Dimension,
     ParameterSpace,
@@ -89,7 +77,7 @@ from tests.assemblies.mock_components import (
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: sampled/box
 description: A parameter box for the sampler.
@@ -330,7 +318,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building"]
+    heating_site = ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -364,10 +352,10 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         (
             "storage/battery",
             Real.LIBRARY,
-            ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
-            {"bind": {"household_electricity": "UTSPConnector"}},
+            ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            {"bind": {"household_electricity": "Household"}},
         ),
-        ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
+        ("supply/electricity_grid", Real.LIBRARY, ["Household"], {}),
         (
             "mock/variant_heater",
             Mocks.LIBRARY,
@@ -503,7 +491,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = ["Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController"]
+    unheated["inputs"] = [item for item in unheated["inputs"] if item != {"$port": "heating"}]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
@@ -543,7 +531,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
     library.add(
         "sampled/scalar_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/scalar_battery
         description: A battery whose fact need reads the peak power of one array.
@@ -613,7 +601,7 @@ def test_a_fact_a_member_reads_without_a_port_gets_its_registered_provider(tmp_p
     library.add(
         "sampled/bare_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/bare_battery
         description: A battery reading its sizing fact from the site without a fact port.
@@ -645,7 +633,7 @@ def test_a_fact_read_behind_an_inactive_fact_port_gets_its_registered_provider(t
     library.add(
         "sampled/conditional_battery",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/conditional_battery
         description: A battery whose fact port is active only while it is not pinned.
@@ -672,8 +660,8 @@ def test_a_fact_a_partner_in_the_system_contributes_gets_no_second_provider() ->
     """Catches the harness adding a second energy_carrier provider beside the oil tank's consumer partner.
 
     The oil boiler partner contributes energy_carrier by its class, and the meter copies its carrier from it, so no
-    partner serves the fact. A second provider of the fact, of any value (a second burner of the same fuel included),
-    leaves the meter's law no one provider to read, and sizing refuses the system.
+    partner serves the fact. A second burner would only make the isolation system larger, since the meter reads its own
+    consumer.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])
@@ -747,7 +735,7 @@ def load_reader(tmp_path: Path) -> ResolvedAssembly:
     library.add(
         "sampled/load_reader",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/load_reader
         description: A device reading two sizing facts from the site without a fact port.
@@ -793,7 +781,7 @@ def test_a_need_binds_the_partner_of_its_class_a_circuit_end_brings() -> None:
     """The collector's controller reads the cylinder the collector charges, never the heat pump's cylinder.
 
     The registry serves the need's class, SimpleDHWStorage, by DHWStorage, the cylinder at the other end of a
-    generator's dhw circuit, which requires only UTSPConnector; the solar_dhw circuit end brings SolarCylinder, a
+    generator's dhw circuit, which requires only Household; the solar_dhw circuit end brings SolarCylinder, a
     cylinder of the same class, so the need binds it and the system holds one cylinder.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
@@ -870,7 +858,7 @@ def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_nami
     library.add(
         "sampled/two_ends",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: sampled/two_ends
         description: Two boilers, each charging a cylinder of its own, and a need for a cylinder.
@@ -950,7 +938,7 @@ def test_the_member_contract_names_unbounded_outputs_wrong_units_and_unreported_
     library.add(
         "broken/heater",
         f"""
-        schema_version: 4
+        schema_version: 6
         kind: assembly
         name: broken/heater
         description: A heater.
@@ -1049,7 +1037,7 @@ def test_the_contracts_collect_without_xdist() -> None:
             "no:cacheprovider",
             "--collect-only",
             "-q",
-            str(Path(__file__).with_name("test_library_contracts.py")),
+            *(str(p) for p in sorted(Path(__file__).parent.glob("test_library_contract*.py"))),
         ],
         capture_output=True,
         text=True,
@@ -1057,7 +1045,7 @@ def test_the_contracts_collect_without_xdist() -> None:
         cwd=Path(__file__).parents[2],
     )
     assert completed.returncode == 0, completed.stdout[-2000:] + completed.stderr[-2000:]
-    assert re.search(r"^\d+ tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
+    assert re.search(r"^\d+(?:/\d+)? tests collected", completed.stdout, re.MULTILINE), completed.stdout[-2000:]
 
 
 @pytest.mark.assemblies
@@ -1185,7 +1173,7 @@ def test_an_error_raised_while_handling_a_refusal_is_no_refusal() -> None:
         try:
             raise ConfigurationRefusedError("refused")
         except ConfigurationRefusedError:
-            raise RuntimeError("crashed while handling it")  # pylint: disable=raise-missing-from
+            raise RuntimeError("crashed while handling it")  # noqa: B904  # intentional implicit chaining for refusal_in test
     except RuntimeError as error:
         assert refusal_in(error) is None
     refusal = ConfigurationRefusedError("refused")

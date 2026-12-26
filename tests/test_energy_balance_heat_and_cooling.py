@@ -1,7 +1,7 @@
 """The three setups with a heat pump or an air conditioner that heats the building directly close their balance.
 
 Complete Sankey spec, PR 5a. ``basic_household`` runs the generic heat pump, ``air_conditioned_house`` the air
-conditioner, ``simple_air_conditioner_household_building_sizer`` the simple air conditioner, each feeding the building's
+conditioner, ``air_conditioner_household_building_sizer`` the same air conditioner without heating points, each feeding the building's
 signed ``ThermalPowerDelivered`` without a water loop. Each device now declares its ports: the electricity it draws, the
 heat it delivers while heating and the heat it draws from the building while cooling (two non-negative outputs,
 decision D20 of ``roadmap/fluid_loops_spec.md``), and the outside air as its source while heating and its sink while
@@ -14,7 +14,7 @@ electricity meter of each setup reads the device's electricity port (bead hisim-
 third setup its meter), so no port is unmetered. Since the weather is exempt (PR 5d) no component of the run is
 undeclared, so the metering rule is enforced (owner decision Q-H).
 
-The second January week of 2021 (heating) and the first full July week (cooling: the simple air conditioner cools in
+The second January week of 2021 (heating) and the first full July week (cooling: the unit that only cools runs in
 80 of its steps) at 900 s, each run once per module: the run finishing proves every declared balance closes; the tests
 read its report.
 """
@@ -35,7 +35,14 @@ class Expected:
     DEVICES: ClassVar[Dict[str, str]] = {
         "basic_household": "HeatPump",
         "air_conditioned_house": "AirConditioner",
-        "simple_air_conditioner_household_building_sizer": "SimpleAirConditioner",
+        "air_conditioner_household_building_sizer": "cooling-AirConditioner",
+    }
+
+    #: The electricity meter's component name in each setup.
+    METERS: ClassVar[Dict[str, str]] = {
+        "basic_household": "ElectricityMeter",
+        "air_conditioned_house": "ElectricityMeter",
+        "air_conditioner_household_building_sizer": "grid-ElectricityMeter",
     }
 
     #: The two weeks as ``name -> (first day, day after the last)``.
@@ -60,9 +67,11 @@ class Expected:
             "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
         },
-        "simple_air_conditioner_household_building_sizer": {
+        "air_conditioner_household_building_sizer": {
             "ElectricalPowerConsumption": ("consumption", "electricity"),
+            "HeatDeliveredInWatt": ("production", "space_heating_heat"),
             "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+            "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
         },
     }
@@ -71,7 +80,7 @@ class Expected:
     ELECTRICITY: ClassVar[Dict[str, str]] = {
         "basic_household": "ElectricityOutput",
         "air_conditioned_house": "ElectricalPowerConsumption",
-        "simple_air_conditioner_household_building_sizer": "ElectricalPowerConsumption",
+        "air_conditioner_household_building_sizer": "ElectricalPowerConsumption",
     }
     HEATING: ClassVar[Dict[str, str]] = {"basic_household": "Heating", "air_conditioned_house": "HeatDeliveredInWatt"}
 
@@ -179,7 +188,7 @@ def test_the_device_heats_in_january_and_cools_in_july_at_a_physical_efficiency(
 def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(week_results: Tuple[str, str, Path]) -> None:
     """The meter reads the device's electricity, and the building's input ports read its heat to and from the building.
 
-    The meter is the electricity port's peer also in a week in which the device never runs (the simple air conditioner
+    The meter is the electricity port's peer also in a week in which the device never runs (the unit that only cools,
     in January). Catches an electricity port linked to a controller or left unmetered, a heat port linked to anything
     but the building, a setup that leaves one of the building's two inputs unwired, and a meter that publishes other
     than it reads once the device's port is declared.
@@ -194,10 +203,10 @@ def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(
     unlinked = {port["output"] for port in report["unlinked"] if port["component"] == device}
     unmetered = report["unmetered"]
     assert unmetered["enforced"] is True and not report["undeclared"]
-    assert {output: peers[output] for output in building_heat} == {output: "Building" for output in building_heat}
+    assert {output: peers[output] for output in building_heat} == dict.fromkeys(building_heat, "Building")
     assert "Building" not in {item["component"] for item in report["undeclared"]}
     assert not unlinked
-    assert peers[Expected.ELECTRICITY[setup]] == "ElectricityMeter"
+    assert peers[Expected.ELECTRICITY[setup]] == Expected.METERS[setup]
     if "HeatFromAmbientInWatt" in peers:
         assert peers["HeatFromAmbientInWatt"] == "ambient heat source"
     assert not unmetered["ports"]
@@ -227,7 +236,7 @@ def test_the_cooling_subsystem_view_closes_and_shows_cooling_electricity_and_eer
     totals = totals_of(balance_entry(results, device))
     view_flows = summed_flows(diagrams["cooling_subsystem"])
     cooling = view_flows[("Building", device)]
-    electricity = view_flows[("ElectricityMeter", device)]
+    electricity = view_flows[(Expected.METERS[setup], device)]
     rejected = view_flows[(device, "ambient heat sink")]
     assert cooling > 10.0
     assert rejected > cooling
@@ -262,7 +271,7 @@ def test_the_air_conditioner_s_cooling_view_uses_only_cooling_electricity_in_a_m
     diagrams = diagrams_of(results)
     view_flows = summed_flows(diagrams["cooling_subsystem"])
     cooling = view_flows[("Building", device)]
-    electricity = view_flows[("ElectricityMeter", device)]
+    electricity = view_flows[(Expected.METERS["air_conditioned_house"], device)]
     rejected = view_flows[(device, "ambient heat sink")]
     assert totals["HeatDeliveredInWatt"] > 0.0 and cooling > 0.0
     assert rejected - cooling == pytest.approx(electricity, rel=1e-9)

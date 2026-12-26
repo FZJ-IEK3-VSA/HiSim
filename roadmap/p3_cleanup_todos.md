@@ -44,8 +44,8 @@ Grouping coverage, the one decision this file was holding for the owner: decided
 group inside P3 rather than amend the spec, and done the same day. All thirteen
 configuration-driven setups now carry a probe list, a grouping table and a grouped file, and every
 probe column of every one of them reproduces its flat recording byte for byte; the nine
-single-configuration setups stay flat by decision. State page:
-`roadmap/declarative_energy_systems/grouping_overview.md`; what each setup cost and what it
+single-configuration setups stay flat by decision. The grouped files and their
+state page are gone since the translator starts from the files composed of assemblies; what each setup cost and what it
 turned up: `roadmap/declarative_energy_systems/grouping_worklist.md`.
 
 The freshness gate flipped to blocking: 2026-09-08, #654 — eleven green runs on main

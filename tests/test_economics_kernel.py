@@ -11,25 +11,9 @@ import pytest
 
 from hisim.economics.carriers import EnergyCarrier, bill_subjects, revenue_subject
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    EnergyFlowFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, EnergyFlowFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.timeline import (
-    Actor,
-    CashFlowEntry,
-    CashFlowTimeline,
-    CategoryRules,
-    CostCategory,
-    SignExpectation,
-    discount_factor,
-    expected_sign,
-    sign_violation,
-)
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory, SignExpectation, discount_factor, expected_sign, sign_violation
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 

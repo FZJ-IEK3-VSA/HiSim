@@ -78,7 +78,7 @@ def test_every_mockup_loads_and_validates_structurally(name: str) -> None:
     moved without the code or the code became stricter than the format allows.
     """
     model = load_energy_system(Mockups.path(name))
-    assert model.schema_version == 3
+    assert model.schema_version == 6
     assert model.all_components()
 
 
@@ -196,7 +196,7 @@ def test_a_duplicate_key_is_refused_with_its_key_path() -> None:
     the whole document is walked and the offender's key path has to appear in the message.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: duplicate config
 setup_kind: demo
 components:
@@ -215,17 +215,50 @@ components:
 
 
 @pytest.mark.base
-def test_an_older_schema_version_is_refused_naming_the_supported_one() -> None:
-    """Catches a file written for another format version being interpreted anyway.
+@pytest.mark.parametrize("imports", ["", "imports: {pv: {assembly: pv/array}}\n"], ids=["flat", "with imports"])
+def test_a_file_loads_at_the_one_schema_version_with_and_without_imports(imports: str) -> None:
+    """Catches the format number depending again on whether the file imports assemblies."""
+    model = parse_energy_system(f"schema_version: 6\nname: x\nsetup_kind: demo\ncomponents: {{}}\n{imports}")
 
-    The same keys can mean different things across versions, so the gate has to run before
-    anything else and the message has to say which version this code reads.
+    assert model.schema_version == 6
+    assert list(model.imports) == (["pv"] if imports else [])
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("version", [3, 4, 5])
+def test_an_older_schema_version_is_refused_with_the_reason(version: int) -> None:
+    """Catches a file from before the renames being interpreted, or refused without saying why.
+
+    The gate has to run before anything else, so the unknown key the text also has is not what is
+    reported.
     """
-    text = "schema_version: 2\nname: old\ncomponents: {}\n"
+    text = f"schema_version: {version}\nname: old\nconnections: []\n"
     with pytest.raises(EnergySystemFormatError) as caught:
         load_energy_system(text)
+    message = str(caught.value)
     assert caught.value.error_id is EnergySystemErrorId.SCHEMA_VERSION
-    assert "3" in str(caught.value)
+    assert f"declares schema_version {version}" in message and "reads schema_version 6" in message
+    assert "renamed" in message and "written anew" in message
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "line, written",
+    [
+        ("", "no schema_version"),
+        ("schema_version: 7\n", "schema_version 7"),
+        ("schema_version: true\n", "schema_version True"),
+        ("schema_version: '6'\n", "schema_version '6'"),
+    ],
+)
+def test_a_schema_version_that_is_no_older_number_is_refused_without_the_reason_of_the_old_ones(line: str, written: str) -> None:
+    """Catches a missing, newer or non-numeric version being accepted, or explained by renames it does not know."""
+    with pytest.raises(EnergySystemFormatError) as caught:
+        load_energy_system(f"{line}name: x\nsetup_kind: demo\ncomponents: {{}}\n")
+    message = str(caught.value)
+    assert caught.value.error_id is EnergySystemErrorId.SCHEMA_VERSION
+    assert f"declares {written}," in message and "reads schema_version 6" in message
+    assert "renamed" not in message
 
 
 @pytest.mark.base
@@ -235,7 +268,7 @@ def test_an_unknown_top_level_key_is_refused_listing_the_known_ones() -> None:
     A block the loader does not know would simply have no effect, which is the silent
     failure the format exists to remove; the message lists the keys that do exist.
     """
-    text = "schema_version: 3\nname: x\nsetup_kind: demo\ncomponents: {}\nconnections: []\n"
+    text = "schema_version: 6\nname: x\nsetup_kind: demo\ncomponents: {}\nconnections: []\n"
     with pytest.raises(EnergySystemFormatError) as caught:
         load_energy_system(text)
     assert caught.value.error_id is EnergySystemErrorId.TOP_LEVEL_SHAPE
@@ -252,7 +285,7 @@ def test_an_unknown_entry_key_is_refused_listing_the_entry_keys() -> None:
     six keys an entry may carry rather than leaving the component unconfigured.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -275,7 +308,7 @@ def test_an_input_item_of_no_recognisable_shape_is_refused() -> None:
     keys has to be reported rather than treated as the nearest shape.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -299,7 +332,7 @@ def test_a_dotted_bare_input_item_is_refused() -> None:
     only; letting a dotted string through would produce a reference to nothing.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -325,7 +358,7 @@ def test_a_constructor_block_naming_two_constructors_is_refused() -> None:
     implicit choice the format forbids.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -348,7 +381,7 @@ def test_yaml_11_boolean_spellings_stay_strings() -> None:
     silently turning into a boolean would fail far from the line that caused it.
     """
     text = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components:
@@ -373,7 +406,7 @@ def test_a_group_without_a_boolean_flag_and_an_empty_group_are_refused() -> None
     empty group is dead text that suggests a toggle which does not exist.
     """
     without_flag = """
-schema_version: 3
+schema_version: 6
 name: x
 setup_kind: demo
 components: {}
@@ -388,7 +421,7 @@ groups:
         load_energy_system(without_flag)
     assert caught.value.error_id is EnergySystemErrorId.GROUP_ENABLED_FLAG
 
-    empty = "schema_version: 3\nname: x\nsetup_kind: demo\ncomponents: {}\ngroups:\n  pv:\n    enabled: true\n    components: {}\n"
+    empty = "schema_version: 6\nname: x\nsetup_kind: demo\ncomponents: {}\ngroups:\n  pv:\n    enabled: true\n    components: {}\n"
     with pytest.raises(EnergySystemFormatError) as caught:
         load_energy_system(empty)
     assert caught.value.error_id is EnergySystemErrorId.EMPTY_GROUP

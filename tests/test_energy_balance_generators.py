@@ -20,10 +20,16 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, Set, Tuple
 
 import pytest
-import yaml
 
 from hisim import loadtypes as lt
+from hisim.calculation_scope import CalculationScope
 from hisim.energy_port import EnergyPort
+from hisim.energy_system.assemblies.record import ImportRecord
+from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader, run_energy_system
+from hisim.energy_system.groups import ExpansionRecord
+from hisim.energy_system.loader import load_energy_system
+from hisim.energy_system.model import EnergySystemFile
+from hisim.simulationparameters import SimulationParameters
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,63 +38,120 @@ ROOT = Path(__file__).resolve().parents[1]
 #: port by its role (spec §4.3, §4.4, §5.2); a loss passes its own loss node on its way to its boundary sink.
 GENERATORS: Dict[str, Tuple[str, Set[str], Set[str], Set[Tuple[str, str, str]]]] = {
     "household_gas_building_sizer": (
-        "CondensingGasBoiler",
+        "heating-Boiler",
         {"natural_gas"},
         {"space_heating_heat", "domestic_hot_water_heat"},
         {
-            ("natural_gas", "natural gas supply", "GasMeter"),
-            ("natural_gas", "GasMeter", "CondensingGasBoiler"),
-            ("natural_gas", "CondensingGasBoiler", "CondensingGasBoiler · CombustionHeatLoss"),
-            ("natural_gas", "CondensingGasBoiler · CombustionHeatLoss", "heat loss to outdoors"),
-            ("space_heating_heat", "CondensingGasBoiler", "SimpleHotWaterStorage"),
-            ("domestic_hot_water_heat", "CondensingGasBoiler", "DHWStorage"),
+            ("natural_gas", "natural gas supply", "gas-GasMeter"),
+            ("natural_gas", "gas-GasMeter", "heating-Boiler"),
+            ("natural_gas", "heating-Boiler", "heating-Boiler · CombustionHeatLoss"),
+            ("natural_gas", "heating-Boiler · CombustionHeatLoss", "heat loss to outdoors"),
+            ("space_heating_heat", "heating-Boiler", "heating-Buffer"),
+            ("domestic_hot_water_heat", "heating-Boiler", "dhw-DHWStorage"),
         },
     ),
     "household_heatpump_building_sizer": (
-        "MoreAdvancedHeatPumpHPLib",
+        "heating-HeatPump",
         {"electricity", "ambient_heat"},
         {"space_heating_heat", "domestic_hot_water_heat"},
         {
-            ("ambient_heat", "ambient heat source", "MoreAdvancedHeatPumpHPLib"),
-            ("electricity", "ElectricityMeter", "MoreAdvancedHeatPumpHPLib"),
-            ("electricity", "grid import", "ElectricityMeter"),
-            ("space_heating_heat", "MoreAdvancedHeatPumpHPLib", "SimpleHotWaterStorage"),
-            ("domestic_hot_water_heat", "MoreAdvancedHeatPumpHPLib", "DHWStorage"),
+            ("ambient_heat", "ambient heat source", "heating-HeatPump"),
+            ("electricity", "grid-ElectricityMeter", "heating-HeatPump"),
+            ("electricity", "grid import", "grid-ElectricityMeter"),
+            ("space_heating_heat", "heating-HeatPump", "heating-Buffer"),
+            ("domestic_hot_water_heat", "heating-HeatPump", "dhw-DHWStorage"),
         },
     ),
     "household_district_heating_building_sizer": (
-        "DistrictHeating",
+        "heating-Generator",
         {"district_heat"},
         {"space_heating_heat", "domestic_hot_water_heat"},
         {
-            ("district_heat", "district heat supply", "FuelMeter"),
-            ("district_heat", "FuelMeter", "DistrictHeating"),
-            ("domestic_hot_water_heat", "DistrictHeating", "DHWStorage"),
-            ("space_heating_heat", "DistrictHeating", "undeclared: HeatDistributionSystem"),
+            ("district_heat", "district heat supply", "district_heat-FuelMeter"),
+            ("district_heat", "district_heat-FuelMeter", "heating-Generator"),
+            ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage"),
+            ("space_heating_heat", "heating-Generator", "undeclared: HeatDistributionSystem"),
         },
     ),
     "household_electric_heating_building_sizer": (
-        "ElectricHeating",
+        "heating-Heater",
         {"electricity"},
         {"space_heating_heat", "domestic_hot_water_heat"},
         {
-            ("electricity", "ElectricityMeter", "ElectricHeating"),
-            ("space_heating_heat", "ElectricHeating", "Building"),
-            ("domestic_hot_water_heat", "ElectricHeating", "DHWStorage"),
+            ("electricity", "grid-ElectricityMeter", "heating-Heater"),
+            ("space_heating_heat", "heating-Heater", "Building"),
+            ("domestic_hot_water_heat", "heating-Heater", "dhw-DHWStorage"),
         },
     ),
     "household_gas_solar_thermal_building_sizer": (
-        "SolarThermalSystem",
+        "solar-Collector",
         # the second January week is too dull for the pump to run: the collector loses all its solar
         {"solar"},
         set(),
         {
-            ("solar", "sun", "SolarThermalSystem"),
-            ("solar", "SolarThermalSystem", "SolarThermalSystem · CollectorHeatLoss"),
-            ("solar", "SolarThermalSystem · CollectorHeatLoss", "unconverted sunlight"),
+            ("solar", "sun", "solar-Collector"),
+            ("solar", "solar-Collector", "solar-Collector · CollectorHeatLoss"),
+            ("solar", "solar-Collector · CollectorHeatLoss", "unconverted sunlight"),
         },
     ),
 }
+
+
+class ConfigOverrideExecutor(EnergySystemExecutor):
+    """Builds an energy-system file with configuration fields of its expanded components replaced.
+
+    An assembly offers only some of its members' fields as parameters. A test that needs another one names the member,
+    for example ``{"heating-HeatPump": {"heating_rod_rated_electrical_power_in_watt": 0.0}}``.
+    """
+
+    def __init__(self, config_overrides: Mapping[str, Mapping[str, Any]], **arguments: Any) -> None:
+        """Take the overrides, by component name, and the arguments of the executor."""
+        super().__init__(**arguments)
+        self.config_overrides = config_overrides
+
+    @classmethod
+    def build_file(
+        cls, energy_system: Path, parameters: SimulationParameters, config_overrides: Mapping[str, Mapping[str, Any]]
+    ) -> BuiltEnergySystem:
+        """Build the file ``energy_system`` with the overrides, without a simulation."""
+        model = load_energy_system(energy_system)
+        return cls(
+            config_overrides,
+            model=model,
+            simulation_parameters=parameters,
+            source_directory=str(energy_system.parent),
+            source_filename=energy_system.stem,
+            source_energy_system=str(energy_system),
+        ).build()
+
+    @classmethod
+    def run_file(
+        cls, energy_system: Path, parameters: Path, results: Path, config_overrides: Mapping[str, Mapping[str, Any]]
+    ) -> BuiltEnergySystem:
+        """Run the file ``energy_system`` with the overrides over the period of ``parameters`` into ``results``."""
+        with CalculationScope.open(label=str(energy_system), run_directory=str(results)):
+            simulation_parameters = SimulationParametersReader.read(parameters)
+            simulation_parameters.result_directory = str(results)
+            built = cls.build_file(energy_system, simulation_parameters, config_overrides)
+            built.simulator.run_all_timesteps()
+        return built
+
+    def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
+        """Expand imports and groups, then replace the fields of the expanded component entries."""
+        expanded, expansion, imports = super().expand()
+        components = dict(expanded.components)
+        for component, fields in self.config_overrides.items():
+            entry = components[component]
+            components[component] = entry.model_copy(update={"config": {**entry.config, **fields}})
+        return expanded.model_copy(update={"components": components}), expansion, imports
+
+
+def energy_system_path(setup: str) -> Path:
+    """Return the energy-system file of ``setup``: the composed file where there is one, else the flat file."""
+    composed = ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml"
+    if composed.exists():
+        return composed
+    return ROOT / "energy_systems" / f"{setup}.energy_system.yaml"
 
 
 def run_household(
@@ -106,21 +169,14 @@ def run_household(
     The defaults are the second January week of 2021 at 900 s, offline, writing the balance report and the Sankeys
     only: the occupancy reads a predefined profile instead of running the LoadProfileGenerator. A household with a car
     keeps its local LoadProfileGenerator run (``predefined_profile=False``), because only that run publishes the car's
-    driving profile. ``config_overrides`` sets configuration fields of the twin's components before the run, by
+    driving profile. ``config_overrides`` sets configuration fields of expanded components before the run, by
     component name, for example ``{"HeatDistributionController": {"cooling_enabled": True}}``.
     """
-    from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel
-
-    twin = (ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    source_text = energy_system_path(setup).read_text(encoding="utf-8")
     if predefined_profile:
-        twin = twin.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
-    if config_overrides:
-        document = yaml.safe_load(twin)
-        for component, fields in config_overrides.items():
-            document["components"][component].setdefault("config", {}).update(fields)
-        twin = yaml.safe_dump(document, sort_keys=False)
+        source_text = source_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
     energy_system = directory / "household.energy_system.yaml"
-    energy_system.write_text(twin, encoding="utf-8")
+    energy_system.write_text(source_text, encoding="utf-8")
     parameters = directory / "period.simulation.yaml"
     parameters.write_text(
         f"start_date: '{start}T00:00:00'\n"
@@ -132,7 +188,10 @@ def run_household(
         encoding="utf-8",
     )
     results = directory / "results"
-    run_energy_system(energy_system, parameters, result_directory=str(results))
+    if config_overrides:
+        ConfigOverrideExecutor.run_file(energy_system, parameters, results, config_overrides)
+    else:
+        run_energy_system(energy_system, parameters, result_directory=str(results))
     return results
 
 
@@ -164,17 +223,17 @@ def sankey_links(results: Path) -> Set[Tuple[str, str, str]]:
 #: Per fast setup: the generator and its ports as ``output -> (role, carrier)``; a loop is named by its mass flow.
 FAST_PORTS: Dict[str, Tuple[str, Dict[str, Tuple[str, str]]]] = {
     "household_gas_building_sizer": (
-        "CondensingGasBoiler",
+        "heating-Boiler",
         {
             "EnergyDemandSh": ("consumption", "natural_gas"),
             "EnergyDemandDhw": ("consumption", "natural_gas"),
-            "loop CondensingGasBoiler.WaterOutputMassFlowSh": ("production", "space_heating_heat"),
-            "loop CondensingGasBoiler.WaterOutputMassFlowDhw": ("production", "domestic_hot_water_heat"),
+            "loop heating-Boiler.WaterOutputMassFlowSh": ("production", "space_heating_heat"),
+            "loop heating-Boiler.WaterOutputMassFlowDhw": ("production", "domestic_hot_water_heat"),
             "CombustionHeatLoss": ("loss", "natural_gas"),
         },
     ),
     "household_heatpump_building_sizer": (
-        "MoreAdvancedHeatPumpHPLib",
+        "heating-HeatPump",
         {
             "ElectricalInputPowerSH": ("consumption", "electricity"),
             "ElectricalInputPowerDHW": ("consumption", "electricity"),
@@ -186,28 +245,28 @@ FAST_PORTS: Dict[str, Tuple[str, Dict[str, Tuple[str, str]]]] = {
             "ElectricityLostInWatt": ("loss", "electricity"),
             "DefrostHeatToAmbientInWatt": ("loss", "ambient_heat"),
             "StartUpLossPowerInWatt": ("loss", "electricity"),
-            "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH": ("production", "space_heating_heat"),
-            "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW": ("production", "domestic_hot_water_heat"),
+            "loop heating-HeatPump.MassFlowOutputSH": ("production", "space_heating_heat"),
+            "loop heating-HeatPump.MassFlowOutputDHW": ("production", "domestic_hot_water_heat"),
         },
     ),
     # The district heat comes in on the two metered energy outputs, not on DistrictHeatDrawn, their unread sum. The
     # space-heating circuit runs at the distribution system's flow, which the substation reads.
     "household_district_heating_building_sizer": (
-        "DistrictHeating",
+        "heating-Generator",
         {
             "ThermalOutputShEnergy": ("consumption", "district_heat"),
             "ThermalOutputDhwEnergy": ("consumption", "district_heat"),
             "loop HeatDistributionSystem.WaterMassFlowHDS": ("production", "space_heating_heat"),
-            "loop DistrictHeating.WaterOutputDhwMassFlowRate": ("production", "domestic_hot_water_heat"),
+            "loop heating-Generator.WaterOutputDhwMassFlowRate": ("production", "domestic_hot_water_heat"),
         },
     ),
     "household_electric_heating_building_sizer": (
-        "ElectricHeating",
+        "heating-Heater",
         {
             "ElectricOutputShPower": ("consumption", "electricity"),
             "ElectricOutputDhwPower": ("consumption", "electricity"),
             "ThermalOutputShPower": ("production", "space_heating_heat"),
-            "loop ElectricHeating.WaterOutputDhwMassFlowRate": ("production", "domestic_hot_water_heat"),
+            "loop heating-Heater.WaterOutputDhwMassFlowRate": ("production", "domestic_hot_water_heat"),
         },
     ),
 }
@@ -277,7 +336,7 @@ def test_the_generator_closes_and_links_its_carriers(setup: str, tmp_path: Path)
     if setup == "household_gas_building_sizer":
         # the boiler is the gas meter's one consumer and declares its fuel: the meter publishes what it reads
         meters = {meter["meter"]: meter for meter in report["meters"]}
-        assert meters["GasMeter"]["verdict"] == "agrees", meters["GasMeter"]
+        assert meters["gas-GasMeter"]["verdict"] == "agrees", meters["gas-GasMeter"]
 
 
 @pytest.mark.extendedbase2
@@ -292,7 +351,7 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
     results = run_household(
         tmp_path, "household_gas_solar_thermal_building_sizer", start="2021-01-01", end="2021-01-21"
     )
-    entry = balance_entry(results, "SolarThermalSystem")
+    entry = balance_entry(results, "solar-Collector")
     assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-9
     carriers = entry["carriers"]
     heat_out = carriers["domestic_hot_water_heat"]["production_kwh"]
@@ -301,9 +360,9 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
     assert carriers["electricity"]["consumption_kwh"] > 0.0
     assert carriers["electricity"]["loss_kwh"] == pytest.approx(carriers["electricity"]["consumption_kwh"])
     links = sankey_links(results)
-    assert ("domestic_hot_water_heat", "SolarThermalSystem") in {(carrier, source) for carrier, source, _ in links}
+    assert ("domestic_hot_water_heat", "solar-Collector") in {(carrier, source) for carrier, source, _ in links}
     # the meter reads the pump's re-pointed electricity port directly, by its role (spec §5.2)
-    assert ("electricity", "ElectricityMeter", "SolarThermalSystem") in links
+    assert ("electricity", "grid-ElectricityMeter", "solar-Collector") in links
 
 
 @pytest.mark.extendedbase2
@@ -314,7 +373,7 @@ def test_a_boiler_loses_what_its_efficiency_does_not_convert(tmp_path: Path) -> 
     return) on the gross calorific value, so no step loses more than 12.3 % or less than 2.2 % of its gas.
     """
     results = run_household(tmp_path)
-    boiler = balance_entry(results, "CondensingGasBoiler")
+    boiler = balance_entry(results, "heating-Boiler")
     gas = boiler["carriers"]["natural_gas"]
     assert 0.02 * gas["consumption_kwh"] < gas["loss_kwh"] < 0.13 * gas["consumption_kwh"]
     # the heat out is its loops' heat from the converged values, within the convergence tolerance of its booking

@@ -44,34 +44,11 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 try:  # run as a script from scripts/ ...
-    from golden_kpis import (  # type: ignore[import-not-found]
-        ABS_TOL,
-        REL_TOL,
-        UNIT,
-        GoldenFormatError,
-        compare,
-        load_golden,
-    )
-    from runner import (  # type: ignore[import-not-found]
-        GoldenConfig,
-        RunResult,
-        environment_metadata,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-    )
+    from golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden  # type: ignore[import-not-found]
+    from runner import GoldenConfig, RunResult, add_lpg_source_argument, environment_metadata, filter_config, load_config, parse_pair, run_all, with_lpg_source  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_update (tests)
     from scripts.golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden
-    from scripts.runner import (
-        GoldenConfig,
-        RunResult,
-        environment_metadata,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-    )
+    from scripts.runner import GoldenConfig, RunResult, add_lpg_source_argument, environment_metadata, filter_config, load_config, parse_pair, run_all, with_lpg_source
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = Path(__file__).parent / "golden_config.json"
@@ -310,6 +287,7 @@ def main(
     force_rewrite: bool = False,
     run_fn: RunFn = run_all,
     pairs: Optional[list[tuple[str, str]]] = None,
+    lpg_source: Optional[str] = None,
 ) -> int:
     """Run the (filtered) pairs, write golden files + manifest. Return exit code.
 
@@ -319,7 +297,8 @@ def main(
     sticky merge and dumps every fresh mapping verbatim. Returns non-zero if any
     pair errored — a failed run, or a stored golden that cannot be merged onto —
     so a bless run fails visibly. ``pairs`` restricts the bless to exactly those pairs, in
-    that order (a CI shard).
+    that order (a CI shard). ``lpg_source`` is who computes a household the inputs cache lacks
+    (:func:`with_lpg_source`).
     """
     config = load_config(config_path)  # fail hard on a missing/invalid config
 
@@ -328,7 +307,7 @@ def main(
         print(f"Golden update (manifest only): wrote {manifest_path}")
         return 0
 
-    config = filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs)
+    config = with_lpg_source(filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs), lpg_source)
     results = run_fn(config, results_root, repo_root, "golden-update")
 
     rewritten = 0
@@ -396,6 +375,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
             "a golden that has become unreadable, or is in the old flat form, is replaced."
         ),
     )
+    add_lpg_source_argument(parser)
     parsed = parser.parse_args(argv)
     if parsed.jobs < 1:
         parser.error("--jobs must be at least 1")
@@ -416,5 +396,6 @@ if __name__ == "__main__":
             force_rewrite=args.force_rewrite,
             run_fn=functools.partial(run_all, jobs=args.jobs),
             pairs=args.pairs,
+            lpg_source=args.lpg_source,
         )
     )

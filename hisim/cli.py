@@ -12,11 +12,9 @@ named constructors and their parameters, how each sizable field is computed and 
 and which facts it contributes to the rest of a system. ``hisim energy-system facts`` takes a
 whole file and prints the resolution table — every fact somebody provides, every fact somebody
 reads, and which provider each read resolved to — without running a single timestep.
-``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system
-record`` goes the other way and writes a Python setup out as such a file, which is how the setups
-this repository already has become declarative twins without anybody retyping them. And ``hisim
-energy-system run`` runs a file, which is the same thing ``hisim_main.py`` does when handed one, and ``hisim
-energy-system sankey`` redraws the matplotlib Sankey figure of a finished run from its result directory.
+``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system run`` runs a file, which
+is the same thing ``hisim_main.py`` does when handed one, and ``hisim energy-system sankey`` redraws the matplotlib
+Sankey figure of a finished run from its result directory.
 A second noun reads what a run wrote: ``hisim kpis list`` prints the address, value and unit of
 every KPI of one ``all_kpis.json``, filtered by building, tag, name, source, import or instance.
 A third, ``hisim setup-rules``, lists the rules every setup obeys and the kinds that waive them,
@@ -40,7 +38,6 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
 
 from hisim import log
 from hisim.cli_exit import ExitCodes
-from hisim.cli_grouping import GroupingCommands, GroupingPaths
 from hisim.cli_setup_rules import SetupRuleCommands, Verb
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.repository import RepositoryLayout
@@ -98,7 +95,7 @@ class ClassLookup:
 
 
 class EnergySystemCommands:
-    """The six verbs of the ``energy-system`` noun, one method each.
+    """The five verbs of the ``energy-system`` noun, one method each.
 
     Each method takes the parsed arguments and the two streams, does one thing and returns an
     exit code. Keeping them free of argument parsing is what lets a test drive them the way a
@@ -154,58 +151,6 @@ class EnergySystemCommands:
         return ExitCodes.OK
 
     @classmethod
-    def record(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Records one Python setup as an energy-system file and proves the file builds again.
-
-        The verb that turns the existing Python setups into declarative twins: it runs the setup,
-        observes what it built and writes the file that describes it, then loads that file back
-        through the executor. A recorded file that does not build is reported as a failure of the
-        recording rather than written and left for somebody to discover.
-
-        With ``--grouping`` it runs the second pass of the grouping workflow instead: every probe of
-        the setup's probe list is recorded, the grouped file is built from the decisions that file
-        carries, and every probe column is checked against it byte for byte.
-        """
-        if arguments.grouping:
-            return GroupingCommands.record(arguments, out, error_stream)
-        from hisim.energy_system.executor import SimulationParametersReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-        from hisim.energy_system.recording.session import RecordingSession, record_setup  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-
-        del error_stream  # every command shares one signature; a refusal propagates to main()
-        module = Path(arguments.setup)
-        directory = Path(arguments.out) if arguments.out else RecordingSession.default_output_directory(module)
-        parameters = SimulationParametersReader.read(Path(arguments.simulation_parameters))
-        result = record_setup(
-            module,
-            parameters,
-            directory,
-            module_config=Path(arguments.module_config) if arguments.module_config else None,
-            probe=arguments.probe,
-            probes=arguments.probes,
-        )
-        origin = "wrote" if result.parameters.written else "referenced"
-        log.console(
-            f"Recorded {result.setup} as {result.path} "
-            f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
-            stream=out,
-        )
-        return ExitCodes.OK
-
-    @classmethod
-    def grouping(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Dispatches the three grouping verbs, which are a workflow rather than a single command."""
-        actions = {
-            "probe": GroupingCommands.probe,
-            "import": GroupingCommands.import_workbook,
-            "overview": GroupingCommands.overview,
-        }
-        action = actions.get(getattr(arguments, "action", None) or "")
-        if action is None:
-            log.console("Usage: hisim energy-system grouping {probe,import,overview} ...", stream=error_stream)
-            return ExitCodes.USAGE
-        return action(arguments, out, error_stream)
-
-    @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
         from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
@@ -233,13 +178,7 @@ class SankeyCommand:
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
         it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
         """
-        from hisim.postprocessing.energy_balance.figure import (  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
-            FigureFiles,
-            GraphBuilder,
-            SankeyInputError,
-            SankeyInputs,
-            draw_overall,
-        )
+        from hisim.postprocessing.energy_balance.figure import FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         directory = Path(arguments.result_directory)
         try:
@@ -353,58 +292,6 @@ def build_parser() -> argparse.ArgumentParser:
         f"schema, {RepositoryLayout.ASSEMBLY_SCHEMA_FILENAME}, goes beside it",
     )
 
-    record = verbs.add_parser("record", help="write a Python setup out as an energy-system file")
-    record.add_argument("setup", metavar="SETUP", help="the system_setups/*.py module to record")
-    record.add_argument(
-        "simulation_parameters",
-        metavar="SIMULATION",
-        help="the *.simulation.yaml or *.simulation.json file the setup is run with",
-    )
-    record.add_argument(
-        "--out",
-        default=None,
-        help=f"where the recorded file goes (default: the repository's {RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY}/)",
-    )
-    record.add_argument(
-        "--grouping",
-        default=None,
-        help="a *.grouping.yaml decision; records every probe of its list and writes the grouped file",
-    )
-    record.add_argument(
-        "--module-config",
-        dest="module_config",
-        default=None,
-        help="a module-configuration file to hand the setup (one probe of a grouping pass)",
-    )
-    record.add_argument(
-        "--probe", default="", help="the probe column this recording fills, written into its name and header"
-    )
-    record.add_argument("--probes", default="", help="the probe list the column comes from")
-
-    grouping = verbs.add_parser("grouping", help="prefill, and apply, the grouping table of one setup")
-    actions = grouping.add_subparsers(dest="action")
-    probe = actions.add_parser("probe", help="record every probe and write the workbook to fill in")
-    probe.add_argument("setup", metavar="SETUP", help="the system_setups/*.py module to probe")
-    probe.add_argument("probes", metavar="PROBES", help="the authored *.probes.yaml list")
-    probe.add_argument("--out", default=None, help="where the workbook goes (it is never committed)")
-    probe.add_argument(
-        "--simulation",
-        dest="simulation_parameters",
-        default=None,
-        help=f"the parameters each probe is recorded with (default: {GroupingPaths.DEFAULT_PARAMETERS})",
-    )
-    probe.add_argument(
-        "--grouping", default=None, help="a decision to carry into the workbook (default: the committed one)"
-    )
-    importer = actions.add_parser("import", help="normalise a filled-in workbook into the committed file")
-    importer.add_argument("workbook", metavar="WORKBOOK", help="the filled-in *.grouping.xlsx")
-    importer.add_argument("--out", default=None, help="where the *.grouping.yaml goes")
-
-    overview = actions.add_parser("overview", help="render the committed page describing every decision")
-    overview.add_argument(
-        "--out", default=None, help=f"where the page goes (default: the repository's {RepositoryLayout.GROUPING_OVERVIEW_OUTPUT})"
-    )
-
     run = verbs.add_parser("run", help="run a file over a simulation period")
     run.add_argument("energy_system", metavar="ENERGY_SYSTEM", help="the *.energy_system.yaml file")
     run.add_argument(
@@ -471,8 +358,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "energy-system": {
             "describe": EnergySystemCommands.describe,
             "facts": EnergySystemCommands.facts,
-            "grouping": EnergySystemCommands.grouping,
-            "record": EnergySystemCommands.record,
             "schema": EnergySystemCommands.schema,
             "run": EnergySystemCommands.run,
             "sankey": SankeyCommand.sankey,

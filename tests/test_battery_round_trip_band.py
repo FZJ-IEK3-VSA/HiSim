@@ -23,6 +23,8 @@ from typing import Any, ClassVar, Mapping, Tuple
 
 import pytest
 
+from hisim.energy_system.assemblies.expansion import expand_imports
+from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.simulationparameters import SimulationParameters
@@ -86,7 +88,7 @@ class RoundTripBand:
     ("profile_mode", "consumption_in_kwh_per_year", "capacity_in_kilowatt_hour", "power_in_watt"),
     [
         ("USE_PREDEFINED_PROFILE", None, 16.5, 8_250.0),
-        ("USE_LOCAL_LPG", 4_658.0, 25.5, 12_750.0),
+        ("USE_COMPUTED_PROFILE", 4_658.0, 25.5, 12_750.0),
     ],
 )
 def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
@@ -105,17 +107,18 @@ def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
     yearly sum here (:class:`tests.functions_for_testing.LocalLpgStandIn`) so the test stays fast and
     offline; the twin's occupancy mode and year still have to reach the phase.
     """
-    twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml").read_text(encoding="utf-8")
     if profile_mode == "USE_PREDEFINED_PROFILE":
-        twin_text = twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+        twin_text = twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
     else:
         seen = LocalLpgStandIn.install(monkeypatch, consumption_in_kwh_per_year)
 
-    configured = configure_energy_system(load_energy_system(twin_text), simulation_parameters=SimulationParameters.one_day_only(year=2021))
-    battery = configured.config_of("Battery")
+    expanded, _ = expand_imports(load_energy_system(twin_text), AssemblyResolver.default())
+    configured = configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
+    battery = configured.config_of("battery-battery-Battery")
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
     assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(power_in_watt)
-    if profile_mode == "USE_LOCAL_LPG":
+    if profile_mode == "USE_COMPUTED_PROFILE":
         assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
 
 

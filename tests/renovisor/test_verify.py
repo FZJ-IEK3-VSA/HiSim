@@ -14,30 +14,18 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from hisim.renovisor import translate as translate_module
+from hisim import log
 from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import Targets, Translator
-from hisim import log
+from hisim.renovisor.roles import RoleWriter, WriteRole
+from hisim.renovisor.translate import Translator
 from hisim.renovisor.verify import LOG_DIRECTORY, VerifyExitCode, hisim_log_in, verify
 from hisim.renovisor.verify.leaves import ABSENT, RequestLeaves
 from hisim.renovisor.verify.probes import Completeness, MissingProbe, ProbeBases
 from hisim.renovisor.verify.render import ReportWriter
-from hisim.renovisor.verify.runner import (
-    Announced,
-    ArtefactCache,
-    Announcements,
-    Artefacts,
-    CellState,
-    IssueCode,
-    Refusal,
-    Stage,
-    VerificationReport,
-    VerificationRunner,
-)
+from hisim.renovisor.verify.runner import Announced, Announcements, ArtefactCache, Artefacts, CellState, IssueCode, Refusal, Stage, VerificationReport, VerificationRunner
 from hisim.renovisor.whitelist import TranslatorError
-from tests.renovisor.conftest import REPORT_DIRECTORY
 
 #: The probe of the spec's own worked example: the external insulation's thickness.
 THICKNESS = "option:external_insulation.thickness_in_mm=500"
@@ -226,16 +214,14 @@ class TestTheThreeStages:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The report says used, the file does not change: ○, listed as a finding, not a failure."""
-        original = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original(self, component, field_name, *arguments, **keywords))
+            return bool(original(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         report = _run(VerificationRunner(), RATING)
         verdict = _verdict(report, RATING)
 
@@ -647,16 +633,14 @@ class TestTheReport:
 
     def test_findings_alone_never_fail_the_run(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """A no-effect finding and a pair held to its condition, no failure: exit 0, the finding in the report."""
-        original_write = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original_write = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original_write(self, component, field_name, *arguments, **keywords))
+            return bool(original_write(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         original_run = VerificationRunner.run
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:
@@ -672,12 +656,12 @@ class TestTheReport:
         assert all(not IssueCode(finding["code"]).is_failure for finding in written["findings"])
 
     def test_the_run_logs_under_the_report_and_restores_the_logger(self, tmp_path: Path) -> None:
-        """hisim.log writes to ../logs of the working directory unless set up; verify points it at DIR/logs."""
-        before = (log.logger.logging_path, log.logger.before_result_dir_created)
+        """hisim.log keeps its messages in memory until it is set up; verify points it at DIR/logs."""
+        before = (log.current_logger().logging_path, log.current_logger().before_result_dir_created)
         with hisim_log_in(tmp_path / LOG_DIRECTORY):
             log.information("written by the path-verification test")
-            assert log.logger.logging_path == str(tmp_path / LOG_DIRECTORY)
-        assert (log.logger.logging_path, log.logger.before_result_dir_created) == before
+            assert log.current_logger().logging_path == str(tmp_path / LOG_DIRECTORY)
+        assert (log.current_logger().logging_path, log.current_logger().before_result_dir_created) == before
         assert "written by the path-verification test" in (
             tmp_path / LOG_DIRECTORY / "hisim_simulation.log"
         ).read_text(encoding="utf-8")
@@ -726,18 +710,3 @@ class TestTheReport:
             page.read_text(encoding="utf-8") for page in (tmp_path / "conditional").rglob("*.html")
         )
         assert f"(where {GENERATOR_PATH} = &quot;electric_heating&quot;)" in pages
-
-
-@pytest.mark.renovisor_probes
-class TestTheWholeProbeSet:
-    """The renovisor-probes job runs the whole set once, for both the document and the path report."""
-
-    def test_the_whole_probe_set_verifies_without_failure(self, verification_report: VerificationReport) -> None:
-        """Every probe path holds on the shared pass; the report and its log are on disk as the CI artifact."""
-        written = json.loads((REPORT_DIRECTORY / ReportWriter.JSON_FILE).read_text(encoding="utf-8"))
-
-        assert len(verification_report.verdicts) == len(ProbeSet.build())
-        assert verification_report.completeness_checked
-        assert written["failures"] == []
-        assert verification_report.failures() == ()
-        assert (REPORT_DIRECTORY / LOG_DIRECTORY / "hisim_simulation.log").is_file()

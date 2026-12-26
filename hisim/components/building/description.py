@@ -212,14 +212,14 @@ def checking_written_values(description_class: Type[DescriptionClass]) -> Type[D
     Returns:
         The same class, its ``from_dict`` now checking first.
     """
-    converting_from_dict: Callable[..., DescriptionClass] = getattr(description_class, "from_dict")
+    converting_from_dict: Callable[..., DescriptionClass] = description_class.from_dict  # type: ignore[attr-defined]  # dataclass_json adds it
 
     def from_dict(cls: Type[DescriptionClass], written: object, *, infer_missing: bool = False) -> DescriptionClass:
         """Return the description a dictionary states, refusing a value that is not of the kind its field holds."""
         refuse_written_values_of_the_wrong_type(cls, written, cls.__name__)
         return converting_from_dict(written, infer_missing=infer_missing)
 
-    setattr(description_class, "from_dict", classmethod(from_dict))
+    description_class.from_dict = classmethod(from_dict)  # type: ignore[attr-defined]  # dataclass_json adds it
     return description_class
 
 

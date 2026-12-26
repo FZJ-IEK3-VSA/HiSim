@@ -20,8 +20,8 @@ forbid_private_names_across_groups: true
 
 groups:
   leaves:
-    description: plain helpers, vocabularies, the run's keyed store (sim_repository), the window offset lookup and the calculation-state reset registry (calculation_state), importing nothing outside this group
-    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.sim_repository, hisim.calculation_state, hisim.window_offset]
+    description: plain helpers, vocabularies, the window offset lookup and the calculation-state survey (calculation_state), importing nothing outside this group
+    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.calculation_state, hisim.window_offset]
     may_import: []
   physics_constants:
     description: physical constants (PhysicsConfig, today in components.configuration); empty until it moves
@@ -87,13 +87,9 @@ groups:
     description: reads the YAML, binds classes, configures, wires and hands the system to the simulator
     modules: [hisim.energy_system]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules, preparation]
-  building_sizer_utils:
-    description: the interface configurations of the building sizer
-    modules: [hisim.building_sizer_utils, hisim.system_setup_configuration]
-    may_import: [leaves, physics_constants, config, parameters, components]
   cli:
     description: the entry points
-    modules: [hisim.cli, hisim.cli_exit, hisim.cli_grouping, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
+    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, energy_system, setup_rules, postprocessing, economics]
   renovisor:
     description: the RenoVisor translation layer; nothing else imports it
@@ -112,18 +108,12 @@ registries:
   hisim.cli:
     may_load: [components]
     reason: "`hisim energy-system describe <class>` imports the class it is asked about"
-  hisim.hisim_main:
-    may_load: []
-    reason: the imperative mode imports the setup file given on the command line, which lies outside hisim
   hisim.config.base:
     may_load: [components]
     reason: a configuration resolves its component class from MAIN_CLASS, a dotted path
   hisim.energy_system.schema_classes:
     may_load: [components]
     reason: the schema export walks the component package to list every configuration class
-  hisim.energy_system.recording.probes:
-    may_load: [components]
-    reason: a recorded builder is named by its dotted path in the recording
   hisim.caching:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access

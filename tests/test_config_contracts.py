@@ -18,18 +18,11 @@ import inspect
 import pkgutil
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, ClassVar, Dict, List, Set, Tuple
 
 import pytest
 
-from hisim.config import (
-    Cardinality,
-    FactContribution,
-    SizingLaw,
-    constructors_of,
-    presets_of,
-    sizable_fields,
-)
+from hisim.config import Cardinality, FactContribution, SizingLaw, constructors_of, presets_of, sizable_fields
 from hisim.config.sizing import _resolution_order  # the kernel's intra-config ordering check
 
 
@@ -144,7 +137,7 @@ class InterchangeableProviders:
     #: generator delivers, be that a burnt fuel or heat off a network. The design-supply class is
     #: shared by the generators with a water circuit: the heat-distribution controller designs its
     #: emitters for whichever one feeds it.
-    ALLOWED: Dict[str, Set[str]] = {
+    ALLOWED: ClassVar[Dict[str, Set[str]]] = {
         "maximal_thermal_power_in_watt": {
             "GenericBoilerConfig",
             "MoreAdvancedHeatPumpHPLibConfig",
@@ -176,7 +169,7 @@ class PilotWireFormat:
     #: different classes are both called ``CHPConfig`` -- the non-modulating generic CHP and
     #: the modulating fuel cell -- so those two are keyed by module and class together; every
     #: other name is unique in the repository and stays bare.
-    PRESET_NAMES: Dict[str, Tuple[str, ...]] = {
+    PRESET_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (
             "condensing_gas",
             "condensing_gas_12kw",
@@ -192,7 +185,7 @@ class PilotWireFormat:
         "EMSConfig": ("optimize_own_consumption",),
         "BuildingConfig": ("german_single_family_home",),
         "WeatherConfig": ("aachen",),
-        "UtspLpgConnectorConfig": ("couple_both_at_work",),
+        "LpgHouseholdConfig": ("couple_both_at_work",),
         "ElectricityMeterConfig": ("standard",),
         "PVSystemConfig": ("rooftop",),
         "BatteryConfig": ("sized_to_pv",),
@@ -210,10 +203,8 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120",),
+        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
         "AirConditionerControllerConfig": ("standard",),
-        "SimpleAirConditionerConfig": ("standard",),
-        "SimpleAirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
         "NightSetbackConfig": ("standard",),
@@ -229,7 +220,8 @@ class PilotWireFormat:
         ),
         "SumBuilderConfig": ("standard",),
         "TransformerConfig": ("standard",),
-        "CarConfig": (),
+        "CarConfig": ("electric", "diesel"),
+        "CarDrivingConfig": (),
         "CarBatteryConfig": ("standard",),
         "CSVLoaderConfig": (),
         "ChargingStationConfig": (),
@@ -251,7 +243,7 @@ class PilotWireFormat:
     #: Config class name → its named constructors, in declaration order. A constructor's
     #: wire name is its full method name, so it is as much a breaking change to rename as a
     #: preset name is.
-    CONSTRUCTOR_NAMES: Dict[str, Tuple[str, ...]] = {
+    CONSTRUCTOR_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (),
         "GenericBoilerControllerConfig": (),
         "HeatDistributionConfig": (),
@@ -259,7 +251,7 @@ class PilotWireFormat:
         "EMSConfig": (),
         "BuildingConfig": ("for_tabula_code",),
         "WeatherConfig": ("for_location", "for_data_file"),
-        "UtspLpgConnectorConfig": ("for_household",),
+        "LpgHouseholdConfig": ("for_household",),
         "ElectricityMeterConfig": (),
         "PVSystemConfig": (),
         "BatteryConfig": (),
@@ -279,8 +271,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": ("for_device", "for_building_load"),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -292,7 +282,8 @@ class PilotWireFormat:
         "SimpleHeatSourceConfig": (),
         "SumBuilderConfig": (),
         "TransformerConfig": (),
-        "CarConfig": ("for_household",),
+        "CarConfig": (),
+        "CarDrivingConfig": ("for_car",),
         "CarBatteryConfig": (),
         "CSVLoaderConfig": ("for_csv_file",),
         "ChargingStationConfig": ("for_charging_station_set",),
@@ -313,9 +304,9 @@ class PilotWireFormat:
 
     #: The scanned classes that legitimately ship no preset at all. Zero presets is a legal
     #: state and this tuple is where that decision is recorded rather than discovered.
-    #: ``CarConfig`` was the first: a preset takes nothing but the instance name, and a car
-    #: cannot be configured without naming the household and the car whose LoadProfileGenerator
-    #: driving profile it drives by, so every one of its builders has to be a constructor
+    #: ``CarDrivingConfig`` is one: a preset takes nothing but the instance name, and a car's driving
+    #: cannot be configured without naming the occupancy and the car whose LoadProfileGenerator
+    #: result it publishes, so its builder has to be a constructor
     #: (D-23, 2026-08-31). ``CSVLoaderConfig`` has no default profile — every field of it is a
     #: parameter of the file it reads — and ``ChargingStationConfig`` no default station, the
     #: rating in a station set's name being its identity (D-24, 2026-09-11).
@@ -323,13 +314,13 @@ class PilotWireFormat:
     #: the electrolyzer manufacturer table, so there is no default plant to name.
     CLASSES_WITHOUT_PRESETS: Tuple[str, ...] = (
         "CSVLoaderConfig",
-        "CarConfig",
+        "CarDrivingConfig",
         "ChargingStationConfig",
         "PTXControllerConfig",
     )
 
     #: Config class name → the facts it contributes, in declaration order.
-    FACT_NAMES: Dict[str, Tuple[str, ...]] = {
+    FACT_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (
             "maximal_thermal_power_in_watt",
             "minimal_thermal_power_in_watt",
@@ -374,8 +365,8 @@ class PilotWireFormat:
         "HeatingMeterConfig": (),
         "SimpleDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
-        "WeatherConfig": ("weather_identity", "heating_reference_temperature_in_celsius"),
-        "UtspLpgConnectorConfig": ("occupancy_identity", "household_electricity_consumption_in_kwh_per_year"),
+        "WeatherConfig": ("heating_reference_temperature_in_celsius",),
+        "LpgHouseholdConfig": ("household_electricity_consumption_in_kwh_per_year",),
         "ElectricityMeterConfig": (),
         "GenericBoilerControllerConfig": (),
         "GenericHeatPumpConfig": (),
@@ -386,8 +377,6 @@ class PilotWireFormat:
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": (),
         "AirConditionerControllerConfig": (),
-        "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -457,7 +446,7 @@ def test_the_scan_finds_the_converted_classes(scan):
         "EMSConfig",
         "BuildingConfig",
         "WeatherConfig",
-        "UtspLpgConnectorConfig",
+        "LpgHouseholdConfig",
         "ElectricityMeterConfig",
         "PVSystemConfig",
         "BatteryConfig",
@@ -688,70 +677,52 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     spelling.
     """
     from hisim.components.advanced_battery_bslib import BatteryConfig
-    from hisim.components.building import BuildingConfig
-    from hisim.components.controller_l2_energy_management_system import EMSConfig
-    from hisim.components.electricity_meter import ElectricityMeterConfig
-    from hisim.components.fuel_meter import FuelMeterConfig
-    from hisim.components.gas_meter import GasMeterConfig
-    from hisim.components.heating_meter import HeatingMeterConfig
-    from hisim.components.generic_boiler import GenericBoilerConfig, GenericBoilerControllerConfig
-    from hisim.components.generic_car import CarConfig
-    from hisim.components.generic_district_heating import (
-        DistrictHeatingConfig,
-        DistrictHeatingControllerConfig,
-    )
-    from hisim.components.generic_electric_heating import (
-        ElectricHeatingConfig,
-        ElectricHeatingControllerConfig,
-    )
-    from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerControllerConfig
-    from hisim.components.generic_heat_pump import GenericHeatPumpConfig, GenericHeatPumpControllerConfig
-    from hisim.components.simple_air_conditioner import (
-        SimpleAirConditionerConfig,
-        SimpleAirConditionerControllerConfig,
-    )
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionControllerConfig,
-    )
-    from hisim.components.generic_pv_system import PVSystemConfig
-    from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
-    from hisim.components.idealized_electric_heater import IdealizedHeaterConfig
-    from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
-    from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
-    from hisim.components.more_advanced_heat_pump.controller_space_heating import MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig
-    from hisim.components.simple_heat_source import SimpleHeatSourceConfig
-    from hisim.components.sumbuilder import SumBuilderConfig
-    from hisim.components.transformer_rectifier import TransformerConfig
-    from hisim.components.advanced_fuel_cell import CHPConfig as FuelCellCHPConfig
-    from hisim.components.generic_chp.chp import CHPConfig as GenericCHPConfig
-    from hisim.components.generic_chp.controller import L1CHPControllerConfig
-    from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
-    from hisim.components.night_setback_controller import NightSetbackConfig
-    from hisim.components.room_thermostat import RoomThermostatConfig
-    from hisim.components.solar_thermal_system import (
-        SolarThermalSystemConfig,
-        SolarThermalSystemControllerConfig,
-    )
-    from hisim.components.weather import WeatherConfig
     from hisim.components.advanced_ev_battery_bslib import CarBatteryConfig
-    from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
-    from hisim.components.csvloader import CSVLoaderConfig
+    from hisim.components.advanced_fuel_cell import CHPConfig as FuelCellCHPConfig
+    from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerControllerConfig
+    from hisim.components.building import BuildingConfig
+    from hisim.components.car_driving import CarDrivingConfig
     from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerControllerConfig
+    from hisim.components.controller_l1_example_controller import SimpleControllerConfig
     from hisim.components.controller_l1_fuel_cell import FuelCellControllerConfig
+    from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
+    from hisim.components.controller_l2_energy_management_system import EMSConfig
     from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig
     from hisim.components.controller_l2_xtp_fuel_cell_ems import XTPControllerConfig
-    from hisim.components.generic_electrolyzer_and_h2_storage import (
-        ElectrolyzerWithHydrogenStorageConfig,
-        ElectrolyzerWithStorageConfig,
-    )
-    from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
-    from hisim.components.generic_fuel_cell import FuelCellConfig
-    from hisim.components.controller_l1_example_controller import SimpleControllerConfig
+    from hisim.components.csvloader import CSVLoaderConfig
+    from hisim.components.electricity_meter import ElectricityMeterConfig
     from hisim.components.example_component import ExampleComponentConfig
     from hisim.components.example_storage import SimpleStorageConfig
     from hisim.components.example_template import ComponentNameConfig
     from hisim.components.example_transformer import ExampleTransformerConfig
+    from hisim.components.fuel_meter import FuelMeterConfig
+    from hisim.components.gas_meter import GasMeterConfig
+    from hisim.components.generic_boiler import GenericBoilerConfig, GenericBoilerControllerConfig
+    from hisim.components.generic_car import CarConfig
+    from hisim.components.generic_chp.chp import CHPConfig as GenericCHPConfig
+    from hisim.components.generic_chp.controller import L1CHPControllerConfig
+    from hisim.components.generic_district_heating import DistrictHeatingConfig, DistrictHeatingControllerConfig
+    from hisim.components.generic_electric_heating import ElectricHeatingConfig, ElectricHeatingControllerConfig
+    from hisim.components.generic_electrolyzer_and_h2_storage import ElectrolyzerWithHydrogenStorageConfig, ElectrolyzerWithStorageConfig
+    from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
+    from hisim.components.generic_fuel_cell import FuelCellConfig
+    from hisim.components.generic_heat_pump import GenericHeatPumpConfig, GenericHeatPumpControllerConfig
+    from hisim.components.generic_pv_system import PVSystemConfig
+    from hisim.components.heat_distribution_system import HeatDistributionConfig, HeatDistributionControllerConfig
+    from hisim.components.heating_meter import HeatingMeterConfig
+    from hisim.components.idealized_electric_heater import IdealizedHeaterConfig
+    from hisim.components.lpg_household import LpgHouseholdConfig
+    from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
+    from hisim.components.more_advanced_heat_pump.controller_space_heating import MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig
+    from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
+    from hisim.components.night_setback_controller import NightSetbackConfig
+    from hisim.components.room_thermostat import RoomThermostatConfig
+    from hisim.components.simple_heat_source import SimpleHeatSourceConfig
+    from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
+    from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
+    from hisim.components.sumbuilder import SumBuilderConfig
+    from hisim.components.transformer_rectifier import TransformerConfig
+    from hisim.components.weather import WeatherConfig
 
     by_name: Dict[str, Any] = {
         "GenericBoilerConfig": GenericBoilerConfig,
@@ -762,7 +733,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "BuildingConfig": BuildingConfig,
         "PVSystemConfig": PVSystemConfig,
         "WeatherConfig": WeatherConfig,
-        "UtspLpgConnectorConfig": UtspLpgConnectorConfig,
+        "LpgHouseholdConfig": LpgHouseholdConfig,
         "ElectricityMeterConfig": ElectricityMeterConfig,
         "BatteryConfig": BatteryConfig,
         "GasMeterConfig": GasMeterConfig,
@@ -783,8 +754,6 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "DistrictHeatingControllerConfig": DistrictHeatingControllerConfig,
         "AirConditionerConfig": AirConditionerConfig,
         "AirConditionerControllerConfig": AirConditionerControllerConfig,
-        "SimpleAirConditionerConfig": SimpleAirConditionerConfig,
-        "SimpleAirConditionerControllerConfig": SimpleAirConditionerControllerConfig,
         "SolarThermalSystemConfig": SolarThermalSystemConfig,
         "SolarThermalSystemControllerConfig": SolarThermalSystemControllerConfig,
         "NightSetbackConfig": NightSetbackConfig,
@@ -797,6 +766,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "SumBuilderConfig": SumBuilderConfig,
         "TransformerConfig": TransformerConfig,
         "CarConfig": CarConfig,
+        "CarDrivingConfig": CarDrivingConfig,
         "CarBatteryConfig": CarBatteryConfig,
         "CSVLoaderConfig": CSVLoaderConfig,
         "ChargingStationConfig": ChargingStationConfig,

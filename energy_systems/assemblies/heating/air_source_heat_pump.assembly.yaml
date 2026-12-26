@@ -13,7 +13,7 @@
 # A heat pump without DHW is its own assembly, `heating/air_source_heat_pump_space_heating_only` (D29): the class
 # builds its DHW outputs only with with_domestic_hot_water_preparation, so each shape has its own contract.
 
-schema_version: 4
+schema_version: 6
 kind: assembly
 name: heating/air_source_heat_pump
 description: Air-to-water heat pump (hplib) with a parallel space-heating buffer, for space heating and DHW.
@@ -148,6 +148,7 @@ tests:
     - {output: HeatPump.StartUpLossPowerForCoolingInWatt, unit: WATT, min: 0, max: 40000}  # cooling share of start-up loss; zero here
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.TemperatureOutputSH, unit: CELSIUS, min: 0, max: 90}
+    - {output: HeatPump.MaximalSpaceHeatingSupplyTemperatureInCelsius, unit: CELSIUS, min: 0, max: 90}  # a setting, 75 °C by default
     - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -10000, max: 80000}
     - {output: HeatPump.HeatFromAmbientInWatt, unit: WATT, min: 0, max: 80000}           # the ambient heat taken, never negative
     - {output: HeatPump.HeatToAmbientInWatt, unit: WATT, min: 0, max: 80000}             # rejected while cooling; zero here
@@ -201,8 +202,8 @@ tests:
     - {output: ControllerDHW.SupplyTemperatureSetWithoutRaiseInCelsius, unit: CELSIUS, min: 40, max: 80}
       # the same target without the energy manager's raise; equal to it with no raise
     - {output: HeatPump.MaximalOutletTemperatureForDHWInCelsius, unit: CELSIUS, min: 0, max: 80}
-      # the compressor's maximal outlet (hplib's COP-1 line, about 57 °C at -7 °C outside, 69 °C at 0 °C), at most
-      # the 75 °C maximal hot-water supply; a signal at which a raised hot-water charge ends
+      # the compressor's 75 °C hot-water ceiling, the same at every outside temperature, at most the configured
+      # maximal hot-water supply; a signal at which a raised hot-water charge ends
     - {output: ControllerDHW.TargetTemperatureDhwInCelsius, unit: CELSIUS, min: 30, max: 80}
       # the charge end: the supply set temperature less the 2 K charge end, at which the requested ratio ends the tank
     - {output: ControllerDHW.RequestedPartLoadRatioDhw, unit: FRACTION, min: 0, max: 1}

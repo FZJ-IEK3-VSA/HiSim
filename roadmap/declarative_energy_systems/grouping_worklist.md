@@ -4,8 +4,8 @@ Open items are tracked in beads since 2026-09-20 (`br ready`); the ids below poi
 
 An inventory of every configuration-dependent branch and condition in the 22 recorded setups
 (read 2026-09-06, on the grouping branch), taken as the plan for grouping the whole fleet the way
-`household_heatpump_building_sizer` was grouped. The generated state of the work lives in
-[grouping_overview.md](grouping_overview.md); this file says what is left, what it costs, and what
+`household_heatpump_building_sizer` was grouped. The grouped files, their probe lists and the tools that made them are gone since the RenoVisor
+translator starts from the files composed of assemblies; this file said what was left, what it cost, and what
 has to be fixed before a grouping can be honest. Line numbers are from the inventory date and will
 drift; the named constructs will not.
 

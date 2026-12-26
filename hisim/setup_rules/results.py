@@ -458,7 +458,7 @@ class PortLinked(EnergyBalanceRule):
     wiring fault (``roadmap/complete_energy_sankeys_spec.md`` §4.3, the acceptance of PR 6). A demo does not run the
     rule: it may run an occupancy without a building, whose room heat then has no receiver.
 
-    Example of a fault: ``the energy port UTSPConnector.HeatingByResidents (production, room_heat, 412 kWh) has no peer:
+    Example of a fault: ``the energy port Household.HeatingByResidents (production, room_heat, 412 kWh) has no peer:
     no meter and no component that moves energy reads it, and its carrier has no boundary node``.
 
     How to fix: connect the output to the component that receives the energy (the building for room heat), or let

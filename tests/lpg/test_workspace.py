@@ -24,14 +24,8 @@ import pytest
 from pylpg import lpg_execution
 
 from hisim.calculation_scope import CalculationScope
-from hisim.lpg.workspace import (
-    GeneratorRun,
-    LocalLpgCalculationFailedError,
-    LpgBaseIndexPool,
-    PylpgWorkingDirectoryInUseError,
-    PylpgWorkspace,
-)
-from hisim.result_path_provider import ResultPathProviderSingleton
+from hisim.lpg.workspace import GeneratorRun, LocalLpgCalculationFailedError, LpgBaseIndexPool, PylpgWorkingDirectoryInUseError, PylpgWorkspace
+from hisim.result_path_provider import ResultPathProvider
 from hisim.write_guard import CalculationDirectories, GuardMode, WriteGuard
 
 __authors__ = "Noah Pflugradt"
@@ -241,7 +235,7 @@ def test_the_generator_lock_admits_one_process_at_a_time() -> None:
         recorded = list(events)
 
     assert len(recorded) == 6, f"every process must record an enter and a leave, got {recorded}"
-    for first, second in zip(recorded, recorded[1:]):
+    for first, second in zip(recorded, recorded[1:], strict=False):
         assert not (first[0] == "enter" and second[0] == "enter"), (
             f"two processes were inside the install lock at once: {recorded}"
         )
@@ -838,7 +832,7 @@ def test_installing_and_starting_under_the_write_guard_is_no_stray_write(
     """
     del fake_download
     cache = tmp_path / "cache"
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     try:
         with CalculationScope.open(
             "lpg", run_directory=tmp_path / "run", cache_directories=[str(cache)], mode=GuardMode.ENFORCE
@@ -850,7 +844,7 @@ def test_installing_and_starting_under_the_write_guard_is_no_stray_write(
             PylpgWorkspace.release([index], PylpgWorkspace.work_root(str(cache)))
             assert not guard.stray_writes
     finally:
-        ResultPathProviderSingleton.reset()
+        ResultPathProvider.reset_ambient()
     assert pathlib.Path(executor.calculation_src_directory).is_relative_to(PylpgWorkspace.work_root(str(cache)))
     assert pathlib.Path(executor.working_directory).is_relative_to(cache)
 
@@ -946,7 +940,7 @@ def test_preinstalled_binaries_are_copied_from_and_nothing_is_downloaded(
     monkeypatch.setenv(PylpgWorkspace.PREINSTALLED_ROOT_ENVIRONMENT_VARIABLE, str(tree.root))
     cache = tmp_path / "cache"
     before = tree.snapshot()
-    ResultPathProviderSingleton.reset()
+    ResultPathProvider.reset_ambient()
     try:
         with CalculationScope.open(
             "lpg", run_directory=tmp_path / "run", cache_directories=[str(cache)], mode=GuardMode.ENFORCE
@@ -960,7 +954,7 @@ def test_preinstalled_binaries_are_copied_from_and_nothing_is_downloaded(
             PylpgWorkspace.release([index], PylpgWorkspace.work_root(str(cache)))
             assert not guard.stray_writes
     finally:
-        ResultPathProviderSingleton.reset()
+        ResultPathProvider.reset_ambient()
     assert executable == tree.executable
     assert copied_is_file and copied.is_relative_to(PylpgWorkspace.work_root(str(cache)))
     assert tree.snapshot() == before, "the preinstalled installation must only be read"

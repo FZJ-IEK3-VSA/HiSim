@@ -4,15 +4,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import advanced_battery_bslib
-from hisim.config import (
-    ComponentID,
-    ConfigSizingError,
-    Size,
-    SizingContext,
-    SizingError,
-    auto_fields,
-    concrete,
-)
+from hisim.config import ComponentID, ConfigSizingError, Size, SizingContext, SizingError, auto_fields, concrete
 
 
 @pytest.mark.base
@@ -96,14 +88,6 @@ def test_the_sized_to_pv_preset_pins_the_device_and_leaves_the_size_open() -> No
     assert config.component_id == ComponentID(name="Battery")
     assert config.system_id == "SG1"
     assert config.source_weight == 1
-    assert config.charge_in_kwh == 0
-    assert config.discharge_in_kwh == 0
-    assert config.lifetime_in_cycles == 5e3
-    assert config.device_co2_footprint_in_kg is None
-    assert config.investment_costs_in_euro is None
-    assert config.lifetime_in_years is None
-    assert config.maintenance_costs_in_euro_per_year is None
-    assert config.subsidy_as_percentage_of_investment_costs is None
     assert set(auto_fields(config)) == {
         "custom_battery_capacity_generic_in_kilowatt_hour",
         "custom_pv_inverter_power_generic_in_watt",

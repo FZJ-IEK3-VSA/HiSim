@@ -16,9 +16,10 @@ from hisim.economics.subsidies import SubsidyContext
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
+from hisim.renovisor.envelope import LayerAttributes
+from hisim.renovisor.envelope_cost_overlay import PricedLayer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor.test_economics_context import _builder, _mockup
 
 pytestmark = pytest.mark.base
@@ -112,9 +113,13 @@ class TestRequestCostOrigins:
         assert (statement.origin, statement.request_pointer, statement.detail) == (ParameterOrigin.CONFIG_OVERRIDE, None, None)
         assert statement.source_text == "the translator's computation from the calculation request: the sum of two fields"
 
-    def test_a_u_value_the_package_states_points_at_its_option_and_the_rest_are_computations(self):
-        """The windows' stated U-value is a REQUEST pointing at its option; a placement and a facade's U-value are not."""
-        document = {"package": {"measures": [{"id": "external_insulation"}, {"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": 0.9}}]}}
+    @pytest.mark.parametrize("stated", [0.9, 0.9000004])
+    def test_a_u_value_the_package_states_points_at_its_option_and_the_rest_are_computations(self, stated: float):
+        """The windows' stated U-value is a REQUEST pointing at its option, also where it is published with six decimals.
+
+        A placement and a facade's U-value are not.
+        """
+        document = {"package": {"measures": [{"id": "external_insulation"}, {"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": stated}}]}}
         attributes: Dict[str, Dict[str, Any]] = {
             "windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": 0.9},
             "external_insulation": {"placement": "external_wall", "achieved_u_value_in_watt_per_m2_per_kelvin": 0.25},
@@ -141,7 +146,12 @@ class TestRequestCostOrigins:
 
     def test_the_computations_name_every_attribute_the_builder_publishes(self):
         """The table covers exactly the builder's attribute names."""
-        published = {EconomicContextBuilder.U_VALUE_ATTRIBUTE, EconomicContextBuilder.PLACEMENT_ATTRIBUTE, EconomicContextBuilder.PEAK_POWER_ATTRIBUTE}
+        published = {
+            EconomicContextBuilder.U_VALUE_ATTRIBUTE,
+            LayerAttributes.RESISTANCE,
+            EconomicContextBuilder.PLACEMENT_ATTRIBUTE,
+            EconomicContextBuilder.PEAK_POWER_ATTRIBUTE,
+        }
         assert set(RequestCostOrigins.TECHNICAL_ATTRIBUTE_COMPUTATIONS) == published
 
     def test_the_applicants_stated_keys_and_the_building_facts_are_request_answers(self):
@@ -196,7 +206,7 @@ class TestTheBuiltContext:
         """The frontend copies the price and its source out of the contract; the translator reads no catalogue."""
         builder = _builder(_mockup(), with_cost_block=True)
         # pylint: disable=protected-access
-        price = builder._measure_price("external_insulation", "eps_rigid_board")
+        price = builder._measure_price("external_insulation", PricedLayer("eps_rigid_board", 100))
         assert price is not None
         assert price.band_in_euro_per_m2 == UncertainValue(best_estimate=150.0, minimum=100.0, maximum=200.0)
         assert price.statement.source_text == "materials.yaml measure_costs IE, a test / a band"

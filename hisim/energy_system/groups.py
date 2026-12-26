@@ -42,14 +42,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Set, Tuple
 
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
-from hisim.energy_system.model import (
-    AnyInputItem,
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnyInputItem, AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 
 
 @dataclass(frozen=True)

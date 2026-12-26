@@ -21,7 +21,6 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_years import StageYears
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
-
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, state_inputs, write_database
 from tests.economics.test_missing_energy_effect import LetHome
 from tests.economics.test_staged_residual import House

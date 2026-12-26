@@ -16,8 +16,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system as hds_module
 from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
@@ -30,9 +29,9 @@ from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
 from tests.part_load_rigs import AllInputsRig
-from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 from tests.test_energy_balance_generators import balance_entry
 from tests.test_heat_distribution_pump import HdsRig
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 
 
 @pytest.fixture(name="floor_cap_in_celsius")
@@ -426,10 +425,10 @@ class FloorHeatingRuns:
     """Runs the recorded floor-heated heat-pump twin and gives its per-step columns and KPIs to the live spring-week test."""
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
-    TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.energy_system.yaml"
+    TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml"
     HDS_COMPONENT: ClassVar[str] = "HeatDistributionSystem"
-    EMS_COMPONENT: ClassVar[str] = "L2EMSElectricityController"
-    BUFFER_COMPONENT: ClassVar[str] = "SimpleHotWaterStorage"
+    EMS_COMPONENT: ClassVar[str] = "control-EMS"
+    BUFFER_COMPONENT: ClassVar[str] = "heating-Buffer"
     #: A sunny heating-season week at 60 s where the energy manager raises the buffer well above 40 °C while
     #: HeatingSeason is active (outside the heating season, e.g. July, the raise is gated off).
     SPRING_WEEK: ClassVar[Tuple[str, str]] = ("2021-04-12T00:00:00", "2021-04-19T00:00:00")
@@ -458,8 +457,8 @@ class FloorHeatingRuns:
         """
         work.mkdir(parents=True, exist_ok=True)
         text = cls.TWIN.read_text(encoding="utf-8")
-        energy_system = work / "twin.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE") if predefined_profile else text, encoding="utf-8")
+        energy_system = work / "twin.composed.energy_system.yaml"
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE") if predefined_profile else text, encoding="utf-8")
         start, end = window
         parameters = work / "run.simulation.yaml"
         parameters.write_text(

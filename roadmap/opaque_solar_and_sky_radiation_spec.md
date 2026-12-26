@@ -438,7 +438,7 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - Every TABULA building before and after, on the cluster (owner, 2026-12-09): each building code the characterization
   sweep builds (`tests/test_building_characterization.py`, about 2850 codes), less the 21 that D12 refuses, runs a full
   year on the commit the second pull request starts from and on its head, through the HPC harness
-  (`scripts/hpc_harness`, runner `hisim`). The comparison lists per code the change of the building's KPIs (theoretical
+  (standalone repo `hisim-hpc-harness`, runner `hisim`). The comparison lists per code the change of the building's KPIs (theoretical
   heating and cooling demand of C.4, minimum and maximum indoor air temperature, degree hours below the heating and
   above the cooling set point) and of the heat the heating system delivers, beside the sky loss and the absorbed
   radiation of the year, which the run after reports for that building. Whether a change is plausible is the owner's

@@ -65,9 +65,9 @@ jobs:
         fi
     - name: mypy hisim
       run: mypy -p hisim --config-file mypy.ini
-    - name: mypy system_setups
+    - name: mypy examples
       if: always()
-      run: mypy --config-file mypy_moderate.ini system_setups/
+      run: mypy --config-file mypy_moderate.ini examples/
     - name: mypy tests
       if: always()
       run: mypy --config-file mypy_moderate.ini tests/
@@ -113,6 +113,10 @@ jobs:
     - name: Analysing the code with pylint
       run: |
         pylint --jobs 0 --rcfile pylintrc-critical-only $(git ls-files '*.py')
+    # One planted mistake per rule that ruff does not have; the job of ruff does the same for its rules.
+    - name: Check that the rules of pylint still work
+      if: always()
+      run: python scripts/check_lint_rules.py pylint
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage
@@ -169,7 +173,7 @@ jobs:
         mode: report
 
   codequality:
-    name: prospector
+    name: ruff and prospector
     needs: changes
     if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
@@ -189,36 +193,33 @@ jobs:
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     # Transition fallback, as in the mypy job; skipped once the rebuilt image is published on main.
-    - name: Install prospector if the prebuilt image lacks the pinned version
+    - name: Install ruff and prospector if the prebuilt image lacks the pinned versions
       run: |
         if ! python -c "import importlib.metadata as m, sys
         try:
-            v = m.version('prospector')
+            v = m.version('ruff'), m.version('prospector')
         except m.PackageNotFoundError:
             v = None
-        sys.exit(0 if v == '1.21.0' else 1)"; then
+        sys.exit(0 if v == ('0.17.8', '1.21.0') else 1)"; then
+          uv pip install --system --constraint requirements-ci-linters.txt ruff==0.17.8
           uv pip install --system --constraint requirements-ci-linters.txt prospector==1.21.0
         fi
-    - name: Install HiSim package
-      run: uv pip install --system -e .
-    - name: Lint setup.py
-      run: prospector setup.py
-    - name: Lint system_setups
+    - name: Lint with ruff
+      run: ruff check .
+    # What ruff cannot check: passwords, keys, conflict marks and the indentation of continued lines (.prospector.yml).
+    - name: Lint with prospector what ruff cannot check
       if: always()
-      run: prospector system_setups/
-    - name: Lint tests
+      # One folder at a time: given several paths, prospector takes only files. Every folder runs, also after a finding.
+      run: |
+        failed=0
+        for path in setup.py examples/ tests/ hisim/ docs/; do
+          prospector "$path" || failed=1
+        done
+        exit "$failed"
+    # One planted mistake per rule: a rule that no longer reports its mistake fails here.
+    - name: Check that the rules of ruff and prospector still work
       if: always()
-      # scripts/ on PYTHONPATH so the top-level hpc_harness package (imported by the
-      # harness tests, mirrored by tests/conftest.py at runtime) resolves for prospector.
-      env:
-        PYTHONPATH: scripts
-      run: prospector tests/
-    - name: Lint hisim
-      if: always()
-      run: prospector hisim/
-    - name: Lint docs
-      if: always()
-      run: prospector docs/
+      run: python scripts/check_lint_rules.py ruff prospector
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage

@@ -1,25 +1,18 @@
-# -*- coding: utf-8 -*-
 """Charge controller of an electric car's battery, with its configuration."""
 
 import math
-from typing import ClassVar, List, Optional
 from dataclasses import dataclass, field
-from dataclasses_json import dataclass_json
+from typing import ClassVar, List, Optional
 
 import pandas as pd
-
+from dataclasses_json import dataclass_json
 from pylpg.lpgpythonbindings import JsonReference
 
-from hisim.simulationparameters import SimulationParameters
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim.loadtypes import Units, ComponentType
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor
+from hisim import component as cp, loadtypes as lt, log
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.economics.facts import CostRelevance
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 @dataclass_json
@@ -62,17 +55,6 @@ class ChargingStationConfig(ConfigBase):
     #: set point for the battery's state of charge, from 0 to 1 (the controller refuses any other value): below it
     #: the car charges at full station power, at or above it only with an offered surplus above the lower threshold
     battery_set_soc: float = field(default=0.8, metadata={"unit": lt.Units.ANY})
-    #: CO2 footprint of investment in kg. estimated value  # Todo: check value
-    device_co2_footprint_in_kg: float = 100.0
-    #: cost for investment in Euro  # Todo: check value
-    investment_costs_in_euro: float = 1000.0
-    #: lifetime of charging station in years. estimated value  # Todo: check value
-    lifetime_in_years: float = 10.0
-    #: maintenance cost in euro per year: 5 % of the investment costs.
-    #: SOURCE: https://photovoltaik.one/wallbox-kosten (estimated value)
-    maintenance_costs_in_euro_per_year: float = 50.0
-    #: subsidies as percentage of investment
-    subsidy_as_percentage_of_investment_costs: float = 0.0
 
     @classmethod
     def charging_power_in_watt_of(cls, charging_station_set: JsonReference) -> float:
@@ -191,9 +173,10 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
     between the passes of a step.
 
     Components to connect to:
-    (1) Car (generic_car)
-    (2) Car Battery (advanced_ev_battery_bslib)
-    (3) EMS (controller_l2_energy_management_system) - optional
+    (1) Car (generic_car), for what it uses to drive
+    (2) CarDriving (car_driving) of the same car, for where it is
+    (3) Car Battery (advanced_ev_battery_bslib)
+    (4) EMS (controller_l2_energy_management_system) - optional
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -308,6 +291,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         )
 
         self.add_default_connections(self.get_default_connections_from_generic_car())
+        self.add_default_connections(self.get_default_connections_from_car_driving())
         self.add_default_connections(self.get_default_connections_advanced_battery())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
 
@@ -323,8 +307,16 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
                 "ElectricityOutput",
             )
         )
-        connections.append(cp.ComponentConnection(L1Controller.CarLocation, car_classname, "CarLocation"))
         return connections
+
+    @staticmethod
+    def get_default_connections_from_car_driving() -> List[cp.ComponentConnection]:
+        """Return the connection from the car's driving: where the car is.
+
+        Returns:
+            One connection, from the output ``CarLocation`` of ``CarDriving`` to :attr:`CarLocation`.
+        """
+        return [cp.ComponentConnection(L1Controller.CarLocation, "CarDriving", "CarLocation")]
 
     def get_default_connections_advanced_battery(self) -> List[cp.ComponentConnection]:
         """Default connections of car battery in ev charge controller."""
@@ -566,52 +558,6 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         elif self.charging_location == 2:
             lines.append("At Work")
         return lines
-
-    @staticmethod
-    def get_cost_capex(
-        config: ChargingStationConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-
-        component_type = ComponentType.CAR_BATTERY
-        kpi_tag = KpiTagEnumClass.CAR_BATTERY
-        unit = Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs snd write total energy consumption to component-config.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-
-        elecricity_consumption is calculated for generic_car already
-        """
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=0,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.CAR_BATTERY,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

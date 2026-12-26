@@ -22,13 +22,7 @@ from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-    InstallationYearOrigin,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, StatedProvenance
 from hisim.economics.results import (
@@ -110,6 +104,8 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "lifetime_of_asset_class": facts.lifetime_of_asset_class.name if facts.lifetime_of_asset_class else None,
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
+        "purchase_share": facts.purchase_share,
+        "share_is_beside_subject": facts.share_is_beside_subject,
         "one_off": facts.one_off,
         "technical_attributes": facts.technical_attributes,
         "stated_provenance": {name: statement.to_json() for name, statement in facts.stated_provenance.items()},
@@ -153,6 +149,9 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         # Both keys are optional; older files lack them.
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
+        # Both keys are optional; a file without them pays every purchase whole.
+        purchase_share=float(raw.get("purchase_share", 1.0)),
+        share_is_beside_subject=raw.get("share_is_beside_subject"),
         # Optional key; a file written before one-off purchases existed holds none.
         one_off=bool(raw.get("one_off", False)),
         technical_attributes=raw.get("technical_attributes", {}),
@@ -468,8 +467,8 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
 def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> EvaluationInputs:
     """Deserialize `EvaluationInputs`; only `simulation_year` and `simulated_period_fraction` are required.
 
-    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands, the
-    parity pass, and tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
+    tests with hand-written input files. Other fields fall back to their dataclass defaults.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.

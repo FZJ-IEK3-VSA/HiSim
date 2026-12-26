@@ -15,13 +15,13 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 | File | Horizon | Step | What it computes |
 |---|---|---|---|
 | `one_day_15min_plain.simulation.yaml` | one January day | 15 min | nothing. The fastest way to find out whether a file builds, wires and runs at all |
-| `one_day_15min_export.simulation.yaml` | one January day | 15 min | the result table. The pair to reach for when trying a file out; every recording is made with this one |
-| `one_week_minutely_kpis_costs.simulation.yaml` | one January week | 1 min | KPIs, OpEx and CapEx. The shape the golden gate checks, runnable by hand |
-| `2021_hourly_kpis_costs.simulation.yaml` | the whole of 2021 | 1 h | the same, over a year, in minutes rather than hours. The one to iterate with |
-| `2021_15min_kpis_costs_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs. The shape the building sizer runs |
+| `one_day_15min_export.simulation.yaml` | one January day | 15 min | the result table. The pair to reach for when trying a file out |
+| `one_week_minutely_kpis.simulation.yaml` | one January week | 1 min | KPIs. The shape the golden gate checks, runnable by hand |
+| `2021_hourly_kpis.simulation.yaml` | the whole of 2021 | 1 h | the same, over a year, in minutes rather than hours. The one to iterate with |
+| `2021_15min_kpis_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs |
 | `2021_minutely_plots.simulation.yaml` | the whole of 2021 | 1 min | the standard plots |
-| `2021_minutely_kpis_costs_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, costs, the result table and monthly sums. **A production run of one household** |
-| `2021_minutely_kpis_costs_lifecycle_plots_report_export.simulation.yaml` | the whole of 2021 | 1 min | everything: the above, the lifecycle cost engine with its report, every plot, the network charts and the PDF |
+| `2021_minutely_kpis_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, the result table and monthly sums. **A production run of one household** |
+| `2021_minutely_kpis_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | everything: the above, the lifecycle cost engine with its report, every plot and the network charts |
 
 A full year at one-minute resolution is 525 600 timesteps; budget hours rather than minutes for
 the last three, and start with the one-day pair to shake out an install.
@@ -82,20 +82,17 @@ and the file a run writes, so leave them out of the files in this directory.
 - **horizon** — the year for a whole calendar year, else `one_day`, `two_days`, `one_week`,
   `two_weeks`, `one_month`, else a plain day count.
 - **resolution** — `minutely`, `5min`, `10min`, `15min`, `30min`, `hourly`, else the seconds.
-- **purpose** — every family the option set touches, in order: `kpis`, `costs`, `lifecycle`,
-  `plots`, `report`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
+- **purpose** — every family the option set touches, in order: `kpis`, `lifecycle`,
+  `balance`, `plots`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
 
-The rule matters because this directory has two authors. A person adds a file here; so does the
-**recorder**, when it records a setup whose parameters no file here already describes. Deriving
-the name from the content means the two cannot collide or duplicate each other, and
-`tests/test_simulation_parameters_library.py` holds every file in this directory to it.
+`tests/test_simulation_parameters_library.py` holds every file in this directory to it, so nobody adds the same run a
+second time under another name.
 
 ## No two files may mean the same thing
 
 Two parameter sets are the same run when their period, resolution, sorted option set, logging
 level, country and year agree — whatever their names, comments or key order. A second file saying
-what one already says is refused by `scripts/record_all_setups.py --check`, because a recording
-could then reference either of them and two recordings of one run would disagree about which.
+what one already says is refused by `tests/test_simulation_parameters_library.py`.
 
 So a new sample has to be a genuinely different run. That is also what makes this a library rather
 than a pile: every file in it is a distinct answer to "what should be done with a household".

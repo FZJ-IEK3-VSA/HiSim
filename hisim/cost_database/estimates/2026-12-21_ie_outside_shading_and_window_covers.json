@@ -1,0 +1,867 @@
+{
+  "batch": "2026-12-21_ie_outside_shading_and_window_covers",
+  "date": "2026-12-21",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost estimate brief: renovation measures in Ireland, price level 2026\n\nYou estimate 78 prices of building renovation measures for a cost database, with their service lives and a few other values. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-remaining-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-remaining-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-remaining/` (`brief.md`, `items.json`, `fetch.py`, `check.py`). Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it.** Open pages with\n   `~/pwenv/bin/python <estimates folder>/ie-remaining/fetch.py <your output directory> <url> [<url> ...]`\n   It opens each page in headless Firefox (PDFs too) and saves its text as `pages/p001.txt`, `p002.txt` and so on in your output directory. Read the saved file. You may pass several URLs at once. A page fetched only with another tool, such as WebFetch, does not count.\n2. **Each price rests on at least two opened pages, where they exist.** Look for Irish pages first (price guides, installers' price lists, SEAI, Revenue, trade bodies), then UK pages, then others. One page may serve many items. If you found only one page or none, say so in the reasoning, and say what the price rests on instead.\n3. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n4. **A search result is not a source.** If a page you saw only in search results influenced you, list it under `sources_seen_in_search`, never under `sources_read`.\n5. **If a site refuses automated access, move on** to another source. Do not try to get around the refusal.\n6. **Zeros and VAT rates need a stated reason.** For VAT rates, open the page of the Irish tax authority (revenue.ie) that covers the kind of supply or service. If no page covers it, say so.\n7. State what you find. If pages disagree or no price exists, say so; do not hide a weak basis.\n\n## What a price is\n\n- **Final price a private household pays in Ireland in 2026, including VAT, before any grant or subsidy**, in euro. The Irish prices already in the database have the same basis. If a page quotes a price without VAT, add it. If it quotes pounds, an older year or another country, convert it and say how.\n- **Installed**: the finished job with materials, small parts, labour, travel, scaffolding or other access where the job needs it, removing and disposing of what the job replaces, and the certificate where one is required. Exceptions are named at the item.\n- **min and max are the spread between houses and providers** (cheap and expensive cases), not how unsure you are. `best_estimate` is the typical case.\n- The unit is the one named at the item. A price per kW or per m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**, for turning a job price into a unit price and back: a two-storey semi-detached house built around 1980 with 110 m2 floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched roof of 75 m2 over an unheated attic, 10 windows with 20 m2 in all, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection.\n\n## Part 1: 45 items with nine fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above; a band |\n| `service_life_in_years` | a | years until the part is typically renewed. For a job done once (chimney removal, hydraulic balancing, DIY sealing): the years its effect lasts |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance and small repairs as a fraction of the price; a band. No energy costs |\n| `embodied_co2` | kg CO2e per item unit | from producing the installed materials (life-cycle stages A1 to A3). 0 only if nothing is installed |\n| `vat_rate` | 1 | the Irish VAT rate contained in the price, as a fraction |\n| `fixed_installation_cost_in_euro` | EUR | an amount per job the price above does not contain |\n| `planning_cost_in_euro` | EUR | a planner, permit or energy consultant the job needs and the price does not contain |\n| `removal_cost_in_euro` | EUR | removing and disposing of this part itself when it is renewed later, if the price of the renewal does not contain it |\n| `fixed_operation_cost_in_euro_per_year` | EUR/a | a yearly fixed charge, such as a subscription; not energy, not maintenance |\n\nThe price covers the whole job, so the last four are usually 0; state an amount only where one really comes on top, and say what it is.\n\n### Group 1: facade surface, unit m2 of external wall\n\n1. `FACADE_RENDER`: renewing the render of the external walls: hack off or repair the old render, new sand-cement or through-coloured render, painted where the render needs it. No insulation.\n2. `FACADE_IMPERVIOUS_CLADDING`: renewing a wall cladding of tiles, slates, fibre-cement or uPVC boards fixed on battens over the wall. No insulation.\n3. `FACADE_FACING_MASONRY`: renewing the face of a fair-faced brick or stone wall: raking out and repointing all joints, replacing damaged bricks, cleaning. Not a new brick skin.\n4. `VENTILATED_FACADE`: a rainscreen facade: panels hung on a metal or timber substructure with a ventilated gap behind them. No insulation.\n5. `FACADE_HYDROPHOBIC_COATING`: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning it needs.\n\n### Group 2: roof covering, unit m2 of roof covering\n\nItems 6 to 11 are the renewal of the whole covering: strip the old one, new underlay, battens where the covering needs them, the covering itself, flashings, and gutters. No insulation and no new roof structure.\n\n6. `ROOF_COVERING_CONCRETE_TILES`\n7. `ROOF_COVERING_CLAY_TILES`\n8. `ROOF_COVERING_SLATE`: natural slate.\n9. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet, steel, zinc or aluminium.\n10. `ROOF_COVERING_BITUMEN_MEMBRANE`: a torch-on or self-adhesive bitumen membrane on a flat roof.\n11. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof, with its waterproofing membrane, root barrier, drainage layer and substrate.\n12. `ROOF_REFLECTIVE_PAINT`: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer.\n\n### Group 3: window shading and covers, unit m2 of shaded window\n\nEach item shades all 10 windows of the reference house (20 m2) in one job.\n\n13. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: outside, on the face of the wall or window: external venetian blinds, awnings or hinged shutters, motorised with sun or time control.\n14. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall above the window.\n15. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: as item 14, with an insulated shutter box.\n16. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: as item 13, worked by hand.\n17. `SHADING_OUTSIDE_MANUAL_IN_WALL`: as item 14, worked by hand (strap or crank).\n18. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: as item 17, with an insulated shutter box.\n19. `SHADING_INSIDE_PERMANENT`: a solar-control film fixed on the glass.\n20. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand.\n21. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control.\n22. `WINDOW_THERMAL_COVERS`: thermal (insulated, lined) curtains or insulating blinds for the windows, against heat loss, with their rails.\n\n### Group 4: ventilation, unit one system for the reference house\n\n23. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms (one central fan with ducts, or continuously running fans); replacement air infiltrates.\n24. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan with humidity-sensing extract grilles and humidity-sensing inlets in the living rooms and bedrooms.\n25. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with background ventilators (wall or window vents) in the living rooms and bedrooms.\n26. `WINDOW_TRICKLE_VENTS`: trickle vents fitted into the 10 existing windows.\n27. `PASSIVE_STACK_VENTILATION`: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets.\n\n### Group 5: air leaks, chimney and dehumidifiers\n\n28. `DIY_AIR_LEAK_SEALING`, unit one job for the reference house: the occupants seal air leaks themselves with draught strips, sealant, expanding foam, a letterbox and keyhole cover and a chimney balloon. Materials only; the occupants' time costs nothing.\n29. `CHIMNEY_REMOVAL_COMPLETE`, unit one chimney: a disused chimney removed from the stack above the roof down through both storeys to the ground floor, with the structural support, closing the roof and making good walls, floors and ceilings.\n30. `CHIMNEY_REMOVAL_INTERNAL`, unit one chimney: only the chimney breast inside the house removed; the stack above stays and is supported. With making good.\n31. `DEHUMIDIFIER_STAND_ALONE`, unit one appliance: a portable compressor or desiccant dehumidifier for a house, bought by the household. No installation.\n32. `DEHUMIDIFIER_VENTILATING`, unit one system: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed.\n\n### Group 6: heating distribution and controls, unit one job or system for the reference house\n\n33. `HYDRAULIC_BALANCING`: hydraulic balancing of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record.\n34. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind the radiators on external walls (assume 7 of the 10), fitted by the household or a handyman.\n35. `TRADITIONAL_THERMOSTATS`: conventional heating controls: a seven-day programmer, room thermostats for two heating zones, a cylinder thermostat, motorised zone valves and thermostatic radiator valves on the radiators, installed.\n36. `SMART_HEATING_CONTROLS`: an internet-connected heating control: two smart room thermostats for two heating zones and hot water control, with the zone valves it needs, installed. No smart radiator valves.\n\n### Group 7: lighting and appliances, unit one set for the reference house\n\n37. `LOW_ENERGY_LIGHTING`: replacing all lamps of the house with LED lamps, 30 lamps, some of them spotlights. Lamps only, fitted by the household; no new luminaires.\n38. `WHITE_APPLIANCES`: replacing the household's large appliances by energy-efficient ones: a fridge-freezer, a washing machine, a dishwasher and a heat-pump tumble dryer, delivered and connected.\n\n### Group 8: cooling, unit kW of rated cooling capacity\n\n39. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, reference size 3.5 kW.\n40. `AIR_CONDITIONER_MULTI_SPLIT`: one outdoor unit with 3 indoor units, reference size 7 kW.\n41. `AIR_CONDITIONER_VRF`: a variable refrigerant flow system with 6 indoor units, reference size 14 kW, for a large house.\n42. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, installed, reference size 5 kW.\n\n### Group 9: small wind and hydro power, unit kW of rated electrical power\n\n43. `WINDTURBINE`: a small wind turbine for one house, on its own mast, with foundation, inverter and grid connection, reference size 5 kW.\n44. `SMALL_HYDRO_TURBINE`: a micro hydro plant with intake, pipe, turbine, generator, control and grid connection, reference size 5 kW.\n\n### Group 10: electric car charging, unit one charger\n\n45. `HOME_CHARGER`: a 7 kW home charger (wallbox) for one electric car, installed outside the house by a registered electrician, with cable, protection and certificate. Never the car.\n\n## Part 2: 33 envelope prices, one field each\n\nField `price_in_euro_per_m2`: EUR per m2 of **insulated surface**, installed as defined above, including the lining, membrane or protective layer the measure needs to be finished. It contains VAT; name the rate. Assume the thickness usual in an Irish retrofit for that element (the level SEAI grants or the building regulations ask for), and **state that thickness in the reasoning**.\n\nA price holds for the group of materials named. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the external walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ceiling over an unheated basement | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | the same | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | the same | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with excavation, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | the same | cellular glass boards |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a suspended timber ground floor, with airtight layer; floorboards lifted and relaid where there is no crawl space | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard finish | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | the same | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and relaid on new battens and underlay, and its reuse is assumed | EPS boards |\n| `warm_roof_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | the same | cellular glass boards |\n| `rafter_insulation.stone_wool` | insulation between the rafters from inside, with ventilation gap, membrane and plasterboard | stone wool |\n| `rafter_insulation.foam_board` | the same | PIR, phenolic boards |\n| `rafter_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.stone_wool` | insulation rolled out on the attic floor between and over the joists, attic not walked on | stone wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling from the attic side, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | the same, blown in | blown wood fibre, blown straw |\n| `top_floor_ceiling_insulation.straw_bale` | the same | straw bales |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory:\n\n```json\n{\n  \"items\": {\n    \"FACADE_RENDER\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}, \"...\": \"all nine fields, each a band; all three equal where there is no spread\"},\n      \"reasoning\": {\n        \"specific_investment\": \"how you reached the price: which page says what, conversions, what the band spans\",\n        \"service_life_in_years\": \"...\", \"maintenance_rate_per_year\": \"...\", \"embodied_co2\": \"...\", \"vat_rate\": \"...\",\n        \"zeros\": \"why each zero is zero\"\n      },\n      \"sources_read\": [{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}],\n      \"sources_seen_in_search\": [{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}]\n    }\n  },\n  \"envelope\": {\n    \"rafter_insulation.stone_wool\": {\n      \"fields\": {\"price_in_euro_per_m2\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}},\n      \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the rate contained and its page\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []\n    }\n  }\n}\n```\n\nThe numbers above are placeholders for the format only.\n\nWork group by group and save the file after each group. At the end run\n`python3 <estimates folder>/ie-remaining/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band and every excerpt against its saved page; it knows no prices.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 400,
+        "best_estimate": 640,
+        "max": 950
+      },
+      "sources_read": [
+        "src_web_clean_invoice_lexikon_raffstore",
+        "src_web_meister_job_was_kosten_aussenjalousie_anbringen",
+        "src_web_buildhub_topic_46448_hallmark_external_blinds"
+      ],
+      "reasoning": "One window is 2 m2, so a price per window is halved. No Irish price found. A German guide gives an installed venetian blind with wind and sun sensor at 800 to 1,400 EUR per window, another works an example of 1,250 EUR with motor, fitting and electrician; a third gives 200 to 450 EUR per m2, and a UK buyer reports about 700 pounds for a 1 m2 window. German prices are taken over one to one; Irish labour is of similar cost. Few suppliers work in Ireland, so the typical case is set at the upper middle, 1,280 EUR per window.",
+      "second_estimate": {
+        "value": {
+          "min": 380,
+          "best_estimate": 600,
+          "max": 950
+        },
+        "sources_read": [
+          "src_web_clean_invoice_lexikon_raffstore",
+          "src_web_checkatrade_blog_cost_guides_window_shutter_installation_cos",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "No Irish price found. Clean Invoice (DE, 2026): external venetian blind with motor and wind or sun sensor 800 to 1,400 EUR per standard window, fitted, 476 to 833 EUR per m2. Checkatrade (GB): exterior shutters £260 per m2 to install plus about £175 for the shutter, manual, 520 EUR. Typical 600 EUR. All per-window prices are divided by 2.0 m2, the mean window of the reference house, after scaling from the size on the page (120 x 140 cm = 1.68 m2 on the German pages). The German prices, with 19 % VAT, are raised by about a fifth because outside shading is a niche product in Ireland. Scaffold is rarely needed; upper windows are reached from inside or by ladder. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.01,
+        "best_estimate": 0.02,
+        "max": 0.03
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. Motors, tapes and sensors.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.02,
+          "max": 0.04
+        },
+        "sources_read": [],
+        "reasoning": "Cleaning, lubrication, one motor or sensor in the lifetime. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 25
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "Own judgement: 20 years; the German table gives awnings 10 to 20.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 25
+        },
+        "sources_read": [],
+        "reasoning": "Motors and slats exposed to weather: 15 to 25 years. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 30,
+        "best_estimate": 60,
+        "max": 110
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 5 to 7 kg aluminium per m2 at about 7 kg CO2e per kg, and a motor.",
+      "second_estimate": {
+        "value": {
+          "min": 30,
+          "best_estimate": 50,
+          "max": 85
+        },
+        "sources_read": [
+          "src_web_cibsejournal_technical_embodied_energy_the_whole_picture",
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "About 5 kg of aluminium slats, rails and box per m2 at 6.67 kg CO2e/kg and motor and control of 1.5 kg per m2 at 9 kg CO2e/kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_AUTOMATED_EXTERIOR@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, and the supply and installation of a fixture counts as such; the item belongs to the kinds Revenue's list of fixtures names or is fixed in the same way. The two-thirds rule would raise the rate to 23 % if the goods were more than two thirds of the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+        ],
+        "reasoning": "23 %: Revenue's manual says blinds are not normally regarded as fixtures, and supplying and installing a fitting carries the standard rate. The rule was written for blinds in general; hinged shutters fixed to the wall could count as fixtures at 13.5 %.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "decided_on": "2026-12-22",
+        "wording": "23% (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 180,
+        "best_estimate": 310,
+        "max": 480
+      },
+      "sources_read": [
+        "src_web_clean_invoice_lexikon_raffstore",
+        "src_web_checkatrade_blog_cost_guides_window_shutter_installation_cos",
+        "src_web_meister_job_was_kosten_aussenjalousie_anbringen"
+      ],
+      "reasoning": "One window is 2 m2, so a price per window is halved. No Irish price found. A German guide gives a crank-worked external venetian blind at 400 to 700 EUR per window installed; a UK guide puts external shutters at 160 to 360 pounds per m2 for the installation. German prices are taken over one to one; Irish labour is of similar cost. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. Typical 620 EUR per window.",
+      "second_estimate": {
+        "value": {
+          "min": 230,
+          "best_estimate": 410,
+          "max": 680
+        },
+        "sources_read": [
+          "src_web_clean_invoice_lexikon_raffstore",
+          "src_web_checkatrade_blog_cost_guides_window_shutter_installation_cos",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "No Irish price found. Clean Invoice (DE): external venetian blind with crank 400 to 700 EUR per standard window, fitted, 238 to 417 EUR per m2. Checkatrade (GB): exterior shutters £260 per m2 for installation plus about £175 per m2 for the shutters = 522 EUR. The typical 410 EUR lies between them. All per-window prices are divided by 2.0 m2, the mean window of the reference house, after scaling from the size on the page (120 x 140 cm = 1.68 m2 on the German pages). The German prices, with 19 % VAT, are raised by about a fifth because outside shading is a niche product in Ireland. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.007,
+        "best_estimate": 0.015,
+        "max": 0.025
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.01,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Cleaning, painting of timber, new cords. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 15,
+        "best_estimate": 20,
+        "max": 30
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "Own judgement: 20 years; the German table gives awnings 10 to 20.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 25,
+          "max": 35
+        },
+        "sources_read": [],
+        "reasoning": "No motor; timber shutters repainted regularly, aluminium up to 35 years. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 25,
+        "best_estimate": 50,
+        "max": 95
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 5 to 7 kg aluminium or 10 kg timber per m2.",
+      "second_estimate": {
+        "value": {
+          "min": 20,
+          "best_estimate": 36,
+          "max": 60
+        },
+        "sources_read": [
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "4 to 5 kg of aluminium per m2 at 6.67 kg CO2e/kg; timber shutters are at the low end.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_OUTSIDE_MANUAL_EXTERIOR@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, and the supply and installation of a fixture counts as such; the item belongs to the kinds Revenue's list of fixtures names or is fixed in the same way. The two-thirds rule would raise the rate to 23 % if the goods were more than two thirds of the price.",
+      "second_estimate": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+        ],
+        "reasoning": "23 %: Revenue's manual says blinds are not normally regarded as fixtures, and supplying and installing a fitting carries the standard rate. The rule was written for blinds in general; hinged shutters fixed to the wall could count as fixtures at 13.5 %.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "decided_on": "2026-12-22",
+        "wording": "23% (Recommended)",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 60,
+        "best_estimate": 95,
+        "max": 160
+      },
+      "sources_read": [
+        "src_web_mybuilder_windows_door_fitting_price_guides_home_window_tint"
+      ],
+      "reasoning": "No Irish price found. A UK guide gives solar-control film at 60 to 90 pounds per m2 and window tinting in general 60 to 170, average 120. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. A job of 20 m2 is small, so the middle of the film range with a day's work and travel, about 95 EUR per m2. Only this guide states prices; a second opened page explains cost drivers without readable prices.",
+      "second_estimate": {
+        "value": {
+          "min": 65,
+          "best_estimate": 110,
+          "max": 200
+        },
+        "sources_read": [
+          "src_web_checkatrade_blog_cost_guides_home_window_tinting_cost",
+          "src_web_mybuilder_windows_door_fitting_price_guides_home_window_tint",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "No Irish page found. Checkatrade (2026): £60 to £170, typically £120 per m2 fitted over all films. MyBuilder: £60 to £90 for solar-control film. Typical £92 = 110 EUR for a job of 20 m2. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: only cleaning, as for the bare glass.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0.002,
+          "max": 0.01
+        },
+        "sources_read": [],
+        "reasoning": "Only cleaning; single edges replaced. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "decided_on": "2026-12-22",
+        "wording": "No maintenance, middle CO2",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 7,
+        "best_estimate": 12,
+        "max": 18
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page read states a life. Makers warrant internal film for about 10 years.",
+      "second_estimate": {
+        "value": {
+          "min": 8,
+          "best_estimate": 12,
+          "max": 15
+        },
+        "sources_read": [],
+        "reasoning": "Interior films are usually guaranteed for about ten years. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 0.5,
+        "best_estimate": 1.5,
+        "max": 3
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 0.2 to 0.3 kg polyester film and adhesive per m2.",
+      "second_estimate": {
+        "value": {
+          "min": 1,
+          "best_estimate": 1.5,
+          "max": 2.5
+        },
+        "sources_read": [],
+        "reasoning": "0.1 to 0.2 kg of polyester film and adhesive with offcuts per m2 at an assumed 5 to 8 kg CO2e/kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.SHADING_INSIDE_PERMANENT@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %: no Revenue page names window film. It is glued to the glass and taken as work on the building, a construction service at the reduced rate. If the film counts as a fitting or exceeds two thirds of the price, 23 % applies.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 55,
+        "best_estimate": 120,
+        "max": 230
+      },
+      "sources_read": [
+        "src_web_snugco_page_made_to_measure_curtains_cost_comparison",
+        "src_web_dunelm_product_kentwell_made_to_measure_curtains_1000282767",
+        "src_web_hillarys_curtains_thermal_curtains"
+      ],
+      "reasoning": "One window is 2 m2, so a price per window is halved. Hillarys Ireland sells made-to-measure thermal curtains with fitting but shows no prices. A UK seller puts made-to-measure curtains at 150 to 200 pounds per window, Dunelm sells them from 100 pounds, ready-made ones cost 40 to 100. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. With a rail and fitting about 240 EUR per window. Low: ready-made thermal curtains.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 145,
+          "max": 380
+        },
+        "sources_read": [
+          "src_web_ikea_ie_en_cat_curtains_10700_f_insulating_curtains_f_featur",
+          "src_web_dunelm_category_made_to_measure_made_to_measure_curtains",
+          "src_web_myjobquote_costs_hanging_curtains",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "IKEA Ireland: ready-made room-darkening pairs 145 x 250 cm at 69 EUR. Dunelm (GB): made-to-measure curtains from £69 to £132 for the smallest size, with a choice of thermal lining; a 2 m2 window with lining costs roughly twice that. Fitting a track £60 to £110 per window (MyJobQuote). Typical per window: 190 EUR lined curtains, 100 EUR rail and fitting = 290 EUR, 145 EUR per m2 of window. Minimum ready-made curtains hung by the household; maximum interlined curtains from a workshop. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "0: only washing.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0.01,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Cleaning. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": false
+      },
+      "owner_decision": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "decided_on": "2026-12-22",
+        "wording": "No maintenance, middle CO2",
+        "source_id": "src_owner_decision_2026_12_22"
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 8,
+        "best_estimate": 13,
+        "max": 20
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page read states a life. ",
+      "second_estimate": {
+        "value": {
+          "min": 8,
+          "best_estimate": 12,
+          "max": 20
+        },
+        "sources_read": [],
+        "reasoning": "Curtains are replaced for wear and fashion after about 12 years. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 6,
+        "best_estimate": 13,
+        "max": 28
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 2 to 4 kg of lined fabric per m2 of window at about 4 kg CO2e per kg.",
+      "second_estimate": {
+        "value": {
+          "min": 8,
+          "best_estimate": 15,
+          "max": 28
+        },
+        "sources_read": [],
+        "reasoning": "About 2 to 3 kg of lined polyester or cotton per m2 of window at an assumed 5 kg CO2e/kg, and the rail.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.WINDOW_THERMAL_COVERS@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.23,
+        "best_estimate": 0.23,
+        "max": 0.23
+      },
+      "sources_read": [
+        "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+        "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+      ],
+      "reasoning": "23 %: Revenue lists the item, or its kind, as a fitting, and fittings are taxed at the standard rate even when installed.",
+      "second_estimate": {
+        "value": {
+          "min": 0.23,
+          "best_estimate": 0.23,
+          "max": 0.23
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+          "src_web_revenue_en_vat_vat_on_property_and_construction_construction_2",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates"
+        ],
+        "reasoning": "23 %: Revenue's manual lists curtains as fittings, and supplying and installing fittings carries the standard rate.",
+        "agrees": true
+      }
+    }
+  ]
+}

@@ -18,11 +18,13 @@ branches on.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from types import SimpleNamespace
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
 from hisim.economics.__main__ import main
+from hisim.economics.adapter import _hds_facts
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOrigin, InvestmentOverride, StagedEvaluator, StagedResult
@@ -35,7 +37,7 @@ from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.economics import MainSubjects, MeasureSubjects
 from hisim.renovisor.request import CatalogueTable
-
+from hisim.renovisor.vocabulary import HeatDistributionType
 from tests.economics.synthetic_stages import (
     StageReports,
     SyntheticPlan,
@@ -49,6 +51,7 @@ from tests.economics.synthetic_stages import (
     synthetic_catalog,
     write_database,
 )
+
 # `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
 from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
 
@@ -187,7 +190,7 @@ class TestTheParameterBlock:
 class TestTheQuotesAgainstTheStages:
     """What needs the stages: the stage exists, carries the measure out, and the measure costs."""
 
-    STAGES = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
+    STAGES: ClassVar = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
 
     def _check(self, *quotes: StatedQuote) -> List[str]:
         return [
@@ -207,15 +210,11 @@ class TestTheQuotesAgainstTheStages:
 
     def test_a_stage_the_plan_does_not_have_is_refused(self) -> None:
         """Stage 3 of a three-stage plan."""
-        assert self._check(StatedQuote(3, "heating_system", QUOTE, SOURCE)) == [
-            "parameters.investment_overrides.stage.unknown"
-        ]
+        assert self._check(StatedQuote(3, "heating_system", QUOTE, SOURCE)) == ["parameters.investment_overrides.stage.unknown"]
 
     def test_a_measure_the_stage_does_not_carry_out_is_refused(self) -> None:
         """The heat pump is stage 2's, not stage 1's."""
-        assert self._check(StatedQuote(1, "heating_system", QUOTE, SOURCE)) == [
-            "parameters.investment_overrides.measure_id.not_in_stage"
-        ]
+        assert self._check(StatedQuote(1, "heating_system", QUOTE, SOURCE)) == ["parameters.investment_overrides.measure_id.not_in_stage"]
 
     def test_a_costless_measure_is_refused(self) -> None:
         """Changing the set point buys nothing, so no price can be replaced."""
@@ -268,6 +267,13 @@ class TestTheMainSubject:
             {"HeatPump": ComponentType.HEAT_PUMP, BUFFER_SUBJECT: ComponentType.SPACE_HEATING_STORAGE},
         )
         assert (main_subject, others) == ("HeatPump", (BUFFER_SUBJECT,))
+
+    @pytest.mark.parametrize("emitters", HeatDistributionType)
+    def test_every_emitter_a_request_can_ask_for_takes_a_quote(self, emitters: HeatDistributionType) -> None:
+        """The rule lists the emitters' asset classes by hand; one missing there stops the pricing of every quote for it."""
+        facts = _hds_facts(SimpleNamespace(heating_system=emitters.hisim_member, absolute_conditioned_floor_area_in_m2=110.0))
+        assert facts is not None
+        assert self._resolve("heat_distribution_system", {"HeatDistributionSystem": facts.asset_class}) == ("HeatDistributionSystem", ())
 
     def test_an_envelope_measure_and_the_lagging_are_their_own_subjects(self) -> None:
         """Named by the measure id, with or without cost facts."""
@@ -415,7 +421,8 @@ class TestAQuotePricesTheMainSubjectsPurchase:
     """The heating_system quote: the generator at the quote, the buffer at zero, the rest as it was."""
 
     @pytest.fixture(name="priced", scope="class")
-    def fixture_priced(self, database):
+    @classmethod
+    def fixture_priced(cls, database):
         """The plan without and with the heat-pump quote, under a 30 % share-of-cost grant."""
         catalog = always_eligible_catalog(0.3)
         return _price(database, catalog), _price(database, catalog, [HEATING_QUOTE])
@@ -559,7 +566,8 @@ class TestTheUnpricedLaggingBecomesPriced:
     """A measure HiSim holds no price and no asset class for is bought once at its quote."""
 
     @pytest.fixture(name="quoted", scope="class")
-    def fixture_quoted(self, database) -> StagedResult:
+    @classmethod
+    def fixture_quoted(cls, database) -> StagedResult:
         """The plan with the heat-pump quote and the lagging's."""
         return _price(database, always_eligible_catalog(0.3), [HEATING_QUOTE, LAGGING_QUOTE])
 
@@ -616,11 +624,12 @@ class TestAQuoteInALaterStage:
     RATE = 0.02
 
     @pytest.fixture(name="later", scope="class")
-    def fixture_later(self, database):
+    @classmethod
+    def fixture_later(cls, database):
         """The plan with its heat-pump stage in year 4 under a 2 % investment escalation."""
         stages = _stages()
-        stages[2] = replace(stages[2], from_year=self.FROM_YEAR)
-        parameters = replace(_parameters(), investment_price_escalation_rate=self.RATE)
+        stages[2] = replace(stages[2], from_year=cls.FROM_YEAR)
+        parameters = replace(_parameters(), investment_price_escalation_rate=cls.RATE)
         evaluator = StagedEvaluator(database)
         catalog = always_eligible_catalog(0.3)
         perspective = brownfield_perspective(subsidies=True)
@@ -742,7 +751,7 @@ class TestALaterStagesLoanAndFixedGrants:
         quoted = self._later(database, self._financed(), None, [HEATING_QUOTE])
         repaid = [
             (entry.year, entry.amount_in_euro.best_estimate)
-            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry)
+            for entry, stage in zip(quoted.plan.timeline.entries, quoted.stage_by_entry, strict=True)
             if stage == 2 and entry.category is CostCategory.LOAN_PRINCIPAL
         ]
         assert min(year for year, _amount in repaid) == self.FROM_YEAR + 1

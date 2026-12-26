@@ -2,35 +2,33 @@
 
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
-import os
 import datetime
 import enum
 import math
+import os
+import time
 from dataclasses import dataclass
 from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
-import time
+
 import numpy as np
 import pandas as pd
 
-from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.component_wrapper import ComponentWrapper
-from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
-from hisim import sim_repository
 import hisim.component as cp
 import hisim.dynamic_component as dcp
-from hisim import log
-from hisim.simulationparameters import SimulationParameters
-from hisim import utils
-from hisim import postprocessingoptions
+from hisim import log, postprocessingoptions, utils
+from hisim.component_wrapper import ComponentWrapper
+from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.result_path_provider import ResultPathProviderSingleton
-from hisim.write_guard import CalculationDirectories
+from hisim.result_path_provider import ResultPathProvider
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
+from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import CalculationDirectories
 
 
 class ProgressEvent(enum.Enum):
@@ -133,9 +131,7 @@ class Simulator:
         module_filename: str,
         my_simulation_parameters: Optional[SimulationParameters],
         setup_function: str = "setup_function",
-        my_module_config: Optional[str] = None,
         force_log_connections: bool = False,
-        simulation_repository: Optional[sim_repository.SimRepository] = None,
         prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
@@ -146,14 +142,7 @@ class Simulator:
             my_simulation_parameters: Simulation parameters controlling timesteps,
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
-            my_module_config: Optional path to the module configuration JSON file, as a string,
-                or None when no module configuration was given. A setup reads it through
-                ``read_in_configs`` and leaves it unchanged; it never holds a decoded config.
             force_log_connections: If True, forces logging of component connections.
-            simulation_repository: The run's repository, which every added component shares
-                (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
-                and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
-                what a Python setup needs, since its simulator exists before the setup sizes anything.
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
@@ -173,7 +162,7 @@ class Simulator:
             if self._force_log_connections:
                 my_simulation_parameters.log_connections = True
             self._simulation_parameters = my_simulation_parameters
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -184,10 +173,6 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        #: The path to the module configuration JSON file, or ``None`` when no configuration was
-        #: given. It holds only a path string or ``None``, never a decoded configuration: a setup
-        #: reads it through ``read_in_configs`` and does not replace it.
-        self.my_module_config: Optional[str] = my_module_config
         #: Name of the scenario this run represents, carried into post-processing as the
         #: pyam "scenario" column. A Python setup
         #: function sets it on the simulator it is handed (the building-sizer setups write
@@ -207,10 +192,6 @@ class Simulator:
         #: or a plant. ``None`` until the setup declares it, and a run that never declares it is refused before its
         #: first step: the kind selects the setup rules the system waives, and no default stands in for it.
         self.setup_kind: Optional[SetupKind] = None
-        self.simulation_repository: sim_repository.SimRepository = (
-            simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
-        )
-        #: The calculation's prepared series, dropped with the simulator.
         self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
@@ -287,7 +268,7 @@ class Simulator:
         if self._simulation_parameters is not None:
             if self._force_log_connections:
                 self._simulation_parameters.log_connections = True
-            log.logger.logging_level = self._simulation_parameters.logging_level
+            log.current_logger().logging_level = self._simulation_parameters.logging_level
             self.maximum_passes_per_timestep = self.maximum_passes_for_step_length(
                 self._simulation_parameters.seconds_per_timestep
             )
@@ -361,8 +342,7 @@ class Simulator:
         # ensure result directory exists before any connect_input calls log to it
         if not self._simulation_parameters.result_directory:
             self.prepare_simulation_directory()
-        # set the repository and the prepared series
-        component.set_sim_repo(self.simulation_repository)
+        # hand over the calculation's prepared series
         component.set_prepared_series(self.prepared_series)
 
         # set the wrapper
@@ -643,16 +623,15 @@ class Simulator:
     def prepare_simulation_directory(self):
         """Prepares the simulation directory, creating it if necessary.
 
-        If no result directory is set, uses one from ResultPathProviderSingleton or
+        If no result directory is set, uses one from ResultPathProvider or
         builds a flat result path.
 
-        The path provider is a process-wide singleton, so a second simulation run in the same
-        process would otherwise find the *first* run's directory still configured there and adopt
-        it — silently overwriting the first run's artifacts, which is what happens when one script
-        runs a reference setup and then a variant. A configuration the provider marks as
-        simulator-derived therefore belongs to a previous ``Simulator`` and is dropped here, while
-        a directory a caller chose deliberately (a test, the HPC harness, RenoVisor) is still
-        honoured as it always was.
+        When several simulations run in one process outside a CalculationScope, a second run
+        would otherwise find the first run's simulator-derived directory still configured on the
+        ambient provider and adopt it — silently overwriting the first run's artifacts. A
+        configuration the provider marks as simulator-derived therefore belongs to a previous
+        ``Simulator`` and is dropped here, while a directory a caller chose deliberately (a test,
+        the HPC harness, RenoVisor) is still honoured as it always was.
 
         Raises:
             ValueError: If the result path provider does not return a directory.
@@ -663,18 +642,18 @@ class Simulator:
             or len(self._simulation_parameters.result_directory) == 0
             or self._simulation_parameters.result_directory == ""
         ):
-
-            if ResultPathProviderSingleton().configured_by_simulator:
+            provider = ResultPathProvider.current()
+            if provider.configured_by_simulator:
                 # Left over from an earlier in-process run: it names that run's setup module and
                 # carries that run's timestamp. Dropping the instance also refreshes the timestamp.
                 log.information(
                     "Discarding the result path of a previous in-process simulation run "
-                    f"({ResultPathProviderSingleton().get_result_directory_name()}); this run "
+                    f"({provider.get_result_directory_name()}); this run "
                     "derives its own."
                 )
-                ResultPathProviderSingleton.reset()
+                provider = ResultPathProvider.reset_current()
             # check if result path is already set somewhere manually
-            result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+            result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
             if result_directory is not None:
                 self._simulation_parameters.result_directory = result_directory
                 log.information(
@@ -683,10 +662,10 @@ class Simulator:
             else:
                 # if not, build a flat result path itself; claiming it makes it unique even for two
                 # runs of the same module started within the same second
-                ResultPathProviderSingleton().configure_for_simulator_run(
+                provider.configure_for_simulator_run(
                     module_directory=self.module_directory, model_name=self.module_filename
                 )
-                result_directory = ResultPathProviderSingleton().claim_fresh_directory(self.describe_as_claimant())
+                result_directory = provider.claim_fresh_directory(self.describe_as_claimant())
                 if result_directory is None:
                     raise ValueError("Result path provider did not return a result directory.")
                 self._simulation_parameters.result_directory = result_directory
@@ -787,7 +766,7 @@ class Simulator:
 
         # prepare logging and simulation directory
         self.prepare_simulation_directory()
-        log.logger.setup(self._simulation_parameters.result_directory)
+        log.current_logger().setup(self._simulation_parameters.result_directory)
 
         flagfile = os.path.join(self._simulation_parameters.result_directory, "finished.flag")
         if self._simulation_parameters.skip_finished_results and os.path.exists(flagfile):
@@ -845,7 +824,6 @@ class Simulator:
         del all_result_lines
         del postprocessing_datatransfer
         del my_post_processor
-        self.simulation_repository.clear()
         log.information("Finished postprocessing")
         with open(flagfile, "a", encoding="utf-8") as filestream:
             filestream.write("finished")
@@ -1004,7 +982,6 @@ class Simulator:
             mode=1,
             setup_function=self.setup_function,
             module_filename=self.module_filename,
-            module_config=self.my_module_config,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             description=self.description,

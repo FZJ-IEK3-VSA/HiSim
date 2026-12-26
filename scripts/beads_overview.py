@@ -24,7 +24,7 @@ import subprocess  # nosec B404 -- runs the local br binary with fixed arguments
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 KINDS: Tuple[str, ...] = ("bug", "feature", "task", "chore", "docs", "question", "epic")
@@ -176,7 +176,7 @@ def _parse_time(stamp: str) -> Optional[datetime]:
     except ValueError:
         return None
     micro = int((rest + "000000")[:6]) if rest.isdigit() else 0
-    return parsed.replace(microsecond=micro, tzinfo=timezone.utc)
+    return parsed.replace(microsecond=micro, tzinfo=UTC)
 
 
 def kind_problem(bead: Bead) -> Optional[str]:
@@ -255,13 +255,13 @@ def render(overview: Dict[str, Any], gap_limit: int = 10) -> str:
     kinds += sorted({kind for (kind, _) in table} - set(KINDS))
     widths = [max(len(column), 3) + 1 for column in columns]
     lines.append("\nOpen beads by kind x area")
-    lines.append(f"  {'':<9}" + "".join(f"{c:>{w}}" for c, w in zip(columns, widths)) + f"{'total':>7}")
+    lines.append(f"  {'':<9}" + "".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)) + f"{'total':>7}")
     for kind in kinds:
         counts = [table[(kind, area)] for area in columns]
-        cells = "".join(f"{n or '.':>{w}}" for n, w in zip(counts, widths))
+        cells = "".join(f"{n or '.':>{w}}" for n, w in zip(counts, widths, strict=True))
         lines.append(f"  {kind:<9}" + cells + f"{sum(counts):>7}")
     totals = [sum(table[(kind, area)] for kind in kinds) for area in columns]
-    lines.append(f"  {'total':<9}" + "".join(f"{n:>{w}}" for n, w in zip(totals, widths)) + f"{sum(totals):>7}")
+    lines.append(f"  {'total':<9}" + "".join(f"{n:>{w}}" for n, w in zip(totals, widths, strict=True)) + f"{sum(totals):>7}")
 
     lines.append("\nEpics (open / closed children)")
     for epic in overview["epics"]:
@@ -310,7 +310,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--stale-days", type=int, default=STALE_DAYS, help="days without update that count as stale")
     parser.add_argument("--gap-limit", type=int, default=10, help="beads listed per gap (the count is always full)")
     args = parser.parse_args(argv)
-    overview = build(fetch(), datetime.now(timezone.utc), args.stale_days)
+    overview = build(fetch(), datetime.now(UTC), args.stale_days)
     if args.json:
         print(json.dumps(to_json(overview), indent=2))
     else:

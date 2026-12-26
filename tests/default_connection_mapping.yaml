@@ -34,6 +34,7 @@ dynamic:
       - [ElectricHeating, ElectricOutputDhwPower, ELECTRICITY, WATT, [ELECTRIC_HEATING_DHW, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 3]
       - [SolarThermalSystem, ElectricityConsumptionOutput, ELECTRICITY, WATT, [SOLAR_THERMAL_SYSTEM, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 4]
       - [L1Controller, BatteryChargingPowerToEMS, ELECTRICITY, WATT, [CAR_BATTERY, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED], 5]
+      - [AirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
       - [SimpleAirConditioner, ElectricalPowerConsumption, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 generated:
   Building:
@@ -72,6 +73,11 @@ generated:
       - [Transformer, ElectricityReceivedInWatt, ELECTRICITY, WATT, [ELECTRICITY_CONSUMPTION_UNCONTROLLED], 999]
 static:
   AirConditioner:
+    cooling_only_split:
+      - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
     samsung_ac120:
       - [Weather, TemperatureOutside, TemperatureOutside]
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]

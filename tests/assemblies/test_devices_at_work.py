@@ -69,9 +69,9 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
 
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:
     """The unit draws 15 kWh of heat from the house and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
-    day = OneDay("simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
+    day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
 
-    unit = "cooling-SimpleAirConditioner"
+    unit = "cooling-AirConditioner"
     assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(15.5, abs=2.0)
     assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(3.4, abs=0.5)
     assert day.series("Building", "TemperatureIndoorAir").max() < 26.5
@@ -82,14 +82,14 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
 
     The contract of the assembly cannot test this: the unit is off on its January day.
     """
-    unit = "cooling-SimpleAirConditioner"
+    unit = "cooling-AirConditioner"
     drawn, electricity = [], []
     for efficiency in (3.75, 7.5):
         directory = tmp_path / str(efficiency)
         directory.mkdir()
         day = OneDay(
-            "simple_air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"cooling": {"rated_energy_efficiency_ratio": efficiency}},
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
+            {"cooling": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))

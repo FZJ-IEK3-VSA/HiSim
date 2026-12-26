@@ -2068,8 +2068,9 @@ class Conditions:
     a term cannot state the absence of a ``heating_system`` measure, and a condition on the
     building's generator alone would announce the heat pump that brings the house its first water
     circuit as refused. A fifth is the size and the efficiency of an air conditioner's cooling point (``CoolingUnit.refusals``):
-    450 W is refused at the point that is simulated and accepted at another one, and which one that is depends on the
-    temperatures of all points.
+    450 W is refused at the point that gives the unit its size and accepted at another one, and which one that is depends on the
+    temperatures of all points. The smallest efficiency holds for every point, but depends on the point's own temperature: 1.4 is
+    accepted at 35 °C and refused at 25 °C.
     """
 
     #: The prefix of a term that names an option of a package entry.

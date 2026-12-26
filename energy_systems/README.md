@@ -479,7 +479,7 @@ cylinder's solar coil),
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/simple_air_conditioner` (a split unit and its controller). 
+wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
@@ -496,7 +496,7 @@ home battery. Two imported cars beside the imported `control/ems_self_consumptio
 battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
-`simple_air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
+`air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
 plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
 heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
 the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house

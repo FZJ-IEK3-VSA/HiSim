@@ -216,7 +216,7 @@ class AssemblyComposer:
         if with_solar_thermal:
             entries.append(ImportEntry(name="solar", assembly="heating/solar_thermal"))
         if with_cooling:
-            entries.append(ImportEntry(name=cls.COOLING_IMPORT, assembly="cooling/simple_air_conditioner"))
+            entries.append(ImportEntry(name=cls.COOLING_IMPORT, assembly="cooling/air_conditioner"))
         if blueprint.fuel_supply is not None:
             entries.append(ImportEntry(name=blueprint.fuel_supply.import_key, assembly=blueprint.fuel_supply.assembly))
         return {entry.name: entry for entry in entries}

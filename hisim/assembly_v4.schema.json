@@ -830,7 +830,8 @@
             "int",
             "bool",
             "enum",
-            "string"
+            "string",
+            "records"
           ]
         },
         "unit": {

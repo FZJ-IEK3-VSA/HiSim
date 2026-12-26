@@ -111,11 +111,11 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
     """Asked to heat at full power it moves no heat and draws no electricity, and it publishes 0 W as its greatest heating power."""
-    values = Units.step(Units.with_points(), TemperatureOutside=5.0, TemperatureIndoorAir=18.0, ModulatingPowerSignal=1.0)
+    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=5.0, TemperatureIndoorAir=18.0, ModulatingPowerSignal=1.0)
     assert values[AirConditioner.ThermalPowerDelivered] == values[AirConditioner.ElectricalPowerConsumption] == 0.0
     assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
     assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
-    assert values[AirConditioner.MinimumPowerShare] == 0.65
+    assert values[AirConditioner.MinimumPowerShare] == 0.4
     assert values[AirConditioner.ActualPartLoadRatio] == values[AirConditioner.Efficiency] == 0.0
 
 
@@ -169,6 +169,15 @@ def test_a_scale_factor_multiplies_every_capacity_and_nothing_else() -> None:
 
 
 @pytest.mark.base
+def test_the_minimum_share_of_a_catalogue_unit_belongs_to_its_size() -> None:
+    """Without a point at 35 °C the size is the 2900 W stated at 40 °C, so the share is that of 2.5 kW, not of the 3340 W between the points."""
+    row = utils.load_smart_appliance(AirConditionerConfig.CATALOGUE_NAME)[0]
+    points = {"Outdoor temperature range - cooling": [23, 30, 40], "Cooling capacity W": [4200, 3780, 2900], "EER W/W": [5.4, 4.4, 3.2]}
+    config = AirConditionerConfig.of_catalogue_entry("AirConditioner", {**row, **points}, scale_factor=1.0)
+    assert (config.nominal_cooling_power_in_watt, config.minimum_power_share) == (2900.0, 1300.0 / 2500.0)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("short_list", ["EER W/W", "COP W/W", "Heating capacity W"])
 def test_a_catalogue_row_with_a_missing_value_is_refused(short_list: str) -> None:
     """A row whose lists are not equally long raises; without the check the unit would lose its last rating point unnoticed."""
@@ -187,10 +196,10 @@ def test_a_catalogue_row_with_a_missing_value_is_refused(short_list: str) -> Non
     ],
 )
 def test_the_lifecycle_costs_are_those_of_the_kind_and_the_size(kind: lt.AirConditionerType, asset_class: lt.ComponentType) -> None:
-    """The kind names the asset class and the cooling power at 35 °C the size, also when that is no rating point."""
+    """The kind names the asset class and the point nearest 35 °C the size; at the same distance the warmer point counts."""
     points = [AirConditionerRatingPoint(30.0, 8000.0, 4.0), AirConditionerRatingPoint(40.0, 7000.0, 3.0)]
     facts = FactsExtractors.BY_CLASS_NAME["AirConditioner"](Units.with_points(cooling_points=points, air_conditioner_type=kind))
-    assert facts is not None and (facts.asset_class, facts.size, facts.size_unit) == (asset_class, 7.5, lt.Units.KILOWATT)
+    assert facts is not None and (facts.asset_class, facts.size, facts.size_unit) == (asset_class, 7.0, lt.Units.KILOWATT)
 
 
 @pytest.mark.base

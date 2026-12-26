@@ -210,7 +210,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120",),
+        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
         "AirConditionerControllerConfig": ("standard",),
         "SimpleAirConditionerConfig": ("standard",),
         "SimpleAirConditionerControllerConfig": ("standard",),

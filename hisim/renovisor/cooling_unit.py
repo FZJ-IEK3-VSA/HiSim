@@ -5,10 +5,10 @@ are read from its component, never from the occurrence.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.components.simple_air_conditioner import SimpleAirConditioner, SimpleAirConditionerConfig
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
@@ -16,14 +16,14 @@ from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
 
 @dataclass(frozen=True)
 class CoolingUnit:
-    """A unit that cools the rooms with a refrigerant, in the terms of the ``cooling/simple_air_conditioner`` assembly.
+    """A unit that cools the rooms with a refrigerant, in the terms of the ``cooling/air_conditioner`` assembly.
 
-    Example: a split unit rated 3500 W with an efficiency of 3.2 at 35 °C is ``CoolingUnit(nominal_cooling_power_in_watt=3500.0,
-    rated_energy_efficiency_ratio=3.2, air_conditioner_type=AirConditionerType.SPLIT)``.
+    Example: a split unit rated 3500 W with an efficiency of 3.2 at 35 °C has one cooling point, ``{"outdoor_temperature_in_celsius":
+    35.0, "capacity_in_watt": 3500.0, "efficiency": 3.2}``, and runs down to 1300 W.
 
     Args:
-        nominal_cooling_power_in_watt: The cooling capacity.
-        rated_energy_efficiency_ratio: Cooling over electrical power at 35 °C outdoors.
+        cooling_points: The capacity and the efficiency at each outdoor temperature, in rising order of the temperature.
+        nominal_cooling_power_in_watt: The size of the unit, the capacity of the point nearest 35 °C.
         air_conditioner_type: The kind of unit, which decides its price (:meth:`type_of`).
         design_load_in_watt: The cooling the house needs, from which the unit is sized because the occurrence states no
             cooling point; None for a unit of a stated size.
@@ -46,21 +46,34 @@ class CoolingUnit:
     #: The type of an occurrence that states none.
     DEFAULT_TYPE: ClassVar[AirConditionerType] = AirConditionerType.SPLIT
 
-    #: The rated efficiencies the assembly accepts. Above the upper one the unit would beat the Carnot process.
+    #: The efficiencies at 35 °C a request can state: the lower limit holds for every cooling point, the upper one for the point that
+    #: gives the size. The upper one lies just below the 9.6 of a loss-free refrigerant cycle.
     MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 1.0
     MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO: ClassVar[float] = 9.5
+    #: The share by which :meth:`greatest_efficiency` stays below the limit of the component, which refuses a value above it by a rounding error.
+    ROUNDING_MARGIN: ClassVar[float] = 1e-12
 
     #: The usual sizes of a single unit in the manufacturers' lists, and the step a load above the largest is rounded up to:
     #: a larger house gets several units, whose sum is simulated as one.
     SIZES_IN_WATT: ClassVar[Tuple[float, ...]] = (2000.0, 2500.0, 3500.0, 5000.0, 7100.0)
     STEP_ABOVE_THE_SIZES_IN_WATT: ClassVar[float] = 500.0
-    #: The largest unit the assembly accepts.
+    #: The largest unit a request can state, and the largest one a house gets.
     LARGEST_SIMULATED_IN_WATT: ClassVar[float] = 50000.0
 
+    cooling_points: Tuple[Mapping[str, float], ...]
     nominal_cooling_power_in_watt: float
-    rated_energy_efficiency_ratio: float
     air_conditioner_type: AirConditionerType
     design_load_in_watt: Optional[float] = None
+
+    @property
+    def minimum_power_share(self) -> float:
+        """Return the smallest share of its power the unit runs at, which no request states: that of a common split unit of its size.
+
+        A multi-split and a VRF system count as one outdoor unit of the whole size, because all their rooms share its
+        compressor. Example: 1300 W / 3500 W = 0.37 for a unit of 3.5 kW of any kind. Every unit from 7.1 kW on has the share of
+        7.1 kW, 0.32, so one of 12 kW runs down to 3.9 kW.
+        """
+        return AirConditionerConfig.minimum_power_share_of_size(self.nominal_cooling_power_in_watt)
 
     @classmethod
     def is_simulated(cls, options: Optional[Mapping[str, Any]]) -> bool:
@@ -95,7 +108,13 @@ class CoolingUnit:
 
     @classmethod
     def stated(cls, options: Mapping[str, Any]) -> "CoolingUnit":
-        """Return the unit of an occurrence that states a cooling point, with the capacity and the efficiency of that point.
+        """Return the unit of an occurrence that states a cooling point, with every one of them at full power.
+
+        A data sheet of a unit sold in the EU rates the unit at part load below 35 °C: 1100 W at 25 °C for a unit of 2500 W.
+        A unit can cool at least as much in cooler outdoor air, so a point colder than the one that gives the size gets at
+        least that size, here 2500 W, and keeps its efficiency. Without this the simulated unit would be too weak on every day
+        below 35 °C. An efficiency above the limit of :meth:`greatest_efficiency` is lowered to it, because no point of the
+        simulated unit can lie above it; :meth:`refusals` refuses it at the point that gives the size.
 
         Args:
             options: The occurrence's options.
@@ -106,7 +125,30 @@ class CoolingUnit:
         point = cls.nominal_point(options)
         if point is None:
             raise ValueError(f"The air conditioner {dict(options)} states no {cls.COOLING_POINTS}, so its size comes from the house.")
-        return cls(float(point[cls.CAPACITY]), cls.rated_efficiency(point), cls.type_of(options))
+        size_in_watt = float(point[cls.CAPACITY])
+        simulated = tuple(
+            {
+                cls.OUTDOOR_TEMPERATURE: float(stated[cls.OUTDOOR_TEMPERATURE]),
+                cls.CAPACITY: max(float(stated[cls.CAPACITY]), size_in_watt if stated[cls.OUTDOOR_TEMPERATURE] < point[cls.OUTDOOR_TEMPERATURE] else 0.0),
+                cls.EFFICIENCY: min(float(stated[cls.EFFICIENCY]), cls.greatest_efficiency(stated[cls.OUTDOOR_TEMPERATURE])),
+            }
+            for stated in sorted(options[cls.COOLING_POINTS], key=lambda stated: float(stated[cls.OUTDOOR_TEMPERATURE]))
+        )
+        return cls(simulated, size_in_watt, cls.type_of(options))
+
+    @classmethod
+    def changed_temperatures(cls, options: Mapping[str, Any], field: str) -> List[float]:
+        """Return the outdoor temperatures of the cooling points that :meth:`stated` simulates with another value, in rising order.
+
+        Example: 25.0 for the capacity of a unit of 2500 W at 35 °C and 1100 W at 25 °C, which is simulated with 2500 W there.
+
+        Args:
+            options: The options of an occurrence that states a cooling point.
+            field: The value compared, :attr:`CAPACITY` or :attr:`EFFICIENCY`.
+        """
+        stated = {float(point[cls.OUTDOOR_TEMPERATURE]): float(point[field]) for point in options[cls.COOLING_POINTS]}
+        simulated = cls.stated(options).cooling_points
+        return [point[cls.OUTDOOR_TEMPERATURE] for point in simulated if point[field] != stated[point[cls.OUTDOOR_TEMPERATURE]]]
 
     @classmethod
     def for_load(cls, design_load_in_watt: float, air_conditioner_type: AirConditionerType) -> "CoolingUnit":
@@ -122,8 +164,16 @@ class CoolingUnit:
         step_in_watt = cls.STEP_ABOVE_THE_SIZES_IN_WATT
         above_in_watt = math.ceil(design_load_in_watt / step_in_watt) * step_in_watt
         power_in_watt = next((size for size in cls.SIZES_IN_WATT if size >= design_load_in_watt), min(above_in_watt, cls.LARGEST_SIMULATED_IN_WATT))
-        default = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-        return cls(power_in_watt, default.rated_energy_efficiency_ratio, air_conditioner_type, design_load_in_watt)
+        default = cls._default_config().cooling_points[0]
+        point = {
+            cls.OUTDOOR_TEMPERATURE: default.outdoor_temperature_in_celsius, cls.CAPACITY: power_in_watt, cls.EFFICIENCY: default.efficiency,
+        }
+        return cls((point,), power_in_watt, air_conditioner_type, design_load_in_watt)
+
+    @staticmethod
+    def _default_config() -> AirConditionerConfig:
+        """Return HiSim's own unit that only cools, whose efficiency and whose refrigerant cycle an occurrence without its own takes."""
+        return AirConditionerConfig.preset_cooling_only_split("AirConditioner")
 
     @classmethod
     def stated_capacity_in_watt(cls, options: Mapping[str, Any]) -> Optional[float]:
@@ -145,12 +195,7 @@ class CoolingUnit:
             options: The occurrence's options.
         """
         points: List[Mapping[str, Any]] = options.get(cls.COOLING_POINTS) or []
-        rating_in_celsius = SimpleAirConditionerConfig.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS
-        return min(
-            points,
-            key=lambda point: (abs(point[cls.OUTDOOR_TEMPERATURE] - rating_in_celsius), -point[cls.OUTDOOR_TEMPERATURE]),
-            default=None,
-        )
+        return points[AirConditionerConfig.place_of_the_size([point[cls.OUTDOOR_TEMPERATURE] for point in points])] if points else None
 
     @classmethod
     def rated_efficiency(cls, point: Mapping[str, Any]) -> float:
@@ -161,22 +206,29 @@ class CoolingUnit:
         Args:
             point: A cooling rating point.
         """
-        default = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
-        at_the_point = SimpleAirConditioner.energy_efficiency_ratio(
-            indoor_air_temperature_in_celsius=default.RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
-            outdoor_air_temperature_in_celsius=float(point[cls.OUTDOOR_TEMPERATURE]),
-            evaporator_approach_in_kelvin=default.evaporator_approach_in_kelvin,
-            condenser_approach_in_kelvin=default.condenser_approach_in_kelvin,
-            eta_carnot=default.eta_carnot,
-            minimal_refrigerant_lift_in_kelvin=default.minimal_refrigerant_lift_in_kelvin,
-        )
-        return default.rated_energy_efficiency_ratio * float(point[cls.EFFICIENCY]) / at_the_point
+        at_35_degrees = cls.greatest_efficiency(AirConditionerConfig.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS)
+        return float(point[cls.EFFICIENCY]) * (at_35_degrees / cls.greatest_efficiency(point[cls.OUTDOOR_TEMPERATURE]))
 
-    #: The smallest unit the assembly accepts.
+    @classmethod
+    def greatest_efficiency(cls, outdoor_temperature_in_celsius: float) -> float:
+        """Return the efficiency of a loss-free refrigerant cycle at a cooling point, the most the simulated unit can have there.
+
+        Example: 9.6 at 35 °C, 14.4 at 25 °C and 19.2 at 20 °C. A data sheet can state more below 35 °C, where it rates the
+        unit at part load, with a smaller difference between the refrigerant and the air than at full power.
+
+        Args:
+            outdoor_temperature_in_celsius: The outdoor temperature of the point.
+        """
+        unit = cls._default_config()
+        point = AirConditionerRatingPoint(float(outdoor_temperature_in_celsius), unit.nominal_cooling_power_in_watt, 1.0)
+        (share_of_the_loss_free_cycle,) = replace(unit, cooling_points=[point]).cooling_quality_grades()
+        return (1.0 - cls.ROUNDING_MARGIN) / share_of_the_loss_free_cycle
+
+    #: The smallest unit a request can state.
     SMALLEST_SIMULATED_IN_WATT: ClassVar[float] = 500.0
-    #: Why the capacity and the efficiency of the simulated cooling point are refused.
+    #: Why the capacity and the efficiency of a cooling point are refused.
     TOO_SMALL: ClassVar[str] = (
-        f"this is the cooling point HiSim simulates, and HiSim simulates no air conditioner of less than {SMALLEST_SIMULATED_IN_WATT:g} W"
+        f"this is the cooling point that gives the unit its size, and HiSim simulates no air conditioner of less than {SMALLEST_SIMULATED_IN_WATT:g} W"
     )
     IMPOSSIBLE: ClassVar[str] = (
         f"converted to 35 °C, this efficiency is outside the {MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO:g} to "
@@ -187,10 +239,11 @@ class CoolingUnit:
     def refusals(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]]:
         """Return the values HiSim cannot simulate, of the house's unit and of a planned one, as request path and reason.
 
-        Only the point that is simulated is judged (:meth:`nominal_point`). Example: 14 at 35 °C is impossible, since the
-        Carnot process reaches 9.6 there. 5.15 at 35 °C beside 20.3 at 20 °C is accepted: a data sheet states the efficiency
-        below 35 °C at part load, where it is higher than the conversion to 35 °C assumes. For the same reason 450 W at
-        20 °C beside 2000 W at 35 °C is accepted, while 450 W as the only point is refused.
+        An efficiency below 1 at 35 °C is refused at every point, because every point is simulated. The smallest capacity and the
+        greatest efficiency are judged only at the point nearest 35 °C (:meth:`nominal_point`). Example: 14 at 35 °C is
+        impossible, since the Carnot process reaches 9.6 there. 5.15 at 35 °C beside 20.3 at 20 °C is accepted: a data sheet
+        states the efficiency below 35 °C at part load, where it is higher than the conversion to 35 °C assumes. For the same
+        reason 450 W at 20 °C beside 2000 W at 35 °C is accepted, while 450 W as the only point is refused.
 
         Args:
             inventory: The home inventory.
@@ -241,7 +294,7 @@ class CoolingUnit:
 
     @classmethod
     def _refused_fields(cls, options: Any) -> List[Tuple[str, str]]:
-        """Return the fields of one unit's simulated cooling point that are refused, e.g. ``[1].efficiency``, each with the reason.
+        """Return the fields of one unit's cooling points that are refused, e.g. ``[1].efficiency``, each with the reason.
 
         An evaporative cooler is not judged, and neither is a unit with a point that lacks a finite number, which another
         check refuses. An efficiency at an outdoor temperature outside the accepted range is not judged either: the temperature is
@@ -258,14 +311,15 @@ class CoolingUnit:
             isinstance(point, Mapping) and all(is_number(point.get(name)) and math.isfinite(as_float(point[name])) for name in numbers) for point in points
         ):
             return []
-        simulated = cls.nominal_point(options)
-        if simulated is None:
-            return []
-        place = next(index for index, point in enumerate(points) if point is simulated)
+        nominal = cls.nominal_point(options)
         refused = []
-        if 0 < simulated[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
-            refused.append((f"[{place}].{cls.CAPACITY}", cls.TOO_SMALL))
-        is_convertible = BoundsTable.COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS.holds(simulated[cls.OUTDOOR_TEMPERATURE])
-        if is_convertible and not cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO <= cls.rated_efficiency(simulated) <= cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO:
-            refused.append((f"[{place}].{cls.EFFICIENCY}", cls.IMPOSSIBLE))
+        for place, point in enumerate(points):
+            gives_the_size = point is nominal
+            if gives_the_size and 0 < point[cls.CAPACITY] < cls.SMALLEST_SIMULATED_IN_WATT:
+                refused.append((f"[{place}].{cls.CAPACITY}", cls.TOO_SMALL))
+            if not BoundsTable.COOLING_POINT_OUTDOOR_TEMPERATURE_IN_CELSIUS.holds(point[cls.OUTDOOR_TEMPERATURE]):
+                continue
+            rated = cls.rated_efficiency(point)
+            if rated < cls.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO or (gives_the_size and rated > cls.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO):
+                refused.append((f"[{place}].{cls.EFFICIENCY}", cls.IMPOSSIBLE))
         return refused

@@ -1,6 +1,6 @@
 """The air conditioner of a RenoVisor house: whether it is simulated, how large and efficient it is, and what the report says.
 
-A unit with a refrigerant is written as the assembly ``cooling/simple_air_conditioner``. An evaporative cooler is priced and
+A unit with a refrigerant is written as the assembly ``cooling/air_conditioner``. An evaporative cooler is priced and
 not simulated. The last tests simulate a summer day and a winter day.
 """
 
@@ -12,6 +12,8 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 import pytest
 
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.config import ComponentID
 from hisim.economics.bridge import _merge_context
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts
@@ -34,7 +36,7 @@ class Units:
     """Air conditioners as a request states them, and the houses that have them."""
 
     #: The name of the unit in the translated file.
-    UNIT: ClassVar[str] = "cooling-SimpleAirConditioner"
+    UNIT: ClassVar[str] = "cooling-AirConditioner"
     #: Where the inventory states the house's own unit.
     OCCURRENCE: ClassVar[str] = "already_performed_measures.air_conditioners"
     SET_POINTS: ClassVar[str] = "already_performed_measures.temperature_setpoints"
@@ -107,7 +109,7 @@ class TestCoolingUnit:
         """Its capacity and efficiency at 35 °C are taken unchanged; without a point there is no stated unit."""
         options = {"cooling_rating_points": [Units.point(35, 3.2, 3300)]}
         unit = CoolingUnit.stated(options)
-        assert (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio, unit.design_load_in_watt) == (3300.0, pytest.approx(3.2), None)
+        assert (unit.nominal_cooling_power_in_watt, unit.cooling_points, unit.design_load_in_watt) == (3300.0, (Units.point(35.0, 3.2, 3300.0),), None)
         assert (CoolingUnit.stated_capacity_in_watt(options), CoolingUnit.stated_capacity_in_watt({})) == (3300.0, None)
         with pytest.raises(ValueError, match="states no cooling_rating_points"):
             CoolingUnit.stated({})
@@ -135,16 +137,57 @@ class TestCoolingUnit:
         """The refrigerant is lifted by 20 K at 25 °C, 30 K at 35 °C and 40 K at 45 °C; the efficiency is inversely proportional to that."""
         assert CoolingUnit.rated_efficiency(Units.point(outdoor_in_celsius, efficiency, 2000)) == pytest.approx(expected)
 
-    def test_the_smallest_unit_and_the_efficiencies_are_those_of_the_assembly(self) -> None:
-        """The assembly refuses a value outside its range, so the check of the request must know the same range."""
-        parameters = default_assembly_resolver().resolve("cooling/simple_air_conditioner", "test").model.parameters
-        power, efficiency = parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]
+    def test_the_smallest_unit_is_the_default_of_the_assembly(self) -> None:
+        """A house without a cooling load gets the unit the assembly describes when nothing is written into it."""
+        parameters = default_assembly_resolver().resolve("cooling/air_conditioner", "test").model.parameters
         unit = CoolingUnit.for_load(0.0, AirConditionerType.SPLIT)
-        assert (power.default, efficiency.default) == (unit.nominal_cooling_power_in_watt, unit.rated_energy_efficiency_ratio)
-        assert efficiency.range == (
-            CoolingUnit.MINIMUM_RATED_ENERGY_EFFICIENCY_RATIO, CoolingUnit.MAXIMUM_RATED_ENERGY_EFFICIENCY_RATIO
-        )
-        assert power.range == (500, CoolingUnit.LARGEST_SIMULATED_IN_WATT)
+        assert (parameters["cooling_points"].default, parameters["minimum_power_share"].default) == ([*unit.cooling_points], unit.minimum_power_share)
+
+    @pytest.mark.parametrize(
+        "kind, size_in_watt, expected_in_watt",
+        [("split", 3500, 1300), ("multi_split", 5000, 1700), ("vrf", 7100, 2300), ("vrf", 20000, 20000 * 2300 / 7100), ("split", 500, 325)],
+    )
+    def test_the_smallest_power_is_that_of_a_common_unit_of_the_size(self, kind: str, size_in_watt: float, expected_in_watt: float) -> None:
+        """Every kind counts as one outdoor unit; above 7.1 kW the share stays that of 7.1 kW, below 2 kW that of 2 kW."""
+        unit = CoolingUnit.stated({"type_of_system": kind, "cooling_rating_points": [Units.point(35, 3.0, size_in_watt)]})
+        assert unit.minimum_power_share * size_in_watt == pytest.approx(expected_in_watt)
+
+    def test_the_points_of_a_full_power_data_sheet_are_taken_unchanged(self) -> None:
+        """They are only put in rising order, and a smaller capacity above 35 °C stays, since a unit cools less in hotter air."""
+        points = [Units.point(35.0, 4.0, 3500.0), Units.point(23.0, 5.45, 4200.0), Units.point(46.0, 3.0, 2900.0)]
+        options = {"cooling_rating_points": points}
+        assert CoolingUnit.stated(options).cooling_points == (points[1], points[0], points[2])
+        assert not CoolingUnit.changed_temperatures(options, CoolingUnit.CAPACITY) and not CoolingUnit.changed_temperatures(options, CoolingUnit.EFFICIENCY)
+
+    def test_the_points_of_a_part_load_data_sheet_get_the_size_of_the_unit(self) -> None:
+        """1100 W at 20 and 25 °C are part load of a unit of 2500 W; 20.3 at 20 °C is above the 19.2 of a loss-free cycle."""
+        points = [Units.point(20, 20.3, 1100), Units.point(25, 12.7, 1100), Units.point(30, 8.0, 1800), Units.point(35, 5.15, 2500)]
+        options = {"cooling_rating_points": points}
+        simulated = CoolingUnit.stated(options).cooling_points
+        assert [point["capacity_in_watt"] for point in simulated] == [2500.0] * 4
+        assert [point["efficiency"] for point in simulated] == pytest.approx([288.15 / 15.0, 12.7, 8.0, 5.15])
+        assert CoolingUnit.changed_temperatures(options, CoolingUnit.CAPACITY) == [20.0, 25.0, 30.0]
+        assert CoolingUnit.changed_temperatures(options, CoolingUnit.EFFICIENCY) == [20.0]
+
+    @pytest.mark.parametrize("outdoor_in_celsius, expected", [(35, 288.15 / 30), (25, 288.15 / 20), (15, 288.15 / 10)])
+    def test_the_greatest_efficiency_is_that_of_a_loss_free_cycle(self, outdoor_in_celsius: float, expected: float) -> None:
+        """The refrigerant evaporates at 15 °C and condenses 10 K above the outdoor air."""
+        assert CoolingUnit.greatest_efficiency(outdoor_in_celsius) == pytest.approx(expected)
+
+    def test_the_component_takes_an_efficiency_lowered_to_the_greatest(self) -> None:
+        """It refuses an efficiency above that of a loss-free cycle, so the limit must not lie above it by a rounding error at any temperature."""
+        for tenths in range(150, 551):
+            too_efficient = Units.point(tenths / 10, 30.0, 2000)
+            (point,) = CoolingUnit.stated({"cooling_rating_points": [too_efficient]}).cooling_points
+            AirConditionerConfig(ComponentID("unit"), cooling_points=[AirConditionerRatingPoint(**point)], minimum_power_share=0.5)
+
+    @pytest.mark.parametrize("temperatures, size_in_kilowatt", [((30, 40), 5.0), ((20, 30), 6.0), ((25, 33, 46), 5.7), ((35, 30), 5.5)])
+    def test_the_component_has_the_size_of_the_request(self, temperatures: Tuple[int, ...], size_in_kilowatt: float) -> None:
+        """The price follows the component, so its size is the capacity of the point the request is judged and reported by."""
+        options = {"cooling_rating_points": [Units.point(value, 3.0, 9000 - 100 * value) for value in temperatures]}
+        system = translate(Units.house({"type_of_system": "split", **options}))
+        assert CoolingUnit.stated_capacity_in_watt(options) == pytest.approx(1000 * size_in_kilowatt)
+        assert Units.purchases(system)["existing_air_conditioners"].size == pytest.approx(size_in_kilowatt)
 
 
 @pytest.mark.base
@@ -154,8 +197,8 @@ class TestTheRequest:
     IMPOSSIBLE: ClassVar[Dict[str, Any]] = {"cooling_rating_points": [Units.point(25, 5.0, 3000), Units.point(40, 14.0, 3000)]}
 
     @pytest.mark.parametrize("capacity_in_watt, is_accepted", [(499, False), (500, True), (50000, True), (50001, False)])
-    def test_the_accepted_sizes_are_those_of_the_assembly(self, capacity_in_watt: float, is_accepted: bool) -> None:
-        """The assembly takes 500 W to 50 kW."""
+    def test_a_stated_size_lies_between_500_watt_and_50_kilowatt(self, capacity_in_watt: float, is_accepted: bool) -> None:
+        """Both limits are accepted."""
         document = Units.house({"cooling_rating_points": [Units.point(35, 3.0, capacity_in_watt)]})
         if is_accepted:
             Request.parse(document)
@@ -170,16 +213,16 @@ class TestTheRequest:
             {"type_of_system": "split", "cooling_rating_points": [Units.point(20, 9.0, 450), Units.point(35, 3.0, 2000)]},
             {"type_of_system": "evaporative_cooling", "cooling_rating_points": [Units.point(35, 12.0, 300)]},
         ],
-        ids=["a small point beside the simulated one", "an evaporative cooler"],
+        ids=["a small point beside the one that gives the size", "an evaporative cooler"],
     )
     @pytest.mark.parametrize("is_planned", [True, False])
-    def test_only_the_simulated_point_needs_500_watt(self, options: Mapping[str, Any], is_planned: bool) -> None:
+    def test_only_the_point_that_gives_the_size_needs_500_watt(self, options: Mapping[str, Any], is_planned: bool) -> None:
         """A data sheet states little cooling at 20 °C, where the unit runs at part load, and an evaporative cooler is not simulated."""
         Request.parse(Units.planned(options, Units.house(None)) if is_planned else Units.house(options))
 
     @pytest.mark.parametrize("points, place", [([(35, 3.0, 450)], 0), ([(20, 9.0, 2000), (35, 3.0, 450)], 1)], ids=["the only point", "the second point"])
-    def test_a_simulated_point_below_500_watt_is_refused_where_it_is_stated(self, points: List[Tuple[float, float, float]], place: int) -> None:
-        """The assembly takes no smaller unit, so the problem names the capacity of the point nearest 35 °C."""
+    def test_a_size_below_500_watt_is_refused_where_it_is_stated(self, points: List[Tuple[float, float, float]], place: int) -> None:
+        """The problem names the capacity of the point nearest 35 °C."""
         with pytest.raises(RequestError) as refused:
             Request.parse(Units.house({"cooling_rating_points": [Units.point(*point) for point in points]}))
         assert [(problem.path, problem.code, problem.message) for problem in refused.value.problems] == [
@@ -187,11 +230,19 @@ class TestTheRequest:
         ]
 
     @pytest.mark.parametrize("efficiency, is_accepted", [(0.99, False), (1.0, True), (9.5, True), (9.51, False)])
-    def test_the_accepted_efficiencies_are_those_of_the_assembly(self, efficiency: float, is_accepted: bool) -> None:
+    def test_an_efficiency_at_35_degrees_lies_between_1_and_9_5(self, efficiency: float, is_accepted: bool) -> None:
         """At 35 °C nothing is converted, so the limits are 1 and 9.5 themselves."""
         options = {"cooling_rating_points": [Units.point(35, efficiency, 3000)]}
         assert CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": options}]) == (
             [] if is_accepted else [("package.measures[0].options.cooling_rating_points[0].efficiency", CoolingUnit.IMPOSSIBLE)]
+        )
+
+    @pytest.mark.parametrize("efficiency, is_accepted", [(-1.0, False), (0.0, False), (1.49, False), (1.51, True)])
+    def test_every_point_needs_an_efficiency_of_1_at_35_degrees(self, efficiency: float, is_accepted: bool) -> None:
+        """Every point is simulated, so 1.49 at 25 °C, which is 0.99 at 35 °C, is refused beside a point at 35 °C."""
+        options = {"cooling_rating_points": [Units.point(35, 3.0, 3000), Units.point(25, efficiency, 1100)]}
+        assert CoolingUnit.refusals({}, [{"id": "air_conditioners", "options": options}]) == (
+            [] if is_accepted else [("package.measures[0].options.cooling_rating_points[1].efficiency", CoolingUnit.IMPOSSIBLE)]
         )
 
     @pytest.mark.parametrize("set_point_in_celsius, is_accepted", [(15.9, False), (16, True), (35, True), (35.1, False)])
@@ -219,8 +270,8 @@ class TestTheRequest:
         path = f"{occurrence}.cooling_rating_points[0].outdoor_temperature_in_celsius"
         self._assert_refused_only_for(document, path, outdoor_in_celsius, "15 to 55 °C", is_accepted)
 
-    def test_a_point_that_is_not_simulated_is_checked_for_its_temperature_too(self) -> None:
-        """The point at 10 °C is refused beside one at 35 °C, whose size and efficiency the simulation uses."""
+    def test_a_point_that_does_not_give_the_size_is_checked_for_its_temperature_too(self) -> None:
+        """The point at 10 °C is refused beside one at 35 °C."""
         points = [Units.point(35, 3.0, 3000), Units.point(10, 9.0, 3000)]
         path = f"home_inventory.{Units.OCCURRENCE}.cooling_rating_points[1].outdoor_temperature_in_celsius"
         self._assert_refused_only_for(Units.house({"cooling_rating_points": points}), path, 10, "15 to 55 °C", False)
@@ -244,7 +295,7 @@ class TestTheRequest:
     @pytest.mark.parametrize("field", ["outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"])
     @pytest.mark.parametrize("number", [float("nan"), float("inf"), 10**400], ids=["nan", "infinity", "an integer of 401 digits"])
     def test_a_number_that_is_not_finite_is_one_problem(self, field: str, number: float) -> None:
-        """The check of the simulated point adds none of its own and does not fail on a number it cannot compute with."""
+        """The check of the efficiency and the size adds none of its own and does not fail on a number it cannot compute with."""
         with pytest.raises(RequestError) as refused:
             Request.parse(Units.house({"cooling_rating_points": [{**Units.point(35, 3.0, 3000), field: number}]}))
         assert [(problem.path, problem.code) for problem in refused.value.problems] == [
@@ -278,13 +329,13 @@ class TestTheRequest:
         ]
 
     def test_a_data_sheet_with_part_load_efficiencies_is_accepted(self) -> None:
-        """The four values of a unit on sale; only the one at 35 °C is simulated, and 20.3 at 20 °C would be 10.2 there."""
+        """The four values of a unit on sale are all simulated; 20.3 at 20 °C would be 10.2 at 35 °C, but only the one at 35 °C is judged as too high."""
         points = [Units.point(20, 20.3, 1100), Units.point(25, 12.7, 1100), Units.point(30, 8.0, 1800), Units.point(35, 5.15, 2500)]
         system = translate(Units.house({"type_of_system": "split", "cooling_rating_points": points}))
-        assert config_of(system, Units.UNIT)["rated_energy_efficiency_ratio"] == pytest.approx(5.15)
+        assert [point["efficiency"] for point in config_of(system, Units.UNIT)["cooling_points"]] == pytest.approx([19.21, 12.7, 8.0, 5.15])
 
     def test_a_unit_with_an_incomplete_point_is_refused_for_that_point_only(self) -> None:
-        """Which point is simulated is not known while one lacks a number."""
+        """Which point gives the size is not known while one lacks a number."""
         points = [{"outdoor_temperature_in_celsius": 35, "capacity_in_watt": 3000}, Units.point(20, 20.3, 1100)]
         with pytest.raises(RequestError) as refused:
             Request.parse(Units.house({"cooling_rating_points": points}))
@@ -300,16 +351,16 @@ class TestTheTranslatedHouse:
     """What the translator writes and reports."""
 
     def test_the_house_s_own_unit_is_written_and_reported(self) -> None:
-        """5.0 at 25 °C is written as 3.33 at 35 °C, and the occupants may open the windows as in the house without a unit."""
+        """The stated point is written unchanged, with the smallest power of its size, and the occupants may open the windows as in the house without a unit."""
         document = Units.house({"type_of_system": "split", "cooling_rating_points": [Units.point(25, 5.0, 3500)]})
         system = translate(document)
 
         system.report.assert_complete(document)
         config = config_of(system, Units.UNIT)
-        assert config["nominal_cooling_power_w"] == 3500.0
-        assert config["rated_energy_efficiency_ratio"] == pytest.approx(10.0 / 3.0)
+        assert config["cooling_points"] == [Units.point(25.0, 5.0, 3500.0)]
+        assert config["minimum_power_share"] == pytest.approx(1300 / 3500)
         assert config_of(system, "Building")["enable_opening_windows"] is True
-        for option, parameter in (("type_of_system", "air_conditioner_type"), ("cooling_rating_points", "nominal_cooling_power")):
+        for option, parameter in (("type_of_system", "air_conditioner_type"), ("cooling_rating_points", "cooling_points")):
             line = system.report.line(f"home_inventory.{Units.OCCURRENCE}.{option}")
             assert line is not None and line.status is ReportStatus.USED and parameter in str(line.target), option
 
@@ -373,7 +424,7 @@ class TestTheTranslatedHouse:
         system = translate(Units.planned(plan, Units.house(old_unit)))
 
         parameters = system.model.imports["cooling"].parameters
-        assert (parameters["nominal_cooling_power_in_watt"], parameters["rated_energy_efficiency_ratio"]) == (2000.0, 3.75)
+        assert (parameters["cooling_points"], parameters["minimum_power_share"]) == ([Units.point(35.0, 3.75, 2000.0)], 0.65)
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and "heating points do not say how much a unit cools" in str(note)
         assert not system.report.to_json()["energy_effect_not_simulated"]
@@ -388,7 +439,7 @@ class TestTheTranslatedHouse:
         """A plan without points for a house without a unit gets the size the house needs, and the report states it."""
         system = translate(Units.planned({"type_of_system": "split"}, Units.house(None)))
 
-        assert system.model.imports["cooling"].parameters["nominal_cooling_power_in_watt"] == 2000.0
+        assert system.model.imports["cooling"].parameters["cooling_points"] == [Units.point(35.0, 3.75, 2000.0)]
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and "2000 W" in str(note) and "3.75" in str(note)
 
@@ -402,12 +453,26 @@ class TestTheTranslatedHouse:
         assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 2000.0)
         assert "heating points do not say how much a unit cools" in str(line.note)
 
-    def test_several_points_are_reported_as_approximated(self) -> None:
-        """The simulation takes one of them, and the note names its capacity."""
-        points = [Units.point(35, 3.0, 3500), Units.point(20, 4.0, 4100)]
+    @pytest.mark.parametrize(
+        "cooler_points, status, parts_of_the_note",
+        [
+            ([(20, 4.0, 4100)], ReportStatus.USED, []),
+            ([(20, 9.0, 1100)], ReportStatus.APPROXIMATED, ["at 20 °C the unit is rated at part load", "3500 W"]),
+            ([(20, 20.3, 4100)], ReportStatus.APPROXIMATED, ["the efficiency at 20 °C is above"]),
+            ([(20, 20.3, 1100)], ReportStatus.APPROXIMATED, ["at 20 °C the unit is rated at part load", "the efficiency at 20 °C is above"]),
+            ([(25, 9.0, 1100), (20, 9.0, 1100)], ReportStatus.APPROXIMATED, ["at 20, 25 °C the unit is rated at part load"]),
+        ],
+        ids=["full power", "part load", "too efficient", "both", "two at part load"],
+    )
+    def test_several_points_are_reported_with_what_is_changed(
+        self, cooler_points: List[Tuple[float, float, float]], status: ReportStatus, parts_of_the_note: List[str]
+    ) -> None:
+        """Points at full power are used as stated; a note names every one that is simulated otherwise."""
+        points = [Units.point(35, 3.0, 3500), *(Units.point(*point) for point in cooler_points)]
         system = translate(Units.planned({"type_of_system": "split", "cooling_rating_points": points}, Units.house(None)))
-        status, note = Units.option_line(system, "cooling_rating_points")
-        assert status is ReportStatus.APPROXIMATED and "3500 W" in str(note)
+        found, note = Units.option_line(system, "cooling_rating_points")
+        assert found is status and (note is None) == (not parts_of_the_note)
+        assert all(part in str(note) for part in parts_of_the_note)
 
     @pytest.mark.parametrize(
         "planned, expected_in_celsius",

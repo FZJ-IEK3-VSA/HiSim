@@ -55,7 +55,8 @@ class Sizes:
     @staticmethod
     def simulated(system: TranslatedSystem) -> float:
         """Return the size of the simulated unit."""
-        return float(config_of(system, Units.UNIT)["nominal_cooling_power_w"]) / 1000.0
+        (point,) = config_of(system, Units.UNIT)["cooling_points"]
+        return float(point["capacity_in_watt"]) / 1000.0
 
     @staticmethod
     def priced(system: TranslatedSystem, subject: str) -> List[float]:
@@ -130,11 +131,12 @@ class TestTheSizeOfAUnit:
         ids=["sized for the house", "stated"],
     )
     def test_the_report_says_whether_the_size_was_stated(self, options: Mapping[str, Any], origin: WriteOrigin) -> None:
-        """The power and the efficiency of a unit without a cooling point are defaults, those of a stated one come from the request."""
+        """The points of a unit without a cooling point are a default, stated ones come from the request, and no request states a smallest power."""
         report = translate(Units.planned(options, Dutch.house(None))).report
-        for name in ("nominal_cooling_power_in_watt", "rated_energy_efficiency_ratio"):
-            entry = report.write_entry(f"imports.cooling.parameters.{name}")
-            assert entry is not None and entry.origin is origin, name
+        entry = report.write_entry("imports.cooling.parameters.cooling_points")
+        assert entry is not None and entry.origin is origin
+        smallest_power = report.write_entry("imports.cooling.parameters.minimum_power_share")
+        assert smallest_power is not None and smallest_power.origin is WriteOrigin.TRANSLATOR_CHOICE
 
     def test_a_load_above_the_largest_size_is_rounded_up_to_half_a_kilowatt(self) -> None:
         """A house of 300 m2 needs more than 7.1 kW, and the note says how the size was chosen."""
@@ -206,7 +208,7 @@ def test_a_whole_calculation_simulates_and_prices_one_size(tmp_path: Path) -> No
     assert Calculation(request_path=request, output_directory=tmp_path / "run", period=Period.ONE_DAY_15MIN).run() is ExitCode.FINISHED
 
     report = json.loads((tmp_path / "run" / "mapping_report.json").read_text(encoding="utf-8"))
-    written = [entry["value"] for entry in report["writes"] if entry["field"].endswith("nominal_cooling_power_in_watt")]
+    written = [entry["value"][0]["capacity_in_watt"] for entry in report["writes"] if entry["field"].endswith("cooling_points")]
     inputs = json.loads((tmp_path / "run" / "results" / "economic_inputs.json").read_text(encoding="utf-8"))
     bought = [entry["facts"]["size"] for entry in inputs["cost_facts"] if entry["subject"] == "air_conditioners"]
     replaced = [entry["size"] for entry in inputs["existing_assets"] if entry["subject"] == "air_conditioners"]

@@ -179,4 +179,6 @@ the translator's own build rather than a user's request.
 #: ``7.12.0`` a planned measure that states only its ``condition``, with or without an ``installation_year``, is refused
 #: (``measure.option.missing`` at the measure's ``options``): it can mean servicing the device, which HiSim does not calculate,
 #: or buying a new one. ``facade_surface``, a repair itself, still may.
-TRANSLATOR_VERSION: str = "7.12.0"
+#: ``7.13.0`` in the heating season the occupants no longer air out the heat that the energy manager stored in the house: they
+#: air down to 1 K above the highest heating set temperature of the season, no longer to 1 K above the one of the moment.
+TRANSLATOR_VERSION: str = "7.13.0"

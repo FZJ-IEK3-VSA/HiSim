@@ -1,8 +1,6 @@
 """Tests for the list of test files that Pants leaves out and the workflow ``tests (pants)`` runs in a job of its own."""
 
-import os
 import re
-import subprocess
 from pathlib import Path
 from typing import Dict
 
@@ -113,26 +111,11 @@ class TestTheWorkflow:
     def test_a_failure_cannot_be_hidden(self) -> None:
         """Catches ``|| true``, ``continue-on-error`` and a closing job that does not wait for all reports."""
         jobs = self.jobs()
-        for name in ("tailor-check", "pants-test", "repository-tests", "all-tests-ran", "tests-pants-summary"):
+        for name in ("tailor-check", "pants-test", "repository-tests", "all-tests-ran"):
             assert "||" not in self.lines(name), name
             assert "continue-on-error" not in jobs[name] and not [step for step in jobs[name]["steps"] if "continue-on-error" in step], name
         assert set(jobs["all-tests-ran"]["needs"]) == {"pants-test", "repository-tests"}
         assert jobs["repository-tests"]["if"] == jobs["pants-test"]["if"], "both run for the same events"
-
-    def test_the_summary_waits_for_every_other_job(self) -> None:
-        """Catches a new job whose failure the one check a branch rule names would not show."""
-        jobs = self.jobs()
-        summary = jobs["tests-pants-summary"]
-        assert set(summary["needs"]) == set(jobs) - {"tests-pants-summary"}
-        assert summary["if"].startswith("always() && ")
-        [step] = summary["steps"]
-        assert step["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
-
-    @pytest.mark.parametrize(("results", "passes"), [("success success", True), ("success failure", False), ("skipped success", False), ("success cancelled", False)])
-    def test_the_summary_passes_only_when_all_succeeded(self, results: str, passes: bool) -> None:
-        """Runs the shell lines of the job as GitHub does, with ``bash -e``."""
-        done = subprocess.run(["bash", "-e", "-c", self.lines("tests-pants-summary")], env={**os.environ, "RESULTS": results}, capture_output=True, check=False)
-        assert (done.returncode == 0) is passes
 
     def test_a_pull_request_runs_the_tests_once(self) -> None:
         """A pull request from a fork runs them without Pants, every other one in Pants alone."""

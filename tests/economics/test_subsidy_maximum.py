@@ -17,8 +17,9 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.economics.carriers import EnergyCarrier
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
@@ -43,7 +44,6 @@ from hisim.economics.subsidies import (
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import (
     SyntheticPlan,

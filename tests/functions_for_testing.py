@@ -9,10 +9,12 @@ import yaml
 
 from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
+from hisim.component_system import BuiltSystem
 from hisim.components.example_component import ExampleComponentConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import ConfigurationOutcome
@@ -22,6 +24,8 @@ from hisim.energy_system.loader import EnergySystemReader, parse_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
@@ -31,10 +35,6 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.contracts.setup_kind import SetupKind
-from hisim.component_system import BuiltSystem
-from hisim.energy_system.rules import ALL_RULES
-from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import RunResults

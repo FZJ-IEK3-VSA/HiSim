@@ -39,15 +39,15 @@ import dataclasses
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
 from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, discounted_payback_year
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
-from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 
 pytestmark = pytest.mark.base
 

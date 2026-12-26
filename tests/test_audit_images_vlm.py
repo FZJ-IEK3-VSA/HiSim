@@ -84,8 +84,14 @@ def _create_mock_results(base_dir: Path) -> Path:
             {
                 "components": {
                     "Building": {"class": "hisim.components.building.Building", "config": {"absolute_conditioned_floor_area_in_m2": 121.2}},
-                    "HeatDistributionController": {"class": "hisim.components.heat_distribution_system.HeatDistributionController", "config": {"heating_system": "FLOORHEATING", "cooling_enabled": False}},
-                    "HeatingCurveController": {"class": "hisim.components.heating_curve.HeatingCurveController", "config": {"emitter_design_supply_temperature_in_celsius": 35.0, "emitter_design_return_temperature_in_celsius": 28.0}},
+                    "HeatDistributionController": {
+                        "class": "hisim.components.heat_distribution_system.HeatDistributionController",
+                        "config": {"heating_system": "FLOORHEATING", "cooling_enabled": False},
+                    },
+                    "HeatingCurveController": {
+                        "class": "hisim.components.heating_curve.HeatingCurveController",
+                        "config": {"emitter_design_supply_temperature_in_celsius": 35.0, "emitter_design_return_temperature_in_celsius": 28.0},
+                    },
                     "pv-pv_system-PVSystem": {"class": "hisim.components.generic_pv_system.PVSystem", "config": {"power_in_watt": 22272.28}},
                 }
             }

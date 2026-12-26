@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import List, Optional, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, RentIncrease, get_ruleset
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
@@ -24,7 +25,6 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult, ModernizationLevySummary
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.timeline import CashFlowEntry
-from hisim.contracts.uncertainty import UncertainValue
 
 
 @dataclass(frozen=True)

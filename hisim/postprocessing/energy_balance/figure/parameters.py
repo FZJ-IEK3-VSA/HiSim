@@ -433,6 +433,7 @@ class ParameterBuilder:
             axes[node.name] = diagram.axis
             diagrams.append(diagram)
         seconds = Orientation.parallel_seconds(graph)
+
         def connector_key(link: Any) -> Tuple[int, float, int]:
             # Route primary carrier links (and household room-heat links) before minor device waste-heat links from PV
             # or storage so a tiny waste-heat band cannot cage a meter's pump-electricity port on a further tree.

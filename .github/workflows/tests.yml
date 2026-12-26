@@ -167,7 +167,7 @@ jobs:
             workers: 0
             coverage: "false"
           - name: others
-            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes and not golden_year"
+            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes and not golden_year and not golden_week"
             allow_empty: "true"
             # 1.9 GB peak: two workers are plenty for the short catch-all shard.
             workers: 2

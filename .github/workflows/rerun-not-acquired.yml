@@ -45,6 +45,7 @@ on:
       - golden-check
       - golden-year
       - golden-year-in-pants
+      - golden-week-in-pants
       - golden-update
       - assemblies nightly
       - nightly main

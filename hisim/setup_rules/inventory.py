@@ -1085,7 +1085,10 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="house.heat_distribution_system_needs_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
-            checks="a heat distribution system needs a building: mandatory input ResidenceTemperatureIndoorAir only a Building feeds",
+            checks=(
+                "a heat distribution system and its controller need a building: mandatory inputs ResidenceTemperatureIndoorAir and "
+                "TemperatureIndoorAir only a Building feeds"
+            ),
             lives="hisim/components/heat_distribution_system.py:HeatDistribution.__init__, HeatDistributionController.__init__", note="right for any heated building",
         ),
         RuleRecord(

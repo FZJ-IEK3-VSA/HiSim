@@ -112,7 +112,7 @@ measure and a refurbished door U-value of 0, so the `Building` takes the door as
 | File | What it is |
 | --- | --- |
 | `renovisor_<hash>.energy_system.yaml` | the file that ran; `<hash>` is the first 16 hex of the SHA-256 of the canonical request |
-| `mapping_report.json` | what the translator did with every leaf of the request and every measure, and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
+| `mapping_report.json` | what the translator did with every leaf of the request (`fields`, each with the value as sent or the default taken) and every measure, under `writes` where every value the translator wrote into the energy-system file came from (`origin`: `request_direct`, `request_converted`, `request_default` or `translator_choice`; `sources`: the request paths with the values as sent; `rule`: one sentence), and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
 | `realized.energy_system.yaml`, `realized.audit.yaml`, `realized.simulation.yaml`, `component_connections.json` | what HiSim made of it, written before the first timestep |
 | `results/` | the simulation's own outputs, including `all_kpis.json` |
 | `result.json` | the KPIs and the costs, every value with its provenance |

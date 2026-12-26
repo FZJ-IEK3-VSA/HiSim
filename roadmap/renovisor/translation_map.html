@@ -736,7 +736,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.battery_system&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;variants.electricity_management.selected&quot;,
-      &quot;value&quot;: &quot;metered_directly&quot;,
+      &quot;value&quot;: &quot;none&quot;,
       &quot;note&quot;: &quot;the building has none: no battery, so the electricity management is the plain meter rather than the twin&#x27;s default energy management system with a battery&quot;
     },
     {
@@ -781,7 +781,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.heat_distribution_system.type_of_system&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;HeatDistributionController.config.heating_system&quot;,
-      &quot;value&quot;: &quot;LOW_TEMPERATURE_RADIATOR&quot;
+      &quot;value&quot;: &quot;conventional_radiator&quot;
     },
     {
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.heating_system.installation_year&quot;,
@@ -794,7 +794,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.heating_system.type_of_system&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;household_heatpump_building_sizer.grouped.energy_system.yaml&quot;,
-      &quot;value&quot;: &quot;air_source_heat_pump&quot;
+      &quot;value&quot;: &quot;conventional_gas_heating&quot;
     },
     {
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.hot_water_system.type_of_system&quot;,
@@ -807,7 +807,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.hot_water_tank_and_pipe_insulation&quot;,
       &quot;status&quot;: &quot;approximated&quot;,
       &quot;target&quot;: &quot;DHWStorage.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin&quot;,
-      &quot;value&quot;: 0.18,
+      &quot;value&quot;: &quot;none&quot;,
       &quot;note&quot;: &quot;the storage&#x27;s heat transfer coefficient is halved; the pipe losses have no target&quot;
     },
     {
@@ -853,7 +853,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;RoomThermostat.config.set_heating_temperature_in_celsius&quot;,
-      &quot;value&quot;: 21.0
+      &quot;value&quot;: 21
     },
     {
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.ventilation_system&quot;,
@@ -909,7 +909,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;Building.config.facade_u_value_in_watt_per_m2_per_kelvin&quot;,
-      &quot;value&quot;: 0.2536732236049779,
+      &quot;value&quot;: 1.78,
       &quot;note&quot;: &quot;1.78 W/(m2K) + external_insulation 120 mm of eps_rigid_board (lambda 0.0355 W/mK): 1/(1/1.78 + 0.12/0.0355) = 0.2537 W/(m2K); overriding this element&#x27;s U-value also fixes its transmission adjustment factor (floor 0.5, others 1) instead of taking the TABULA row&#x27;s&quot;
     },
     {
@@ -967,7 +967,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.building_config.envelope_details.roof.shape&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;PVSystem.config.tilt&quot;,
-      &quot;value&quot;: 30.0,
+      &quot;value&quot;: &quot;pitched&quot;,
       &quot;note&quot;: &quot;the roof&#x27;s shape sets the tilt of anything mounted on it&quot;
     },
     {
@@ -994,7 +994,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.building_config.general.construction_year&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;Building.constructor.for_tabula_code.building_code&quot;,
-      &quot;value&quot;: &quot;IE.N.SFH.05.Gen.ReEx.001.001&quot;
+      &quot;value&quot;: 1975
     },
     {
       &quot;path&quot;: &quot;home_inventory.building_config.general.number_of_apartments&quot;,
@@ -1014,7 +1014,7 @@ variants:
       &quot;path&quot;: &quot;home_inventory.building_config.general.tabula_building_type&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;Building.constructor.for_tabula_code.building_code&quot;,
-      &quot;value&quot;: &quot;IE.N.SFH.05.Gen.ReEx.001.001&quot;
+      &quot;value&quot;: &quot;SFH&quot;
     },
     {
       &quot;path&quot;: &quot;home_inventory.location.country_code&quot;,
@@ -1142,6 +1142,251 @@ variants:
       &quot;target&quot;: &quot;the translator itself&quot;,
       &quot;value&quot;: 2,
       &quot;note&quot;: &quot;this build implements calculation-request schema version 2&quot;
+    }
+  ],
+  &quot;writes&quot;: [
+    {
+      &quot;field&quot;: &quot;Building.config.door_u_value_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 3.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.external_doors.u_value_in_watt_per_m2_per_kelvin&quot;: 3.0
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory door U-value.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.config.facade_area_in_m2&quot;,
+      &quot;value&quot;: 140.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.envelope_details.facade.area_in_m2&quot;: 140
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory facade area.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.config.facade_u_value_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 0.2536732236049779,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin&quot;: 1.78,
+        &quot;package.measures[id=external_insulation].options&quot;: {
+          &quot;thickness_in_mm&quot;: 120,
+          &quot;material&quot;: &quot;eps_rigid_board&quot;
+        }
+      },
+      &quot;rule&quot;: &quot;Combined the stated inventory U-value with package insulation measure(s) (external_insulation: 120 mm at 0.0355 W/(m K)) in thermal resistance series.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.config.floor_u_value_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 0.7,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.envelope_details.floor.u_value_in_watt_per_m2_per_kelvin&quot;: 0.7
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory floor U-value.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.config.roof_u_value_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 0.4,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin&quot;: 0.4
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory roof U-value.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.config.window_u_value_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 3.7,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.windows.u_value_in_watt_per_m2_per_kelvin&quot;: 3.7
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory window U-value.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.constructor.for_tabula_code.absolute_conditioned_floor_area_in_m2&quot;,
+      &quot;value&quot;: 140.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.general.conditioned_floor_area_in_m2&quot;: 140
+      },
+      &quot;rule&quot;: &quot;Copied directly from the requested conditioned floor area.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.constructor.for_tabula_code.building_code&quot;,
+      &quot;value&quot;: &quot;IE.N.SFH.05.Gen.ReEx.001.001&quot;,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.location.country_code&quot;: &quot;IE&quot;,
+        &quot;home_inventory.building_config.general.tabula_building_type&quot;: &quot;SFH&quot;,
+        &quot;home_inventory.building_config.general.construction_year&quot;: 1975,
+        &quot;home_inventory.building_config.general.retrofit_status&quot;: null
+      },
+      &quot;rule&quot;: &quot;Selected TABULA building code IE.N.SFH.05.Gen.ReEx.001.001 from country, building type, construction year, and retrofit status.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Building.constructor.for_tabula_code.number_of_apartments&quot;,
+      &quot;value&quot;: 1,
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.building_config.general.number_of_apartments&quot;: null
+      },
+      &quot;rule&quot;: &quot;Fixed to 1 dwelling by the translator for every building type, whatever number the request states.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;DHWStorage.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin&quot;,
+      &quot;value&quot;: 0.18,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.hot_water_tank_and_pipe_insulation&quot;: &quot;none&quot;,
+        &quot;package.measures[id=hot_water_tank_and_pipe_insulation].options&quot;: {}
+      },
+      &quot;rule&quot;: &quot;Halved the DHW storage heat-transfer coefficient, because the planned hot_water_tank_and_pipe_insulation insulates the tank, overriding the building inventory.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;HeatDistributionController.config.emitter_design_supply_class&quot;,
+      &quot;value&quot;: &quot;LOW_TEMPERATURE&quot;,
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.heating_system.type_of_system&quot;: &quot;conventional_gas_heating&quot;,
+        &quot;package.measures[id=heating_system].options.type_of_system&quot;: &quot;air_source_heat_pump&quot;
+      },
+      &quot;rule&quot;: &quot;Selected emitter design-supply class LOW_TEMPERATURE (designed for the house&#x27;s air_source_heat_pump after the package).&quot;
+    },
+    {
+      &quot;field&quot;: &quot;HeatDistributionController.config.heating_system&quot;,
+      &quot;value&quot;: &quot;LOW_TEMPERATURE_RADIATOR&quot;,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.heat_distribution_system.type_of_system&quot;: &quot;conventional_radiator&quot;,
+        &quot;package.measures[id=heat_distribution_system].options.type_of_system&quot;: &quot;low_temperature_radiator&quot;
+      },
+      &quot;rule&quot;: &quot;Mapped planned heat_distribution_system emitter type &#x27;low_temperature_radiator&#x27; to HiSim member LOW_TEMPERATURE_RADIATOR.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Household.constructor.for_household.data_acquisition_mode&quot;,
+      &quot;value&quot;: &quot;USE_PREDEFINED_PROFILE&quot;,
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {},
+      &quot;rule&quot;: &quot;Selected predefined profile acquisition mode for the precomputed occupancy profile.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Household.constructor.for_household.household&quot;,
+      &quot;value&quot;: {
+        &quot;Name&quot;: &quot;CHR01 Couple both at Work&quot;,
+        &quot;Guid&quot;: {
+          &quot;StrVal&quot;: &quot;516a33ab-79e1-4221-853b-967fc11cc85a&quot;
+        }
+      },
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.occupancy_config.residents_count&quot;: 3
+      },
+      &quot;rule&quot;: &quot;Selected the precomputed CHR01 Couple both at Work occupancy profile for every dwelling, whatever number of residents the request states.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;MoreAdvancedHeatPumpHPLib.config.flow_temperature_in_celsius&quot;,
+      &quot;value&quot;: 45.0,
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {},
+      &quot;rule&quot;: &quot;Rated the heat pump at the supply temperature its emitters need on the design day.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;PVSystem.config.azimuth&quot;,
+      &quot;value&quot;: 180.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
+          {
+            &quot;azimuth_in_degree&quot;: 180,
+            &quot;tilt_in_degree&quot;: 30,
+            &quot;used_area_in_percent&quot;: 72.0,
+            &quot;power_in_watt&quot;: 12030
+          }
+        ]
+      },
+      &quot;rule&quot;: &quot;Copied directly from the single planned photovoltaic_system.faces record.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;PVSystem.config.location&quot;,
+      &quot;value&quot;: &quot;IE&quot;,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.location.country_code&quot;: &quot;IE&quot;
+      },
+      &quot;rule&quot;: &quot;Labelled the PV array with the dwelling&#x27;s weather station IE.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;PVSystem.config.power_in_watt&quot;,
+      &quot;value&quot;: 12030.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
+          {
+            &quot;azimuth_in_degree&quot;: 180,
+            &quot;tilt_in_degree&quot;: 30,
+            &quot;used_area_in_percent&quot;: 72.0,
+            &quot;power_in_watt&quot;: 12030
+          }
+        ]
+      },
+      &quot;rule&quot;: &quot;Copied directly from the single planned photovoltaic_system.faces record&#x27;s peak power.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;PVSystem.config.tilt&quot;,
+      &quot;value&quot;: 30.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.photovoltaic_system.faces&quot;: null,
+        &quot;package.measures[id=photovoltaic_system].options.faces&quot;: [
+          {
+            &quot;azimuth_in_degree&quot;: 180,
+            &quot;tilt_in_degree&quot;: 30,
+            &quot;used_area_in_percent&quot;: 72.0,
+            &quot;power_in_watt&quot;: 12030
+          }
+        ],
+        &quot;home_inventory.building_config.envelope_details.roof.shape&quot;: &quot;pitched&quot;
+      },
+      &quot;rule&quot;: &quot;Copied directly from the single planned photovoltaic_system.faces record, overriding roof.shape.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;RoomThermostat.config.set_heating_temperature_in_celsius&quot;,
+      &quot;value&quot;: 21.0,
+      &quot;origin&quot;: &quot;request_direct&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius&quot;: 21
+      },
+      &quot;rule&quot;: &quot;Copied directly from the building inventory heating setpoint.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Weather.constructor.for_location.heating_reference_temperature_in_celsius&quot;,
+      &quot;value&quot;: -3.0,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.location.country_code&quot;: &quot;IE&quot;
+      },
+      &quot;rule&quot;: &quot;Selected regional heating design temperature (the reviewed outside design temperature of IE (DesignTemperatures.BY_COUNTRY, to be reviewed)).&quot;
+    },
+    {
+      &quot;field&quot;: &quot;Weather.constructor.for_location.location&quot;,
+      &quot;value&quot;: &quot;IE&quot;,
+      &quot;origin&quot;: &quot;request_converted&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.location.country_code&quot;: &quot;IE&quot;
+      },
+      &quot;rule&quot;: &quot;Mapped home_inventory.location.country_code to catalogue weather station IE.&quot;
+    },
+    {
+      &quot;field&quot;: &quot;variants.electricity_management.selected&quot;,
+      &quot;value&quot;: &quot;metered_directly&quot;,
+      &quot;origin&quot;: &quot;translator_choice&quot;,
+      &quot;sources&quot;: {
+        &quot;home_inventory.already_performed_measures.battery_system&quot;: &quot;none&quot;
+      },
+      &quot;rule&quot;: &quot;Selected metered_directly because the house has no battery.&quot;
     }
   ],
   &quot;measures&quot;: [

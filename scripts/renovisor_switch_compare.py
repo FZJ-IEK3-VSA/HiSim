@@ -76,7 +76,7 @@ class SwitchSnapshot:
     VERSION: ClassVar[int] = 1
 
     #: Keys that distinguish a list of mappings in a snapshot, in order of preference.
-    LIST_KEYS: ClassVar[Tuple[str, ...]] = ("path", "id", "measure_id", "name", "key")
+    LIST_KEYS: ClassVar[Tuple[str, ...]] = ("path", "field", "id", "measure_id", "name", "key")
 
 
 def twin_stem_of(base_file_name: str) -> str:
@@ -163,6 +163,18 @@ def rename_report(report: Mapping[str, Any], mapping: Mapping[str, str]) -> Dict
             row["target"] = rename_target(target, mapping)
         if isinstance(row.get("note"), str):
             row["note"] = _rename_note(row["note"], mapping)
+    if isinstance(result.get("writes"), list):
+        for row in result["writes"]:
+            if not isinstance(row, dict):
+                continue
+            if isinstance(row.get("field"), str):
+                row["field"] = rename_target(row["field"], mapping)
+            if isinstance(row.get("rule"), str):
+                row["rule"] = _rename_note(row["rule"], mapping)
+        result["writes"] = sorted(
+            result["writes"],
+            key=lambda row: str(row.get("field", "")) if isinstance(row, dict) else "",
+        )
     for row in result.get("measures", []):
         if not isinstance(row, dict):
             continue

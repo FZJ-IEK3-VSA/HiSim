@@ -309,7 +309,7 @@ class TestEveryTargetReceivesItsValue:
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w55")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert line.note is not None and line.note.endswith("the pooled heat pump law")
-        assert 1 < line.value < 3.4, "the line names the SCOP the new pump's generic fit has"
+        assert line.value == 3.4, "fields[].value carries the value as sent"
 
     def test_a_heat_pump_replaced_by_a_boiler_leaves_no_fit_to_keep(self) -> None:
         """The removed rating's note says the new generator is not a heat pump, not that it keeps a fit."""
@@ -320,7 +320,7 @@ class TestEveryTargetReceivesItsValue:
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w35")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert line.note is not None and line.note.endswith("the new condensing_gas_heating has no SCOP, being no heat pump")
-        assert line.value is None
+        assert line.value == 4.6
 
     @pytest.mark.parametrize(
         "generator, note",
@@ -368,7 +368,7 @@ class TestTheSwitchesOfDecisionDD:
 
         assert config_of(system, Targets.PV)[Targets.POWER_IN_WATT] == 0
         line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system")
-        assert line is not None and (line.status, line.value) == (ReportStatus.USED, 0)
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, "none")
         assert line.note is not None and line.note.startswith("the building has none")
 
     def test_an_installation_without_records_leaves_the_power_to_hisim(self) -> None:
@@ -601,7 +601,7 @@ class TestTheGeneratorRatings:
         assert options == {"type_of_system": "used", "power_w55_in_watt": "approximated", "scop_en14825_w55": "used"}
         line = self.line(system, "scop_en14825_w55")
         assert line.status is ReportStatus.APPROXIMATED and "the pooled law calibrated to the measure's scop_en14825_w55" in line.note
-        assert line.value == pytest.approx(3.6, abs=0.01), "the calibrated machine's own SCOP is the measure's"
+        assert line.value == 3.2, "fields[].value carries the building's sent SCOP"
 
     def test_a_replaced_generators_output_does_not_reach_the_new_one(self) -> None:
         """A planned boiler stating no output is sized from the load; the building's output line names that size."""
@@ -614,9 +614,7 @@ class TestTheGeneratorRatings:
         line = self.line(system, "power_in_watt")
         assert line.status is ReportStatus.APPROXIMATED and "replaced the generator this value described" in line.note
         assert line.target == f"{component}.config.maximal_thermal_power_in_watt"
-        realized = next(config for name, _class, config in RealizedTwin.of(system.model).components if name == component)
-        assert line.value == pytest.approx(realized.maximal_thermal_power_in_watt) and line.value != 24000
-        assert "which HiSim sizes from the heating load" in line.note
+        assert line.value == 24000 and "which HiSim sizes from the heating load" in line.note
 
     @pytest.mark.parametrize(
         "building, planned, option, sentence",
@@ -632,7 +630,7 @@ class TestTheGeneratorRatings:
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": planned}}]
 
         line = self.line(translate(document), option)
-        assert (line.status, line.value, line.target) == (ReportStatus.APPROXIMATED, None, None)
+        assert (line.status, line.value, line.target) == (ReportStatus.APPROXIMATED, 9000, None)
         assert line.note.endswith(f"the new {planned} has {sentence}")
 
     def test_a_replaced_output_names_the_plans_output_of_the_other_application(self) -> None:
@@ -642,7 +640,7 @@ class TestTheGeneratorRatings:
         system = translate(document)
 
         line = self.line(system, "power_w35_in_watt")
-        assert (line.status, line.value) == (ReportStatus.APPROXIMATED, 11000)
+        assert (line.status, line.value) == (ReportStatus.APPROXIMATED, 9000)
         assert line.note.endswith("the new air_source_heat_pump has a rated power of 11000 W, the measure's power_w55_in_watt")
 
     def test_a_replaced_output_the_new_generator_does_not_take_says_so(self) -> None:
@@ -654,7 +652,7 @@ class TestTheGeneratorRatings:
 
         assert "set_thermal_output_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
-        assert (line.value, line.target) == (None, None)
+        assert (line.value, line.target) == (24000, None)
         assert "the new air_source_heat_pump has no power_in_watt, being a heat pump" in line.note
         assert "the measure's own power_in_watt is not read for it (its measure line says not_implemented_yet)" in line.note
         row = next(row for row in system.report.measures()[0]["options"] if row["name"] == "power_in_watt")
@@ -947,14 +945,14 @@ class TestTheBuildingsDevices:
         assert "10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
         assert "the cost engine prices the rated 10 kWh" in (line.note or "")
 
-    def test_a_house_batterys_capacity_line_carries_the_usable_capacity_the_file_holds(self) -> None:
-        """FieldLine.value of a used line is the value written when it is not the value sent: 8, not 10."""
+    def test_a_house_batterys_capacity_line_carries_the_sent_capacity_and_writes_carries_usable(self) -> None:
+        """FieldLine.value carries the sent 10 kWh while mapping_report.writes carries the written 8 kWh."""
         system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}))
 
         line = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
-        assert line is not None and (line.status, line.value) == (ReportStatus.USED, pytest.approx(8.0))
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, 10)
         assert line.target == Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
-        assert "rated capacity times the state of health: 10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
+        assert system.report.write_entry(line.target).value == pytest.approx(8.0)  # type: ignore[union-attr]
 
     def test_a_house_batterys_state_of_health_stated_as_null_is_a_battery_as_new(self) -> None:
         """A null states no fade: the run holds the rated capacity, and the line is defaulted with 100, not a translator error."""
@@ -1018,7 +1016,7 @@ class TestTheBuildingsDevices:
 
         config = config_of(system, Targets.SOLAR_THERMAL)
         assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (pytest.approx(6.0), 90, 45)
-        for name, value in (("used_area_in_percent", 6.0), ("azimuth_in_degree", 90), ("tilt_in_degree", 45)):
+        for name, value in (("used_area_in_percent", 15), ("azimuth_in_degree", 90), ("tilt_in_degree", 45)):
             line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, pytest.approx(value)), name
         for name in ("area_in_m2", "azimuth_in_degree", "tilt_in_degree"):
@@ -1369,7 +1367,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
         assert line.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
 
     def test_a_supply_the_plan_removed_explains_the_new_system_not_the_old(self) -> None:
-        """A planned type with no supply value replaces the building's; the line explains the planned one.
+        """A planned type with no supply value replaces the building's; the line keeps the type sent and explains the planned one.
 
         Example: the air-source heat-pump house with an outdoor-air heat-pump water heater installs a
         ``gas_storage_water_heater``. The line no longer explains the removed heat pump water heater but carries the
@@ -1385,7 +1383,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
 
         line = system.report.line(InventoryPaths.occurrence_option("hot_water_system", "type_of_system"))
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert line.value == "gas_storage_water_heater"
+        assert line.value == "outdoor_air_heat_pump_water_heater"
         assert line.note is not None and "heat pump" not in line.note
         unstated = translate(baseline(heat_pump))
         assert system.model.components == unstated.model.components
@@ -1436,7 +1434,8 @@ class TestTheEmitterOnDirectElectricHeating:
         )
 
         line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system.type_of_system")
-        assert line is not None and (line.status, line.value) == (ReportStatus.USED, member)
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, emitter)
+        assert system.report.write_entry(Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, Targets.HEATING_SYSTEM)).value == member  # type: ignore[union-attr]
 
 
 @pytest.mark.base
@@ -2069,5 +2068,5 @@ class TestTheStoreys:
         system = translate(baseline({"building_config.general.tabula_building_type": "TH"}))
 
         line = system.report.line("home_inventory.building_config.general.tabula_building_type")
-        assert line is not None and line.status is ReportStatus.USED
-        assert str(line.value).startswith("IE.N.TH.")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, "TH")
+        assert str(system.report.write_entry("Building.constructor.for_tabula_code.building_code").value).startswith("IE.N.TH.")  # type: ignore[union-attr]

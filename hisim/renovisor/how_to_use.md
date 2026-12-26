@@ -628,7 +628,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
-  that. Two points of one mode at the same temperature are refused (`inventory.contradiction`), in the house and in the plan. Every cooling point has to be rated at 15 to 55 °C outdoors, and the cooling set point has to lie between 16 and
+  that. A cooling point at any temperature is refused when its efficiency, converted to 35 °C, is below 1. Two points of one mode at the same temperature are refused (`inventory.contradiction`), in the house and in the plan. Every cooling point has to be rated at 15 to 55 °C outdoors, and the cooling set point has to lie between 16 and
   35 °C, both limits included (`range.exceeded`), whatever the type of the unit.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.

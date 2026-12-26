@@ -4,9 +4,7 @@ This package transforms the data collected during a HiSim simulation run
 into analysis artefacts: charts, key performance indicators (KPIs), cost
 and emission summaries, and CSV/Pickle exports.
 It is executed once the :mod:`hisim.simulator` has completed every time
-step and converged all component outputs.  Results from multiple runs
-can be compared and visualised with the
-:mod:`hisim.postprocessing.scenario_evaluation` sub-package.
+step and converged all component outputs.
 
 Inputs
 ------
@@ -31,8 +29,9 @@ into the results directory:
 * **KPIs** -- consumption, production, self-consumption, and
   self-sufficiency indicators
   (:mod:`hisim.postprocessing.kpi_computation`).
-* **CSV / Pickle export** -- raw time-series data and housing-database
-  exports (:mod:`hisim.postprocessing.generate_csv_for_housing_database`).
+* **Costs and emissions** -- the lifecycle costs, when
+  ``COMPUTE_LIFECYCLE_COSTS`` is set (:mod:`hisim.economics`).
+* **CSV / Pickle export** -- raw time-series data.
 
 Invocation
 ----------

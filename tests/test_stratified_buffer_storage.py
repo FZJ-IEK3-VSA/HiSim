@@ -47,11 +47,7 @@ from hisim.components.stratified_dhw_storage.layers import (
     PortHeightOutOfRangeError,
     StratifiedLayers,
 )
-from hisim.components.stratified_hot_water_storage import (
-    StratifiedBufferState,
-    StratifiedHotWaterStorage,
-    StratifiedHotWaterStorageConfig,
-)
+from hisim.components.stratified_hot_water_storage import StratifiedBufferState, StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.config import ComponentID, SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import extract_cost_facts
@@ -82,6 +78,7 @@ class ClassOverrideExecutor(EnergySystemExecutor):
     """Builds an energy-system file with chosen expanded components' class paths replaced."""
 
     def __init__(self, class_overrides: Mapping[str, str], **arguments: Any) -> None:
+        """Take the class path that replaces the one of each named component."""
         super().__init__(**arguments)
         self.class_overrides = class_overrides
 
@@ -110,6 +107,7 @@ class ClassOverrideExecutor(EnergySystemExecutor):
         return built
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
+        """Expand the file and replace the class paths."""
         expanded, expansion, imports = super().expand()
         components = dict(expanded.components)
         for name, class_path in self.class_overrides.items():
@@ -142,7 +140,7 @@ def _assert_buffer_closure(layers: StratifiedLayers, t0: Tuple[float, ...], resu
     net_j = math.fsum((*result.coil_heat_j_per_coil, -result.loss_j))
     residual_j = abs(result.stored_energy_change_j - net_j)
     throughput = math.fsum(abs(v) for v in (*result.coil_heat_j_per_coil, result.loss_j, result.stored_energy_change_j))
-    t_scale = max(max(abs(t) for t in t0), max(abs(t) for t in result.t_end_c_per_layer), 1.0)
+    t_scale = max(1.0, *(abs(t) for t in (*t0, *result.t_end_c_per_layer)))
     internal_scale = layers.number_of_layers * layers.layer_heat_capacity_j_per_k * t_scale
     bound_j = max(1e-9, 1e-12 * (internal_scale + throughput))
     assert residual_j <= bound_j

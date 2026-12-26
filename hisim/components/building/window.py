@@ -131,9 +131,11 @@ class Window:
             apparent_zenith_in_degrees: Apparent zenith angle of the sun.
 
         Raises:
-            ValueError: When the irradiance on the plane is not a finite number in a timestep, which a gap in one of the
+            ValueError: When a tilted plane has no azimuth, or when the irradiance on the plane is not a finite number in a timestep, which a gap in one of the
                 weather series that enter it causes.
         """
+        if azimuth_angle_in_degrees is None and tilt_angle_in_degrees != 0:
+            raise ValueError(f"A plane of tilt {tilt_angle_in_degrees}° has no azimuth; only a horizontal plane needs none.")
         irradiance_in_watt_per_m2 = np.asarray(
             pvlib.irradiance.get_total_irradiance(
                 tilt_angle_in_degrees,

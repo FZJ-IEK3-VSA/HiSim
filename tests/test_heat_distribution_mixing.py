@@ -355,7 +355,8 @@ def test_the_two_kpi_families_read_the_emitter_side_and_the_inlet_side() -> None
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
     hds = rig.hds
-    outputs = hds.outputs
+    demand = cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building"))
+    outputs = [*hds.outputs, demand]
     values = np.zeros((2, len(outputs)))
     by_field: Dict[str, int] = {output.field_name: index for index, output in enumerate(outputs)}
     values[:, by_field[HeatDistribution.WaterTemperatureInlet]] = [35.0, 50.0]
@@ -365,7 +366,7 @@ def test_the_two_kpi_families_read_the_emitter_side_and_the_inlet_side() -> None
     results = pd.DataFrame(values)
     entries = {
         entry.name: (entry.value, entry.unit)
-        for entry in hds.get_component_kpi_entries(all_outputs=list(outputs), postprocessing_results=results)
+        for entry in hds.get_component_kpi_entries(all_outputs=outputs, postprocessing_results=results)
     }
     expected = {
         HeatDistribution.MEAN_FLOW_TEMPERATURE_KPI: (37.5, "°C"),

@@ -1,4 +1,4 @@
-"""Tests of the command that checks a branch before it is pushed (``scripts/pr_stack/check.py``)."""
+"""Tests of the command that checks a branch before it is pushed (``scripts/check_branch.py``)."""
 
 import json
 import os
@@ -10,10 +10,8 @@ from typing import Any, Callable, ClassVar, Dict, List, Sequence, Set
 
 import pytest
 
-from scripts.pr_stack import check
-from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.check import Branch, CheckClient, Checks, PullRequestText, TextRules, Tools, check_branch
-from scripts.pr_stack.follow import Checkout
+from scripts import check_branch as command
+from scripts.check_branch import Branch, Checkout, Checks, PullRequestText, TextRules, Tools, check_branch, main
 
 pytestmark = pytest.mark.base
 
@@ -181,9 +179,9 @@ class TestWhichChecksRun:
         assert "ruff" in names and "translation map" not in names
 
     def test_the_scripts_are_linted_by_ruff_but_not_by_prospector(self, tmp_path: Path) -> None:
-        """The CI does the same; this package has its own mypy run."""
-        names = _names(tmp_path, "scripts/pr_stack/check.py")
-        assert {"pylint", "ruff", "mypy scripts.pr_stack"} <= set(names) and "prospector" not in names
+        """The CI does the same."""
+        names = _names(tmp_path, "scripts/check_branch.py")
+        assert {"pylint", "ruff"} <= set(names) and "prospector" not in names
 
 
 class TestTheBranch:
@@ -292,7 +290,7 @@ class TestRunning:
             Path(command[command.index("--target") + 1]).mkdir()
             return subprocess.CompletedProcess(command, exit_codes.pop(0), "", "no network")
 
-        monkeypatch.setattr(check.subprocess, "run", pip)
+        monkeypatch.setattr(command.subprocess, "run", pip)
         (tmp_path / Tools.PINS).write_text("pylint==1\n", encoding="utf-8")
         tools = Tools(tmp_path / "tools", tmp_path)
         with pytest.raises(RuntimeError, match="no network"):
@@ -315,7 +313,7 @@ class TestRunning:
             (tmp_path / "tools" / unfinished.name / "pylint").touch()
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        monkeypatch.setattr(check.subprocess, "run", pip)
+        monkeypatch.setattr(command.subprocess, "run", pip)
         assert [file.name for file in tools.linters().iterdir()] == ["pylint"]
 
 
@@ -324,7 +322,7 @@ class TestTheProgramsThatRun:
 
     def test_the_commands_of_a_change_of_the_model(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
         """A linter without files, or without the option that lets it fail, would pass everything."""
-        repository.commit({"hisim/changed.py": "X = 1\n", "scripts/pr_stack/new.py": "Y = 1\n", "tests/unchanged.py": "",
+        repository.commit({"hisim/changed.py": "X = 1\n", "scripts/new.py": "Y = 1\n", "tests/unchanged.py": "",
                            "tests/test_module_graph.py": "", "tests/assemblies/helpers.py": ""}, "all")
         started: List[str] = []
 
@@ -335,17 +333,16 @@ class TestTheProgramsThatRun:
         monkeypatch.setattr(Checks, "command", note)
         monkeypatch.setattr(Tools, "linters", lambda _tools: Path("linters"))
         monkeypatch.setattr(Tools, "semgrep", lambda _tools: Path("sg"))
-        Checks(_branch(repository.root, "hisim/changed.py", "scripts/pr_stack/new.py"), Tools(repository.root, repository.root)).run()
+        Checks(_branch(repository.root, "hisim/changed.py", "scripts/new.py"), Tools(repository.root, repository.root)).run()
 
         assert sorted(started) == [
             "hisim.renovisor map",
-            "linters/bin/ruff check hisim/changed.py scripts/pr_stack/new.py",
+            "linters/bin/ruff check hisim/changed.py scripts/new.py",
             "mypy --config-file mypy_moderate.ini --disable-error-code import-untyped tests/",
             "mypy --config-file mypy_moderate.ini examples/",
             "mypy -p hisim --config-file mypy.ini",
-            "mypy -p scripts.pr_stack",
             "prospector hisim/changed.py",
-            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/pr_stack/new.py "
+            "pylint --jobs 0 --rcfile pylintrc-critical-only hisim/changed.py scripts/new.py "
             "tests/assemblies/helpers.py tests/test_module_graph.py tests/unchanged.py",
             "pytest -q -p no:cacheprovider tests/assemblies -k test_member_contract and s000",
             "pytest -q -p no:cacheprovider tests/test_module_graph.py",
@@ -363,7 +360,7 @@ class TestTheCommandLine:
     def _run(repository: Repository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *arguments: str) -> Any:
         """Run it in the repository; return its exit code and what it printed."""
         monkeypatch.chdir(repository.root)
-        code = main(["check", *arguments])
+        code = main(arguments)
         return code, json.loads(capsys.readouterr().out)
 
     def test_the_exit_code_says_whether_there_is_a_fault(
@@ -384,8 +381,17 @@ class TestTheCommandLine:
     ) -> None:
         """Read from GitHub's answer."""
         repository.commit({"kept.md": "c\n"}, "change")
-        answer = {"headRefName": "feature", "baseRefName": "main", "body": "## Problem\n## Done\n"}
-        monkeypatch.setattr(CheckClient, "_run_checked", lambda _client, command: json.dumps(answer) if command[3] == "7" else "")
+        answer = json.dumps({"headRefName": "feature", "baseRefName": "main", "body": "## Problem\n## Done\n"})
+        run = subprocess.run
+
+        def answered(program: Sequence[str], **options: Any) -> "subprocess.CompletedProcess[str]":
+            if program[0] != "gh":
+                return run(program, **options)
+            return subprocess.CompletedProcess(program, 0 if program[3] == "7" else 1, answer, "no such pull request")
+
+        monkeypatch.setattr(command.subprocess, "run", answered)
         code, printed = self._run(repository, monkeypatch, capsys, "--pr", "7")
         assert code == 1 and printed["base"] == "main"
         assert printed["faults"] == {"pull request text": ["the section 'Result' is missing"]}
+        with pytest.raises(RuntimeError, match="no such pull request"):
+            PullRequestText.of_number(8, PullRequestText.REPOSITORY)

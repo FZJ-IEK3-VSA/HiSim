@@ -43,18 +43,18 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 
 ## Pull requests and merging
 
-- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are commands, `python -m scripts.pr_stack --help`; a new rule goes into the command, not only into a text. `next` shows what can be merged now.
+- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are code, in the program Seneschal (repository `seneschal` in the group `urbanmodels` on jugit); a new rule goes into the program, not only into a text. `seneschal next` shows what can be merged now.
 - Push a branch as soon as its work is built and verified, and open its pull request at once. Nothing stays on one machine — a crash loses nothing, and the review bots start while the next branch is being written.
 - All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, not `main`. `main` is the target when the stack is empty, or for a small change that is needed at once and touches nothing the stack changes, such as a repair of the CI.
 - The stack order is the merge order. Nobody reorders it.
-- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. `python -m scripts.pr_stack follow --wait --prs <the stack in merge order>` does it: it merges the PR below in, starts the CI while runners are free, and names what needs a person. Do not start, cancel or repeat a run by hand; when the command does the wrong thing, correct the command.
+- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. Seneschal does it: it merges the PR below in, starts the CI while runners are free, and names what needs a person. Do not start, cancel or repeat a run by hand, and do not merge PRs of the stack into each other by hand; when the program does the wrong thing, correct the program.
 - Never add an entry to `HISTORY.rst` in a pull request. The history is assembled at release; `CONTRIBUTING.rst` says the same.
 - PRs are squash-merged, so title and description become the commit on `main`. Only the owner merges; the one exception are the `bless/golden-*` PRs into a feature branch, which an agent merges after comparing old and new values.
-- After a merge, `follow` prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
+- After a merge, Seneschal prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
 - GitHub deletes the branch of a merged PR. Do not delete a branch another open PR still targets: GitHub closes that PR.
-- The review panel posts its findings on jugit, not on GitHub; `python -m scripts.pr_stack findings` fetches them, and `settle` ends the round.
+- The review panel posts its findings on jugit, not on GitHub; `seneschal findings` shows them, and `seneschal settle` ends the round.
 - Review fixes land as new commits on the PR branch.
-- Test only what changed: the targeted pytest files, and `python -m scripts.pr_stack check --pr <number>` before a push. Never the full suite in a fix loop.
+- Test only what changed: the targeted pytest files, and `python -m scripts.check_branch --pr <number>` before a push. Never the full suite in a fix loop.
 
 ## Specs and decisions
 

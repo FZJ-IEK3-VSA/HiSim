@@ -14,7 +14,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` ยง9 and ย
   off and on), and `tests-pants.yml` the same weeks beside the ordinary tests and the full-year pairs after them. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
-  pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  pull requests get both from Seneschal (`pull_request_reviews.md`), which sets the label `run-ci` or dispatches the workflows
   when their turn comes. A fork pull
   request never runs `tests-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
   only re-check those committed values on a fork rather than live code; that accepted coverage loss

@@ -1,4 +1,4 @@
-"""The command ``check``: everything a branch has to pass before it is pushed.
+"""Check the branch checked out before it is pushed: ``python -m scripts.check_branch --pr 1640``.
 
 It runs the static checks of the CI on what the branch changes, and the rules no CI job knows: the form of the commit
 messages and of the pull request's text, the order of the beads, no entry in the release history. It also generates again
@@ -23,11 +23,43 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
-from scripts.pr_stack.client import StackClient
-from scripts.pr_stack.follow import Checkout
+
+
+class Checkout:
+    """The git commands the checks need, in one working folder."""
+
+    #: A fetch of the repository's large files takes minutes; a stalled connection never ends by itself.
+    SECONDS_PER_COMMAND = 900.0
+
+    def __init__(self, root: Path) -> None:
+        """Hold the folder of any clone of the repository."""
+        self.root = root
+
+    def git(self, *args: str, allowed: Sequence[int] = (0,)) -> subprocess.CompletedProcess[str]:
+        """Run one git command.
+
+        Raises:
+            RuntimeError: If it ends with an exit code that is not allowed, or not in time.
+        """
+        command = ["git", "-C", str(self.root), *args]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=self.SECONDS_PER_COMMAND)
+        except subprocess.TimeoutExpired as stalled:
+            raise RuntimeError(f"git {' '.join(args)} did not end within {self.SECONDS_PER_COMMAND:g} s") from stalled
+        if done.returncode not in allowed:
+            raise RuntimeError(f"git {' '.join(args)} ended with {done.returncode}:\n{done.stderr.strip()}")
+        return done
+
+    def read(self, *args: str) -> str:
+        """Run one git command and return what it prints."""
+        return self.git(*args).stdout.strip()
+
+    def contains(self, commit: str, ancestor: str) -> bool:
+        """Return whether a commit's history contains another commit."""
+        return self.git("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
 
 
 @dataclass(frozen=True)
@@ -216,8 +248,6 @@ class Checks:
             checks["mypy tests"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", "tests/")
         if any(name.endswith(".py") and name.startswith(("hisim/", "tests/")) for name in changed):
             checks["tests of the whole repository"] = self._repository_tests
-        if branch.python_files("scripts/pr_stack/"):
-            checks["mypy scripts.pr_stack"] = self._python("-m", "mypy", "-p", "scripts.pr_stack")
         if any(name.endswith(".py") for name in changed) or changed & set(self.PYLINT_RULES):
             checks["pylint"] = self._pylint
         if changed & set(self.RUFF_RULES):
@@ -311,14 +341,26 @@ class PullRequestText:
     base: str
     text: str
 
+    #: The repository the pull requests are in.
+    REPOSITORY: ClassVar[str] = "FZJ-IEK3-VSA/HiSim"
+    SECONDS_FOR_GITHUB: ClassVar[float] = 300.0
 
-class CheckClient(StackClient):
-    """The access to GitHub, with the description of a pull request."""
+    @classmethod
+    def of_number(cls, number: int, repository: str) -> PullRequestText:
+        """Ask GitHub for the branch of a pull request, the branch it targets and its description.
 
-    def text_of(self, pr_number: int) -> PullRequestText:
-        """Return the branch of a pull request, the branch it targets and its description."""
-        found = json.loads(self._run_checked(["gh", "pr", "view", str(pr_number), "--repo", self.repo, "--json", "headRefName,baseRefName,body"]))
-        return PullRequestText(str(found["headRefName"]), str(found["baseRefName"]), str(found["body"]))
+        Raises:
+            RuntimeError: If GitHub refuses or does not answer in time.
+        """
+        command = ["gh", "pr", "view", str(number), "--repo", repository, "--json", "headRefName,baseRefName,body"]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=cls.SECONDS_FOR_GITHUB)
+        except subprocess.TimeoutExpired as stalled:
+            raise RuntimeError(f"GitHub gave no answer about #{number} within {cls.SECONDS_FOR_GITHUB:g} s") from stalled
+        if done.returncode != 0:
+            raise RuntimeError(f"GitHub gave no answer about #{number}:\n{done.stderr.strip()}")
+        found = json.loads(done.stdout)
+        return cls(str(found["headRefName"]), str(found["baseRefName"]), str(found["body"]))
 
 
 class WorkingFolder:
@@ -371,10 +413,24 @@ def check_branch(checkout: Checkout, base: str, tools: Tools, pull_request: Opti
     return {**faults, **Checks(Branch.of_checkout(checkout, base_commit), tools).run()}
 
 
-def run(args: argparse.Namespace) -> int:
-    """Carry out the command, print the faults as JSON and return ``1`` if there is one."""
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command line."""
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.check_branch", description="Check the branch checked out before it is pushed: linters, texts, beads, translation map."
+    )
+    stacked_on = parser.add_mutually_exclusive_group(required=True)
+    stacked_on.add_argument("--pr", type=int, help="Its pull request; gives the base, and its text is checked too.")
+    stacked_on.add_argument("--base", help="The remote branch it is stacked on, while it has no pull request.")
+    parser.add_argument("--repo", default=PullRequestText.REPOSITORY, help=f"GitHub owner/repo (default: {PullRequestText.REPOSITORY}).")
+    parser.add_argument("--tools", type=Path, default=Tools.FOLDER, help=f"Where the CI's linters are installed on first use (default: {Tools.FOLDER}).")
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Check the branch, print the faults as JSON and return ``1`` if there is one."""
+    args = build_parser().parse_args(argv)
     checkout = Checkout(Path(Checkout(Path.cwd()).read("rev-parse", "--show-toplevel")))
-    pull_request = None if args.pr is None else CheckClient(repo=args.repo).text_of(args.pr)
+    pull_request = None if args.pr is None else PullRequestText.of_number(args.pr, args.repo)
     base = pull_request.base if pull_request else args.base
     results = check_branch(checkout, base, Tools(args.tools, checkout.root), pull_request)
     faults = {name: found for name, found in results.items() if found}
@@ -382,11 +438,5 @@ def run(args: argparse.Namespace) -> int:
     return 1 if faults else 0
 
 
-def add_command(commands: Any) -> None:
-    """Add ``check`` to the command line of ``python -m scripts.pr_stack``."""
-    parser = commands.add_parser("check", help="Check the branch checked out before it is pushed: linters, texts, beads, translation map.")
-    stacked_on = parser.add_mutually_exclusive_group(required=True)
-    stacked_on.add_argument("--pr", type=int, help="Its pull request; gives the base, and its text is checked too.")
-    stacked_on.add_argument("--base", help="The remote branch it is stacked on, while it has no pull request.")
-    parser.add_argument("--tools", type=Path, default=Tools.FOLDER, help=f"Where the CI's linters are installed on first use (default: {Tools.FOLDER}).")
-    parser.set_defaults(run=run)
+if __name__ == "__main__":
+    sys.exit(main())

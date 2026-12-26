@@ -3,23 +3,27 @@
 How a pull request is reviewed before it is merged, where the review panel's findings are, and how they are handled.
 It applies to people and agents alike.
 
+The program **Seneschal** carries out the rules for the stack: it merges each pull request into the next one, starts the CI,
+sets the labels and names what needs a person. It is the repository `seneschal` in the group `urbanmodels` on jugit, whose
+`docs/spec.md` states every rule in full. It runs once, on a computer of the owner, with a web page and an API in the
+owner's network; its commands (`seneschal --help`) ask that program. The commands that change something need its admin key.
+
 ## 1. The order
 
 1. **A first review** (section 2), by a person or an agent that did not write the change. Its findings are fixed, then the pull request gets the label `reviewed: <who>`, for example
    `reviewed: opus`. Why: the panel takes one to two hours per round and should not spend them on faults a quick
    review finds.
 2. **The review panel**, only for a pull request that needs it: more than 50 changed lines of Python in `hisim/`, not
-   counting deleted files, or changed golden references. `python -m scripts.pr_stack follow --wait` sets the label `review: panel` within half a minute after
-   the first review, a workflow does it now and then while no `follow` runs, and `panel --all-open` at once. A person
-   can set it on any other pull request, for example on one that changes what CI tests.
+   counting deleted files, or changed golden references. Seneschal sets the label `review: panel` within a minute after
+   the first review. A person can set it on any other pull request, for example on one that changes what CI tests.
 3. **The CI.** The pull request that targets `main` gets it from GitHub. The others get it from
-   `python -m scripts.pr_stack ci`, which starts the lowest pull request that is reviewed, is through with the panel and
+   Seneschal, which starts the lowest pull request that is reviewed, is through with the panel and
    changes code. It does so only when runners are free and no job of the repository waits for one: a pull request has more
    jobs than there are runners, so an earlier start only delays those below. One whose CI failed holds those above it, since
-   they contain the same fault. `ci --dry-run` shows for each stack, in merge order, which run starts when and why each
-   other pull request gets none.
+   they contain the same fault. `seneschal status` and the main page show for each stack, in merge order, what happens next
+   and why a pull request gets no run.
 
-   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. While runners are free, the script goes
+   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. While runners are free, Seneschal goes
    up the whole stack this way, up to the first pull request that is not reviewed or whose CI failed. Above that one, only a pull request that changes
    the program and never had a CI gets one. When a new commit below touches a file one of them
    changes itself, its CI runs again; a change of texts or beads does not count. Otherwise only the two Pants workflows run,
@@ -30,23 +34,26 @@ It applies to people and agents alike.
    Special cases:
    - A pull request to `main` gets `main` merged in, and its CI runs again, when both changed the same file. The label
      `ready to merge` waits for that.
-   - One that was built on a merged pull request waits until `follow` has prepared it. GitHub lets it target `main` at once,
+   - One that was built on a merged pull request waits until Seneschal has prepared it. GitHub lets it target `main` at once,
      but a plain merge of `main` could bring back lines the merged one had taken out.
    - One whose CI failed is tested once more when the one below it changed the program and succeeded: that may have been the
      correction.
    - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
-   - A conflict only in the generated `roadmap/renovisor/translation_map.html` needs nobody: the script writes the page anew from the
+   - A conflict only in the generated `roadmap/renovisor/translation_map.html` needs nobody: Seneschal writes the page anew from the
      merged files, which takes about a minute, and the CI runs on it. With a second file in conflict a person settles both.
+   - While new reference results wait to be merged into a pull request (section 4a), neither it nor one above it gets a CI: the
+     comparison with the old ones can only fail.
+   - A pull request somebody works on is held (`seneschal hold <number> --reason …`): nothing is pushed to it and no CI starts
+     until `release` or the end of the time.
    - Nothing is ever pushed to `main` or to a fork.
    - A title or text with a marker like `[skip ci]` blocks the label: a squash merge takes the text over, and `main` would
      get no CI.
 
-   `follow --wait` looks at the labels every 30 seconds and for room in the CI every minute; writing the page or testing a merge delays a look by some minutes. A failed CI, a conflict, a run that
-   did not start or was cancelled twice, and a finished report of the panel are printed with `needs_a_person`; an agent that watches the output is woken by it. It looks only while
-   there is room for another CI run, so a failure may be named some minutes late. After each merge it prepares the next pull request, and before the push
-   it runs the test files both sides changed.
-4. **Ready.** When the panel's findings are handled, `python -m scripts.pr_stack settle` records the verdicts and takes
-   the label `review: panel` off and sets `reviewed: panel`. `python -m scripts.pr_stack next` then sets `ready to merge` if nothing else is missing. Only the owner merges.
+   A failed CI, a conflict, a run that did not start or was cancelled twice, and a finished report of the panel stand on the
+   main page and in `seneschal problems --wait <seconds>`, which returns as soon as there is a new one; an agent that waits
+   for it is woken by it.
+4. **Ready.** When the panel's findings are handled, `seneschal settle` records the verdicts and takes
+   the label `review: panel` off and sets `reviewed: panel`. Seneschal then sets `ready to merge` if nothing else is missing. Only the owner merges.
 
 ## 2. The first review
 
@@ -60,7 +67,7 @@ It applies to people and agents alike.
 4. **Put faults into the code on purpose**, one at a time and in a worktree of its own, and run the tests of the change.
    Turn a condition around, leave out a term, use the wrong year. A fault that no test notices needs a test.
 5. **Run the case the change is for** and compare the result with the figures in the text, before and after.
-6. **Run `python -m scripts.pr_stack check --pr <number>`** before a fix is pushed.
+6. **Run `python -m scripts.check_branch --pr <number>`** before a fix is pushed.
 7. **Say what was not checked, and who reviewed what.** A fix made during the review has not been reviewed by anybody else.
 
 Findings are handled as in section 4. The label `reviewed: <who>` comes after the fixes.
@@ -72,22 +79,20 @@ GitLab project `iek-3/groups/urbanmodels/hisim-privat`, and the panel posts ther
 GitHub may have been reviewed hours ago.
 
 ```bash
-python -m scripts.pr_stack findings          # every pull request with the label: is there a report, and what comes next
-python -m scripts.pr_stack findings --wait   # returns when there is a report nobody has judged
+seneschal findings          # how each pull request stands with the panel
+seneschal findings 1623     # what the panel found on this one, numbered
 ```
 
-- It writes the reports to `~/hisim-reviews`, outside the repository, because the panel's project is private.
-- It calls `tools/pull_pr_review.py` of the `hisim-workflow` repository, checked out at `~/hisim-workflow`. That script only
-  reads. Its token (scope `read_api`) lies in `~/.jugit-hisim`; nobody prints or commits it. Run by hand, `--no-dedupe`
-  gives every reviewer's own wording and `--json` the raw data.
-- `reviewed_an_older_version` means the pull request has moved since. Check which findings still apply.
+- Seneschal fetches the reports. They lie in the folder its settings name, outside the repository, because the panel's
+  project is private: nothing of them is quoted on GitHub.
+- When a report is about an older version, the pull request has moved since. Check which findings still apply.
 
 ## 4. How findings are handled
 
 - **A finding is unproven until it is shown on the code** or by a probe that was run: an input that gives a wrong
   result, a crash, or a text the code contradicts. Several reviewers saying the same proves nothing. In past rounds a
   quarter to a half of the findings held.
-- **Every finding gets a verdict** in the file that `findings` names, a CSV with the columns `finding,verdict,value,reason`.
+- **Every finding gets a verdict** in a CSV with the columns `finding,verdict,value,reason`.
   The verdict is `valid`, `partly`, `invalid` or `answered`; the value for the pull request is `before-merge`,
   `small-fix`, `decision` or `none`. Findings are numbered in the order of the report.
 - **Rejected:** style changes the guidelines do not ask for, and guards for cases no caller produces.
@@ -97,20 +102,28 @@ python -m scripts.pr_stack findings --wait   # returns when there is a report no
   the options and a recommendation, so that it can be answered without the report. Small valid findings are fixed
   without asking.
 - Fixes land as new commits on the branch (AGENTS.md, "Pull requests and merging"). The panel gets a second
-  round only after large new changes: `settle` marks the version it saw, and `panel` sets `review: panel` again when the
+  round only after large new changes: `settle` marks the version it saw, and Seneschal sets `review: panel` again when the
   branch's own commits since then change more than 100 lines of Python in `hisim/`, or more than 30 and golden references
-  too. Small fixes, tests, texts, merges and a golden update alone need none. After two rounds the script asks for no other, since
-  each round's fixes would ask for the next; a person can still set the label. Until the panel is done `next` does not call the pull
-  request ready.
+  too. Small fixes, tests, texts, merges and a golden update alone need none. After two rounds Seneschal asks for no other, since
+  each round's fixes would ask for the next; a person can still set the label. Until the panel is done the pull request is not called ready.
+
+## 4a. Corrections in several pull requests, and new reference results
+
+- **Corrections** in one or more pull requests of a stack are commits on top of each one's last commit. `seneschal carry begin
+  1865=<commit> 1870=<commit> --reason …` merges them up through every pull request above, `seneschal carry` shows how far it
+  is and which conflict needs a person, and `seneschal carry push` pushes all branches at once after the top was tested.
+- **Reference results** (`golden_references/`) are calculated for a pull request with `seneschal references start <number>
+  --reason …`. `seneschal references show <number>` compares old and new values. `accept` merges them into the pull request's
+  branch, `reject` drops them. Only the expected houses may move, no KPI may appear or vanish unasked, and each large change
+  needs an explanation in the description; otherwise ask the owner.
 
 ## 5. Which lenses are worth their time
 
-The panel looks through 19 lenses, for example `wiring` or `duplication`. `settle` ends a round and adds the verdicts to
-the table `~/hisim-reviews/lenses.csv`:
+The panel looks through about 20 lenses, for example `wiring` or `duplication`. `settle` ends a round and keeps the verdicts:
 
 ```bash
-python -m scripts.pr_stack settle --pr 1623 --acted 3 7   # findings 3 and 7 led to a change; nothing after --acted if none did
-python -m scripts.pr_stack lenses                         # per lens: findings, verdicts, useful ones, those only it found
+seneschal settle 1623 --verdicts verdicts.csv --acted 3 7   # findings 3 and 7 led to a change; nothing after --acted if none did
+seneschal lenses                                            # per lens: findings, verdicts, useful ones, those only it found
 ```
 
 `settle` refuses while a finding has no verdict. Why: the label comes off only through the table, so no round is

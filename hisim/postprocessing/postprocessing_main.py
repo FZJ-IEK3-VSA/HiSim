@@ -43,8 +43,7 @@ Execution flow
    into inputs are produced.
 4. **Costs and KPIs** -- lifecycle costs and key-performance-indicator computations run
    and write their exports and KPI collections.
-5. **Database and scenario evaluation** -- CSV generation for the housing database and
-   pyam-style output preparation for scenario evaluation.
+5. **Scenario evaluation** -- pyam-style output preparation for scenario evaluation.
 6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
 7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
@@ -61,7 +60,7 @@ import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple
 
 import pandas as pd
 
@@ -78,7 +77,6 @@ from hisim.setup_rules.subjects import RunResults
 
 if TYPE_CHECKING:
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
-    from hisim.postprocessing.system_chart import SystemChartEntry
 
 
 def region_of(ppdt: PostProcessingDataTransfer) -> str:
@@ -145,7 +143,7 @@ class LifecycleCostEngineError(RuntimeError):
     """The lifecycle cost engine failed in a run that cannot finish without its answer.
 
     Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps its legacy outputs. The message names the
+    plain simulation logs the engine's failure and keeps every other result. The message names the
     engine's own error by type and text, because the caller shows it as the job's error message.
     """
 
@@ -169,17 +167,38 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    housing-database and scenario-evaluation CSVs, and KPI JSON files).
+    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
     """
 
-    #: The options that draw charts of single outputs.
-    OPTIONS_THAT_DRAW_OUTPUTS: ClassVar[FrozenSet[PostProcessingOptions]] = frozenset({
+    #: The options that draw charts of single outputs in every run, however long it is.
+    OPTIONS_THAT_ALWAYS_DRAW_OUTPUTS: ClassVar[FrozenSet[PostProcessingOptions]] = frozenset({
         PostProcessingOptions.PLOT_LINE,
         PostProcessingOptions.PLOT_CARPET,
         PostProcessingOptions.PLOT_SINGLE_DAYS,
-        PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
-        PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY,
     })
+
+    @staticmethod
+    def draws_monthly_bar_charts(ppdt: PostProcessingDataTransfer) -> bool:
+        """Return whether the run gets monthly bar charts: they are asked for and it lasts about a year.
+
+        The window contract keeps a run within one calendar year, so a run this long starts in the first week of January and
+        its twelve monthly values are January to December, which is how the bar chart labels them.
+        """
+        return PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS in ppdt.post_processing_options and ppdt.simulation_parameters.duration.days >= 360
+
+    @staticmethod
+    def draws_the_special_single_day(ppdt: PostProcessingDataTransfer) -> bool:
+        """Return whether the run gets the charts for debugging: they are asked for and it has the 1440 steps of one day in minutes."""
+        return PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY in ppdt.post_processing_options and len(ppdt.results) == 1440
+
+    @classmethod
+    def draws_outputs(cls, ppdt: PostProcessingDataTransfer) -> bool:
+        """Return whether the run gets any chart of a single output.
+
+        Example: one day in steps of 15 minutes with only the monthly bar charts gets none, because they need a year.
+        """
+        always = cls.OPTIONS_THAT_ALWAYS_DRAW_OUTPUTS.intersection(ppdt.post_processing_options)
+        return bool(always) or cls.draws_monthly_bar_charts(ppdt) or cls.draws_the_special_single_day(ppdt)
 
     @utils.measure_execution_time
     def __init__(self) -> None:
@@ -198,10 +217,10 @@ class PostProcessor:
         self.dirname = dirname
 
     def compute_lifecycle_costs(self, ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
-        """Runs the parallel lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
+        """Runs the lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
 
-        A `CostDataError` always fails postprocessing. Any other failure is logged and the legacy
-        outputs are written as always, unless the run declared that it cannot finish without the
+        A `CostDataError` always fails postprocessing. Any other failure is logged and every
+        other result is written, unless the run declared that it cannot finish without the
         engine's answer (`SimulationParameters.require_lifecycle_costs`, which a RenoVisor
         calculation does): then the failure is re-raised as a `LifecycleCostEngineError` naming it.
         The engine receives the energy of every declared port from the run's energy balance, computed
@@ -214,7 +233,7 @@ class PostProcessor:
         Raises:
             LifecycleCostEngineError: When the engine failed and the run requires its answer.
         """
-        log.information("Computing lifecycle costs (parallel cost engine).")
+        log.information("Computing lifecycle costs.")
         start = timer()
         try:
             compute_lifecycle_costs = _load_attribute("hisim.economics.bridge", "compute_lifecycle_costs")
@@ -236,7 +255,7 @@ class PostProcessor:
             # failed run rather than a log line: a CostDataError — and hence the D7
             # UnresolvableSubjectsError raised for an undeclared or otherwise undescribable
             # component (roadmap/cost_spec.md §9.2, §8) — propagates and fails postprocessing.
-            # Everything else is an accident in the parallel engine and must still not cost a
+            # Everything else is an accident in the engine and must still not cost a
             # user their simulation results, so it stays a logged error. What that leniency
             # must not do is leave a *partial* cost export set behind for a later reader to
             # take as complete, and it does not: `compute_lifecycle_costs` removes the files it
@@ -248,7 +267,7 @@ class PostProcessor:
                 # The caller's answer is the money (SimulationParameters.require_lifecycle_costs):
                 # a run without it is a failed run, and its error names the engine's own.
                 raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (legacy outputs are unaffected): {err}")
+            log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
         end = timer()
         duration = end - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
@@ -266,7 +285,7 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        housing-database CSVs, scenario-evaluation outputs, and KPI JSON files),
+        scenario-evaluation outputs, and KPI JSON files),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
         the system file explorer.
@@ -316,7 +335,7 @@ class PostProcessor:
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
         chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
-        if self.OPTIONS_THAT_DRAW_OUTPUTS.intersection(ppdt.post_processing_options) and chart_selection.outputs_without_charts:
+        if self.draws_outputs(ppdt) and chart_selection.outputs_without_charts:
             log.information(chart_selection.note_on_the_rest())
 
         # Make plots
@@ -342,13 +361,7 @@ class PostProcessor:
             duration = end - start
             log.information("Making single day plots took " + f"{duration:1.2f}s.")
 
-        # make monthly bar plots only if simulation duration approximately a year. The window contract keeps a run
-        # within one calendar year, so a run this long starts in the first week of January and its twelve monthly
-        # values are January to December, which is how the bar chart labels them.
-        if (
-            PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS in ppdt.post_processing_options
-            and ppdt.simulation_parameters.duration.days >= 360
-        ):
+        if self.draws_monthly_bar_charts(ppdt):
             log.information("Making monthly bar charts.")
             start = timer()
             self.make_monthly_bar_charts(ppdt, chart_selection)
@@ -391,11 +404,7 @@ class PostProcessor:
             duration = end - start
             log.information("Computing KPIs took " + f"{duration:1.2f}s.")
 
-        # only a single day has been calculated. This gets special charts for debugging.
-        if (
-            PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY in ppdt.post_processing_options
-            and len(ppdt.results) == 1440
-        ):
+        if self.draws_the_special_single_day(ppdt):
             log.information("Making special single day plots for a single day calculation for testing.")
             start = timer()
             self.make_special_one_day_debugging_plots(ppdt, chart_selection)
@@ -428,11 +437,11 @@ class PostProcessor:
 
         log.information("Finished main post processing function.")
 
-    def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> List[SystemChartEntry]:
+    def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> None:
         """Generates the network charts that show the connection of the elements."""
         system_chart_class = _load_attribute("hisim.postprocessing.system_chart", "SystemChart")
         systemchart = system_chart_class(ppdt)
-        return cast(List["SystemChartEntry"], systemchart.make_chart())
+        systemchart.make_chart()
 
     def make_special_one_day_debugging_plots(
         self,

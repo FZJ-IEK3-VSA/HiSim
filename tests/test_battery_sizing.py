@@ -77,11 +77,10 @@ def test_the_sized_to_pv_preset_pins_the_device_and_leaves_the_size_open() -> No
     """Test that the preset fixes the device's constants and nothing else.
 
     What the preset states is the bslib system it is, its place in the energy management
-    hierarchy, its empty starting charge and its cycle life; what it deliberately does not
+    hierarchy, its starting charge; what it deliberately does not
     state is how big it is and where it stands. The two power numbers stay unresolved until a sizing context
     supplies the household's yearly electricity and the array's peak power, the location until it
-    supplies the building's technical room, and the capex fields stay ``None`` so post-processing
-    looks the device up in the cost database.
+    supplies the building's technical room.
     """
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery")
 

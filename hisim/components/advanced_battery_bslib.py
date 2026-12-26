@@ -129,8 +129,7 @@ class BatteryConfig(ConfigBase):
         """The fleet's home battery, sized to the household's consumption and the PV arrays it stands beside.
 
         The field defaults are this battery: a single ``SG1`` lithium-ion system from the bslib
-        database, first in the energy management hierarchy, starting half charged and rated for five
-        thousand full cycles. What the preset does not fix is how big the device is:
+        database, first in the energy management hierarchy and starting half charged. What the preset does not fix is how big the device is:
         ``custom_battery_capacity_generic_in_kilowatt_hour`` and
         ``custom_pv_inverter_power_generic_in_watt`` stay ``AUTO`` so that :data:`CAPACITY_LAW`
         derives the capacity from the household's mean daily electricity and the summed peak power of

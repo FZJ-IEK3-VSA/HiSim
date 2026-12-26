@@ -26,9 +26,8 @@ from hisim.simulationparameters import SimulationParameters
 class GasMeterConfig(ConfigBase):
     """Configuration dataclass for the GasMeter component.
 
-    Holds the component identity, the gas this meter measures (``GAS`` or
-    ``GREEN_HYDROGEN``) and the optional CAPEX/emission parameters the cost post-processing
-    reads. The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
+    Holds the component identity, and the gas this meter measures (``GAS`` or
+    ``GREEN_HYDROGEN``). The named default is :meth:`preset_standard`, and it leaves the carrier ``AUTO``:
     a meter measures whatever the generator beside it burns, so :data:`CARRIER_LAW` copies
     the carrier off that generator's configuration instead of the author stating it twice.
     Pinning ``gas_loadtype`` is still allowed and is what a system with no converted
@@ -57,8 +56,7 @@ class GasMeterConfig(ConfigBase):
     def preset_standard(cls, name: str) -> "GasMeterConfig":
         """The gas meter of a household, measuring whatever its generator burns.
 
-        The only preset the class has, and it fixes nothing: the capex fields keep their
-        ``None`` defaults, so post-processing looks the device up in the cost database, and
+        The only preset the class has, and it fixes nothing:
         ``gas_loadtype`` stays ``AUTO`` so :data:`CARRIER_LAW` copies it from the generator.
         There are deliberately no ``gas``/``hydrogen`` presets pinning a carrier, because a
         preset that pins one is a second place to state a fact the generator already states.

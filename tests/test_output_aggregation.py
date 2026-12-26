@@ -10,6 +10,7 @@ label in ``test_charts.py``.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar, List
 
@@ -22,6 +23,7 @@ from hisim.config import ComponentID
 from hisim.postprocessing import chart_singleday, charts
 from hisim.postprocessing.chart_selection import ChartSelection, OutputWithoutCharts
 from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark: pytest.MarkDecorator = pytest.mark.base
@@ -107,8 +109,30 @@ def test_constant_outputs_and_outputs_without_aggregate_are_not_charted() -> Non
         OutputWithoutCharts("Comp", "MinimumPower", "W", -10000.0),
         OutputWithoutCharts("Comp", "Mode", "-", None),
     ]
-    assert [output.field_name for output in selection.constant_outputs] == ["MinimumPower"]
     assert selection.note_on_the_rest() == "No charts for 2 outputs: Comp.MinimumPower (constant at -10000 W), Comp.Mode (no aggregate declared)"
+
+
+@pytest.mark.parametrize(
+    "option, days, steps, draws",
+    [
+        (PostProcessingOptions.PLOT_LINE, 1, 24, True),
+        (PostProcessingOptions.PLOT_CARPET, 1, 24, True),
+        (PostProcessingOptions.PLOT_SINGLE_DAYS, 1, 24, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 360, 8640, True),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 359, 8616, False),
+        (PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS, 1, 24, False),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 1440, True),
+        (PostProcessingOptions.PLOT_SPECIAL_TESTING_SINGLE_DAY, 1, 24, False),
+        (PostProcessingOptions.MAKE_NETWORK_CHARTS, 1, 24, False),
+    ],
+    ids=lambda value: value.name if isinstance(value, PostProcessingOptions) else str(value),
+)
+def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingOptions, days: int, steps: int, draws: bool) -> None:
+    """Catches a log line that names some outputs without charts for a run in which no output gets one."""
+    ppdt: Any = SimpleNamespace(
+        post_processing_options=[option], simulation_parameters=SimpleNamespace(duration=timedelta(days=days)), results=range(steps)
+    )
+    assert PostProcessor.draws_outputs(ppdt) is draws
 
 
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:

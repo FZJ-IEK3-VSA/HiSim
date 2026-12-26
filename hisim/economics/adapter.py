@@ -137,8 +137,6 @@ class FactsExtractors:
             size_unit=Units.KILOWATT,
             kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
         ),
-        # The legacy battery capex multiplies the kWh capacity by 1e-3, a unit bug; the adapter
-        # declares the physically correct size.
         "Battery": lambda config: ComponentCostFacts(
             asset_class=ComponentType.BATTERY,
             size=config.custom_battery_capacity_generic_in_kilowatt_hour,

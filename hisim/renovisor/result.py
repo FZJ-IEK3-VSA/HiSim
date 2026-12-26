@@ -351,9 +351,7 @@ class ResultBuilder:
         """Return the country code the dwelling is in, as the request stated it.
 
         It is ``location.country``, which is what selects the cost engine's data files and the
-        subsidy catalogue. The simulation parameters' ``country`` is a different thing -- the
-        country whose legacy emission and price factors the KPI path uses -- and the two are
-        read separately on purpose.
+        subsidy catalogue.
 
         Returns:
             The country code.

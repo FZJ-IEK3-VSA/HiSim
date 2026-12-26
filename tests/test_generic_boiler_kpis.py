@@ -54,10 +54,10 @@ def test_a_total_is_rounded_once_and_not_the_sum_of_rounded_parts() -> None:
     assert kpis["Total thermal energy delivered"] == pytest.approx(87.2)
 
 
-def test_the_volume_and_mass_of_the_fuel_come_from_the_unrounded_total() -> None:
-    """Catches a fuel volume and mass worked out from the rounded total, which then differ from the fuel meter's.
+def test_the_volume_of_the_fuel_comes_from_the_unrounded_total() -> None:
+    """Catches a fuel volume worked out from the rounded energy, which then differs from the fuel meter's.
 
-    583.75 + 75.78 kWh of oil are 659.53 kWh, reported as 659.5; the volume is 67.2 l and the mass 55.8 kg.
+    583.75 + 75.78 kWh of oil are 659.53 kWh, reported as 659.5; the volume is 67.2 l, and the mass of these 67.2 l is 55.8 kg.
     """
     kpis = BoilerRun.kpis(
         GenericBoilerConfig.preset_oil("Boiler"), {GenericBoiler.EnergyDemandSh: 583750.0, GenericBoiler.EnergyDemandDhw: 75780.0}

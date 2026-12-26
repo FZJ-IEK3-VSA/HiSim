@@ -29,8 +29,6 @@ def test_preset_standard_returns_config_with_documented_defaults() -> None:
     assert config.efficiency == pytest.approx(0.95)
     assert config.rated_power_in_kilowatt == pytest.approx(1000.0)
     assert config.received_carrier == lt.EnergyBalanceCarrier.ELECTRICITY
-    # All five cost fields stay unset so that postprocessing looks the figures up from the device
-    # database for the simulated year and country instead of freezing them into every caller.
 
 
 @pytest.mark.base

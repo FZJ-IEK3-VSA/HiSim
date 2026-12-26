@@ -14,7 +14,7 @@ whose only price is one the fixture wrote.
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict
+from typing import ClassVar, Any, Dict
 
 import pytest
 
@@ -154,7 +154,7 @@ class TestTheSchema:
 
     #: One by_subject row edit per pairing the schema's descriptions promise, each breaking only it.
     #: ``priced`` edits a row with a lifetime, ``lifeless`` one with all four life fields null.
-    BROKEN_LIFE_PAIRINGS = [
+    BROKEN_LIFE_PAIRINGS: ClassVar = [
         ("priced", {"service_life_origin": None}),
         ("lifeless", {"service_life_origin": "cost_database"}),
         ("priced", {"installation_year": None, "installation_year_origin": None}),

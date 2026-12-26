@@ -7,7 +7,7 @@ at measure level, the list wins and the report stays as it was; the tests below 
 """
 
 import copy
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import ClassVar, Any, Dict, List, Mapping, Tuple
 
 import pytest
 
@@ -52,7 +52,7 @@ class TestTheSpecs:
     """The table names catalogue measures and options, and says of each measure whether it changes energy use."""
 
     #: The measures that change no energy use, but for an occurrence their condition picks out.
-    ZERO_ENERGY = {
+    ZERO_ENERGY: ClassVar = {
         "facade_surface",
         "roof_covering",
         "consumer_unit",
@@ -65,7 +65,7 @@ class TestTheSpecs:
         "vehicles",
     }
     #: The measures with a condition, and the option it reads.
-    CONDITIONAL = {"roof_covering": "reflective_paint", "vehicles": "cars"}
+    CONDITIONAL: ClassVar = {"roof_covering": "reflective_paint", "vehicles": "cars"}
 
     def test_every_spec_names_a_catalogue_measure(self) -> None:
         """A spec for a measure the catalogue lacks would bind a function nobody calls."""
@@ -134,10 +134,10 @@ class TestTheConditions:
     """`UnsimulatedOccurrence`: which occurrences of a measure change energy use."""
 
     #: The records of one car each.
-    HOME = {"drivetrain": "electric", "charging_location": "home"}
-    MIXED = {"drivetrain": "electric", "charging_location": "mixed"}
-    WORK = {"drivetrain": "electric", "charging_location": "work"}
-    DIESEL = {"drivetrain": "diesel"}
+    HOME: ClassVar = {"drivetrain": "electric", "charging_location": "home"}
+    MIXED: ClassVar = {"drivetrain": "electric", "charging_location": "mixed"}
+    WORK: ClassVar = {"drivetrain": "electric", "charging_location": "work"}
+    DIESEL: ClassVar = {"drivetrain": "diesel"}
 
     @pytest.mark.parametrize("options, expected", [({"reflective_paint": True}, True), ({"reflective_paint": False}, False), ({}, False)])
     def test_paints_the_roof_reflectively(self, options: Dict[str, Any], expected: bool) -> None:

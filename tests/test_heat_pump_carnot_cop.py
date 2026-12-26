@@ -10,7 +10,7 @@ certificate at A-7/W52 and A7/W55 where the former COP plane missed by -34 % and
 """
 
 import math
-from typing import Any, Optional
+from typing import ClassVar, Any, Optional
 
 import pytest
 
@@ -60,7 +60,7 @@ class TestTheLaw:
     #: (brine at 0 °C), from the raw Keymark exports as prepared in hisim-x2mu. The errors are the ``carnot_raw``
     #: column of ``2026-10-21-heat-pump-keymark-benchmark/keymark_eval/summary.txt`` in the git tag
     #: ``measurements/heat-pump-model-rework``; the COP fit script and the prepared data set were not kept.
-    KEYMARK_POINTS = [
+    KEYMARK_POINTS: ClassVar = [
         (HeatSourceType.AIR, -7, 34, 2.970, 0.082),
         (HeatSourceType.AIR, 2, 30, 4.500, 0.082),
         (HeatSourceType.AIR, 7, 27, 6.160, 0.110),

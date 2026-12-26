@@ -13,7 +13,7 @@ import dataclasses
 import math
 import random
 from decimal import Decimal, localcontext
-from typing import Iterator, List, Tuple
+from typing import ClassVar, Iterator, List, Tuple
 
 import pytest
 
@@ -395,7 +395,7 @@ class Circuit:
     """Keyword arguments of one valid circuit, the base the circuit tests vary, a namespace."""
 
     #: 0.1 kg/s from 50 to 60 °C.
-    GOOD = {"mass_flow_kg_per_s": 0.1, "t_supply_c": 60.0, "t_return_c": 50.0}
+    GOOD: ClassVar = {"mass_flow_kg_per_s": 0.1, "t_supply_c": 60.0, "t_return_c": 50.0}
 
 
 def test_circuit_power_is_m_c_delta_t_and_refuses_a_negative_flow() -> None:
@@ -563,7 +563,7 @@ class Refusals:
     """The arguments of one valid node step, the base the refusal tests vary, a namespace."""
 
     #: A 300 kg node at 40 °C charged at 0.2 kg/s and 60 °C for 900 s, losing 2 W/K to 20 °C.
-    GOOD_STEP = {
+    GOOD_STEP: ClassVar = {
         "t0_c": 40.0,
         "inflows": (Inflow(0.2, 60.0),),
         "ua_w_per_k": 2.0,

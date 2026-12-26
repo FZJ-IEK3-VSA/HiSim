@@ -14,7 +14,7 @@ had no night-setback group, no air conditioner and no energy management system w
 battery.
 """
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, ClassVar, Dict, List, Optional, Set
 
 import copy
 import dataclasses
@@ -449,7 +449,7 @@ class TestAnUnsupportedValueIsRefusedInEveryRequestProbes:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 
     #: The two values refused beside the anchor only, each with the change beside which it is accepted.
-    CONDITIONAL: Dict[str, Any] = {
+    CONDITIONAL: ClassVar[Dict[str, Any]] = {
         "MFH on a Dutch house": (
             "home_inventory.building_config.general.tabula_building_type", "MFH", "home_inventory.location.country_code", "NL",
         ),

@@ -3,7 +3,7 @@
 import dataclasses
 import os
 import json
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 import pytest
 import numpy as np
 import hisim.simulator as sim
@@ -405,7 +405,7 @@ class MassFlowFixtures:
         ("Electrolyzer", "CurrentHydrogenFlowRate", lt.Units.KG_PER_SEC),
     )
     #: The tags of the feeds whose tags the test does not choose, by source.
-    FIXED_TAGS: Dict[str, List[lt.InandOutputType]] = {
+    FIXED_TAGS: ClassVar[Dict[str, List[lt.InandOutputType]]] = {
         "Boiler": [lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
         "Electrolyzer": [lt.InandOutputType.GAS_PRODUCTION, lt.InandOutputType.MASS_FLOW],
     }

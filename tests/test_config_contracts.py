@@ -18,7 +18,7 @@ import inspect
 import pkgutil
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import ClassVar, Any, Dict, List, Set, Tuple
 
 import pytest
 
@@ -144,7 +144,7 @@ class InterchangeableProviders:
     #: generator delivers, be that a burnt fuel or heat off a network. The design-supply class is
     #: shared by the generators with a water circuit: the heat-distribution controller designs its
     #: emitters for whichever one feeds it.
-    ALLOWED: Dict[str, Set[str]] = {
+    ALLOWED: ClassVar[Dict[str, Set[str]]] = {
         "maximal_thermal_power_in_watt": {
             "GenericBoilerConfig",
             "MoreAdvancedHeatPumpHPLibConfig",
@@ -176,7 +176,7 @@ class PilotWireFormat:
     #: different classes are both called ``CHPConfig`` -- the non-modulating generic CHP and
     #: the modulating fuel cell -- so those two are keyed by module and class together; every
     #: other name is unique in the repository and stays bare.
-    PRESET_NAMES: Dict[str, Tuple[str, ...]] = {
+    PRESET_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (
             "condensing_gas",
             "condensing_gas_12kw",
@@ -250,7 +250,7 @@ class PilotWireFormat:
     #: Config class name → its named constructors, in declaration order. A constructor's
     #: wire name is its full method name, so it is as much a breaking change to rename as a
     #: preset name is.
-    CONSTRUCTOR_NAMES: Dict[str, Tuple[str, ...]] = {
+    CONSTRUCTOR_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (),
         "GenericBoilerControllerConfig": (),
         "HeatDistributionConfig": (),
@@ -327,7 +327,7 @@ class PilotWireFormat:
     )
 
     #: Config class name → the facts it contributes, in declaration order.
-    FACT_NAMES: Dict[str, Tuple[str, ...]] = {
+    FACT_NAMES: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "GenericBoilerConfig": (
             "maximal_thermal_power_in_watt",
             "minimal_thermal_power_in_watt",

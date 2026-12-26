@@ -439,7 +439,7 @@ def test_a_refusal_whose_text_never_comes_keeps_its_status() -> None:
     class Silent:
         """An answer that sends one piece and then nothing in time."""
 
-        pieces = [b"half"]
+        pieces: ClassVar = [b"half"]
 
         def read(self, _size: int) -> bytes:
             """Return the piece, then run out of time."""

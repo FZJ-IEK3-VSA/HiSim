@@ -21,7 +21,7 @@ files:
 - {file: "hisim/economics/staged.py", count: 1203, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged_document.py", count: 1054, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged_parameters.py", count: 954, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/views.py", count: 2661, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/views.py", count: 2647, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/energy_balance/ports.py", count: 851, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 1730, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/apply.py", count: 922, bead: "hisim-repo-cleanup-o6a"}

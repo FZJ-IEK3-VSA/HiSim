@@ -9,7 +9,7 @@ soft loan and granted support, so loans and subsidy rows have lists too.
 
 from dataclasses import replace
 from datetime import date
-from typing import Any, Dict, List
+from typing import ClassVar, Any, Dict, List
 
 import jsonschema
 import pytest
@@ -39,7 +39,7 @@ pytestmark = pytest.mark.base
 class Plan:
     """The synthetic plan: baseline, envelope in year 0, heat pump in year 4, granted and financed."""
 
-    MEASURE_IDS = {SyntheticPlan.ENVELOPE_SUBJECT: "external_insulation", SyntheticPlan.HEAT_PUMP_SUBJECT: "heating_system"}
+    MEASURE_IDS: ClassVar = {SyntheticPlan.ENVELOPE_SUBJECT: "external_insulation", SyntheticPlan.HEAT_PUMP_SUBJECT: "heating_system"}
     PERSPECTIVE = Perspective(
         id="brownfield_net_soft_loan",
         installation_context=InstallationContext.BROWNFIELD,

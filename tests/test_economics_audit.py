@@ -22,7 +22,7 @@ hole", not as "the costs are wrong".
 
 import csv
 import os
-from typing import List, Optional
+from typing import ClassVar, List, Optional
 
 import pytest
 
@@ -220,7 +220,7 @@ class TestImplausibleSizeBounds:
     #: `(size unit, the bound above which a declaration is flagged)`. Mirrors
     #: `AuditThresholds.IMPLAUSIBLE_SIZE_BY_UNIT` on purpose — a test that read the table it checks
     #: would pass for any table at all, including an empty one.
-    BOUNDS = [
+    BOUNDS: ClassVar = [
         (Units.KILOWATT, 1000.0),
         (Units.KWH, 1000.0),
         (Units.SQUARE_METER, 1000.0),

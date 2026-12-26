@@ -16,21 +16,7 @@ from __future__ import annotations
 import enum
 from collections.abc import Hashable
 from dataclasses import dataclass, field
-from typing import (
-    Any,
-    Callable,
-    Dict,
-    Iterable,
-    List,
-    Mapping,
-    Optional,
-    Protocol,
-    Sequence,
-    Set,
-    Tuple,
-    TypeVar,
-    Union,
-)
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Protocol, Sequence, Set, Tuple, TypeVar, Union
 
 from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
@@ -913,7 +899,7 @@ class FlowCounterparties:
 
     #: Cost category -> counterparty node, derived from `timeline.CategorySpecs.BY_CATEGORY`. The one transfer
     #: category has no external counterparty and is listed in `TRANSFER_CATEGORIES` instead.
-    BY_CATEGORY: Dict[CostCategory, str] = {
+    BY_CATEGORY: ClassVar[Dict[CostCategory, str]] = {
         category: spec.actor_flow_counterparty
         for category, spec in CategorySpecs.BY_CATEGORY.items()
         if spec.actor_flow_counterparty is not None
@@ -1128,7 +1114,7 @@ class LandlordStatementCategories:
     )
     #: Labels for the statement rows, derived from `timeline.CategorySpecs.BY_CATEGORY`, so the table reads
     #: as a statement rather than as an enum dump.
-    LABELS = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
+    LABELS: ClassVar = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
     #: The node id of the party the income Sankey centres on, and of the terminal node the
     #: leftover ribbon runs into.
     LANDLORD_NODE = "landlord"
@@ -2902,7 +2888,7 @@ class EnergyBalanceLayout:
     CONSUMPTION_ROLES = (EnergyFlowRole.HEAT_PUMP_ELECTRICITY, EnergyFlowRole.HOUSEHOLD_ELECTRICITY)
     MINIMUM_DEVICE_FLOWS = 2
 
-    LABELS = {
+    LABELS: ClassVar = {
         EnergyFlowRole.PV_GENERATION: "PV generation",
         EnergyFlowRole.GRID_IMPORT: "grid import",
         EnergyFlowRole.BATTERY_DISCHARGE: "battery discharge",
@@ -4328,7 +4314,7 @@ class ScenarioValueKinds:
     `PERCENT_LEAVES` names the leaf fields that are fractions of one; everything else prints as a plain number.
     """
 
-    BY_PARAMETER = {
+    BY_PARAMETER: ClassVar = {
         "observation_period_in_years": AssumptionKinds.YEARS,
         "interest_rate": AssumptionKinds.PERCENT,
         "general_price_escalation_rate": AssumptionKinds.PERCENT,

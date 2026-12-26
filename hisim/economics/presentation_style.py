@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import types
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
 from hisim.economics.timeline import CategorySpecs, CostCategory, DisplayGroup
 
@@ -27,7 +27,7 @@ class PresentationStyle:
 
     #: (group label, member categories) in the fixed order every chart stacks and legends them, derived from
     #: `timeline.CategorySpecs.BY_CATEGORY`.
-    DISPLAY_GROUPS: List[Tuple[str, Tuple[CostCategory, ...]]] = [
+    DISPLAY_GROUPS: ClassVar[List[Tuple[str, Tuple[CostCategory, ...]]]] = [
         (
             group.value,
             tuple(
@@ -41,12 +41,12 @@ class PresentationStyle:
 
     #: Light-mode categorical slots 1..8 of the dataviz reference palette, in fixed order (never
     #: cycled). The dark-mode set is the same hues at the contrast the dark surface needs.
-    GROUP_COLORS_LIGHT = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
-    GROUP_COLORS_DARK = ["#3987e5", "#199e70", "#c98500", "#008300", "#9085e9", "#e66767", "#d55181", "#d95926"]
+    GROUP_COLORS_LIGHT: ClassVar = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
+    GROUP_COLORS_DARK: ClassVar = ["#3987e5", "#199e70", "#c98500", "#008300", "#9085e9", "#e66767", "#d55181", "#d95926"]
 
     #: Category -> group-index mapping covering every `CostCategory` member, so it can be handed to
     #: `views.fold_categories` (which rejects gaps). Derived from `timeline.CategorySpecs.BY_CATEGORY`.
-    CATEGORY_TO_GROUP: Dict[CostCategory, int] = {
+    CATEGORY_TO_GROUP: ClassVar[Dict[CostCategory, int]] = {
         category: list(DisplayGroup).index(spec.display_group)
         for category, spec in CategorySpecs.BY_CATEGORY.items()
     }

@@ -41,7 +41,7 @@ class Ids:
 
     #: One id per input: 100 for the price, 101 for the installation, and so on in `CostingInput` order; none for the share
     #: of a purchase beside another one, which a purchase at its whole price does not have.
-    OF_INPUT: Dict[CostingInput, Tuple[int, ...]] = {
+    OF_INPUT: ClassVar[Dict[CostingInput, Tuple[int, ...]]] = {
         kind: (100 + index,) for index, kind in enumerate(CostingInput) if kind is not CostingInput.PURCHASE_SHARE
     }
     #: The asset rate (investment escalation) and the general rate.

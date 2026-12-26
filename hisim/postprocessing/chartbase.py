@@ -211,7 +211,7 @@ class AxisUnit:
 class Chart:
     """Parent class for plots to be exported."""
 
-    months_abbrev_uppercase = [
+    months_abbrev_uppercase: ClassVar = [
         "JAN",
         "FEB",
         "MAR",
@@ -225,7 +225,7 @@ class Chart:
         "NOV",
         "DEC",
     ]
-    label_months_lowercase = [
+    label_months_lowercase: ClassVar = [
         "January",
         "February",
         "March",

@@ -68,7 +68,7 @@ class CalculateOperation(cp.PhysicsComponent):
     # buy and nothing to run. See Component.MODELS_NO_DEVICE.
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
-    operations_available: List[str] = ["Sum", "Subtract", "Multiply", "Divide"]
+    operations_available: ClassVar[List[str]] = ["Sum", "Subtract", "Multiply", "Divide"]
     Output: str = "Output"
 
     def __init__(

@@ -47,7 +47,7 @@ import importlib
 import json
 import os
 import re
-from typing import Any
+from typing import ClassVar, Any
 
 import pandas as pd
 import pytest
@@ -783,7 +783,7 @@ class TestUnresolvedSubjects:
 class TestEnergyFlowHookAdoption:
     """The §3.4 hook is the meter path; the adapter table is the fallback (issue #18)."""
 
-    _ALL_OUTPUTS = [
+    _ALL_OUTPUTS: ClassVar = [
         _Output("ElectricityMeter", "ElectricityFromGrid"),
         _Output("ElectricityMeter", "ElectricityToGrid"),
         _Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT),

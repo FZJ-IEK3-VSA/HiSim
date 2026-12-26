@@ -9,7 +9,7 @@ investment escalation rate raises a heat pump bought in year 4, so that purchase
 import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import ClassVar, Any, Callable, Dict, List, Optional, Set
 
 import pytest
 
@@ -39,14 +39,14 @@ class Change:
     """The changes of one input each, by the last part of the ledger parameter that records it."""
 
     #: Each rate or year of the assumptions with the amount it is raised by.
-    PARAMETERS: Dict[str, float] = {
+    PARAMETERS: ClassVar[Dict[str, float]] = {
         "interest_rate": 0.01,
         "observation_period_in_years": 10,
         "general_price_escalation_rate": 0.02,
         "investment_price_escalation_rate": 0.02,
     }
     #: Each cost fact of the heat pump with the value it is set to.
-    HEAT_PUMP_FACTS: Dict[str, float] = {
+    HEAT_PUMP_FACTS: ClassVar[Dict[str, float]] = {
         "embodied_co2_override_in_kg": 1500.0,
         "maintenance_rate_override": 0.05,
         "lifetime_override_in_years": 5.0,

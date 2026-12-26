@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 from types import SimpleNamespace
-from typing import List
+from typing import ClassVar, List
 
 import pytest
 
@@ -99,15 +99,15 @@ class TestNoStringKeyedSlotDictionaries:
     """A source scan: slot spelling, slot-name tables and ad-hoc band helpers live only in the codec."""
 
     #: Whole files allowed to spell the stored keys, with the reason. Only the codec itself.
-    CODEC_ALLOW_LIST = {
+    CODEC_ALLOW_LIST: ClassVar = {
         "uncertainty.py": "defines Slot and PerSlot; the one place the slot key spelling lives",
     }
     #: Qualified functions allowed to parse document band keys, keyed by path.
-    BAND_PARSER_ALLOW_LIST = {
+    BAND_PARSER_ALLOW_LIST: ClassVar = {
         "views.py": {"_value_band"},
         "provenance.py": {"ParameterProvenance.from_json"},
     }
-    FORBIDDEN_HELPER_NAMES = {
+    FORBIDDEN_HELPER_NAMES: ClassVar = {
         "SLOT_NAMES",
         "_SlotAccessors",
         "_ordered_band",
@@ -116,8 +116,8 @@ class TestNoStringKeyedSlotDictionaries:
         "_band_of",
         "_band",
     }
-    SLOT_KEY_STRINGS = {"low", "best_estimate", "high"}
-    BAND_FIELD_NAMES = {"minimum", "best_estimate", "maximum"}
+    SLOT_KEY_STRINGS: ClassVar = {"low", "best_estimate", "high"}
+    BAND_FIELD_NAMES: ClassVar = {"minimum", "best_estimate", "maximum"}
 
     @classmethod
     def violations(cls, path: Path, relative: str) -> list[str]:

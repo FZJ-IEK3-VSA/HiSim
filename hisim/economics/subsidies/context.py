@@ -12,6 +12,7 @@ import enum
 import typing
 from dataclasses import dataclass
 from typing import (
+    ClassVar,
     Any,
     Dict,
     FrozenSet,
@@ -251,7 +252,7 @@ class SubsidyContextFields:
     #: Condition roots and the dataclass each resolves against. `measure.*` is deliberately
     #: absent: it addresses arbitrary `ComponentCostFacts.technical_attributes` keys and is
     #: checked at resolve time, not against a vocabulary.
-    CONTEXT_ROOTS: Dict[str, type] = {
+    CONTEXT_ROOTS: ClassVar[Dict[str, type]] = {
         "applicant": ApplicantProfile,
         "building": SubsidyBuildingContext,
         "package": SubsidyPackageContext,
@@ -272,7 +273,7 @@ class SubsidyContextFields:
     #: registry is the *only* place that knowledge lives — the question derivation
     #: (`required_questions`) and the question-coverage validation
     #: (`validation.validate_subsidy_catalog`) both read it.
-    DERIVED_CONTEXT_FIELDS: Dict[str, Tuple[str, ...]] = {
+    DERIVED_CONTEXT_FIELDS: ClassVar[Dict[str, Tuple[str, ...]]] = {
         "building.residential_share": (
             "building.residential_floor_area_in_m2",
             "building.commercial_floor_area_in_m2",

@@ -16,7 +16,7 @@ import dataclasses
 import itertools
 import json
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import ClassVar, Any, Callable, Dict, List, Optional, Tuple
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
@@ -45,7 +45,7 @@ class ScenarioLimits:
     SCENARIO_ERROR_THRESHOLD = 100_000
 
     #: EconomicParameters fields that must not be swept, with explanatory errors.
-    NON_SWEEPABLE = {
+    NON_SWEEPABLE: ClassVar = {
         "cost_database_path":
             "a whole-dataset swap is a run-level choice — sweep individual datapoints via overlays",
         "subsidy_catalog_path":
@@ -629,7 +629,7 @@ class CubeKpis:
     row is omitted.
     """
 
-    BY_NAME: Dict[str, Callable[[LifecycleCostResult], Any]] = {
+    BY_NAME: ClassVar[Dict[str, Callable[[LifecycleCostResult], Any]]] = {
         "total_npv_in_euro": lambda result: result.total_npv_in_euro,
         "equivalent_annual_cost_in_euro": lambda result: result.equivalent_annual_cost_in_euro,
         "monthly_cost_year1_in_euro": lambda result: result.monthly_cost_year1_in_euro,

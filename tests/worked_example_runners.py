@@ -10,7 +10,7 @@ entry points and never re-implements the arithmetic the workbook cross-checks.
 """
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import ClassVar, Any, Dict, List, Tuple
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -86,7 +86,7 @@ class SyntheticCarbonData:
     PRICE_PATH_NAME = "worked_example"
 
     #: Calendar year -> EUR per ton CO2, read with step interpolation.
-    PRICE_PATH_POINTS = {"2024": 50.0, "2027": 80.0, "2030": 110.0}
+    PRICE_PATH_POINTS: ClassVar = {"2024": 50.0, "2027": 80.0, "2030": 110.0}
 
 
 class FractionBounds:
@@ -861,7 +861,7 @@ class StagedRoles:
     STAGE_TWO = "stage_two_device"
 
     #: The prefix each role's workbook inputs carry.
-    PREFIX = {BASELINE: "baseline_", STAGE_ONE: "stage_one_", STAGE_TWO: "stage_two_"}
+    PREFIX: ClassVar = {BASELINE: "baseline_", STAGE_ONE: "stage_one_", STAGE_TWO: "stage_two_"}
 
     #: Id of the synthetic grant the three-stage example declares.
     SCHEME_ID = "WORKED_EXAMPLE_GRANT"

@@ -7,7 +7,7 @@ of the shipped cost database and break one rule per test.
 
 import os
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import ClassVar, Any, Dict, List, Optional
 
 import pytest
 
@@ -29,7 +29,7 @@ class Ruling:
     PAGE_ID = "src_web_tax_office_example"
     DECISION_ID = "src_owner_decision_2027_01_20"
     EXCERPT = "Relaying the tiles is taxed at the general rate."
-    CHECK = {"by": "A. Person", "on": "2027-01-21", "what": "the page against the value"}
+    CHECK: ClassVar = {"by": "A. Person", "on": "2027-01-21", "what": "the page against the value"}
     ROW_NOTE = "The price was corrected for a wrong VAT rule; no second estimate confirms the correction."
 
     @classmethod

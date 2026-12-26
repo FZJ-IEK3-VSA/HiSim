@@ -31,7 +31,7 @@ import importlib
 import inspect
 import pkgutil
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import ClassVar, Any, Callable, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -90,7 +90,7 @@ class AdapterContractScan:
     #: sweep substitutes real values instead of skipping, because reading the *right field* is
     #: what is under test. An ``AUTO`` field with no entry here fails the sweep rather than being
     #: ignored, so a newly sizable field has to be considered rather than silently dropped.
-    AUTO_SUBSTITUTES: Dict[str, Any] = {
+    AUTO_SUBSTITUTES: ClassVar[Dict[str, Any]] = {
         "GenericBoilerConfig.minimal_thermal_power_in_watt": 3000.0,
         "GenericBoilerConfig.maximal_thermal_power_in_watt": 12000.0,
         # The array the rooftop law builds on the fleet's archetype roof of 168.9 m2; the
@@ -452,7 +452,7 @@ class MeterSpecExpectations:
     change of it would price a metered kWh from the wrong price series.
     """
 
-    CARRIER_BY_CLASS_NAME: Dict[str, EnergyCarrier] = {
+    CARRIER_BY_CLASS_NAME: ClassVar[Dict[str, EnergyCarrier]] = {
         "ElectricityMeter": EnergyCarrier.ELECTRICITY,
         "GasMeter": EnergyCarrier.NATURAL_GAS,
         "FuelMeter": EnergyCarrier.HEATING_OIL,

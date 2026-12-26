@@ -966,7 +966,7 @@ class TestSurplusHysteresis:
     BAND_IN_WATT = controller_l2_energy_management_system.L2GenericEnergyManagementSystem.SURPLUS_HYSTERESIS_BAND_IN_WATT
 
     #: The transition table: surplus after the battery in W, the previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (500.0, False, True),
         (500.0, True, True),
         (0.0, False, False),
@@ -995,7 +995,7 @@ class TestSurplusHysteresis:
         assert decision is expected
 
     #: The battery's share: the surplus offered, the maximum and minimum charging powers in W, and the share in W.
-    SHARES = [
+    SHARES: ClassVar = [
         (1000.0, 5000.0, 200.0, 1000.0),
         (8000.0, 5000.0, 200.0, 5000.0),
         (5000.0, 5000.0, 200.0, 5000.0),
@@ -1746,7 +1746,7 @@ class TestPvMode:
     MANAGER = controller_l2_energy_management_system.L2GenericEnergyManagementSystem
 
     #: The budget through the ranking: participant, budget before in W, realized change in W, own need in W, after.
-    BUDGETS = [
+    BUDGETS: ClassVar = [
         (lt.ComponentType.HEAT_PUMP_BUILDING, 3000.0, -2500.0, 500.0, 2500.0),
         (lt.ComponentType.HEAT_PUMP_BUILDING, 300.0, -2500.0, 500.0, -200.0),
         (lt.ComponentType.HEAT_PUMP_DHW, 2500.0, -2000.0, 500.0, 2500.0),
@@ -1803,7 +1803,7 @@ class TestPvMode:
             )
 
     #: PV mode's transitions: budget in W, own need in W, minimum load in W, previous step's decision, the decision.
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (700.0, 0.0, 600.0, False, True),
         (699.9, 0.0, 600.0, False, False),
         (650.0, 0.0, 600.0, True, True),

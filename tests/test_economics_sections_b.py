@@ -32,6 +32,7 @@ import copy
 import dataclasses
 import re
 
+from typing import ClassVar
 import pytest
 
 from hisim.economics import views
@@ -105,7 +106,7 @@ class TestTreemapSvg:
     """The area encoding of the cost-structure panels, asserted on the emitted rectangles."""
 
     #: Four tiles whose areas are 4:2:1:1, so the layout has something to be squarified about.
-    TILES = [
+    TILES: ClassVar = [
         ("Investment - HeatPump", 40000.0, "var(--g0)"),
         ("Energy - ELECTRICITY", 20000.0, "var(--g1)"),
         ("Maintenance - HeatPump", 10000.0, "var(--g2)"),

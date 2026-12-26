@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 
+from typing import ClassVar
 import pytest
 
 from hisim.economics import catalog_entries
@@ -472,14 +473,14 @@ class TestTheWoodFuelEmissionFactors:
 
     #: Lower heating values, from the same PhysicsConfig rows the migration notes name: pellets 11.7 GJ/m3 at
     #: 650 kg/m3, wood chips 15.6 GJ per tonne of fresh mass at 15 % water content (UBA factsheet 2024, table 1).
-    KWH_PER_TON = {"PELLETS": 5000.0, "WOOD_CHIPS": 4333.3}
+    KWH_PER_TON: ClassVar = {"PELLETS": 5000.0, "WOOD_CHIPS": 4333.3}
 
     #: The as-published per-kWh factors, as the legacy dict stated them.
-    AS_PUBLISHED = {("DE", "PELLETS"): 0.036, ("DE", "WOOD_CHIPS"): 0.0313,
+    AS_PUBLISHED: ClassVar = {("DE", "PELLETS"): 0.036, ("DE", "WOOD_CHIPS"): 0.0313,
                     ("AT", "PELLETS"): 0.026, ("AT", "WOOD_CHIPS"): 0.019}
 
     #: The lookup year each series is valid at: DE 2024, AT 2025, IE has AI estimates only.
-    LOOKUP_YEARS = {"DE": 2024, "AT": 2025}
+    LOOKUP_YEARS: ClassVar = {"DE": 2024, "AT": 2025}
 
     @pytest.mark.parametrize("country, carrier", sorted(AS_PUBLISHED))
     def test_the_factor_is_the_as_published_per_kwh_figure(self, database, country, carrier):
@@ -549,7 +550,7 @@ class TestTheNaturalGasEmissionFactors:
 
     #: The sources' factors per kWh of NCV, in kg CO2(-eq) per kWh, by (country, year): GEG Anlage 9 (240 g/kWh) for
     #: the legacy German rows, the legacy table's unsourced 0.247 for 2023. The rows of 2026 state theirs per kWh of GCV, below.
-    NET_FACTORS_IN_KG_PER_KWH_NCV = {
+    NET_FACTORS_IN_KG_PER_KWH_NCV: ClassVar = {
         **{("DE", year): 0.24 for year in (2018, 2019, 2020, 2021, 2022, 2024, 2050)},
         ("DE", 2023): 0.247,
     }
@@ -557,15 +558,15 @@ class TestTheNaturalGasEmissionFactors:
     #: The factors a source states per kWh of GCV itself, taken unconverted: Umweltbundesamt AT REP-0888, Erdgas
     #: (fossil) (Brennwert), 181 + 44 upstream = 225 g CO2-eq/kWh; SEAI IE conversion factors, natural gas (GCV),
     #: 184.7 g CO2/kWh from combustion in 2025; Umweltbundesamt DE, emission factor list 2.1, 183.25 g CO2-eq/kWh from combustion.
-    GROSS_FACTORS_IN_KG_PER_KWH_GCV = {("AT", 2025): 0.225, ("AT", 2040): 0.225, ("IE", 2026): 0.1847, ("DE", 2026): 0.1833}
+    GROSS_FACTORS_IN_KG_PER_KWH_GCV: ClassVar = {("AT", 2025): 0.225, ("AT", 2040): 0.225, ("IE", 2026): 0.1847, ("DE", 2026): 0.1833}
 
     #: The words by which the notes of a row say that its factor is the source's own figure per kWh of GCV, by country.
-    GROSS_FACTOR_WORDS = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV", "DE": "the environment agency's own figure per kWh of GCV"}
+    GROSS_FACTOR_WORDS: ClassVar = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV", "DE": "the environment agency's own figure per kWh of GCV"}
 
     #: Factors per kWh of NCV with the source's own GCV over NCV: the Dutch fuel list of 2026 (56.2 kg/GJ and 31.65 MJ/m3 of NCV)
     #: and the 35.17 MJ/m3 of GCV that also turn the Dutch prices per m3 into prices per kWh; the Spanish ministry's 56.10 t/TJ and its 0.901
     #: from net to gross.
-    NET_FACTORS_WITH_THEIR_OWN_RATIO = {("NL", 2026): (0.20232, 35.17 / 31.65), ("ES", 2026): (0.20196, 1 / 0.901)}
+    NET_FACTORS_WITH_THEIR_OWN_RATIO: ClassVar = {("NL", 2026): (0.20232, 35.17 / 31.65), ("ES", 2026): (0.20196, 1 / 0.901)}
 
     @staticmethod
     def _natural_gas_rows(database):

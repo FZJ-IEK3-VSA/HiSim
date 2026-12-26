@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import enum
 import typing
+from typing import ClassVar
 
 
 @enum.unique
@@ -610,7 +611,7 @@ class ComponentType(str, enum.Enum):
     # the legacy CAPEX path and for any vessel that is neither.
     SPACE_HEATING_STORAGE = "SpaceHeatingStorage"
     DOMESTIC_HOT_WATER_STORAGE = "DomesticHotWaterStorage"
-    HEATERS = [HEAT_PUMP, GAS_HEATER]
+    HEATERS: ClassVar = [HEAT_PUMP, GAS_HEATER]
     RESIDENTS = "Residents"
     BUILDINGS = "Buildings"
     SOLAR_THERMAL_SYSTEM = "SolarThermalSystem"

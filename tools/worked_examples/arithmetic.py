@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import ast
 import operator
-from typing import Dict, List, Optional, Sequence
+from typing import ClassVar, Dict, List, Optional, Sequence
 
 from openpyxl.formula.tokenizer import Token
 
@@ -43,7 +43,7 @@ class ExcelArithmetic:
     #: Operators a formula may use and still be re-evaluated.
     PURE_OPERATORS = frozenset({"+", "-", "*", "/", POWER, PERCENT})
     #: Python equivalents of the Excel binary operators, for the tiny AST interpreter.
-    NODE_EVALUATORS = {
+    NODE_EVALUATORS: ClassVar = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,
         ast.Mult: operator.mul,

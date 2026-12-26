@@ -10,7 +10,7 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import ClassVar, Any, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
@@ -39,8 +39,8 @@ pytestmark = pytest.mark.base
 class TestTheReplacedPart:
     """The register entry of the part a measure replaces is the house's part, not a copy of the new one."""
 
-    COOLING_2500_W = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 2500}]
-    COOLING_7000_W = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
+    COOLING_2500_W: ClassVar = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 2500}]
+    COOLING_7000_W: ClassVar = [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]
     WIND_AND_HYDRO = RowsFor(ComponentType.WINDTURBINE, ComponentType.SMALL_HYDRO_TURBINE)
 
     def test_the_old_evaporative_cooler_keeps_its_own_power(self) -> None:
@@ -203,7 +203,7 @@ class TestTheKeptPart:
 class TestTheTranslation:
     """The whole translation of a request whose measures are implemented, and the lines its report carries."""
 
-    FOUNDATION: Dict[str, Any] = {
+    FOUNDATION: ClassVar[Dict[str, Any]] = {
         "material": "xps_rigid_board", "thickness_in_mm": 80, "declared_thermal_conductivity_in_w_per_m_k": 0.035, "installation_year": 1995,
     }
 
@@ -280,9 +280,9 @@ class EconomicsOnlyPlan:
     """Translates requests into contexts and prices them as the stages of one plan."""
 
     ROOF_AREA_IN_M2 = 100.0
-    BUILDING: Dict[str, Any] = {**House.BUILDING, "roof_area_in_m2": ROOF_AREA_IN_M2}
+    BUILDING: ClassVar[Dict[str, Any]] = {**House.BUILDING, "roof_area_in_m2": ROOF_AREA_IN_M2}
     #: The invented price rows: slate at 100 EUR/m2, clay tiles at 80 EUR/m2, both with a life of 60 years.
-    ROWS_IN_EURO_PER_M2 = {"ROOF_COVERING_SLATE": 100.0, "ROOF_COVERING_CLAY_TILES": 80.0}
+    ROWS_IN_EURO_PER_M2: ClassVar = {"ROOF_COVERING_SLATE": 100.0, "ROOF_COVERING_CLAY_TILES": 80.0}
     LIFE_IN_YEARS = 60
     HORIZON_IN_YEARS = 30
     PURCHASES = (CostCategory.INVESTMENT, CostCategory.REPLACEMENT)
@@ -351,8 +351,8 @@ class EconomicsOnlyPlan:
 class TestThePlanAndTheComparison:
     """The comparison renews the old roof when it wears out; the plan buys the new roof and never renews the old one."""
 
-    INVENTORY = {"roof_covering": {"type_of_system": "slate", "installation_year": 1990}}
-    NEW_ROOF = {"id": "roof_covering", "options": {"type_of_system": "clay_tiles"}}
+    INVENTORY: ClassVar = {"roof_covering": {"type_of_system": "slate", "installation_year": 1990}}
+    NEW_ROOF: ClassVar = {"id": "roof_covering", "options": {"type_of_system": "clay_tiles"}}
 
     @pytest.fixture(name="database")
     def fixture_database(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CostDatabase:

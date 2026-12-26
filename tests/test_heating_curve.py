@@ -2,7 +2,7 @@
 
 import datetime
 import math
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pandas as pd
 import pytest
@@ -598,7 +598,7 @@ class TestEmitterScale:
     #: without the sizing margin (scale L / Q_n) and with it (scale L / Q_n x 1.1), each in °C to one decimal.
     #: Radiators kept from an unrenovated house (16,270 W) in refurbished houses of 6,030 W and 3,596 W; emitters
     #: rated exactly at the load; and new emitters sized at 1.1 times the load, which reach their design supply.
-    DESIGN_DAY_TABLE = [
+    DESIGN_DAY_TABLE: ClassVar = [
         (HeatDistributionSystemType.RADIATOR, 16270.0, 6030.0, 43.3, 45.1),
         (HeatDistributionSystemType.RADIATOR, 16270.0, 3596.0, 35.7, 36.8),
         (HeatDistributionSystemType.RADIATOR, 8000.0, 8000.0, 70.0, 73.8),

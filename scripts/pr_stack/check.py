@@ -23,7 +23,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import ClassVar, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from scripts.ci_changes import classify_paths
 from scripts.pr_stack.client import StackClient
@@ -65,7 +65,7 @@ class TextRules:
     BEADS = ".beads/issues.jsonl"
     HISTORY = "HISTORY.rst"
     #: The sections of a pull request's text (``system_docs/coding_style.md``, section 10) and how their headings may read.
-    SECTIONS = {"Problem": "Problem", "What was done": "(?:What was )?[Dd]one", "Result": "Result"}
+    SECTIONS: ClassVar = {"Problem": "Problem", "What was done": "(?:What was )?[Dd]one", "Result": "Result"}
     SESSION_LINK = re.compile(r"Claude-Session:|claude\.ai/(?:code/)?session", re.IGNORECASE)
 
     @classmethod

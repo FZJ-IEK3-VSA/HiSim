@@ -1,7 +1,7 @@
 """Tests for the solar thermal system component."""
 
 import datetime
-from typing import Any, Dict, Optional
+from typing import ClassVar, Any, Dict, Optional
 import numpy as np
 import pandas as pd
 import pvlib
@@ -816,7 +816,7 @@ class PumpTransitions:
     #: Each row: whether the pump ran in the previous step, how far the collector's sensor reads above the storage's
     #: start-of-step temperature in K, whether the full-storage stop holds, whether the pump runs, and what the row
     #: checks.
-    TABLE = [
+    TABLE: ClassVar = [
         (False, 20.0, False, True, "a standing pump with a hot collector and a storage to fill switches on"),
         (False, ON_IN_KELVIN + 0.01, False, True, "a standing pump switches on just above the switch-on difference"),
         (False, ON_IN_KELVIN, False, False, "a standing pump stays off at exactly the switch-on difference"),
@@ -848,7 +848,7 @@ class FullStorageStopTransitions:
 
     #: Each row: whether the stop held in the previous step, the storage's start-of-step temperature in °C, whether
     #: the stop holds, and what the row checks.
-    TABLE = [
+    TABLE: ClassVar = [
         (False, 44.0, False, "a storage well below the maximum sets no stop"),
         (False, 60.5, False, "a storage above the backups' 60 °C warm-water aim sets no stop"),
         (False, MAXIMUM_IN_CELSIUS, False, "exactly at the maximum the stop does not set (it sets strictly above)"),

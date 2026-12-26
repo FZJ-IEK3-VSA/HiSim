@@ -5,7 +5,7 @@ start year and the subjects it pays for.
 """
 
 from dataclasses import replace
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 
@@ -23,7 +23,7 @@ class EmbodiedPlan:
     """The synthetic plan over 15 years, with a mass for each device; each lives 10 years."""
 
     HORIZON = 15
-    MASS_IN_KG = {BOILER: 461.0, HEAT_PUMP: 1000.0, FACADE: 2000.0}
+    MASS_IN_KG: ClassVar = {BOILER: 461.0, HEAT_PUMP: 1000.0, FACADE: 2000.0}
 
     @classmethod
     def _with_masses(cls, stage: Stage) -> Stage:

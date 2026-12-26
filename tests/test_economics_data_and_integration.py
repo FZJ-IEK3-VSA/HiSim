@@ -12,7 +12,7 @@ Spot-series parsing, validation gaps and serialization are in
 import dataclasses
 import os
 import types
-from typing import Dict, Tuple
+from typing import ClassVar, Dict, Tuple
 
 import pytest
 from hisim.config import SizingContext
@@ -307,7 +307,7 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published 2026 DE pellet quote (recorded in the shipped row's notes) and the
     #: PhysicsConfig heating value it was divided by.
-    PELLET_QUOTE_2026_IN_EUR_PER_TON = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
+    PELLET_QUOTE_2026_IN_EUR_PER_TON: ClassVar = {"minimum": 376.77, "best_estimate": 419.43, "maximum": 523.80}
     PELLET_EMISSION_2026_IN_KG_PER_TON = 51.0
     PELLET_KWH_PER_TON = 5000.0
 

@@ -12,7 +12,7 @@ import dataclasses
 import json
 import os
 import shutil
-from typing import Any, Dict, Mapping
+from typing import ClassVar, Any, Dict, Mapping
 
 import pytest
 
@@ -106,7 +106,7 @@ class TestFieldList:
             """A row type with one row field and two value fields, one stored under another key."""
 
             ROW_FIELDS = frozenset({"name"})
-            FILE_KEY_OF_FIELD = {"price_unit": "price"}
+            FILE_KEY_OF_FIELD: ClassVar = {"price_unit": "price"}
 
             name: str
             price: float

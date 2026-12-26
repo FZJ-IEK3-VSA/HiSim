@@ -3,7 +3,7 @@
 #  clean
 import math
 from types import SimpleNamespace
-from typing import Dict, List, Optional, Tuple
+from typing import ClassVar, Dict, List, Optional, Tuple
 
 import pandas as pd
 import pytest
@@ -176,7 +176,7 @@ class TestHeatDistributionValve:
     #: The valve's transition table: the mode before the pass, the building's theoretical demand in W, whether cooling
     #: is enabled, the next mode. A valve open for cooling while cooling is not enabled cannot occur and is refused
     #: (:meth:`test_a_cooling_valve_without_the_cooling_option_is_refused`).
-    TRANSITIONS = [
+    TRANSITIONS: ClassVar = [
         (Mode.OFF, 300.0, True, Mode.HEATING),
         (Mode.OFF, -300.0, True, Mode.COOLING),
         (Mode.OFF, 0.0, True, Mode.OFF),
@@ -382,7 +382,7 @@ class TestEmitterLaw:
     """The emitters' law by EN 442-2: its constants, its Newton solve, and the capped delivery built on it."""
 
     #: A rating per emitter type for the tests, in W.
-    RATINGS_IN_WATT = {
+    RATINGS_IN_WATT: ClassVar = {
         lt.HeatDistributionSystemType.RADIATOR: 16270.0,
         lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 6030.0,
         lt.HeatDistributionSystemType.FLOORHEATING: 4475.0,
@@ -818,7 +818,7 @@ class TestEmitterSizing:
         ) == pytest.approx(expected_rating_in_watt, abs=0.005)
 
     #: The set points of the design-day table, in °C: the EN 442 room and three warmer houses.
-    SET_POINTS_IN_CELSIUS = [20.0, 21.0, 22.0, 24.0]
+    SET_POINTS_IN_CELSIUS: ClassVar = [20.0, 21.0, 22.0, 24.0]
 
     @staticmethod
     def resolved_at(

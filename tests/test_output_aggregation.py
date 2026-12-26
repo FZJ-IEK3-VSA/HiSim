@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any, List
+from typing import ClassVar, Any, List
 
 import numpy as np
 import pandas as pd
@@ -154,7 +154,7 @@ def test_a_negative_zero_is_reported_as_zero() -> None:
 class _RecordingChart:
     """Stands in for a chart class and records the outputs it was asked to draw."""
 
-    drawn: List[str] = []
+    drawn: ClassVar[List[str]] = []
 
     def __init__(self, output: str, **_kwargs: Any) -> None:
         """Record the output's name."""

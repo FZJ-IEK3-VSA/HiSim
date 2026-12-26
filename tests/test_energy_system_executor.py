@@ -23,7 +23,14 @@ from typing import ClassVar
 import pytest
 
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system
+from hisim.energy_system.executor import (
+    EnergySystemExecutor,
+    ProgressCallback,
+    SimulationParametersReader,
+    build_energy_system,
+    run_energy_system,
+    simulate_energy_system,
+)
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -405,3 +412,31 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
     components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
     assert components, "the mockup has components"
     assert all(component.prepared_series is executor.prepared_series for component in components)
+
+
+@pytest.mark.base
+def test_simulate_energy_system_forwards_progress_callbacks_and_record_directory(tmp_path: Path) -> None:
+    """Catches simulate_energy_system dropping progress callbacks or ignoring an explicit record directory."""
+    from hisim.simulator import ProgressEvent, SimulationProgress
+
+    events: list[ProgressEvent] = []
+
+    def record_progress(progress: SimulationProgress) -> None:
+        events.append(progress.event)
+
+    callback: ProgressCallback = record_progress
+    records_dir = tmp_path / "records"
+    parameters = Fixtures.parameters(tmp_path)
+
+    simulate_energy_system(
+        Fixtures.MINIMAL,
+        parameters,
+        record_directory=str(records_dir),
+        progress_callbacks=(callback,),
+    )
+
+    assert events[0] is ProgressEvent.LOOP_START
+    assert events[-1] is ProgressEvent.LOOP_END
+    assert (records_dir / "realized.energy_system.yaml").is_file()
+    assert (records_dir / "realized.simulation.yaml").is_file()
+    assert not (Path(parameters.result_directory) / "realized.energy_system.yaml").exists()

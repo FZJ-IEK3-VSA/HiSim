@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
 from hisim import log
-from hisim.energy_system.model import EnergySystemFile
+from hisim.energy_system import EnergySystemError, EnergySystemFile, load_energy_system
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage
 from hisim.renovisor.costs import CostBuilder
@@ -202,16 +202,12 @@ class RealizedRecord:
             A :class:`RecordReading`: its ``model`` is the parsed ``EnergySystemFile`` and its ``unread_reason``
             ``None`` when the record loads; otherwise ``model`` is ``None`` and ``unread_reason`` says why.
         """
-        from hisim.energy_system.errors import EnergySystemError  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.loader import load_energy_system  # pylint: disable=import-outside-toplevel
-        from hisim.setup_rules.rule import SetupRuleViolation  # pylint: disable=import-outside-toplevel
-
         path = output_directory / cls.FILE_NAME
         if not path.is_file():
             return RecordReading(model=None, unread_reason=cls.MISSING_REASON)
         try:
             return RecordReading(model=load_energy_system(path), unread_reason=None)
-        except (EnergySystemError, SetupRuleViolation) as error:
+        except EnergySystemError as error:
             reason = cls.UNREADABLE_REASON.format(error=" ".join(str(error).split()))
             log.warning(f"result.json: {reason}")
             return RecordReading(model=None, unread_reason=reason)

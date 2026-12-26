@@ -49,7 +49,13 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError
+from hisim.energy_system.errors import (
+    EnergySystemBindingError,
+    EnergySystemCatalogueError,
+    EnergySystemErrorId,
+    EnergySystemPreparationError,
+    EnergySystemRuleError,
+)
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
@@ -687,8 +693,11 @@ def configure_energy_system(
     try:
         SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)
     except SetupRuleViolation as violation:
+        refusal = EnergySystemRuleError.wrap_if_needed(violation)
         cause = outcome.cause()
         if cause is None:
-            raise
-        raise violation from cause
+            if refusal is violation:
+                raise
+            raise refusal from violation.__cause__
+        raise refusal from cause
     return outcome.configured()

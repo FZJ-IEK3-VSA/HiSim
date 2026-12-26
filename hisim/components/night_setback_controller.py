@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Night setback controller.
 
 This component provides a temperature offset for a building's room thermostat.

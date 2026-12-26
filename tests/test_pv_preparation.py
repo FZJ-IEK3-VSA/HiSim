@@ -137,7 +137,7 @@ def test_no_mode_reads_the_arrays_size(mode: str) -> None:
     assert len({step.key_of(Given.request(config)) for config in sizes}) == 1
     assert not [field.name for field in dataclasses.fields(PvSeriesInputs) if "power" in field.name or "share" in field.name]
     with pytest.raises(PreparationReadsSizedFieldError, match="power_in_watt"):
-        getattr(UnsizedConfigView(sizes[1], step.kind), "power_in_watt")
+        _ = UnsizedConfigView(sizes[1], step.kind).power_in_watt
 
 
 @pytest.mark.parametrize("mode", list(Given.MODES))

@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict
@@ -35,7 +35,7 @@ def _load() -> ModuleType:
 
 overview_script = _load()
 
-NOW = datetime(2026, 9, 28, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 28, tzinfo=UTC)
 FRESH = "2026-09-27T09:24:55.802531400Z"
 OLD = "2026-09-01T10:00:00Z"
 

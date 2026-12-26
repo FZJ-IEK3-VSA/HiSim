@@ -33,8 +33,8 @@ def resolve(document: Any, pointer: str) -> Any:
         IndexError: If a list index is out of range.
     """
     value = document
-    for token in pointer.split("/")[1:]:
-        token = token.replace("~1", "/").replace("~0", "~")
+    for raw_token in pointer.split("/")[1:]:
+        token = raw_token.replace("~1", "/").replace("~0", "~")
         value = value[int(token)] if isinstance(value, list) else value[token]
     return value
 

@@ -585,11 +585,7 @@ class ConfigBase:
             # The identity is frozen, hence the replacement rather than an assignment.
             # The address and the display name are cleared with it: where a member sits in a
             # system decides as little about the series it computes as which house it sits in.
-            setattr(
-                view,
-                "component_id",
-                dc.replace(component_id, building=None, path=(), assembly=None, display_name=None),
-            )
+            view.component_id = dc.replace(component_id, building=None, path=(), assembly=None, display_name=None)
         self._clear_non_key_fields(view)
         return view
 

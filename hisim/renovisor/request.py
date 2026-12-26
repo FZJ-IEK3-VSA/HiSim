@@ -631,9 +631,8 @@ class CatalogueTable:
     #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
     #: keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
-        **{
-            measure_id: ("material",)
-            for measure_id in (
+        **dict.fromkeys(
+            (
                 "external_insulation",
                 "internal_dry_lining_insulation",
                 "internal_thermal_plaster_insulation",
@@ -648,8 +647,9 @@ class CatalogueTable:
                 "room_in_roof_insulation",
                 "rolled_out_attic_insulation",
                 "top_floor_ceiling_insulation",
-            )
-        },
+            ),
+            ("material",),
+        ),
         "windows": ("glazing_panes", "frame_material", "low_emissivity_coating"),
         "external_doors": ("glazing_panes", "frame_material"),
         **dict.fromkeys(("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system", "temperature_control_system"), ("type_of_system",)),

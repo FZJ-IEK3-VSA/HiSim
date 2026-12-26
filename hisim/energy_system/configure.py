@@ -434,7 +434,7 @@ class EntryConfigurator:
         )
         payload["component_id"] = self.identity.to_dict() if self.identity is not None else {"name": entry.name}
         try:
-            return getattr(self.binding.config_class, "from_dict")(payload)
+            return getattr(self.binding.config_class, "from_dict")(payload)  # noqa: B009  # injected by @dataclass_json
         except Exception as error:  # pylint: disable=broad-except
             raise EnergySystemBindingError(
                 EnergySystemErrorId.UNDECODABLE_VALUE,

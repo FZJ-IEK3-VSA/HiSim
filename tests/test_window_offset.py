@@ -220,7 +220,7 @@ def test_the_offset_is_the_row_labelled_with_the_start_and_the_window_must_fit()
         WindowOffset.resolve(pd.DatetimeIndex([]), datetime.datetime(2021, 1, 1), 24, 3600, "the profile")
     with pytest.raises(WindowOffsetError, match="carries a time zone"):
         WindowOffset.resolve(
-            hourly, datetime.datetime(2021, 1, 1, tzinfo=datetime.timezone.utc), 24, 3600, "the profile"
+            hourly, datetime.datetime(2021, 1, 1, tzinfo=datetime.UTC), 24, 3600, "the profile"
         )
 
 

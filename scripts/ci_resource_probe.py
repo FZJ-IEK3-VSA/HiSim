@@ -33,7 +33,7 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -421,7 +421,7 @@ class ResourceProbe:
     @staticmethod
     def _now_iso() -> str:
         """Return the current UTC time as an ISO-8601 string with a trailing Z."""
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def start(self) -> Dict[str, Any]:
         """Record where the counters stand and start the sampler if one is needed.

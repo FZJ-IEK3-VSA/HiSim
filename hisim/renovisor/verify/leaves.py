@@ -191,7 +191,7 @@ class RequestLeaves:
     @staticmethod
     def is_under(path: str, prefix: str) -> bool:
         """Return whether *path* is *prefix* itself or lies inside it."""
-        return path == prefix or path.startswith(prefix + ".") or path.startswith(prefix + "[")
+        return path == prefix or path.startswith((prefix + ".", prefix + "["))
 
 
 class SystemLeaves:

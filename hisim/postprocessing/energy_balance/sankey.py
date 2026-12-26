@@ -677,16 +677,17 @@ class SankeyDrawing:
                 received[link.target] = received.get(link.target, 0.0) + link.kilowatt_hours
         netted: List[SankeyLink] = []
         for link in kept:
+            netted_link = link
             if link.carrier == solar and link.target in lost:
                 share = 1.0 - lost[link.target] / received[link.target]
                 if share <= 0.0:
                     continue
-                link = replace(
+                netted_link = replace(
                     link,
                     kilowatt_hours=link.kilowatt_hours * share,
                     label=f"{link.label}, net of {link.target}'s solar losses ({lost[link.target]:,.1f} kWh)",
                 )
-            netted.append(link)
+            netted.append(netted_link)
         return netted
 
     @staticmethod

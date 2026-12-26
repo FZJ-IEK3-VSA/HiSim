@@ -955,29 +955,28 @@ class HeatDistribution(cp.PhysicsComponent):
                 residence_temperature_in_celsius=residence_temperature_input_in_celsius,
             )
             effective_supply_temperature_in_celsius = water_temperature_input_in_celsius
-        else:
-            if state_controller in (1, -1):
-                exchange = self.exchange_with_the_building(
-                    emitter_law=self.emitter_law,
-                    supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
-                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
-                    mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
-                    ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
-                )
-                water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
-                thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
-                emitter_shortfall_in_watt = exchange.shortfall_in_watt
+        elif state_controller in (1, -1):
+            exchange = self.exchange_with_the_building(
+                emitter_law=self.emitter_law,
+                supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
+                room_temperature_in_celsius=residence_temperature_input_in_celsius,
+                mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
+                ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
+            )
+            water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
+            thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
+            emitter_shortfall_in_watt = exchange.shortfall_in_watt
 
-            elif state_controller == 0:
-                thermal_power_delivered_in_watt = 0.0
-                # keep temperature almost as is, as no heating/cooling occurs,
-                # but introduce small change of temperature to account for heat loss and gain
-                # between heat distribution system and building
-                water_temperature_output_in_celsius = water_temperature_input_in_celsius + 0.01 * (
-                    residence_temperature_input_in_celsius - water_temperature_input_in_celsius
-                )
-            else:
-                raise ValueError("unknown hds controller mode")
+        elif state_controller == 0:
+            thermal_power_delivered_in_watt = 0.0
+            # keep temperature almost as is, as no heating/cooling occurs,
+            # but introduce small change of temperature to account for heat loss and gain
+            # between heat distribution system and building
+            water_temperature_output_in_celsius = water_temperature_input_in_celsius + 0.01 * (
+                residence_temperature_input_in_celsius - water_temperature_input_in_celsius
+            )
+        else:
+            raise ValueError("unknown hds controller mode")
 
         mass_flow_drawn_in_kg_per_second = self.mass_flow_drawn_in_kg_per_second(
             inlet_temperature_in_celsius=water_temperature_input_in_celsius,

@@ -261,7 +261,7 @@ class ExplicitStateRuns:
                 last_pass_forced[_key] = force_convergence
                 _calculate(timestep, stsv, force_convergence)
 
-            setattr(wrapped, "calculate_component", calculate)
+            setattr(wrapped, "calculate_component", calculate)  # noqa: B010  # wrap bound method for convergence inspection
         return last_pass_forced
 
     @staticmethod

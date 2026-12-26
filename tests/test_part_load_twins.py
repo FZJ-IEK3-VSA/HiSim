@@ -102,7 +102,7 @@ class PartLoadTwins:
                 passes.append(result[1])
                 return result
 
-            setattr(simulator, "process_one_timestep", counting)
+            setattr(simulator, "process_one_timestep", counting)  # noqa: B010  # wrap bound method for pass counting
             simulator.run_all_timesteps()
             return simulator.results_data_frame, np.array(passes)
 

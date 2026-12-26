@@ -129,7 +129,7 @@ class SpaceHeatingWeekRuns:
                 steps.append((result[1], result[2]))
                 return result
 
-            setattr(simulator, "process_one_timestep", counting_step)
+            setattr(simulator, "process_one_timestep", counting_step)  # noqa: B010  # wrap bound method for step counting
             simulator.run_all_timesteps()
         return steps
 

@@ -216,7 +216,7 @@ def _is_data_overlay_path(fieldname: str) -> bool:
     path.
     """
     stem = fieldname.split(".", 1)[0]
-    return stem.startswith("devices_") or stem.startswith("energy_prices_")
+    return stem.startswith(("devices_", "energy_prices_"))
 
 
 def _validate_parameter_path(fieldname: str, allow_dict_root: bool = False) -> None:

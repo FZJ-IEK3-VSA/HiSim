@@ -99,7 +99,7 @@ class TestTheCostingKeepsEachInputApart:
         """Every share of a quote is the quote times the blocks' proportions, so each cites all of them."""
         by_category = _costing(database, purchase_override=UncertainValue.exact(20000.0)).purchase_ids_by_category()
         quoted = Ids.of(*DeviceCosting.QUOTED_PURCHASE_INPUTS)
-        assert {category: set(ids) for category, ids in by_category.items()} == {category: quoted for category in by_category}
+        assert {category: set(ids) for category, ids in by_category.items()} == dict.fromkeys(by_category, quoted)
 
     def test_the_gross_investment_is_price_installation_and_planning(self, database):
         """The base of maintenance and of a replacement; the purchased gross is the same without a quote."""

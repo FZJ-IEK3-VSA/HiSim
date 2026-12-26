@@ -116,7 +116,7 @@ def _is_asset_class_field(fieldname: str) -> bool:
     ``package.installed_asset_classes``, ...), so a new field following the convention is checked without being listed.
     """
     last = fieldname.rsplit(".", 1)[-1]
-    return last.endswith("asset_class") or last.endswith("asset_classes")
+    return last.endswith(("asset_class", "asset_classes"))
 
 
 def _check_asset_class_values(value: Any, fieldname: str, scheme_id: str) -> None:

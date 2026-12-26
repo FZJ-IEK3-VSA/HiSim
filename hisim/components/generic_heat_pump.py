@@ -353,7 +353,7 @@ class GenericHeatPump(cp.PhysicsComponent):
 
         self.number_of_cycles = 0
         self.number_of_cycles_previous = copy.deepcopy(self.number_of_cycles)
-        self.state = GenericHeatPumpState(start_timestep=int(0), cycle_number=0)
+        self.state = GenericHeatPumpState(start_timestep=0, cycle_number=0)
         self.previous_state = self.state.clone()
         self.has_been_converted: Any
         # Inputs - Mandatories

@@ -111,16 +111,17 @@ def parse_checks(rollup: Sequence[Any]) -> Tuple[CheckItem, ...]:
             continue
         url = str(entry.get("detailsUrl") or "")
         run_id, job_id = parse_run_and_job_ids(url)
+        normalized = entry
         if entry.get("__typename") == "StatusContext":  # a commit status: one state instead of status and conclusion
             state = str(entry.get("state") or "")
             waiting = state in ("PENDING", "EXPECTED")
-            entry = {"name": entry.get("context"), "status": state if waiting else "COMPLETED", "conclusion": "" if waiting else state}
+            normalized = {"name": entry.get("context"), "status": state if waiting else "COMPLETED", "conclusion": "" if waiting else state}
         checks.append(
             CheckItem(
-                name=str(entry.get("name") or ""),
-                workflow=str(entry.get("workflowName") or ""),
-                status=str(entry.get("status") or ""),
-                conclusion=str(entry.get("conclusion") or ""),
+                name=str(normalized.get("name") or ""),
+                workflow=str(normalized.get("workflowName") or ""),
+                status=str(normalized.get("status") or ""),
+                conclusion=str(normalized.get("conclusion") or ""),
                 details_url=url,
                 run_id=run_id,
                 job_id=job_id,

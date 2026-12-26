@@ -203,7 +203,7 @@ def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(
     unlinked = {port["output"] for port in report["unlinked"] if port["component"] == device}
     unmetered = report["unmetered"]
     assert unmetered["enforced"] is True and not report["undeclared"]
-    assert {output: peers[output] for output in building_heat} == {output: "Building" for output in building_heat}
+    assert {output: peers[output] for output in building_heat} == dict.fromkeys(building_heat, "Building")
     assert "Building" not in {item["component"] for item in report["undeclared"]}
     assert not unlinked
     assert peers[Expected.ELECTRICITY[setup]] == Expected.METERS[setup]

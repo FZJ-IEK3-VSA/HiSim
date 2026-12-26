@@ -775,17 +775,16 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
     if contract.feed_in.kind != FeedInKind.NONE and determinants.energy_sold_in_kwh > 0:
         if contract.feed_in.kind.pays_rate_per_kwh:
             revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
-        else:  # SPOT_REFERENCED
-            if determinants.revenue_integrated_in_euro is not None:
-                # The marketer's share of the spot proceeds (`spot_factor`) applies to the
-                # integrated spot term only; the markup is an agreed per-kWh amount beside it.
-                revenue = UncertainValue.exact(
-                    determinants.revenue_integrated_in_euro * contract.feed_in.spot_factor
-                ) + (contract.feed_in.markup_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh))
-            else:
-                # No natively integrated revenue available (e.g. a meter that only reported
-                # annual totals): fall back to the flat rate rather than dropping the revenue.
-                revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
+        elif determinants.revenue_integrated_in_euro is not None:  # SPOT_REFERENCED
+            # The marketer's share of the spot proceeds (`spot_factor`) applies to the
+            # integrated spot term only; the markup is an agreed per-kWh amount beside it.
+            revenue = UncertainValue.exact(
+                determinants.revenue_integrated_in_euro * contract.feed_in.spot_factor
+            ) + (contract.feed_in.markup_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh))
+        else:  # SPOT_REFERENCED without natively integrated revenue
+            # No natively integrated revenue available (e.g. a meter that only reported
+            # annual totals): fall back to the flat rate rather than dropping the revenue.
+            revenue = contract.feed_in.rate_in_euro_per_kwh.scale(determinants.energy_sold_in_kwh)
         bill.by_category[CostCategory.FEED_IN_REVENUE] = revenue.as_revenue()
 
     return bill

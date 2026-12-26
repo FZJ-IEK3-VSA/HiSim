@@ -1,7 +1,7 @@
 """Shared runner and assertions for the hot-water tank (DHW chain) twin tests."""
 
 from collections import Counter
-from functools import lru_cache
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -117,7 +117,7 @@ class DhwTwins:
     MAXIMAL_FORCED_STEP_SHARE: ClassVar[float] = 0.005
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cache
     def run(cls, name: str, directory: str) -> Tuple[pd.DataFrame, Tuple[int, ...], Tuple[bool, ...], Dict[str, str]]:
         """Simulate ``energy_systems/<name>.energy_system.yaml`` at 900 s over its window (:meth:`window`).
 
@@ -166,7 +166,7 @@ class DhwTwins:
                 forced.append(bool(result[2]))
                 return result
 
-            setattr(simulator, "process_one_timestep", counting)
+            setattr(simulator, "process_one_timestep", counting)  # noqa: B010  # wrap bound method for step counting
             # read before the run: the simulator releases its components when it has finished
             circuits = cls.circuit_generators(simulator)
             simulator.run_all_timesteps()

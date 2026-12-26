@@ -277,9 +277,9 @@ class SankeySystems:
         Both waste heats are thin bands beside a wide row, and each leaves a node with another output at its head.
         """
         kinds = {
-            **{name: "boundary" for name in ("supply", "sun", "grid", "taps", "outdoors")},
-            **{name: "meter" for name in ("GM", "M")},
-            **{name: "component" for name in ("Boiler", "Buffer", "Tank", "PV", "House", "Building")},
+            **dict.fromkeys(("supply", "sun", "grid", "taps", "outdoors"), "boundary"),
+            **dict.fromkeys(("GM", "M"), "meter"),
+            **dict.fromkeys(("Boiler", "Buffer", "Tank", "PV", "House", "Building"), "component"),
             **{f"{name} · L": "loss" for name in ("Boiler", "PV", "House", "Building")},
         }
         edges: List[Edge] = [

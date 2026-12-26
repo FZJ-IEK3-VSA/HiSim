@@ -205,7 +205,7 @@ class AssemblyComposer:
             ImportEntry(
                 name="heating",
                 assembly=blueprint.heating_assembly,
-                verbs=BindingVerbs(optional_bind={port: cls.ENERGY_MANAGER_IMPORT for port in blueprint.ems_ports}),
+                verbs=BindingVerbs(optional_bind=dict.fromkeys(blueprint.ems_ports, cls.ENERGY_MANAGER_IMPORT)),
             ),
             ImportEntry(name="dhw", assembly="dhw/indirect_cylinder", verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
             ImportEntry(name="pv", assembly="pv/array", instances={"pv_system": InstanceEntry(name="pv_system")}),

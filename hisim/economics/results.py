@@ -1096,7 +1096,7 @@ def _cumulative_savings_curve(
     """
     cumulative = 0.0
     curve: List[float] = []
-    for year in range(0, horizon + 1):
+    for year in range(horizon + 1):
         reference_amount = reference_series[year].slot(slot) if year < len(reference_series) else 0.0
         variant_amount = variant_series[year].slot(slot) if year < len(variant_series) else 0.0
         cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)

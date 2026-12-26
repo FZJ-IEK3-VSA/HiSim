@@ -123,7 +123,7 @@ class DocumentRule(SetupRule[LoadedDocument]):
         Returns:
             One ``(group, member, previous owner)`` per member, in file order.
         """
-        owner: Dict[str, str] = {name: cls.TOP_LEVEL_OWNER for name in model.components}
+        owner: Dict[str, str] = dict.fromkeys(model.components, cls.TOP_LEVEL_OWNER)
         found: List[Tuple[str, str, Optional[str]]] = []
         for group_name, group in model.groups.items():
             for member in group.components:
@@ -147,7 +147,7 @@ class DocumentRule(SetupRule[LoadedDocument]):
         Returns:
             One ``(variant, option, member, previous owner)`` per option member, in file order.
         """
-        owner: Dict[str, str] = {name: cls.TOP_LEVEL_OWNER for name in model.components}
+        owner: Dict[str, str] = dict.fromkeys(model.components, cls.TOP_LEVEL_OWNER)
         for group_name, group in model.groups.items():
             for member in group.components:
                 owner[member] = group_name
@@ -246,7 +246,7 @@ class NoAbsolutePath(DocumentRule):
             return False
         if not any(key == noun or key.endswith("_" + noun) for noun in cls.PATH_KEY_NOUNS):
             return False
-        return value.startswith("/") or value.startswith("\\") or cls.WINDOWS_DRIVE_PATTERN.match(value) is not None
+        return value.startswith(("/", "\\")) or cls.WINDOWS_DRIVE_PATTERN.match(value) is not None
 
     @staticmethod
     def absolute_path_error(location: str, value: str) -> EnergySystemFormatError:

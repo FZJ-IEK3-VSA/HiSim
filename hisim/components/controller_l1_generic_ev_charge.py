@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Charge controller of an electric car's battery, with its configuration."""
 
 import math

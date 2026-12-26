@@ -218,7 +218,7 @@ def check_attestation(example: Dict[str, Any], mode: EnforcementMode) -> None:
         )
     if mode is EnforcementMode.ERROR:
         pytest.fail(message)
-    warnings.warn(UnreviewedWorkedExampleWarning(message))
+    warnings.warn(UnreviewedWorkedExampleWarning(message), stacklevel=2)
 
 
 # --------------------------------------------------------------------------- group runners

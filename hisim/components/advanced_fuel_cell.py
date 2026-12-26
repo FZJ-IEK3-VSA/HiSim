@@ -219,7 +219,7 @@ class CHP(PhysicsComponent):
 
         self.number_of_cycles: int = 0
         self.number_of_cycles_previous: int = copy.deepcopy(self.number_of_cycles)
-        self.state: CHPState = CHPState(start_timestep=int(0), cycle_number=0)
+        self.state: CHPState = CHPState(start_timestep=0, cycle_number=0)
         self.previous_state: CHPState = copy.deepcopy(self.state)
 
         # the 3600 comes from Normalised chp from p_el_max=3600. Look up chp_system_lib for more information
@@ -234,8 +234,7 @@ class CHP(PhysicsComponent):
             self.p_th_max = self.p_th_max + 100
 
         self.mass_flow_max: float = self.chp_config.mass_flow_max * (self.p_el_max / usually_p_el_max)
-        if self.mass_flow_max < self.chp_config.mass_flow_max:
-            self.mass_flow_max = self.chp_config.mass_flow_max
+        self.mass_flow_max = max(self.mass_flow_max, self.chp_config.mass_flow_max)
         self.eff_th_min: float = self.chp_config.eff_th_min
         self.eff_th_max: float = self.chp_config.eff_th_max
         self.eff_el_min: float = self.chp_config.eff_el_min
@@ -667,9 +666,8 @@ class CHP(PhysicsComponent):
             control_signal = self.calculate_control_signal(stsv)
             if control_signal <= stsv.get_input_value(self.control_signal_channel):
                 control_signal = stsv.get_input_value(self.control_signal_channel)
-            else:
-                if control_signal > 1 or control_signal < 0:
-                    control_signal = 1
+            elif control_signal > 1 or control_signal < 0:
+                control_signal = 1
 
         if control_signal > 1 or control_signal < 0:
             raise ValueError(
@@ -684,44 +682,43 @@ class CHP(PhysicsComponent):
         if el_power == 0 and th_power == 0:
             gas_demand_target: float = 0
             gas_demand_real_used = 0
-        else:
-            if self.gas_type == "Hydrogen":
-                gas_demand_target = ((el_power / eff_el_real) + (th_power / eff_th_real)) / (
-                    PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN).lower_heating_value_in_joule_per_kg
-                )
-                if stsv.get_input_value(self.hydrogen_not_released_channel) == 0:
-                    # Gas Demand can completly be charged from storage
-                    gas_demand_real_used = gas_demand_target
-
-                elif stsv.get_input_value(self.hydrogen_not_released_channel) < 0:
-                    log.warning("Fault, bc. GasDemandpossible>gasdemandtarget @ " + str(timestep))
-
-                elif stsv.get_input_value(self.hydrogen_not_released_channel) > 0:
-                    # not enough Gas for running CHP on power demanded/calculated before
-                    # to simplify, turn of CHP complelty, also when minimum running time isn't reached, bec. no Hydrogen is there
-
-                    stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
-                    stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
-                    stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
-                    stsv.set_output_value(self.el_power_channel, 0)  # mass output flow
-                    self.number_of_cycles = self.state.cycle_number
-                    el_power = 0
-                    self.state = CHPState(
-                        start_timestep=timestep,
-                        cycle_number=self.number_of_cycles,
-                        electricity_output=el_power,
-                    )
-
-                    stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
-                    gas_demand_real_used = 0
-                    th_power = 0
-            elif self.gas_type == "Methan":
-                gas_demand_target = (
-                    (el_power / eff_el_real) + (th_power / eff_th_real)
-                ) / PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GAS).lower_heating_value_in_joule_per_kg
+        elif self.gas_type == "Hydrogen":
+            gas_demand_target = ((el_power / eff_el_real) + (th_power / eff_th_real)) / (
+                PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN).lower_heating_value_in_joule_per_kg
+            )
+            if stsv.get_input_value(self.hydrogen_not_released_channel) == 0:
+                # Gas Demand can completly be charged from storage
                 gas_demand_real_used = gas_demand_target
-            else:
-                raise Exception("No Gas chosen which is integrated in System")
+
+            elif stsv.get_input_value(self.hydrogen_not_released_channel) < 0:
+                log.warning("Fault, bc. GasDemandpossible>gasdemandtarget @ " + str(timestep))
+
+            elif stsv.get_input_value(self.hydrogen_not_released_channel) > 0:
+                # not enough Gas for running CHP on power demanded/calculated before
+                # to simplify, turn of CHP complelty, also when minimum running time isn't reached, bec. no Hydrogen is there
+
+                stsv.set_output_value(self.th_power_channel, 0)  # ThermalPowerOutput
+                stsv.set_output_value(self.mass_out_temp_channel, 0)  # mass output temp
+                stsv.set_output_value(self.mass_out_channel, 0)  # mass output flow
+                stsv.set_output_value(self.el_power_channel, 0)  # ElectricityOutput
+                self.number_of_cycles = self.state.cycle_number
+                el_power = 0
+                self.state = CHPState(
+                    start_timestep=timestep,
+                    cycle_number=self.number_of_cycles,
+                    electricity_output=el_power,
+                )
+
+                stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
+                gas_demand_real_used = 0
+                th_power = 0
+        elif self.gas_type == "Methan":
+            gas_demand_target = (
+                (el_power / eff_el_real) + (th_power / eff_th_real)
+            ) / PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GAS).lower_heating_value_in_joule_per_kg
+            gas_demand_real_used = gas_demand_target
+        else:
+            raise Exception("No Gas chosen which is integrated in System")
 
         stsv.set_output_value(self.gas_demand_target_channel, gas_demand_target)  # CHP runs with
         stsv.set_output_value(self.gas_demand_real_used_channel, gas_demand_real_used)  # ThermalPowerOutput

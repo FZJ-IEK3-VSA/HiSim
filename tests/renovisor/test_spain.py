@@ -106,7 +106,7 @@ class TestTheTranslation:
 
         assert SemanticChecks.accepted_countries() == ("ES", "IE", "NL")
         statuses = {item["value"]: item["status"] for item in fields[InventoryPaths.COUNTRY]["values"]}
-        assert statuses == {country: "used" for country in SemanticChecks.accepted_countries()}
+        assert statuses == dict.fromkeys(SemanticChecks.accepted_countries(), "used")
         assert fields[f"{InventoryPaths.LOCATION}.region"]["status"] == "used"
 
     def test_the_report_calls_the_house_mediterranean(self) -> None:

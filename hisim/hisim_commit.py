@@ -124,7 +124,7 @@ class HiSimCommit:
         return cls._git_at(cls.ROOT)
 
     @staticmethod
-    @functools.lru_cache(maxsize=None)
+    @functools.cache
     def _git_at(root: Path) -> Optional[str]:
         """Return the full ``HEAD`` commit of *root*'s own repository, remembered per process.
 

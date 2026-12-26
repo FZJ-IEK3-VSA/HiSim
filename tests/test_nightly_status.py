@@ -2,7 +2,7 @@
 
 import importlib.util
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,7 +23,7 @@ NightlyStatus = nightly_status.NightlyStatus
 class Runs:
     """Runs and jobs in the shape of the GitHub API."""
 
-    NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
     @classmethod
     def run(cls, run_id: int, hours_ago: float, conclusion: Any, status: str = "completed") -> Dict[str, Any]:

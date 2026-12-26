@@ -828,7 +828,7 @@ def resolve_config(
     # replace_config rather than dataclasses.replace: the resolved copy must keep the preset
     # stamp, which is an attribute and not a field.
     result = replace_config(config, **resolved)
-    setattr(result, "sizing_record", tuple(record))
+    setattr(result, "sizing_record", tuple(record))  # noqa: B010  # runtime-attached attribute on generic ConfigT
     if record:
         key = getattr(getattr(config, "component_id", None), "key", type(config).__name__)
         log.debug(

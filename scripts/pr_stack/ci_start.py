@@ -20,7 +20,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple
 
@@ -209,7 +209,7 @@ class CiClient(NextClient):
         free_runners = len(self._listing('.runners[] | select(.status == "online" and (.busy | not)) | .id', "actions/runners?per_page=100"))
         if not free_runners:
             return CiLoad(frozenset(), None, 0, 0)
-        since = (datetime.now(timezone.utc) - self.MAXIMAL_AGE).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since = (datetime.now(UTC) - self.MAXIMAL_AGE).strftime("%Y-%m-%dT%H:%M:%SZ")
         runs: Dict[int, Tuple[str, str, str]] = {}  # by number, since a run may move on to another status between two questions
         for status in self.UNFINISHED:
             for number, event, branch, created in self._listing(
@@ -285,7 +285,7 @@ class CiStarter:
             there is no room, the branches in the CI, and by reason the pull requests passed over.
         """
         load = self.client.load()
-        no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(timezone.utc))
+        no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(UTC))
         started: Optional[Decision] = None
         held: Dict[str, List[int]] = {}
         for decision in [] if no_room else self.decisions(load.branches):
@@ -305,7 +305,7 @@ class CiStarter:
         A start carries its place in the order of all starts. Neighbours passed over for the same reason share a line.
         """
         load = self.client.load()
-        no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(timezone.utc))
+        no_room = CiRule.no_room_because(load, self.maximal_branches, datetime.now(UTC))
         starts = 0
         stacks: Dict[str, List[Tuple[str, List[str]]]] = {}  # the lowest branch of a stack -> what happens, with the numbers
         lowest: Dict[str, str] = {}  # a branch -> the lowest one of its stack

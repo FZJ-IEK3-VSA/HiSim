@@ -665,7 +665,7 @@ class ParameterBuilder:
                 # output on the downstream node) so it never crosses forward links on the far side.
                 return 0, 1, 0.0, params.flow_id
             leaves_head = hangs_below and flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
-            if leaves_head or flow.kind is FlowKind.LINK and flow.link_id in seconds:
+            if leaves_head or (flow.kind is FlowKind.LINK and flow.link_id in seconds):
                 # A second parallel link sits farthest from the trunk at both ends: it leaves its source beyond the
                 # source's other bands on that side and enters its target from the side its connector comes from.
                 return 4, int(leaves_head), -flow.magnitude_kwh if leaves_head else 0.0, params.flow_id

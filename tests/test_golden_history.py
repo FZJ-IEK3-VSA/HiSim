@@ -619,9 +619,9 @@ def test_kpi_renames_for_merges_the_fleet_wide_claims_with_the_pairs_own() -> No
     assert merged["BUI1.Fuel Meter.OPEX - CO2 Footprint"] == (
         "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"
     )
-    assert kpi_renames_for("a pair nobody has") == dict(
-        (entry.old, entry.new) for entry in KPI_RENAMES.get(FLEET_WIDE, ())
-    )
+    assert kpi_renames_for("a pair nobody has") == {
+        entry.old: entry.new for entry in KPI_RENAMES.get(FLEET_WIDE, ())
+    }
 
 
 def test_canonical_pair_is_the_identity_while_no_file_has_been_renamed() -> None:

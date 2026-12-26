@@ -164,9 +164,9 @@ class TestWhitelistCache:
         condition = first.entries()[0].when
         assert condition is not None and condition is second.entries()[0].when
         with pytest.raises(FrozenInstanceError):
-            setattr(condition, "field", "house.changed")
+            condition.field = "house.changed"
         with pytest.raises(FrozenInstanceError):
-            setattr(condition, "values", ("changed",))
+            condition.values = ("changed",)
 
         house = {"heating": {"type_of_system": "gas"}}
         assert first.match(Unmapped("house.first"), house) is not None

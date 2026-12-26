@@ -102,10 +102,10 @@ class LayerDefaults:
 
     #: The measures whose default the specification proposes and the owner has still to review, with
     #: the words their ``defaulted`` line adds after the value (calculation-request.md §7.7).
-    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = {
-        measure_id: "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner"
-        for measure_id in ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
-    }
+    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = dict.fromkeys(
+        ("internal_thermal_plaster_insulation", "room_in_roof_insulation"),
+        "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner",
+    )
 
     # Source: translator-implementation-spec.md §4, "option defaults: air_barrier true". The
     # option has no HiSim target either way, so the default only decides what the report says.

@@ -1380,7 +1380,7 @@ class StagedDocument:
     def _no_catalogue_rows(self, staged: bool) -> List[Dict[str, Any]]:
         """The undetermined rows a plan priced without a catalogue publishes."""
         country = self._parameters.country
-        stages = range(1, len(self._result.stages)) if staged else range(0, 1)
+        stages = range(1, len(self._result.stages)) if staged else range(1)
         return [
             {
                 "scheme": None,

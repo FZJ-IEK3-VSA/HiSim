@@ -237,7 +237,7 @@ def _discounting_values(inputs: Dict[str, Any]) -> Dict[str, float]:
         "npv_in_euro": net_present_value,
         "eac_in_euro": net_present_value * annuity_factor,
     }
-    for year in range(0, horizon + 1):
+    for year in range(horizon + 1):
         values[f"discount_factor_year_{year}"] = parameters.discount_factor(year)
         year_only = timeline.filtered(lambda entry, wanted=year: entry.year == wanted)
         values[f"discounted_cash_flow_year_{year}_in_euro"] = year_only.npv(rate).best_estimate
@@ -595,7 +595,7 @@ def _modernization_levy_values(inputs: Dict[str, Any], database: CostDatabase) -
         interest_rate=_fraction(inputs, "interest_rate", 0.0),
         general_price_escalation_rate=0.0,
         investment_price_escalation_rate=0.0,
-        energy_price_escalation_rates={carrier: 0.0 for carrier in EnergyCarrier},
+        energy_price_escalation_rates=dict.fromkeys(EnergyCarrier, 0.0),
         co2_price_scenario="none",
         country="DE",
         price_basis_year=EXAMPLE_YEAR,
@@ -825,7 +825,7 @@ def _end_to_end_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[s
         values["monthly_cost_year_1_in_euro"] = result.monthly_cost_year1_in_euro.best_estimate
     for category in CostCategory:
         values[f"npv_{category.value.lower()}_in_euro"] = 0.0
-        for year in range(0, horizon + 1):
+        for year in range(horizon + 1):
             values[f"nominal_{category.value.lower()}_year_{year}_in_euro"] = 0.0
     for category, band in result.npv_by_category.items():
         values[f"npv_{category.value.lower()}_in_euro"] = band.best_estimate
@@ -1163,7 +1163,7 @@ def _staged_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[str, 
         values["single_variant_eac_in_euro"] = plain.equivalent_annual_cost_in_euro.best_estimate
     for category in CostCategory:
         values[f"plan_npv_{category.value.lower()}_in_euro"] = 0.0
-        for year in range(0, horizon + 1):
+        for year in range(horizon + 1):
             values[f"plan_nominal_{category.value.lower()}_year_{year}_in_euro"] = 0.0
     for category, band in result.plan.npv_by_category.items():
         values[f"plan_npv_{category.value.lower()}_in_euro"] = band.best_estimate

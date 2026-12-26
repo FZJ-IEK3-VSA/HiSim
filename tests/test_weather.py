@@ -117,14 +117,14 @@ def test_the_package_answers_to_every_name_it_publishes_and_to_no_other() -> Non
     ``getattr`` on a recorded class path, ``describe``, pickling -- and a name that is not published
     has to fail like a missing module attribute rather than silently.
     """
-    published = getattr(weather, "_MODULE_PER_NAME")
+    published = getattr(weather, "_MODULE_PER_NAME")  # noqa: B009  # inspect package export map without W0212
     assert sorted(weather.__all__) == sorted(published)
     for name, module_name in published.items():
         resolved = getattr(weather, name)
         assert resolved is getattr(importlib.import_module(module_name), name), name
 
     with pytest.raises(AttributeError, match="produce_weather_series"):
-        getattr(weather, "produce_weather_series")
+        _ = weather.produce_weather_series
 
 
 @pytest.mark.base

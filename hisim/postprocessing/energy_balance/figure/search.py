@@ -559,7 +559,7 @@ class PlacementSearch:
             )
             layout = PlacementSearch.round(context, parameters, adjustments, previous)
             layout.title, layout.rounds = title, number
-            if layout.drawing is None or not layout.overlaps and not layout.faults:
+            if layout.drawing is None or (not layout.overlaps and not layout.faults):
                 break
             before = (adjustments.signature(), PlacementSearch.label_signature(previous))
             Repair.apply(graph, parameters, layout.drawing, layout.overlaps, adjustments, constants)

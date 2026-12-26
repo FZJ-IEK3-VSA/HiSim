@@ -404,10 +404,15 @@ class CiStarter:
         """Return a pull request with its checks and what GitHub says about conflicts, or ``None`` without an answer.
 
         One failed question must not discard the answers about all the others.
+
+        Raises:
+            RuntimeError: If GitHub refuses because of too many questions; it would refuse the others too.
         """
         try:
             return self.client.with_checks(listed.number)
-        except RuntimeError:
+        except RuntimeError as failure:
+            if self.client.TOO_MANY_QUESTIONS in str(failure):
+                raise
             return None
 
     def _reason_by_checks(
@@ -515,6 +520,8 @@ class CiStarter:
             is_next: Whether it is one of the next in line, and those below it are tested or in the CI.
         """
         waits_for = CiRule.waits_for(listed)
+        if not waits_for and reason and reason.startswith(CiRule.CONFLICT):
+            reason = self._conflict_left(listed, below, reason)
         if not waits_for and below is None and (reason in (None, CiRule.SUCCEEDED) or reason.startswith(CiRule.CONFLICT)):
             waits_for = self._reason_by_base(listed)
         if waits_for or reason not in (None, CiRule.SUCCEEDED):
@@ -542,6 +549,17 @@ class CiStarter:
         if needs_the_whole_ci:
             return Decision(listed, None, merge or self.checkout.on_a_commit_with_ci(listed.head_sha), lower)
         return Decision(listed, None, merge, lower, tuple(PANTS_WORKFLOWS[workflow] for workflow in missing))
+
+    def _conflict_left(self, listed: PullRequestSnapshot, below: Optional[PullRequestSnapshot], reason: str) -> Optional[str]:
+        """Return the conflict GitHub sees with the files in it, or ``None`` when the script can merge all the same.
+
+        GitHub does not know that a program writes the page (:attr:`Checkout.GENERATED_PAGE`), so it calls two pull requests that
+        both change it a conflict.
+        """
+        try:
+            return None if self._merge_what_is_missing(listed, below, (), keeps_ci=False) else reason
+        except RealConflict as conflict:
+            return f"{CiRule.CONFLICT}{listed.base_ref} in {conflict}"
 
     def _reason_by_base(self, listed: PullRequestSnapshot) -> Optional[str]:
         """Return why nothing can be merged into a pull request without another one below it, or ``None``."""

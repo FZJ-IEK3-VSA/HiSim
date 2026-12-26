@@ -2,8 +2,8 @@
 
 Part of the ``hisim.components.building`` package split (see the package ``__init__``
 for the layout and the physics references: EPISCOPE/TABULA, RC_BuildingSimulator,
-EN ISO 13790). Holds the ``Building`` component together with its ``BuildingState``,
-moved verbatim from the former single-module ``building.py``.
+EN ISO 13790). Holds the ``Building`` component; the state it carries between two time
+steps is ``BuildingState`` in ``state.py``.
 """
 
 import math
@@ -330,7 +330,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
 
         self.state: BuildingState = BuildingState(
             thermal_mass_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
         )
         self.previous_state = self.state.self_copy()

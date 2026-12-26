@@ -39,6 +39,8 @@ class Exceptions:
         "tests/economics/test_staged_inputs_sensitivity.py": "year 0 after the price basis year",
         "tests/renovisor/test_cache_directories.py": "this user is not bound by directory permissions",
         "tests/renovisor/test_contract.py": "is not a git clone on this machine",
+        # Only where GitHub gives the run no key, as for Dependabot; everywhere else the test fails without one.
+        "tests/test_lpg_households_of_the_service.py": "needs a LoadProfileGenerator household",
         "tests/test_write_guard.py": "root writes into read-only directories",
     }
 

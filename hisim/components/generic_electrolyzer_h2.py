@@ -12,12 +12,11 @@ from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
 
 from hisim import component as cp, loadtypes as lt, utils
-from hisim.component import CapexCostDataClass, ComponentInput, ComponentOutput, OpexCostDataClass, SingleTimeStepValues
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
+from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
@@ -1039,81 +1038,6 @@ class Electrolyzer(cp.PhysicsComponent):
             )
             for field, (name, unit, _) in self.CUMULATIVE_TOTALS.items()
         ]
-
-    @staticmethod
-    def get_cost_capex(
-        config: ElectrolyzerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Return the electrolyzer's investment cost, embodied CO2, lifetime and maintenance cost.
-
-        The electrolyzer is priced per kilowatt of nominal electrical load
-        (``ComponentType.ELECTROLYZER``), which is how published electrolyzer costs are quoted, so
-        the figures scale by ``nom_load``. Where they come from is the all-or-nothing rule stated
-        on :class:`ElectrolyzerConfig`: the device database unless all five cost fields carry
-        values.
-
-        Args:
-            config: the electrolyzer configuration, read for ``nom_load`` and its cost fields.
-            simulation_parameters: the simulated year, country and duration, which decide which
-                database row applies and what share of the investment falls in the run.
-
-        Returns:
-            CapexCostDataClass: the investment cost and embodied CO2, both in total and prorated
-            over the simulated period, tagged as Electrolyzer.
-        """
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=lt.ComponentType.ELECTROLYZER,
-            unit=lt.Units.KILOWATT,
-            size_of_energy_system=config.nom_load,
-            config=config,
-            kpi_tag=KpiTagEnumClass.ELECTROLYZER,
-        )
-        CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Return the electrolyzer's operating cost: the electricity it drew, plus maintenance.
-
-        The electricity is the machine's own cumulative ``TotalEnergyConsumed`` output, which is
-        the load it was actually given rather than its rating, priced and carbon-accounted at the
-        electricity factors for the simulated year and country. The water the process consumes is
-        deliberately left unpriced: the fuels table carries no water tariff, and a named gap is
-        better than an invented number -- report it from ``TotalWaterDemand`` once one exists.
-
-        Args:
-            all_outputs: every output column of the run, searched for this component's outputs.
-            postprocessing_results: the per-timestep values of those columns.
-
-        Returns:
-            OpexCostDataClass: the cost, CO2 and consumption of the electricity drawn, plus the
-            maintenance cost for the simulated period, tagged as Electrolyzer.
-
-        Raises:
-            ValueError: if one of the cumulative columns is missing, empty or carries NaN, via
-                :meth:`read_cumulative_totals`.
-        """
-        totals = self.read_cumulative_totals(all_outputs, postprocessing_results)
-        consumption_in_kilowatt_hour = totals[Electrolyzer.TotalEnergyConsumed]
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        return OpexCostDataClass(
-            opex_energy_cost_in_euro=consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=consumption_in_kilowatt_hour
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=consumption_in_kilowatt_hour,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ELECTROLYZER,
-        )
 
     def write_to_report(self) -> List[str]:
         """Writes a report."""

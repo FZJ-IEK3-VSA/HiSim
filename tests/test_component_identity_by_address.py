@@ -120,18 +120,36 @@ def test_a_channel_declared_under_the_plain_name_of_a_member_is_refused(declare:
 
 
 @pytest.mark.base
-def test_two_pv_members_each_find_their_own_production_for_their_opex() -> None:
+def test_two_gas_meter_members_each_find_their_own_consumption_for_their_kpis() -> None:
     """Catches a component looking up its own result column by its plain name, which finds no column or a sibling's."""
+    from hisim.components import gas_meter
+
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
-    east = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("east", 5000.0))
-    west = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("west", 3000.0))
+    east_cfg = dataclasses.replace(
+        gas_meter.GasMeterConfig.preset_standard("GasMeter"),
+        component_id=ComponentID("GasMeter", path=(AddressStep("gas", "east"),)),
+        gas_loadtype=lt.LoadTypes.GAS,
+    )
+    west_cfg = dataclasses.replace(
+        gas_meter.GasMeterConfig.preset_standard("GasMeter"),
+        component_id=ComponentID("GasMeter", path=(AddressStep("gas", "west"),)),
+        gas_loadtype=lt.LoadTypes.GAS,
+    )
+    east = gas_meter.GasMeter(my_simulation_parameters=parameters, config=east_cfg)
+    west = gas_meter.GasMeter(my_simulation_parameters=parameters, config=west_cfg)
     all_outputs = [*east.outputs, *west.outputs]
     energy_in_watt_hour = {east.component_name: 2000.0, west.component_name: 7000.0}
     results = pd.DataFrame(
         {
-            index: [energy_in_watt_hour[output.component_name] if output.field_name == east.ElectricityEnergyOutput else 0.0]
+            index: [
+                energy_in_watt_hour[output.component_name]
+                if output.field_name in (east.GasFromGrid, east.GasConsumption)
+                else 0.0
+            ]
             for index, output in enumerate(all_outputs)
         }
     )
-    assert east.get_cost_opex(all_outputs, results).total_consumption_in_kwh == pytest.approx(-2.0)
-    assert west.get_cost_opex(all_outputs, results).total_consumption_in_kwh == pytest.approx(-7.0)
+    east_kpis = {e.name: e.value for e in east.get_component_kpi_entries(all_outputs, results)}
+    west_kpis = {e.name: e.value for e in west.get_component_kpi_entries(all_outputs, results)}
+    assert east_kpis["Total gas demand from grid"] == pytest.approx(2.0)
+    assert west_kpis["Total gas demand from grid"] == pytest.approx(7.0)

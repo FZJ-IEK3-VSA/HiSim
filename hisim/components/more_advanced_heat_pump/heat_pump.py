@@ -23,8 +23,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import hydronics, log
-from hisim.component import CapexCostDataClass, ComponentConnection, ComponentInput, ComponentOutput, OpexCostDataClass, PhysicsComponent, SingleTimeStepValues
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, CompressorResult, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpLossLedger
@@ -57,9 +56,8 @@ from hisim.config import (
 )
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import ComponentType, DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, Units
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadCommand
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater, PumpOperatingPoint
@@ -3601,98 +3599,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.defrost = defrost_state
         self.state.defrost_events += defrost.events
         self.state.defrost_time_in_seconds += defrost.duration_in_seconds
-
-    @staticmethod
-    def get_cost_capex(
-        config: MoreAdvancedHeatPumpHPLibConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # set variables
-        component_type = ComponentType.HEAT_PUMP
-        kpi_tag = KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER
-        unit = Units.KILOWATT
-        size_of_energy_system = concrete(config.set_thermal_output_power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of maintenance costs.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-        """
-        total_consumption_in_kwh: float
-        space_heating_consumption_in_kwh: float
-        dhw_consumption_in_kwh: float
-
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerTotal
-            ):
-                total_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerSH
-            ):
-                space_heating_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerDHW
-            ):
-                dhw_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_consumption_in_kwh,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=space_heating_consumption_in_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

@@ -49,10 +49,6 @@ Data Domains
   :mod:`hisim.inputs.photovoltaic.module_selection` that chooses a default
   Trina Solar PV module and a matching inverter.
 
-* **costs_and_emissions/why_project/** — Device CAPEX/OPEX and emission-factor
-  CSVs for both components and fuels, used by the post-processing cost and
-  emission computations.
-
 * **smart_devices/** — Parameterised smart-load appliance definitions in JSON
   format.
 

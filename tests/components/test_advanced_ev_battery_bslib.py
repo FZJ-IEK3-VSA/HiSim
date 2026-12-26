@@ -214,13 +214,11 @@ def test_post_processing_leaves_the_car_battery_configuration_as_it_was_built(
     postprocessing_results = pd.DataFrame(rows)
     all_outputs = list(run.battery.outputs)
 
-    opex = run.battery.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
     kpi_entries = run.battery.get_component_kpi_entries(
         all_outputs=all_outputs, postprocessing_results=postprocessing_results
     )
     kpi_values_by_name = {entry.name: entry.value for entry in kpi_entries}
 
-    assert opex.total_consumption_in_kwh == expected_losses_in_kwh
     assert kpi_values_by_name == {
         "Total charged electricity for electric car": expected_charged_in_kwh,
         "Total discharged electricity for electric car": expected_discharged_in_kwh,

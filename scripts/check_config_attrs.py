@@ -24,7 +24,7 @@ of all its ancestors). Any attribute access on a value known to be of that type 
 checked against that set. A value is known to be a config when it is:
 
   * a function/method parameter annotated with a config class
-    (e.g. ``def get_cost_capex(config: HeatPumpHplibConfig, ...)``);
+    (e.g. ``def rated_power(config: HeatPumpHplibConfig, ...)``);
   * a local annotated or assigned from such a parameter;
   * ``self.<name>``, where ``__init__`` assigned a config-annotated parameter to it
     (the ``self.config = config`` / ``self.evconfig = config`` pattern).

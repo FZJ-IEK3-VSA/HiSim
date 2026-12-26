@@ -13,7 +13,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt, utils
-from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
@@ -169,19 +168,6 @@ class NightSetbackController(cp.L2ControllerComponent):
             is_night = current_time_of_day_in_seconds >= self._night_start_time_in_seconds or current_time_of_day_in_seconds < self._night_end_time_in_seconds
         modifier_in_kelvin = self.setback_delta_in_kelvin if is_night else 0.0
         stsv.set_output_value(self.building_temperature_modifier_channel, modifier_in_kelvin)
-
-    def get_cost_opex(
-        self,
-        all_outputs: List[cp.ComponentOutput],
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Return the default opex structure."""
-        return OpexCostDataClass.get_default_opex_cost_data_class()
-
-    @staticmethod
-    def get_cost_capex(config: NightSetbackConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return the default capex structure."""
-        return CapexCostDataClass.get_default_capex_cost_data_class()
 
     def get_component_kpi_entries(
         self,

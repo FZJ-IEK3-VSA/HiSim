@@ -15,15 +15,12 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, log, utils
-from hisim.component import CapexCostDataClass, OpexCostDataClass
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.refrigerant_cycle import RefrigerantCycle
@@ -395,11 +392,6 @@ class AirConditioner(cp.PhysicsComponent):
 
     #: Seconds in one hour, to turn a step's mean power in W into its energy in Wh.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
-    #: Investment in euro, manufacturing emissions in kg CO2 equivalent and service life in years of the older cost
-    #: calculation, which knows neither the unit's kind nor its size; the lifecycle cost engine prices by both.
-    INVESTMENT_COST_IN_EURO: ClassVar[float] = 1500.0
-    CO2_FOOTPRINT_IN_KG: ClassVar[float] = 100.0
-    LIFETIME_IN_YEARS: ClassVar[int] = 15
 
     # Inputs
     OutdoorAirTemperature: ClassVar[str] = "TemperatureOutside"
@@ -577,67 +569,6 @@ class AirConditioner(cp.PhysicsComponent):
             cp.ComponentConnection(name, "AirConditionerController", name)
             for name in (cls.ModulatingPowerSignal, cls.RequestedPartLoadRatio)
         ]
-
-    @classmethod
-    def get_cost_capex(cls, config: AirConditionerConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Return the investment and the CO2 footprint of the older cost calculation, for the simulated period.
-
-        Args:
-            config: The unit's configuration; the older calculation reads nothing from it.
-            simulation_parameters: The run's parameters, whose length the costs are prorated to.
-        """
-        del config
-        prorated = prorate_to_simulated_period(
-            investment_in_euro=cls.INVESTMENT_COST_IN_EURO,
-            co2_footprint_in_kg=cls.CO2_FOOTPRINT_IN_KG,
-            maintenance_in_euro_per_year=0.0,
-            lifetime_in_years=cls.LIFETIME_IN_YEARS,
-            simulation_parameters=simulation_parameters,
-        )
-        return CapexCostDataClass(
-            capex_investment_cost_in_euro=cls.INVESTMENT_COST_IN_EURO,
-            device_co2_footprint_in_kg=cls.CO2_FOOTPRINT_IN_KG,
-            lifetime_in_years=cls.LIFETIME_IN_YEARS,
-            capex_investment_cost_for_simulated_period_in_euro=prorated.investment_for_simulated_period_in_euro,
-            device_co2_footprint_for_simulated_period_in_kg=prorated.co2_footprint_for_simulated_period_in_kg,
-            kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
-        )
-
-    def get_cost_opex(
-        self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame
-    ) -> OpexCostDataClass:
-        """Return operational expenditure (OPEX) including maintenance."""
-
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.field_name == self.ElectricalEnergyConsumption
-                and output.unit == Units.WATT_HOUR
-            ):
-                electricity_consumption_kwh = round(
-                    sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                )
-                break
-        assert electricity_consumption_kwh is not None
-
-        emissions_and_cost_factors = (
-            EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                self.my_simulation_parameters.year, self.my_simulation_parameters.country
-            )
-        )
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=electricity_consumption_kwh
-            * emissions_and_cost_factors.electricity_costs_in_euro_per_kwh,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=electricity_consumption_kwh
-            * emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh,
-            total_consumption_in_kwh=electricity_consumption_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.AIR_CONDITIONER,
-        )
-
-        return opex_cost_data_class
 
     def efficiency(
         self, *, is_heating: bool, indoor_air_temperature_in_celsius: float, outdoor_air_temperature_in_celsius: float
@@ -1180,16 +1111,6 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     def write_to_report(self) -> List[str]:
         """Return the configuration for the report."""
         return self.config.get_string_dict()
-
-    @staticmethod
-    def get_cost_capex(config: AirConditionerControllerConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Return no cost: the controller is part of the unit."""
-        del config, simulation_parameters
-        return CapexCostDataClass.get_default_capex_cost_data_class()
-
-    def get_cost_opex(self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame) -> OpexCostDataClass:
-        """Return no cost: the unit books the electricity."""
-        return OpexCostDataClass.get_default_opex_cost_data_class()
 
     def get_component_kpi_entries(
         self, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame

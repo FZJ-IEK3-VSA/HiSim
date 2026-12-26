@@ -18,8 +18,6 @@ from hisim.components.air_conditioner import (
 )
 from hisim.config import ComponentID
 from hisim.economics.adapter import FactsExtractors
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
-from hisim.simulationparameters import SimulationParameters
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 
@@ -303,30 +301,6 @@ class Ledger:
 
 
 @pytest.mark.base
-def test_the_older_cost_calculation_spreads_the_investment_over_the_service_life() -> None:
-    """1500 EUR and 100 kg over 15 years give one day a 5475th of each."""
-    costs = AirConditioner.get_cost_capex(Units.with_points(), SimulationParameters.one_day_only(2021, 60))
-    assert (costs.capex_investment_cost_in_euro, costs.device_co2_footprint_in_kg, costs.lifetime_in_years) == (1500.0, 100.0, 15)
-    assert costs.capex_investment_cost_for_simulated_period_in_euro == pytest.approx(1500.0 / 15 / 365)
-    assert costs.device_co2_footprint_for_simulated_period_in_kg == pytest.approx(100.0 / 15 / 365)
-    assert costs.kpi_tag == KpiTagEnumClass.AIR_CONDITIONER
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(("electricity_in_watt_hour", "electricity_in_kilowatt_hour"), [([500.0, 500.0], 1.0), ([0.0, 0.0], 0.0)])
-def test_the_operating_costs_are_those_of_the_electricity(
-    electricity_in_watt_hour: List[float], electricity_in_kilowatt_hour: float
-) -> None:
-    """A kilowatt hour costs 0.3005 EUR and emits 0.41 kg in Germany in 2021; no consumption costs nothing."""
-    unit = AirConditioner(OneStep.parameters(), Units.with_points())
-    costs = unit.get_cost_opex(unit.outputs, Ledger.results(unit, ElectricalEnergyConsumption=electricity_in_watt_hour))
-    assert costs.total_consumption_in_kwh == pytest.approx(electricity_in_kilowatt_hour)
-    assert costs.opex_energy_cost_in_euro == pytest.approx(0.3005 * electricity_in_kilowatt_hour)
-    assert costs.co2_footprint_in_kg == pytest.approx(0.41 * electricity_in_kilowatt_hour)
-    assert (costs.loadtype, costs.kpi_tag) == (lt.LoadTypes.ELECTRICITY, KpiTagEnumClass.AIR_CONDITIONER)
-
-
-@pytest.mark.base
 def test_the_kpis_keep_heating_and_cooling_apart() -> None:
     """A step that cools with 2000 Wh and one that heats with 1000 Wh are reported as -2 and 1 kWh, not as their sum."""
     unit = AirConditioner(OneStep.parameters(), Units.with_points())
@@ -340,13 +314,9 @@ def test_the_kpis_keep_heating_and_cooling_apart() -> None:
 
 
 @pytest.mark.base
-def test_the_controller_costs_nothing_and_reports_nothing() -> None:
-    """Catches the unit's investment or electricity counted a second time at its controller."""
-    config = AirConditionerControllerConfig.preset_standard("Controller")
-    controller = AirConditionerController(OneStep.parameters(), config)
-    capital = AirConditionerController.get_cost_capex(config, OneStep.parameters())
-    assert (capital.capex_investment_cost_in_euro, capital.device_co2_footprint_in_kg) == (0.0, 0.0)
-    assert controller.get_cost_opex([], pd.DataFrame()).total_consumption_in_kwh == 0.0
+def test_the_controller_reports_nothing() -> None:
+    """Catches the unit's electricity counted a second time at its controller."""
+    controller = AirConditionerController(OneStep.parameters(), AirConditionerControllerConfig.preset_standard("Controller"))
     assert not controller.get_component_kpi_entries([], pd.DataFrame())
 
 

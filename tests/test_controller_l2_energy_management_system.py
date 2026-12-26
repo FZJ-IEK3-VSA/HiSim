@@ -855,14 +855,12 @@ def _heat_pump(
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
-    heat_pump: MoreAdvancedHeatPumpHPLib = (
-        MoreAdvancedHeatPumpHPLib(
-            my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
-            config=config,
-        )
+    return MoreAdvancedHeatPumpHPLib(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
+        config=config,
     )
-    return heat_pump
 
 
 def _simulator(result_directory: str) -> sim.Simulator:

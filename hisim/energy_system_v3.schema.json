@@ -4805,8 +4805,31 @@
                   "maximal_dhw_supply_temperature_in_celsius": {
                     "type": "number"
                   },
+                  "refrigerant": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "R290",
+                          "R32",
+                          "R410A",
+                          "R407C",
+                          "R744"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "maximal_space_heating_supply_temperature_in_celsius": {
-                    "type": "number",
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ],
                     "exclusiveMinimum": 26.0,
                     "maximum": 90.0
                   },

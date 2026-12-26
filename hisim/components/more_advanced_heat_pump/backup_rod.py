@@ -117,6 +117,10 @@ class RodHeatingCircuit(NamedTuple):
     required_outlet_temperature_in_celsius: float
     #: The outlet the step would ask for without the raise, in °C.
     required_outlet_temperature_without_raise_in_celsius: float
+    #: Optional cold emitter return temperature entering a mixed buffer, in °C, when colder than the buffer return.
+    #: Lets the compressor preheat the emitter return up to its maximal outlet while the downstream inline rod adds
+    #: only the lift above that limit, instead of starving the compressor once the mixed buffer sits above the limit.
+    emitter_return_temperature_in_celsius: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -355,6 +359,51 @@ class BackupHeatingRod(Subcomponent):
         heat_up_to_maximal_outlet_in_watt = (
             circuit.part_load_ratio * full_flow_heat_up_to_maximal_outlet_in_watt
         )
+        # When a mixed buffer sits near or above the compressor's outlet limit because the backup rod holds the
+        # supply at a high heating-curve setpoint, the radiators still return colder water below the limit. In a real
+        # unit with an inline downstream rod, the compressor first lifts that cold emitter return up to its maximal
+        # outlet and the rod adds only the lift above the limit (up to the rod's rated power, so zero rod never
+        # pushes the compressor above its limit).
+        emitter_return_in_celsius = circuit.emitter_return_temperature_in_celsius
+        if (
+            emitter_return_in_celsius is not None
+            and self.rated_electrical_power_in_watt > 0.0
+            and circuit.required_outlet_temperature_without_raise_in_celsius
+            > compressor_maximal_outlet_temperature_in_celsius
+            and emitter_return_in_celsius
+            < min(circuit.return_temperature_in_celsius, compressor_maximal_outlet_temperature_in_celsius)
+            and requested_heat_without_raise_in_watt > 0.0
+        ):
+            total_lift_from_emitter_in_kelvin = (
+                circuit.required_outlet_temperature_without_raise_in_celsius - emitter_return_in_celsius
+            )
+            rod_lift_above_maximal_in_kelvin = (
+                circuit.required_outlet_temperature_without_raise_in_celsius
+                - compressor_maximal_outlet_temperature_in_celsius
+            )
+            compressor_lift_from_emitter_in_kelvin = (
+                compressor_maximal_outlet_temperature_in_celsius - emitter_return_in_celsius
+            )
+            rod_lift_heat_in_watt = (
+                requested_heat_without_raise_in_watt
+                * rod_lift_above_maximal_in_kelvin
+                / total_lift_from_emitter_in_kelvin
+            )
+            rod_lift_covered_in_watt = min(rod_lift_heat_in_watt, self.rated_electrical_power_in_watt)
+            preheat_up_to_maximal_outlet_in_watt = (
+                rod_lift_covered_in_watt
+                * compressor_lift_from_emitter_in_kelvin
+                / rod_lift_above_maximal_in_kelvin
+            )
+            heat_up_to_maximal_outlet_in_watt = max(
+                heat_up_to_maximal_outlet_in_watt,
+                preheat_up_to_maximal_outlet_in_watt,
+            )
+            if circuit.part_load_ratio > 0.0:
+                full_flow_heat_up_to_maximal_outlet_in_watt = max(
+                    full_flow_heat_up_to_maximal_outlet_in_watt,
+                    preheat_up_to_maximal_outlet_in_watt / circuit.part_load_ratio,
+                )
         compressor_maximal_heat_in_watt = max(min(compressor_thermal_capacity_in_watt, heat_up_to_maximal_outlet_in_watt), 0.0)
         compressor_heat_in_watt = min(requested_heat_in_watt, compressor_maximal_heat_in_watt)
         compressor_full_output_heat_in_watt = max(

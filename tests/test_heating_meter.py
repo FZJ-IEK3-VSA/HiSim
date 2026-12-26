@@ -186,6 +186,7 @@ def test_house(
     my_heatpump_config.minimum_thermal_output_power_in_watt = 1800.0
     my_heatpump_config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     my_heatpump_config.heating_reference_temperature_in_celsius = -7.0
+    my_heatpump_config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     my_heatpump_config.with_domestic_hot_water_preparation = True
 
     # Build Heat Water Storage

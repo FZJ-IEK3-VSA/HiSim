@@ -115,6 +115,7 @@ def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> 
     config.compressor_control = CompressorControl.INVERTER
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.with_domestic_hot_water_preparation = True
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.position_hot_water_storage_in_system = position

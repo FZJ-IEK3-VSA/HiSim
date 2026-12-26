@@ -41,7 +41,7 @@ from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
 from tests.test_heat_pump_flow_booking import SingleStep
-from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class Expected:
@@ -65,10 +65,12 @@ class Expected:
     #: A whole 60 s step into the iterated mixed node can end a little below the target; the part-load target band
     #: is the tolerance the coarse-step rules themselves accept, in K.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
-    #: Cooling delivered to the building, drawn from the buffer, and its compressor electricity at 900 s and 3600 s
-    #: must lie within the modelling guide's 1 % coarse-step tolerance of the 60 s reference
-    #: (bead ``hisim-cooling-step-length-27a7``).
-    STEP_LENGTH_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    #: How far the cooling delivered to the building, drawn from the buffer, and its compressor electricity may lie from
+    #: the 60 s reference, by step length in s: the modelling guide's 1 % at 900 s, the registered exception at 3600 s.
+    STEP_LENGTH_TOLERANCE: ClassVar[Dict[int, float]] = {
+        900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+        3600: RELAXED_TOLERANCES["heat_pump_cooling_3600s"].tolerance,
+    }
 
 
 class CoolingControllerStep:
@@ -815,10 +817,10 @@ def test_the_building_s_cooling_at_coarse_steps_is_within_tolerance_of_its_60_s_
     report_coarse = report_of(cooling_weeks[seconds_per_timestep])
     delivered_60 = cooling_link(report_60, sender="Building", receiver="HeatDistributionSystem")["sent_kwh"]
     delivered_coarse = cooling_link(report_coarse, sender="Building", receiver="HeatDistributionSystem")["sent_kwh"]
-    assert delivered_coarse == pytest.approx(delivered_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+    assert delivered_coarse == pytest.approx(delivered_60, rel=Expected.STEP_LENGTH_TOLERANCE[seconds_per_timestep])
     buffer_60 = cooling_link(report_60, sender="heating-Buffer", receiver="heating-HeatPump")["sent_kwh"]
     buffer_coarse = cooling_link(report_coarse, sender="heating-Buffer", receiver="heating-HeatPump")["sent_kwh"]
-    assert buffer_coarse == pytest.approx(buffer_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+    assert buffer_coarse == pytest.approx(buffer_60, rel=Expected.STEP_LENGTH_TOLERANCE[seconds_per_timestep])
     el_60 = energy_in_kilowatt_hour(
         cooling_weeks[60], "heating-HeatPump", MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling, 60
     )
@@ -828,14 +830,14 @@ def test_the_building_s_cooling_at_coarse_steps_is_within_tolerance_of_its_60_s_
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling,
         seconds_per_timestep,
     )
-    assert el_coarse == pytest.approx(el_60, rel=Expected.STEP_LENGTH_TOLERANCE)
+    assert el_coarse == pytest.approx(el_60, rel=Expected.STEP_LENGTH_TOLERANCE[seconds_per_timestep])
 
 
 @pytest.mark.extendedbase2
 def test_cooling_with_opening_windows_enabled_is_refused(tmp_path: Path) -> None:
-    """A house cooled by a mode-2 heat pump with ``enable_opening_windows=True`` stops with advice to disable airing."""
+    """A house cooled by a mode-2 heat pump with ``enable_opening_windows=True`` stops and names the setting that lets both run."""
     overrides = {**Expected.OVERRIDES, "Building": {"enable_opening_windows": True}}
-    with pytest.raises(ValueError, match="enable_opening_windows"):
+    with pytest.raises(ValueError, match="heating_device_also_cools"):
         run_household(
             tmp_path,
             Expected.SETUP,

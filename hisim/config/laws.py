@@ -180,9 +180,10 @@ class _FactTerm(SizingLaw):
     drift apart.
     """
 
-    def __init__(self, field_name: str) -> None:
-        """Stores the context field this term reads."""
+    def __init__(self, field_name: str, label: str = "") -> None:
+        """Stores the context field this term reads and its clean reader-facing label."""
         self.field_name = field_name
+        self.label = label
 
     def evaluate(self, ctx: "SizingContext", own: Optional[OwnFieldsView] = None) -> Any:
         """Reads the fact, raising precisely when the context does not carry it."""
@@ -539,7 +540,7 @@ def Many(term: SizingLaw) -> SizingLaw:  # pylint: disable=invalid-name
     """
     if not isinstance(term, _FactTerm) or isinstance(term, _ManyTerm):
         raise SizingError(f"Many() wraps one fact term, Many(Size.<FACT>); got {term!r}")
-    return _ManyTerm(term.field_name)
+    return _ManyTerm(term.field_name, term.label)
 
 
 def Sum(term: SizingLaw) -> SizingLaw:  # pylint: disable=invalid-name

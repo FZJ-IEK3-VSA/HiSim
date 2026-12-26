@@ -22,7 +22,17 @@ from typing import Any, ClassVar, Dict, List, Set, Tuple
 
 import pytest
 
-from hisim.config import Cardinality, FactContribution, SizingLaw, constructors_of, presets_of, sizable_fields
+from hisim.config import (
+    Cardinality,
+    FactContribution,
+    Size,
+    SizingLaw,
+    SizingLawFormatter,
+    constructors_of,
+    presets_of,
+    sizable_fields,
+)
+from hisim.config.laws import _FunctionLaw
 from hisim.config.sizing import _resolution_order  # the kernel's intra-config ordering check
 
 
@@ -847,3 +857,38 @@ def test_no_hisim_module_outside_config_imports_a_private_config_name() -> None:
                 if alias.name.startswith("_") and not alias.name.startswith("__"):
                     offenders.append(f"{relative}:{node.lineno} imports {alias.name}")
     assert not offenders
+
+
+@pytest.mark.base
+def test_every_size_term_and_sizing_law_renders_a_clean_readable_sentence(scan) -> None:
+    """Every ``Size.*`` term has a clean label and every sizing law renders without raw AST tokens.
+
+    Failure mode caught: a new ``Size`` fact added without a reader-facing label, a function law
+    declared without plain-English wording, or a law rendering ``Size.*``, ``Self(...)`` or
+    ``<lambda>`` into ``realized.audit.yaml``.
+    """
+    forbidden_tokens = ("Size.", "Self(", "<lambda>")
+    size_terms = {name: getattr(Size, name) for name in vars(Size) if name.isupper()}
+    assert size_terms, "expected at least one Size.* term"
+    for name, term in sorted(size_terms.items()):
+        assert term.label and term.label.strip(), f"Size.{name} has no clean label"
+        assert term.label != name, f"Size.{name} label must not be its raw enum name"
+        formatted = SizingLawFormatter.format(term)
+        assert formatted == term.label
+        for token in forbidden_tokens:
+            assert token not in formatted, f"Size.{name} rendered with forbidden token {token!r}: {formatted!r}"
+
+    checked = 0
+    for config_class in scan[0]:
+        for field_name, sizing_law in ComponentConfigScan.laws_of(config_class).items():
+            location = f"{config_class.__name__}.{field_name}"
+            if isinstance(sizing_law, _FunctionLaw):
+                assert sizing_law.description and sizing_law.description.strip(), (
+                    f"{location} is a function law without a declared description"
+                )
+            sentence = SizingLawFormatter.format(sizing_law)
+            assert sentence and sentence.strip(), f"{location} rendered an empty sentence"
+            for token in forbidden_tokens:
+                assert token not in sentence, f"{location} leaked {token!r} in sentence: {sentence!r}"
+            checked += 1
+    assert checked > 0

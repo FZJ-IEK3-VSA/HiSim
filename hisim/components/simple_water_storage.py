@@ -208,8 +208,8 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         reads=(Size.MAXIMAL_THERMAL_POWER_IN_WATT,),
         fields=("sizing_option",),
         description=(
-            "Size.MAXIMAL_THERMAL_POWER_IN_WATT in kilowatt, times the litres per kilowatt of"
-            ' Self("sizing_option"), rounded to 2 decimals'
+            "generator maximal thermal power (W) in kilowatt, times the litres per kilowatt of"
+            " sizing_option, rounded to 2 decimals"
         ),
     )
 

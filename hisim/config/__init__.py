@@ -19,6 +19,8 @@ the other way round:
       ``Self`` sibling term, the ``Many`` read over every provider and its aggregation ``Sum``)
       and the sizing errors:
       *how* a sized value derives from the surrounding system.
+    - :mod:`hisim.config.law_formatter` — ``SizingLawFormatter``: deterministic rendering of
+      live ``SizingLaw`` ASTs into readable developer-English sentences for the realized audit.
     - :mod:`hisim.config.context` — the ``SizingContext`` fact snapshot and the
       ``Size`` term vocabulary over exactly its fields: *what* laws may read.
     - :mod:`hisim.config.contributions` — ``FactContribution``: what a config class
@@ -96,6 +98,7 @@ from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.engine import SizingFactEngine, resolve_all
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo, ParameterInfo, PresetInfo, SizableFieldInfo, SizableFieldKind, describe_config
+from hisim.config.law_formatter import SizingLawFormatter
 from hisim.config.laws import Cardinality, ConfigSizingError, Many, Min, NothingToSizeError, Self, SizingError, SizingLaw, Sum, law
 from hisim.config.names import NameSyntax
 from hisim.config.presets import (
@@ -172,6 +175,7 @@ __all__ = [
     "SizingError",
     "SizingFactEngine",
     "SizingLaw",
+    "SizingLawFormatter",
     "SizingRecordEntry",
     "Sum",
     "auto_fields",

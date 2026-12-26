@@ -75,7 +75,7 @@ class BuildingConfig(ConfigBase):
         reads=(),
         fields=("building_code",),
         description=(
-            'the cellar code (Code_CellarCond) of the TABULA row Self("building_code") names: N (an unheated cellar)'
+            "the cellar code (Code_CellarCond) of the TABULA row building_code names: N (an unheated cellar)"
             " gives unheated_space, C, P, -, NI and 0 give heated_zone"
         ),
     )

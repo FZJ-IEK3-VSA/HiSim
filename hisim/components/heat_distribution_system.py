@@ -1457,10 +1457,10 @@ class HeatDistributionControllerConfig(ConfigBase):
             "emitter_design_supply_class",
         ),
         description=(
-            f'{EmitterDesign.EMITTER_SIZING_MARGIN} * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at '
-            f'{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
-            'point under Self("emitter_design_supply_class")'
+            f"{EmitterDesign.EMITTER_SIZING_MARGIN} * heating_load_of_building_in_watt * (ΔT_lm,n at "
+            f"{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at "
+            "set_heating_temperature_for_building_in_celsius) ** n of heating_system at its design "
+            "point under emitter_design_supply_class"
         ),
     )
 

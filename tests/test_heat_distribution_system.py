@@ -616,9 +616,9 @@ class TestEmitterSizing:
     def test_the_law_reads_as_the_margin_times_the_load_converted_from_the_room_to_20_celsius(self) -> None:
         """Catches a sizing law that describe would print differently from the one the controller applies."""
         assert heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe() == (
-            '1.1 * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at 20 °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
-            'point under Self("emitter_design_supply_class")'
+            "1.1 * heating_load_of_building_in_watt * (ΔT_lm,n at 20 °C / ΔT_lm,n at "
+            "set_heating_temperature_for_building_in_celsius) ** n of heating_system at its design "
+            "point under emitter_design_supply_class"
         )
 
     @pytest.mark.base

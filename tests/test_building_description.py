@@ -653,7 +653,14 @@ def test_the_description_module_imports_no_other_module_of_hisim() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(
     "table",
-    [ElementDescription.RANGES, OpaqueElementDescription.RANGES, WindowDescription.RANGES, BuildingDescription.RANGES, BuildingDescription.ELEMENT_CLASSES],
+    [
+        ElementDescription.RANGES,
+        OpaqueElementDescription.RANGES,
+        WindowDescription.RANGES,
+        SkyFacingSurfaceDescription.RANGES,
+        BuildingDescription.RANGES,
+        BuildingDescription.ELEMENT_CLASSES,
+    ],
 )
 def test_the_tables_of_the_description_classes_cannot_be_changed(table: Mapping) -> None:
     """Fails if a range or an element class can be replaced at run time, which would change the checks of every building."""

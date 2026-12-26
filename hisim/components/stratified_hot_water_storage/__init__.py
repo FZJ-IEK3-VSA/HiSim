@@ -5,11 +5,7 @@ Holds :class:`StratifiedHotWaterStorageConfig`, :class:`StratifiedBufferState` a
 :mod:`hisim.components.stratified_dhw_storage.layers`.
 """
 
-from hisim.components.stratified_hot_water_storage.storage import (
-    StratifiedBufferState,
-    StratifiedHotWaterStorage,
-    StratifiedHotWaterStorageConfig,
-)
+from hisim.components.stratified_hot_water_storage.storage import StratifiedBufferState, StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 
 __all__ = [
     "StratifiedBufferState",

@@ -25,8 +25,8 @@ from hisim.config.report import ResolutionReport
 from hisim.config.sizing import SizedTogether
 from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemSizingError
 from hisim.energy_system.rules.bindings import CatalogueFaults
-from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
 from hisim.energy_system.rules.subjects import ConfiguredDocument
+from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
 
 
 @enum.unique

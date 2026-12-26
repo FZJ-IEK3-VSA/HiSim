@@ -14,6 +14,7 @@ import pytest
 
 from hisim import component as cp
 from hisim.component import Component, ComponentConnection
+from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
@@ -25,11 +26,10 @@ from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext, describe_config
+from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.components import MandatoryInputConnected
-from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.component_system import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
 from tests import functions_for_testing as fft

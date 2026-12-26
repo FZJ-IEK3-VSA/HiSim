@@ -247,6 +247,7 @@ class StratifiedLayers:
             tap_temperature_c: Warm tap temperature ``T_warm``, in °C.
             mains_water_temperature_c: Cold mains water temperature ``T_cold``, in °C.
             dt_s: Simulation step duration ``dt``, in s, > 0.
+            allow_upward_circuits: Whether a circuit may leave the tank above the height it enters, as one that draws heat does.
 
         Returns:
             A validated :class:`StratifiedLayers` instance.
@@ -466,16 +467,12 @@ class StratifiedLayers:
             max_layer = 1
             for layer, weight in ports.inlet_weights:
                 net_layer_source[layer - 1] += flow * weight
-                if layer < min_layer:
-                    min_layer = layer
-                if layer > max_layer:
-                    max_layer = layer
+                min_layer = min(min_layer, layer)
+                max_layer = max(max_layer, layer)
             for layer, weight in ports.outlet_weights:
                 net_layer_source[layer - 1] -= flow * weight
-                if layer < min_layer:
-                    min_layer = layer
-                if layer > max_layer:
-                    max_layer = layer
+                min_layer = min(min_layer, layer)
+                max_layer = max(max_layer, layer)
             running = 0.0
             for boundary_idx in range(min_layer - 1, max_layer - 1):
                 running += net_layer_source[boundary_idx]
@@ -654,7 +651,7 @@ class StratifiedLayers:
                 coil_flows_kg_per_s=coil_flows_kg_per_s,
                 tap_draw_kg_per_s=demand_kg_per_s,
             )
-            max_outflow = max(max(outflows_no_tap), max(outflows_full_tap))
+            max_outflow = max(*outflows_no_tap, *outflows_full_tap)
         return max_outflow * self.dt_s / self.layer_mass_kg
 
     def number_of_substeps(

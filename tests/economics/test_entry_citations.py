@@ -16,6 +16,9 @@ from typing import Any, ClassVar, Dict, Set, Tuple
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.tariffs import FeedIn, FeedInKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate
 from hisim.economics.calculators.investment import build_investment_schedule
@@ -23,11 +26,8 @@ from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.results import LifecycleCostResult
-from hisim.contracts.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
-from hisim.contracts.uncertainty import UncertainValue
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 from tests.test_economics_stated_provenance import _flat_contract
 from tests.test_economics_unrecorded_reads import _gas_inputs, _heat_pump, _resolve
@@ -176,8 +176,17 @@ class TestAPurchaseAtAShare:
             CostCategory.REMOVAL: pytest.approx(300.0),
         }
 
+    def test_the_device_and_its_planning_cite_the_share_and_the_removal_does_not(self, costing):
+        """An amount that was multiplied by the share cites it, or a reader cannot recompute the planning cost."""
+        cited = {entry.category: set(entry.provenance_ids) for entry in _schedule(costing).year_zero_entries}
+        assert cited == {
+            CostCategory.INVESTMENT: Ids.of(CostingInput.PRICE, CostingInput.INSTALLATION) | {self.SHARE_ID},
+            CostCategory.PLANNING: Ids.of(CostingInput.PLANNING) | {self.SHARE_ID},
+            CostCategory.REMOVAL: Ids.of(CostingInput.REMOVAL),
+        }
+
     def test_a_landlord_passes_on_what_was_paid(self, costing):
-        """The base of the rent increase is the money spent, not the price of the finish alone."""
+        """The base of the rent increase is the money spent, not the whole price of the heat pump."""
         base = sum(addend.best_estimate for addend in _schedule(costing).modernization_cost_addends)
         assert base == pytest.approx(self.SHARE * costing.gross_investment.best_estimate + 300.0)
 

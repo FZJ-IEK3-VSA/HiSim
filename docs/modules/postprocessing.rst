@@ -40,6 +40,10 @@ subroutines:
   :class:`~hisim.postprocessing.postprocessing_datatransfer.PostProcessingDataTransfer`
   object for downstream use.
 
+* **Costs and emissions** — with ``COMPUTE_LIFECYCLE_COSTS``, or one of its two reports
+  ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP``, the lifecycle
+  cost engine :mod:`hisim.economics` prices the run and writes its own files.
+
 * **CSV / Pickle export** — raw time-series data is written to disk for
   further analysis outside HiSim.
 
@@ -70,8 +74,7 @@ Sub-packages and Modules
   via :class:`~hisim.postprocessing.chart_singleday.ChartSingleDay`.
 
 * :mod:`hisim.postprocessing.system_chart` — component network/flow diagram
-  generation via :class:`~hisim.postprocessing.system_chart.SystemChart` and
-  :class:`~hisim.postprocessing.system_chart.SystemChartEntry`.
+  generation via :class:`~hisim.postprocessing.system_chart.SystemChart`.
 
 * :mod:`hisim.postprocessing.kpi_computation` — sub-package containing
   :mod:`hisim.postprocessing.kpi_computation.compute_kpis`

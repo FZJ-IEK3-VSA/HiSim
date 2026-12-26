@@ -37,7 +37,7 @@ from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCost
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
-from hisim.contracts.run_record import PostProcessingInput, RunParameters
+from hisim.contracts.run_record import RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.economics import bridge, serialization
 from hisim.economics.adapter import FactsExtractors
@@ -170,6 +170,34 @@ class _PricedProbeComponent(DataSourceComponent):
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
         """Emit a constant signal."""
         stsv.set_output_value(self.signal_c, 1.0)
+
+
+@dataclasses.dataclass
+class _UnitWithPoints:
+    """A stand-in for a configuration whose size follows from a list, as an air conditioner's does."""
+
+    capacities_in_watt: list[float]
+    kind: lt.AirConditionerType = lt.AirConditionerType.SPLIT
+    _hidden: int = 1
+
+    @property
+    def size_in_watt(self) -> float:
+        """The size the unit is sold by."""
+        return max(self.capacities_in_watt)
+
+    @property
+    def points(self) -> list[float]:
+        """No plain value, so it is left out."""
+        return self.capacities_in_watt
+
+
+@pytest.mark.base
+def test_a_frozen_configuration_keeps_plain_fields_and_plain_properties() -> None:
+    """Catches a size that a configuration works out from a list and that the cost engine then cannot read."""
+    frozen = ComponentWrapper._freeze_config_scalars(_UnitWithPoints([3500.0, 2800.0]))  # pylint: disable=protected-access
+
+    assert frozen == (("kind", lt.AirConditionerType.SPLIT), ("size_in_watt", 3500.0))
+    assert not ComponentWrapper._freeze_config_scalars(None)  # pylint: disable=protected-access
 
 
 def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract(tmp_path: Path) -> None:

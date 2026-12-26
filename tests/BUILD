@@ -134,6 +134,7 @@ python_tests(
         "test_fluid_loops.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_fuel_meter.py": {"dependencies": ["hisim/components:all_components", "hisim/inputs:photovoltaic", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_gas_meter.py": {"dependencies": ["hisim/components:all_components", "hisim/inputs:photovoltaic", "hisim/postprocessing", "simulation_parameters:files"]},
+        "test_gas_twin_coarse_step_convergence.py": {"dependencies": ["energy_systems:files", "hisim/components:all_components", "hisim/postprocessing", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_generic_boiler.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_generic_car.py": {"dependencies": ["simulation_parameters:files"]},
         "test_generic_chp.py": {"dependencies": ["simulation_parameters:files"]},

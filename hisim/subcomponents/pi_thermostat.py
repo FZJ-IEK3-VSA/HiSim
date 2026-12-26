@@ -42,6 +42,16 @@ class PiValveSecantMemory(NamedTuple):
     last_opening: Optional[float] = None
     #: Previous pass's residual ``P(u) - u`` in this step, or ``None`` on the first pass.
     last_residual: Optional[float] = None
+    #: Whether ``u = 0.0`` was already evaluated with a positive residual in the current bracket.
+    lower_boundary_ruled_out: bool = False
+    #: Whether ``u = 1.0`` was already evaluated with a negative residual in the current bracket.
+    upper_boundary_ruled_out: bool = False
+    #: Signed count of consecutive passes that bisected against an interior opposing bound (+: against high, -: low).
+    bisection_streak: int = 0
+    #: Bracket width (``high - low``) on the preceding pass, for slow-contraction kink bisection.
+    last_bracket_width: float = 1.0
+    #: Consecutive passes where the bracket shrank by less than half while narrowing the same side.
+    slow_shrink_streak: int = 0
 
 
 class PiValveStepResult(NamedTuple):
@@ -113,6 +123,11 @@ class PiThermostatValve(Subcomponent):
                 f"initial_relaxation must lie in (0, 1], got {self.initial_relaxation}."
             )
 
+    def raw_target_opening(self, *, error_in_kelvin: float, integral: float) -> float:
+        """Return the unclamped PI target opening ``P_raw(u)`` before ``[0, 1]`` saturation."""
+        half_band = 0.5 * self.proportional_band_in_kelvin
+        return (error_in_kelvin + half_band) / self.proportional_band_in_kelvin + integral
+
     def target_opening(self, *, error_in_kelvin: float, integral: float) -> float:
         """Return the unclamped-then-saturated PI target opening ``P(u)`` in ``[0, 1]``.
 
@@ -127,9 +142,7 @@ class PiThermostatValve(Subcomponent):
         Returns:
             Target opening clamped to ``[0.0, 1.0]``.
         """
-        half_band = 0.5 * self.proportional_band_in_kelvin
-        raw = (error_in_kelvin + half_band) / self.proportional_band_in_kelvin + integral
-        return min(1.0, max(0.0, raw))
+        return min(1.0, max(0.0, self.raw_target_opening(error_in_kelvin=error_in_kelvin, integral=integral)))
 
     def step_opening(
         self,
@@ -139,6 +152,7 @@ class PiThermostatValve(Subcomponent):
         timestep: int,
         active_mode: int,
         memory: PiValveSecantMemory,
+        raw_target: Optional[float] = None,
     ) -> PiValveStepResult:
         """Advance the valve opening by one pass using a bracketed secant step on ``P(u) - u = 0``.
 
@@ -158,31 +172,56 @@ class PiThermostatValve(Subcomponent):
         Returns:
             The new opening in ``[0, 1]`` and updated secant memory.
         """
-        residual = target - previous_opening
+        clamped_residual = target - previous_opening
+        # Use the unclamped residual P_raw(u) - u for secant interpolation so points outside the 2 K proportional band
+        # keep the true room-temperature slope instead of collapsing to the clamped line r(u) = -u or 1 - u. At a
+        # converged saturated endpoint (clamped_residual == 0), keep residual == 0.
+        residual = (
+            clamped_residual
+            if raw_target is None or abs(clamped_residual) <= self.RESIDUAL_EPSILON
+            else raw_target - previous_opening
+        )
         is_first_pass = not (memory.timestep == timestep and memory.active_mode == active_mode)
         if is_first_pass:
             low = 0.0
             high = 1.0
             older_opening = None
             older_residual = None
+            lower_ruled_out = False
+            upper_ruled_out = False
+            bisection_streak = 0
+            slow_shrink_streak = 0
         else:
             low = memory.bracket_low
             high = memory.bracket_high
             older_opening = memory.last_opening
             older_residual = memory.last_residual
+            lower_ruled_out = memory.lower_boundary_ruled_out
+            upper_ruled_out = memory.upper_boundary_ruled_out
+            bisection_streak = memory.bisection_streak
+            slow_shrink_streak = memory.slow_shrink_streak
             # Only tighten the bracket from pass 1 onward, after every component in the loop has run this timestep at
             # least once (pass 0 may still see warm-started values from the previous step). Also reopen a collapsed
             # opposing bound if an upstream signal shifted the root after an earlier pass.
             if residual > self.RESIDUAL_EPSILON:
                 low = previous_opening
+                if previous_opening == 0.0:
+                    lower_ruled_out = True
                 if high <= previous_opening or (high - low < 1e-3 and high < 1.0 and residual > 1e-3):
                     high = 1.0
+                    upper_ruled_out = False
+                    bisection_streak = 0
+                    slow_shrink_streak = 0
             elif residual < -self.RESIDUAL_EPSILON:
                 high = previous_opening
+                if previous_opening == 1.0:
+                    upper_ruled_out = True
                 if low >= previous_opening or (high - low < 1e-3 and low > 0.0 and residual < -1e-3):
                     low = 0.0
+                    bisection_streak = 0
+                    slow_shrink_streak = 0
 
-        opening = previous_opening + self.initial_relaxation * residual
+        opening = previous_opening + self.initial_relaxation * clamped_residual
         if older_opening is not None and older_residual is not None:
             if (
                 abs(residual - older_residual) > self.RESIDUAL_EPSILON
@@ -195,38 +234,114 @@ class PiThermostatValve(Subcomponent):
                 opening = previous_opening
 
         opening = min(1.0, max(0.0, opening))
+        # Monotonicity bound: because P(u) is non-increasing, the fixed point u* = P(u*) always lies between
+        # previous_opening and target = P(previous_opening). When P(u) is nearly flat (for example on a buffer-floor
+        # plateau), a noisy secant can overshoot past target toward 0 or 1; clamping to target keeps the iterate in
+        # the valid range and lands directly on the plateau root.
+        if residual < -self.RESIDUAL_EPSILON and opening < target:
+            opening = target
+        elif residual > self.RESIDUAL_EPSILON and opening > target:
+            opening = target
+
+        if opening < self.closed_threshold and previous_opening > self.closed_threshold:
+            opening = 0.0
+        elif opening > 1.0 - self.closed_threshold and previous_opening < 1.0 - self.closed_threshold:
+            opening = 1.0
+
+        next_streak = 0
         if abs(residual) > self.RESIDUAL_EPSILON:
-            # Allow one direct test of a saturated endpoint (0.0 or 1.0) when the secant points there and neither
-            # recent pass already evaluated that endpoint; otherwise safeguard strictly inside (low, high).
+            # If the secant step repeatedly falls outside (low, high) against an interior opposing bound, that bound
+            # was likely set before an upstream signal (buffer supply temperature or part-load ratio) settled; reopen
+            # it after one safeguarded bisection rather than burning 6-8 passes down to 1e-3.
+            if not is_first_pass and not low < opening < high:
+                if residual > 1e-3 and high < 1.0:
+                    if bisection_streak >= 1:
+                        high = 1.0
+                        upper_ruled_out = False
+                    else:
+                        next_streak = 1
+                elif residual < -1e-3 and low > 0.0:
+                    if bisection_streak <= -1:
+                        low = 0.0
+                    else:
+                        next_streak = -1
+
+            # Allow one direct test of a saturated endpoint (0.0 or 1.0) when the secant points there and that
+            # endpoint has not already been ruled out in the current bracket. For u = 0.0, two consecutive points
+            # saturated at target == 0 always produce secant = 0 identically (r = -u); bisect down first while
+            # previous_opening is still large so a hot transient does not shut off the circuit and disturb the boiler
+            # and buffer.
+            older_was_zero_saturated = (
+                older_opening is not None
+                and older_residual is not None
+                and older_residual + older_opening <= self.RESIDUAL_EPSILON
+            )
             testing_upper_boundary = (
                 opening == 1.0
                 and high == 1.0
+                and not upper_ruled_out
+                and target == 1.0
                 and previous_opening < 1.0
                 and (older_opening is None or older_opening < 1.0)
             )
             testing_lower_boundary = (
                 opening == 0.0
                 and low == 0.0
+                and not lower_ruled_out
+                and target == 0.0
                 and previous_opening > 0.0
                 and (older_opening is None or older_opening > 0.0)
+                and (not older_was_zero_saturated or previous_opening <= 0.15)
             )
-            if not (low < opening < high) and not testing_upper_boundary and not testing_lower_boundary:
-                opening = 0.5 * (low + high)
+            if not low < opening < high and not testing_upper_boundary and not testing_lower_boundary:
+                if residual > self.RESIDUAL_EPSILON and low < target < high:
+                    opening = target if opening <= previous_opening else 0.5 * (low + target)
+                elif residual < -self.RESIDUAL_EPSILON and low < target < high:
+                    opening = target if opening >= previous_opening else 0.5 * (target + high)
+                else:
+                    opening = 0.5 * (low + high)
 
-        if self.hold_tolerance > 0.0 and abs(opening - previous_opening) < self.hold_tolerance:
+            # Brent-style slow-contraction guard: on a piecewise-kinked curve (e.g. a buffer-floor knee where slope
+            # jumps 10x), secant steps can hug one side of an interior bracket [low, high]. If the bracket width
+            # shrank by less than 40% on two consecutive passes and the secant still stays on the slow side, bisect.
+            bracket_width = high - low
+            if (
+                not is_first_pass
+                and low > 0.0
+                and high < 1.0
+                and bracket_width > 0.55 * memory.last_bracket_width
+                and abs(opening - previous_opening) >= self.hold_tolerance
+            ):
+                slow_shrink_streak += 1
+                if slow_shrink_streak >= 2:
+                    opening = 0.5 * (low + high)
+                    slow_shrink_streak = 0
+            else:
+                slow_shrink_streak = 0
+
+        held = self.hold_tolerance > 0.0 and abs(opening - previous_opening) < self.hold_tolerance
+        if held:
             opening = previous_opening
         if opening < self.closed_threshold:
             opening = 0.0
         elif opening > 1.0 - self.closed_threshold:
             opening = 1.0
 
+        # When hold_tolerance held the opening unchanged, keep the prior secant anchor so a later pass (while another
+        # component finishes settling) does not see previous_opening == older_opening and fall back to relaxation.
+        keep_prior_anchor = held and older_opening is not None
         next_memory = PiValveSecantMemory(
             timestep=timestep,
             active_mode=active_mode,
             bracket_low=low,
             bracket_high=high,
-            last_opening=None if is_first_pass else previous_opening,
-            last_residual=None if is_first_pass else residual,
+            last_opening=None if is_first_pass else (older_opening if keep_prior_anchor else previous_opening),
+            last_residual=None if is_first_pass else (older_residual if keep_prior_anchor else residual),
+            lower_boundary_ruled_out=lower_ruled_out,
+            upper_boundary_ruled_out=upper_ruled_out,
+            bisection_streak=next_streak,
+            last_bracket_width=high - low,
+            slow_shrink_streak=slow_shrink_streak,
         )
         return PiValveStepResult(opening=opening, memory=next_memory)
 
@@ -296,10 +411,12 @@ class PiThermostatValve(Subcomponent):
         else:
             return PiValveDecision(0, 0.0, 0.0, 0.0, PiValveSecantMemory())
 
-        target = self.target_opening(error_in_kelvin=error, integral=active_integral)
+        raw_target = self.raw_target_opening(error_in_kelvin=error, integral=active_integral)
+        target = min(1.0, max(0.0, raw_target))
         prev_open = previous_opening if previous_state == direction else 0.0
         step = self.step_opening(
             target=target,
+            raw_target=raw_target,
             previous_opening=prev_open,
             timestep=timestep,
             active_mode=direction,

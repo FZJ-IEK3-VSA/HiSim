@@ -163,6 +163,8 @@ the hysteresis. The new aim is Q2.
 
 ### 4.5 The minimum share and the efficiency at part load
 
+Replaced: the values of Daikin's series gave way to the medians of eight makers, `roadmap/air_conditioner_redesign_spec.md` §4.3 and §6.2.
+
 It is a parameter of the unit with a source, not a constant of the controller. Daikin's FTXP-N product sheet (ECPEN23-046,
 cooling capacity and power input at minimum, nominal and maximum) gives:
 

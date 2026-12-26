@@ -2440,14 +2440,15 @@ class SemanticChecks:
         """
         inventory = document[InventoryPaths.ROOT]
         measures = document[InventoryPaths.PACKAGE]["measures"]
-        problems: List[Problem] = [*cls._required(inventory), *Bounds.problems(document)]
+        problems: List[Problem] = []
+        problems.extend(cls._required(inventory))
+        problems.extend(Bounds.problems(document))
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
         problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
-        problems.extend(Problem(path, ProblemCode.MEASURE_OPTION_MISSING, why) for path, why in PlannedCondition.refusals(measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
         problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
@@ -3049,7 +3050,8 @@ class SemanticChecks:
         """Check one measure's options: unknown names, missing required options, bad values.
 
         An option is required when :meth:`CatalogueTable.required` names it: the translator reads it
-        to act.
+        to act. Options that are all valid but state only a condition are refused as a whole
+        (:meth:`PlannedCondition.refusal`).
         """
         problems: List[Problem] = []
         specs = {option.name: option for option in CatalogueTable.options_of(measure_id)}
@@ -3066,19 +3068,18 @@ class SemanticChecks:
                 )
                 continue
             problems.extend(cls._value(measure_id, spec, value, f"{path}.options.{name}"))
-        for name in CatalogueTable.required(measure_id):
-            if name in options:
-                continue
-            problems.append(
-                Problem(
-                    path=f"{path}.options.{name}",
-                    code=ProblemCode.MEASURE_OPTION_MISSING,
-                    message=(
-                        f"'{name}' is an option of '{measure_id}' the translator needs, and every request that "
-                        "carries the measure has to state it"
-                    ),
-                )
+        only_condition = None if problems else PlannedCondition.refusal(measure_id, options)
+        if only_condition is not None:
+            problems.append(Problem(path=f"{path}.options", code=ProblemCode.MEASURE_OPTION_MISSING, message=only_condition))
+        problems.extend(
+            Problem(
+                path=f"{path}.options.{name}",
+                code=ProblemCode.MEASURE_OPTION_MISSING,
+                message=f"'{name}' is an option of '{measure_id}' the translator needs, and every request that carries the measure has to state it",
             )
+            for name in CatalogueTable.required(measure_id)
+            if name not in options
+        )
         return problems
 
     #: The Python types that satisfy each plain value type, with the words the message uses.

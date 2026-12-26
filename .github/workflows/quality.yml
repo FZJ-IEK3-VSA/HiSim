@@ -1,4 +1,5 @@
-# Static analysis jobs running in parallel inside the prebuilt HiSim test image.
+# Static analysis, fast repository checks, worked-example drift check, and Sphinx docs build
+# running inside the prebuilt HiSim test image under one shared path-detection gate.
 
 name: quality
 
@@ -29,6 +30,8 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
       run_quality: ${{ steps.filter.outputs.run_quality }}
+      run_docs: ${{ steps.filter.outputs.run_docs }}
+      run_worked_examples: ${{ steps.filter.outputs.run_worked_examples }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,10 +128,10 @@ jobs:
       with:
         mode: report
 
-  config-attrs:
-    name: config attributes
+  static-checks:
+    name: static checks (attrs, semgrep, worked-examples)
     needs: changes
-    if: needs.changes.outputs.run_quality == 'true'
+    if: needs.changes.outputs.run_quality == 'true' || needs.changes.outputs.run_worked_examples == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
@@ -149,21 +152,41 @@ jobs:
     # the field was renamed to 'lifetime_in_years'. mypy cannot see these: ConfigBase
     # inherits dataclass_wizard.JSONWizard, which ships no py.typed, so every config
     # class ends up with an 'Any' base and accepts any attribute. Pure AST, no deps.
+    # Every check of this job runs whatever the one before it found, so that one run reports all of them.
     - name: Check config attribute accesses
+      if: needs.changes.outputs.run_quality == 'true'
       run: python scripts/check_config_attrs.py
     # Every acceptance criterion of a component record is tied to its tests by a slug, checked in both
     # directions (roadmap/templates/component_record_template.md). Pure AST, no HiSim dependencies.
     - name: Check component record criteria
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_criteria.py
     # Tracked Python files under hisim/, tests/ and scripts/ must stay at or under 750 code lines
     # (ratchet allowlist in .github/file_size_allowlist.txt). PyYAML comes with the test image.
     - name: Check Python file sizes
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_file_size.py
     # The module graph's ratchet baseline per bead and per edge, for the job summary only: the check itself is
-    # tests/test_module_graph.py (marker base). Static like the step above; PyYAML comes with the test image.
+    # tests/test_module_graph.py.
     - name: Report the module graph baseline
-      if: always()
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/module_graph.py report >> "$GITHUB_STEP_SUMMARY"
+    # The workbooks under tests/worked_examples/ are the source, the YAML beside them is generated. This fails when a
+    # workbook was edited without converting it, and when the YAML was edited by hand. The tests with the marker
+    # worked_examples compare the examples with the cost engine. openpyxl and PyYAML come with the test image.
+    - name: Check worked-example YAML matches the workbooks
+      if: ${{ !cancelled() && needs.changes.outputs.run_worked_examples == 'true' }}
+      run: python tools/convert_worked_examples.py --check
+    # The static half of the write guard (hisim/write_guard.py is the runtime half): no new direct
+    # file write in hisim/ outside sanctioned writers (.semgrep/file_writes.yml) and no print() outside
+    # hisim/log.py (.semgrep/no_print.yml). Installed into an isolated venv so its wheels never touch
+    # the prebuilt test image's system Python environment.
+    - name: Check for direct file writes outside sanctioned writers (semgrep)
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
+      run: |
+        uv venv /tmp/semgrep-venv
+        uv pip install --python /tmp/semgrep-venv/bin/python semgrep
+        /tmp/semgrep-venv/bin/semgrep --config .semgrep/ --error --metrics=off hisim/
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage
@@ -171,6 +194,55 @@ jobs:
       uses: ./.github/actions/resource-monitor
       with:
         mode: report
+
+  # Read the Docs builds docs/ outside this repository, so without this job nobody notices here when that build breaks: a
+  # requirement that does not fit its Python version, an extension that no requirement declares, or a module of hisim that
+  # autodoc cannot import. The last is why every change under hisim/ starts this job. The build is the one of
+  # .readthedocs.yaml, on the same Python version. Sphinx's exit status decides; warnings are only counted in the summary.
+  docs:
+    name: build the Sphinx documentation
+    needs: changes
+    if: needs.changes.outputs.run_docs == 'true'
+    # On the self-hosted runners; see the runs-on comment in tests.yml.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    container:
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+    - uses: actions/checkout@v7
+    - name: Mark workspace as safe for git
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+    # Nearly free, as the image holds requirements.txt; it adds what a pull request put there after the image was built.
+    - name: Install HiSim package
+      run: uv pip install --system -e .
+    # Two extensions of Sphinx call "dot"; without it the diagrams would only become warnings.
+    - name: Check the diagram toolchain
+      run: |
+        dot -V || {
+          apt-get update && apt-get install -y --no-install-recommends graphviz
+          dot -V
+        }
+    # bash by name: the sh of this container does not know pipefail, which keeps Sphinx's exit code from tee's 0.
+    - name: Build the HTML documentation
+      shell: bash
+      run: |
+        set -o pipefail
+        python -m sphinx -b html docs docs/_build/html 2>&1 | tee docs-build.log
+    - name: Report the warning count
+      if: always()
+      run: |
+        count=$(grep -c 'WARNING' docs-build.log || true)
+        echo "Sphinx warnings: ${count:-0}" >> "$GITHUB_STEP_SUMMARY"
+        echo "Sphinx warnings: ${count:-0}"
+    - name: Upload the build log
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: docs-build-log
+        path: docs-build.log
+        if-no-files-found: warn
 
   codequality:
     name: ruff and prospector
@@ -220,40 +292,6 @@ jobs:
     - name: Check that the rules of ruff and prospector still work
       if: always()
       run: python scripts/check_lint_rules.py ruff prospector
-    # Kept on failure too: a job killed for running out of memory is the one
-    # whose measurement matters most.
-    - name: Report the resource usage
-      if: always()
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: report
-
-  # The static half of the write guard (hisim/write_guard.py is the runtime half): no new direct
-  # file write in hisim/ outside the sanctioned writer modules listed in .semgrep/file_writes.yml.
-  # The same job runs every rule in .semgrep/, also .semgrep/no_print.yml: no print() in hisim/ outside
-  # hisim/log.py. (The job keeps its name, which branch protection may refer to.)
-  # Deliberately not in the prebuilt test image: semgrep needs nothing HiSim installs, and a plain
-  # runner with setup-python avoids depending on the image's interpreter for its wheels.
-  semgrep:
-    name: semgrep (file writes)
-    needs: changes
-    if: needs.changes.outputs.run_quality == 'true'
-    # On the self-hosted runners; see the runs-on comment in tests.yml.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
-    steps:
-    - uses: actions/checkout@v7
-    # Wall time, CPU time and peak memory for this job; see the action.
-    - name: Start the resource monitor
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: start
-    - uses: actions/setup-python@v7
-      with:
-        python-version: "3.12"
-    - name: Install semgrep
-      run: python -m pip install semgrep
-    - name: Check for direct file writes outside the sanctioned writers
-      run: semgrep --config .semgrep/ --error --metrics=off hisim/
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage

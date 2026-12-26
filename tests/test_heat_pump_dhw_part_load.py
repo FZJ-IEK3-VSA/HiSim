@@ -89,18 +89,14 @@ def test_at_and_below_600_s_a_charge_requests_exactly_the_whole_step(seconds_per
 
 
 def test_above_600_s_the_controller_requests_the_ratio_that_ends_the_tank_at_the_charge_end() -> None:
-    """A tank that starts at 39 °C and ends at 61 °C after a whole step needs (58.025 - 39) / (61 - 39) of it."""
+    """A tank that ends at 61 °C after a whole step and at 39 °C without the heat pump needs (58.025 - 39) / (61 - 39) of it."""
     outputs = ControllerPass.first_pass(900, {ControllerPass.START: 39.0, ControllerPass.END: 61.0, ControllerPass.ACTUAL: 1.0})
-    expected = PartLoadRule.next_part_load_ratio(
-        actual_ratio=1.0, start_temperature_in_celsius=39.0, end_temperature_in_celsius=61.0, target_temperature_in_celsius=58.0
-    )
-    assert expected == pytest.approx((58.025 - 39.0) / (61.0 - 39.0))
-    assert outputs[ControllerPass.REQUESTED] == expected
+    assert outputs[ControllerPass.REQUESTED] == pytest.approx((58.025 - 39.0) / (61.0 - 39.0), rel=1e-12)
     assert outputs[ControllerPass.TARGET] == 58.0
 
 
-def test_above_600_s_the_controller_anchors_on_end_temperature_without_heat_pump() -> None:
-    """With a simultaneous tap draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+def test_above_600_s_a_draw_in_the_same_step_raises_the_ratio() -> None:
+    """The ratio counts from the 34 °C a draw would leave the tank at without the heat pump, not from its 39 °C start."""
     outputs = ControllerPass.first_pass(
         900,
         {ControllerPass.START: 39.0, ControllerPass.WITHOUT_HP: 34.0, ControllerPass.END: 60.0, ControllerPass.ACTUAL: 1.0},

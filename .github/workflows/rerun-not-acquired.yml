@@ -41,7 +41,6 @@ on:
       - tests
       - tests (pants)
       - quality
-      - docs-build
       - golden-check
       - golden-year
       - golden-year-in-pants
@@ -49,7 +48,6 @@ on:
       - assemblies nightly
       - nightly main
       - weekly cold cache
-      - worked-examples
     types: [completed]
 
 permissions: {}

@@ -37,8 +37,6 @@ class TestGateSelection:
             "golden-check.yml",
             "golden-year-in-pants.yml",
             "tests-pants.yml",
-            "docs-build.yml",
-            "worked-examples.yml",
         )
         for filename in pr_workflows:
             text = (workflows_dir / filename).read_text(encoding="utf-8")
@@ -135,10 +133,11 @@ class TestGateSelection:
             assert gates.run_worked_examples
 
     def test_worked_examples_image_definition_triggers_gate(self) -> None:
-        """Changes to the test image or its workflow rerun the drift check that runs inside it."""
+        """Changes to the test image or quality workflow rerun the drift check that runs inside it."""
         for path in (
             "Dockerfile.test",
             ".github/workflows/docker-test-image.yml",
+            ".github/workflows/quality.yml",
             "requirements-ci-linters.txt",
         ):
             gates = ci_changes.classify_paths([path])

@@ -88,7 +88,7 @@ class CiSplit:
     GROUP_OPTION: ClassVar[str] = "--ci-group"
     #: The option that records the seconds per unit of this run.
     DURATIONS_OPTION: ClassVar[str] = "--ci-durations-out"
-    #: The option that writes every selected test's unit and markers instead of splitting (tests/test_ci_split.py).
+    #: The option that writes every selected test's unit and markers instead of splitting.
     PLAN_OPTION: ClassVar[str] = "--ci-split-plan"
     #: The marker whose name is a test's declared unit.
     GROUP_MARKER: ClassVar[str] = "xdist_group"
@@ -274,7 +274,7 @@ def add_options(parser: pytest.Parser) -> None:
         CiSplit.PLAN_OPTION,
         metavar="PATH",
         default=None,
-        help="write every selected test's node id, unit and markers to PATH (for tests/test_ci_split.py)",
+        help="write every selected test's node id, unit and markers to PATH",
     )
 
 

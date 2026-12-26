@@ -42,9 +42,10 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  # What does not run here: the nightly tier and the private verification data. One expression for the Pants jobs, the
-  # repository tests and the list of all tests they must cover.
-  MARKER_EXPR: "not nightly and not verification"
+  # What does not run here: the nightly tier, the 3-minute local LoadProfileGenerator smoke test (which runs
+  # nightly in nightly-main.yml and weekly-cold-cache.yml via tests.yml), and the private verification data.
+  # One expression for the Pants jobs, the repository tests and the list of all tests they must cover.
+  MARKER_EXPR: "not nightly and not local_lpg and not verification"
 
 jobs:
   tailor-check:
@@ -127,9 +128,9 @@ jobs:
           scope: tests-pants-${{ matrix.shard }}
 
   # The test files with the tag repo_lint read the repository itself, some of them its .git directory, which the sandbox of
-  # Pants does not hold. The two tests of the LoadProfileGenerator carry it too: one computes a household with the program
-  # of the image below, the other asks the real service, so a result from a cache would prove nothing. All of them run here
-  # with plain pytest; the BUILD files say which ones they are.
+  # Pants does not hold. The live pylpg service smoke test carries it too (a cached result would not prove the service is up);
+  # the 3-minute local LPG smoke test (marker local_lpg) is excluded by MARKER_EXPR and runs nightly via tests.yml instead.
+  # All remaining repo_lint files run here with plain pytest; the BUILD files say which ones they are.
   repository-tests:
     name: repository tests
     if: >-

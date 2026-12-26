@@ -339,7 +339,8 @@ class AirConditioner(cp.PhysicsComponent):
     from the room and, at an efficiency of 4, draws 325 W. The efficiency also depends on the power share (:class:`RatingCurve`).
 
     The unit remembers nothing and calculates in every pass, a forced one included. It publishes its greatest cooling and
-    heating power at the current outdoor temperature and its minimum power share, all of which its controller reads.
+    heating power at the current outdoor temperature, its minimum power share and the heat it gives to the room, all of which its
+    controller reads.
 
     Its energy ports: it consumes electricity (``ElectricalPowerConsumption``). While it heats it takes heat from the outside
     air (``HeatFromAmbientInWatt``) and delivers the sum as space heating (``HeatDeliveredInWatt``); while it cools it draws

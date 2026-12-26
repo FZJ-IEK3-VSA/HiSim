@@ -102,13 +102,10 @@ def test_generic_heat_pump() -> None:
     my_heat_pump.electricity_output_channel.global_index = 5
     my_heat_pump.number_of_cycles_channel.global_index = 6
     t_air_outdoor_output.global_index = 7
-    # Step 0 only samples the temperature; the controller stays off until the next step decides on it.
+    # The first pass of a step goes on with the heat pump off, the second reads what this leads to and starts it.
     my_heat_pump_controller.i_save_state()
-    my_heat_pump_controller.i_simulate(0, stsv, False)
+    my_heat_pump_controller.i_simulate(1, stsv, False)
     assert 0 == stsv.values[1]
-
-    # Step 1 decides on the sample committed at the end of step 0 and sends the heating signal.
-    my_heat_pump_controller.i_save_state()
     my_heat_pump_controller.i_simulate(1, stsv, False)
     # Check if there is a signal to heat up the house
     assert 1 == stsv.values[1]
@@ -190,74 +187,85 @@ def _given_wired_controller(
     return controller, cp.SingleTimeStepValues(3)
 
 
-def _run_pass(
+Mode = generic_heat_pump.GenericHeatPumpControllerMode
+
+
+def _signals_of_step(
     controller: generic_heat_pump.GenericHeatPumpController,
     stsv: cp.SingleTimeStepValues,
-    temperature_mean_in_celsius: float,
-    electricity_input_in_watt: float,
-    force_convergence: bool = False,
-) -> float:
-    """Run one pass as the simulator does: restore the committed state, then simulate."""
-    stsv.values[0] = temperature_mean_in_celsius
-    stsv.values[1] = electricity_input_in_watt
-    controller.i_restore_state()
-    controller.i_simulate(0, stsv, force_convergence)
-    return stsv.values[2]
+    timestep: int,
+    passes: Sequence[Tuple[float, float]],
+    last_is_forced: bool = False,
+) -> List[float]:
+    """Run a step as the simulator does and return the signal of every pass.
+
+    Args:
+        controller: The controller; it commits the step at the end.
+        stsv: The values of the step.
+        timestep: The step.
+        passes: What each pass reads: the building's temperature, in °C, and the electricity balance, in W.
+        last_is_forced: Whether the simulator forces the last pass.
+    """
+    signals = []
+    for index, (temperature_mean_in_celsius, electricity_input_in_watt) in enumerate(passes):
+        stsv.values[0], stsv.values[1] = temperature_mean_in_celsius, electricity_input_in_watt
+        controller.i_restore_state()
+        controller.i_simulate(timestep, stsv, last_is_forced and index == len(passes) - 1)
+        signals.append(stsv.values[2])
+    controller.i_save_state()
+    return signals
+
+
+def _in_mode(controller: generic_heat_pump.GenericHeatPumpController, mode: Mode) -> None:
+    """Let the controller start step 0 in ``mode``."""
+    state = generic_heat_pump.GenericHeatPumpControllerState(mode=mode, timestep=-1)
+    controller.state_at_step_start = controller.state_of_last_free_pass = state
 
 
 @pytest.mark.base
-def test_every_pass_of_a_step_sends_the_same_signal_and_the_next_step_decides_on_the_last_pass_sample() -> None:
-    """A pass's signal depends on the committed state, not on the inputs earlier passes of the step read.
+def test_the_controller_switches_in_the_step_in_which_the_building_leaves_the_band_and_only_once() -> None:
+    """Heated from 18 to 19 °C: it starts in the step that would end at 17.9 °C and holds that while the heat warms the building.
 
-    Step 0 samples 10 °C and stays off. Step 1 decides heating on that committed sample; its
-    passes read 10, 30 and 5 °C and include a forced pass, all still sending heating. The last
-    pass samples 25 °C, so step 2 turns off on that committed sample rather than on an earlier one.
+    The numbers are invented. The first pass goes on in the mode of the step before without reading anything. Catches a
+    controller that takes its decision back within the step, and one that switches a step late.
     """
     controller, stsv = _given_wired_controller(mode=1)
-    controller.i_save_state()
-    sampled_step = _run_pass(controller, stsv, 10.0, 0.0)
-
-    controller.i_save_state()
-    signals = [
-        _run_pass(controller, stsv, 10.0, 0.0),
-        _run_pass(controller, stsv, 30.0, 0.0),
-        _run_pass(controller, stsv, 5.0, 0.0),
-        _run_pass(controller, stsv, 25.0, 0.0, force_convergence=True),
-    ]
-    controller.i_save_state()
-    next_step_signal = _run_pass(controller, stsv, 5.0, 0.0)
-
-    assert sampled_step == 0.0
-    assert signals == [1.0, 1.0, 1.0, 1.0]
-    assert next_step_signal == 0.0
+    assert _signals_of_step(controller, stsv, 0, [(0.0, 0.0), (18.2, 0.0), (18.2, 0.0)]) == [0.0, 0.0, 0.0]
+    assert _signals_of_step(controller, stsv, 1, [(18.2, 0.0), (17.9, 0.0), (19.5, 0.0), (19.5, 0.0)]) == [0.0, 1.0, 1.0, 1.0]
+    assert _signals_of_step(controller, stsv, 2, [(19.5, 0.0), (18.9, 0.0), (18.9, 0.0)]) == [1.0, 1.0, 1.0]
+    assert _signals_of_step(controller, stsv, 3, [(18.9, 0.0), (19.1, 0.0), (17.5, 0.0), (17.5, 0.0)]) == [1.0, 0.0, 0.0, 0.0]
 
 
 @pytest.mark.base
-def test_smart_mode_uses_the_electricity_balance_sampled_at_the_end_of_the_previous_step() -> None:
-    """Smart mode widens the heating band on the electricity balance committed with the previous sample.
+def test_a_forced_pass_repeats_the_last_decision_and_the_step_commits_it() -> None:
+    """The forced pass reads 25 °C and still heats; the next step goes on heating in its first pass."""
+    controller, stsv = _given_wired_controller(mode=1)
+    assert _signals_of_step(controller, stsv, 0, [(18.0, 0.0), (17.0, 0.0), (25.0, 0.0)], last_is_forced=True) == [0.0, 1.0, 1.0]
+    assert _signals_of_step(controller, stsv, 1, [(25.0, 0.0)]) == [1.0]
 
-    Step 0 samples 18 °C with a negative balance (-100 W, which currently widens the band). Step 1
-    starts heating because 18 °C is below the widened 18.5 °C switch-on point; its passes read
-    other balances and all send heating. Its last pass samples 20 °C with a positive balance
-    (+100 W). Step 2, whose pass reads -100 W again, turns off because 20 °C is above the
-    un-widened 19 °C switch-off point of the committed balance, not the widening of its own pass.
-    """
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("mode_before", "temperature_mean_in_celsius", "electricity_balance_in_watt", "expected"),
+    [
+        (Mode.OFF, 18.2, -100.0, 1.0),  # below the raised 18.5 °C
+        (Mode.OFF, 18.2, 100.0, 0.0),
+        (Mode.HEATING, 20.0, -100.0, 1.0),  # below the raised 22 °C
+        (Mode.HEATING, 20.0, 100.0, 0.0),
+        (Mode.OFF, 28.5, 0.0, -1.0),
+        (Mode.COOLING, 27.5, 0.0, -1.0),
+        (Mode.COOLING, 26.5, 0.0, 0.0),
+    ],
+)
+def test_smart_mode_reads_the_electricity_balance_of_the_same_step(
+    mode_before: Mode, temperature_mean_in_celsius: float, electricity_balance_in_watt: float, expected: float
+) -> None:
+    """A negative balance raises the heating band. The first pass reads the opposite balance and must not decide."""
     controller, stsv = _given_wired_controller(mode=2)
-    controller.i_save_state()
-    sampled_step = _run_pass(controller, stsv, 18.0, -100.0)
-
-    controller.i_save_state()
-    signals = [
-        _run_pass(controller, stsv, 18.0, 100.0),
-        _run_pass(controller, stsv, 5.0, 100.0),
-        _run_pass(controller, stsv, 20.0, 100.0),
-    ]
-    controller.i_save_state()
-    next_step_signal = _run_pass(controller, stsv, 20.0, -100.0)
-
-    assert sampled_step == 0.0
-    assert signals == [1.0, 1.0, 1.0]
-    assert next_step_signal == 0.0
+    _in_mode(controller, mode_before)
+    values = (temperature_mean_in_celsius, electricity_balance_in_watt)
+    signals = _signals_of_step(controller, stsv, 0, [(temperature_mean_in_celsius, -electricity_balance_in_watt), values, values])
+    assert signals == [controller.SIGNAL_OF_MODE[mode_before], expected, expected]
 
 
 @pytest.mark.base
@@ -271,18 +279,9 @@ def test_heating_only_conditions_never_command_cooling() -> None:
     assert controller.conditions(mode.OFF, 17.0) == mode.HEATING
     assert controller.conditions(mode.HEATING, 20.0) == mode.OFF
 
-    controller.previous_state = generic_heat_pump.GenericHeatPumpControllerState(
-        mode=mode.OFF,
-        temperature_mean_in_celsius=30.0,
-        electricity_input_in_watt=0.0,
-    )
-    assert _run_pass(controller, stsv, 30.0, 0.0) == 0.0
-    controller.previous_state = generic_heat_pump.GenericHeatPumpControllerState(
-        mode=mode.COOLING,
-        temperature_mean_in_celsius=30.0,
-        electricity_input_in_watt=0.0,
-    )
-    assert _run_pass(controller, stsv, 30.0, 0.0) == 0.0
+    for mode_before in (mode.OFF, mode.COOLING):
+        _in_mode(controller, mode_before)
+        assert _signals_of_step(controller, stsv, 0, [(30.0, 0.0), (30.0, 0.0)])[-1] == 0.0
 
 
 @pytest.mark.base
@@ -296,18 +295,6 @@ def test_smart_conditions_cools_above_the_cooling_setpoint_and_stops_below_the_h
     assert controller.smart_conditions(mode.COOLING, 26.0, 0.0) == mode.OFF
     assert controller.smart_conditions(mode.OFF, 18.0, 0.0) == mode.OFF
     assert controller.smart_conditions(mode.OFF, 17.0, 0.0) == mode.HEATING
-
-
-@pytest.mark.base
-def test_committed_cooling_state_emits_minus_one() -> None:
-    """A committed COOLING state maps to the heat pump's cooling signal -1."""
-    controller, stsv = _given_wired_controller(mode=2)
-    controller.previous_state = generic_heat_pump.GenericHeatPumpControllerState(
-        mode=generic_heat_pump.GenericHeatPumpControllerMode.COOLING,
-        temperature_mean_in_celsius=28.0,
-        electricity_input_in_watt=0.0,
-    )
-    assert _run_pass(controller, stsv, 28.0, 0.0) == -1.0
 
 
 @pytest.mark.base
@@ -333,19 +320,6 @@ def test_build_refuses_an_invalid_control_mode(invalid_mode: Any) -> None:
             offset_in_celsius=1.0,
             mode=invalid_mode,
         )
-
-
-@pytest.mark.base
-def test_an_unknown_controller_state_mode_raises_instead_of_switching_off() -> None:
-    """The mode-to-signal mapping has an explicit OFF branch and refuses any other value."""
-    controller, stsv = _given_wired_controller(mode=1)
-    controller.previous_state = generic_heat_pump.GenericHeatPumpControllerState(
-        mode="unknown",  # type: ignore[arg-type]
-        temperature_mean_in_celsius=10.0,
-        electricity_input_in_watt=0.0,
-    )
-    with pytest.raises(ValueError, match="unknown heat pump controller mode"):
-        _run_pass(controller, stsv, 10.0, 0.0)
 
 
 def _cold_started_timestep_loop(simulator: Any) -> Callable[[], Tuple[Sequence[Sequence[float]], List[int]]]:

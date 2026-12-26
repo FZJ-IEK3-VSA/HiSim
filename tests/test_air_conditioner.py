@@ -4,14 +4,24 @@ import dataclasses
 import math
 from typing import Any, Dict, List
 
+import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
 from hisim import log
 from hisim import utils
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner import (
+    AirConditioner,
+    AirConditionerConfig,
+    AirConditionerController,
+    AirConditionerControllerConfig,
+    AirConditionerRatingPoint,
+    RatingCurve,
+)
 from hisim.config import ComponentID
 from hisim.economics.adapter import FactsExtractors
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 
@@ -60,11 +70,17 @@ def test_every_catalogue_unit_is_reproduced_at_its_rating_points(entry: Dict[str
 )
 def test_a_value_is_interpolated_between_its_points_and_constant_beyond(outdoor_temperature_in_celsius: float, expected: float) -> None:
     """Catches a line extended beyond the points, which would let the capacity vanish or grow without evidence."""
-    assert AirConditioner.value_at_temperature(
-        outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
-        point_temperatures_in_celsius=[23.0, 35.0],
-        point_values=[4200.0, 3500.0],
-    ) == pytest.approx(expected)
+    assert RatingCurve.value_at(outdoor_temperature_in_celsius, [23.0, 35.0], [4200.0, 3500.0]) == pytest.approx(expected)
+
+
+@pytest.mark.base
+def test_a_curve_reads_the_capacity_and_the_quality_grade_of_its_points() -> None:
+    """Halfway between two points both lie halfway, and a direction without points has a capacity of 0 W."""
+    points = [AirConditionerRatingPoint(23.0, 4200.0, 5.0), AirConditionerRatingPoint(35.0, 3500.0, 4.0)]
+    curve = RatingCurve.through(points, [0.4, 0.5])
+    assert [curve.quality_grade_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([0.4, 0.45, 0.5])
+    assert [curve.capacity_in_watt_at(outdoor) for outdoor in (15.0, 29.0, 40.0)] == pytest.approx([4200.0, 3850.0, 3500.0])
+    assert RatingCurve.through([], []).capacity_in_watt_at(20.0) == 0.0
 
 
 @pytest.mark.base
@@ -75,6 +91,64 @@ def test_the_efficiency_follows_the_carnot_law_away_from_the_rating_point() -> N
     cooler_inside = Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=24.0, ModulatingPowerSignal=-1.0)
     assert cooler_outside[AirConditioner.Efficiency] == pytest.approx(3.75 * 30.0 / 25.0)
     assert cooler_inside[AirConditioner.Efficiency] == pytest.approx(3.75 * 285.15 / 288.15 * 30.0 / 33.0)
+
+
+@pytest.mark.base
+def test_the_unit_that_only_cools_matches_the_data_sheet_it_is_taken_from() -> None:
+    """At 35 °C outdoors and 27 °C indoors the preset cools with 2000 W and draws the 530 W of the data sheet, within 1 %.
+
+    Source: Daikin Europe, "FTXP-N + RXP-N Product flyer" ECPEN23-046 (01/2023), FTXP20N + RXP20N: 2.00 kW nominal cooling
+    capacity, 0.530 kW nominal cooling power input. Catches a changed point, approach or law that no longer gives the unit.
+    """
+    config = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
+    assert (config.evaporator_approach_in_kelvin, config.condenser_approach_in_kelvin, config.minimal_refrigerant_lift_in_kelvin) == (12.0, 10.0, 10.0)
+    values = Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-1.0)
+    assert values[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(2000.0)
+    assert values[AirConditioner.ElectricalPowerConsumption] == pytest.approx(530.0, rel=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "approaches",
+    [
+        {"evaporator_approach_in_kelvin": 8.0, "condenser_approach_in_kelvin": 14.0},
+        {"evaporator_approach_in_kelvin": 0.5, "condenser_approach_in_kelvin": 0.5},  # a lift of 9 K, below the minimum
+    ],
+)
+def test_other_heat_exchangers_do_not_move_the_rated_efficiency(approaches: Dict[str, float]) -> None:
+    """Catches a quality grade computed with other approaches or without the minimum lift the law then uses."""
+    config = Units.with_points(cooling_points=[AirConditionerRatingPoint(35.0, 2000.0, 5.2)], **approaches)
+    values = Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-1.0)
+    assert values[AirConditioner.Efficiency] == pytest.approx(5.2, rel=1e-12)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("outdoor_temperature_in_celsius", "lift_in_kelvin"), [(20.0, 18.0), (10.0, 10.0), (-10.0, 10.0)])
+def test_the_unit_cools_at_full_power_when_it_is_cooler_outdoors(outdoor_temperature_in_celsius: float, lift_in_kelvin: float) -> None:
+    """In a 24 °C room with cooler air outside it cools with 2000 W, and its efficiency grows no further below a lift of 10 K."""
+    values = Units.step(
+        Units.with_points(), TemperatureOutside=outdoor_temperature_in_celsius, TemperatureIndoorAir=24.0, ModulatingPowerSignal=-1.0
+    )
+    expected_efficiency = 3.75 * 30.0 / 288.15 * 285.15 / lift_in_kelvin
+    assert values[AirConditioner.ThermalPowerDelivered] == pytest.approx(-2000.0)
+    assert values[AirConditioner.Efficiency] == pytest.approx(expected_efficiency)
+    assert values[AirConditioner.ElectricalPowerConsumption] == pytest.approx(2000.0 / expected_efficiency)
+
+
+@pytest.mark.base
+def test_the_energies_of_a_step_are_its_powers_times_its_length() -> None:
+    """2000 W over a quarter of an hour are 500 Wh. Catches a wrong step length or a wrong number of seconds per hour."""
+    values = Units.step(Units.with_points(), TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-1.0)
+    assert values[AirConditioner.ThermalEnergyDelivered] == pytest.approx(-500.0)
+    assert values[AirConditioner.ElectricalEnergyConsumption] == pytest.approx(500.0 / 3.75)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("signal", [-1.5, 1.01, float("nan")])
+def test_more_than_full_power_is_refused(signal: float) -> None:
+    """Catches a unit that cools with 3000 W because its controller asks for one and a half times its 2000 W."""
+    with pytest.raises(ValueError, match="ModulatingPowerSignal"):
+        Units.step(Units.with_points(), TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=signal)
 
 
 @pytest.mark.base
@@ -110,13 +184,13 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """Asked to heat at full power it moves no heat and draws no electricity, and it publishes 0 W as its greatest heating power."""
-    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=5.0, TemperatureIndoorAir=18.0, ModulatingPowerSignal=1.0)
-    assert values[AirConditioner.ThermalPowerDelivered] == values[AirConditioner.ElectricalPowerConsumption] == 0.0
+    """It publishes 0 W as its greatest heating power, and its cooling power and minimum share also at rest; every other output is then 0."""
+    values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
     assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
     assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
     assert values[AirConditioner.MinimumPowerShare] == 0.4
-    assert values[AirConditioner.ActualPartLoadRatio] == values[AirConditioner.Efficiency] == 0.0
+    limits = (AirConditioner.GreatestCoolingPowerInWatt, AirConditioner.MinimumPowerShare)
+    assert {name: value for name, value in values.items() if value != 0.0 and name not in limits} == {}
 
 
 @pytest.mark.base
@@ -142,7 +216,11 @@ def test_a_unit_without_a_stated_minimum_takes_that_of_the_nearest_size(nominal_
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 0.0, 3.0)]}, "finite and positive"),
         ({"heating_points": [AirConditionerRatingPoint(7.0, 2000.0, -3.0)]}, "finite and positive"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 12.0)]}, "loss-free Carnot cycle"),
+        ({"cooling_points": [AirConditionerRatingPoint(35.0, float("nan"), 3.0)]}, "finite and positive"),
+        ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, float("inf"))]}, "finite and positive"),
         ({"evaporator_approach_in_kelvin": -1.0}, "evaporator approach"),
+        ({"condenser_approach_in_kelvin": float("nan")}, "condenser approach"),
+        ({"minimal_refrigerant_lift_in_kelvin": 0.0}, "minimum refrigerant lift"),
     ],
 )
 def test_a_configuration_without_a_meaning_is_refused(fields: Dict[str, Any], message: str) -> None:
@@ -204,16 +282,81 @@ def test_the_lifecycle_costs_are_those_of_the_kind_and_the_size(kind: lt.AirCond
 
 @pytest.mark.base
 def test_the_minimum_lift_is_reported_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Cooling with 10 °C outdoors, a lift of 8 K, logs one warning over two steps; at 30 °C outdoors none."""
+    """Cooling with 10 °C outdoors, a lift of 8 K, logs one warning over two steps; at 30 °C outdoors and at rest none."""
     messages: List[str] = []
     monkeypatch.setattr(log, "warning", messages.append)
     step = OneStep(AirConditioner(OneStep.parameters(), Units.with_points()))
     running = {"TemperatureIndoorAir": 24.0, "ModulatingPowerSignal": -1.0, "RequestedPartLoadRatio": 1.0}
     step.run({"TemperatureOutside": 30.0, **running})
+    step.run({"TemperatureOutside": -10.0, **running, "ModulatingPowerSignal": 0.0})
     assert not messages
     step.run({"TemperatureOutside": 10.0, **running})
     step.run({"TemperatureOutside": 10.0, **running})
     assert len(messages) == 1 and "8.00 K" in messages[0]
+
+
+class Ledger:
+    """The older cost calculation and the KPIs of a unit that cooled and heated for two steps."""
+
+    @staticmethod
+    def results(unit: AirConditioner, **energies_in_watt_hour: List[float]) -> pd.DataFrame:
+        """Return a results table with a column per output of the unit: the given energies, in Wh, and 0 elsewhere."""
+        return pd.DataFrame({index: energies_in_watt_hour.get(output.field_name, [0.0, 0.0]) for index, output in enumerate(unit.outputs)})
+
+
+@pytest.mark.base
+def test_the_older_cost_calculation_spreads_the_investment_over_the_service_life() -> None:
+    """1500 EUR and 100 kg over 15 years give one day a 5475th of each."""
+    costs = AirConditioner.get_cost_capex(Units.with_points(), SimulationParameters.one_day_only(2021, 60))
+    assert (costs.capex_investment_cost_in_euro, costs.device_co2_footprint_in_kg, costs.lifetime_in_years) == (1500.0, 100.0, 15)
+    assert costs.capex_investment_cost_for_simulated_period_in_euro == pytest.approx(1500.0 / 15 / 365)
+    assert costs.device_co2_footprint_for_simulated_period_in_kg == pytest.approx(100.0 / 15 / 365)
+    assert costs.kpi_tag == KpiTagEnumClass.AIR_CONDITIONER
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("electricity_in_watt_hour", "electricity_in_kilowatt_hour"), [([500.0, 500.0], 1.0), ([0.0, 0.0], 0.0)])
+def test_the_operating_costs_are_those_of_the_electricity(
+    electricity_in_watt_hour: List[float], electricity_in_kilowatt_hour: float
+) -> None:
+    """A kilowatt hour costs 0.3005 EUR and emits 0.41 kg in Germany in 2021; no consumption costs nothing."""
+    unit = AirConditioner(OneStep.parameters(), Units.with_points())
+    costs = unit.get_cost_opex(unit.outputs, Ledger.results(unit, ElectricalEnergyConsumption=electricity_in_watt_hour))
+    assert costs.total_consumption_in_kwh == pytest.approx(electricity_in_kilowatt_hour)
+    assert costs.opex_energy_cost_in_euro == pytest.approx(0.3005 * electricity_in_kilowatt_hour)
+    assert costs.co2_footprint_in_kg == pytest.approx(0.41 * electricity_in_kilowatt_hour)
+    assert (costs.loadtype, costs.kpi_tag) == (lt.LoadTypes.ELECTRICITY, KpiTagEnumClass.AIR_CONDITIONER)
+
+
+@pytest.mark.base
+def test_the_kpis_keep_heating_and_cooling_apart() -> None:
+    """A step that cools with 2000 Wh and one that heats with 1000 Wh are reported as -2 and 1 kWh, not as their sum."""
+    unit = AirConditioner(OneStep.parameters(), Units.with_points())
+    results = Ledger.results(unit, ElectricalEnergyConsumption=[500.0, 500.0], ThermalEnergyDelivered=[-2000.0, 1000.0])
+    kpis = {entry.name: (entry.value, entry.unit) for entry in unit.get_component_kpi_entries(unit.outputs, results)}
+    assert kpis["Electrical energy consumption"] == (1.0, "kWh")
+    assert kpis["Thermal energy delivered - cooling"] == (-2.0, "kWh")
+    assert kpis["Thermal energy delivered - heating"] == (1.0, "kWh")
+    assert kpis["CAPEX - Investment cost"] == (1500.0, "EUR")
+    assert kpis["OPEX - Electricity costs"] == (pytest.approx(0.3005), "EUR")
+
+
+@pytest.mark.base
+def test_the_controller_costs_nothing_and_reports_nothing() -> None:
+    """Catches the unit's investment or electricity counted a second time at its controller."""
+    config = AirConditionerControllerConfig.preset_standard("Controller")
+    controller = AirConditionerController(OneStep.parameters(), config)
+    capital = AirConditionerController.get_cost_capex(config, OneStep.parameters())
+    assert (capital.capex_investment_cost_in_euro, capital.device_co2_footprint_in_kg) == (0.0, 0.0)
+    assert controller.get_cost_opex([], pd.DataFrame()).total_consumption_in_kwh == 0.0
+    assert not controller.get_component_kpi_entries([], pd.DataFrame())
+
+
+@pytest.mark.base
+def test_a_unit_without_heating_points_moves_no_heat_when_asked_to_heat() -> None:
+    """Asked to heat at full power it moves no heat and draws no electricity."""
+    values = Units.step(Units.with_points(), TemperatureOutside=5.0, TemperatureIndoorAir=18.0, ModulatingPowerSignal=1.0)
+    assert values[AirConditioner.ThermalPowerDelivered] == values[AirConditioner.ElectricalPowerConsumption] == 0.0
 
 
 @pytest.mark.base

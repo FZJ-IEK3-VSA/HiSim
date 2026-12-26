@@ -89,8 +89,7 @@ class BuildingAirConditionerPorts:
         )
 
     def add_air_conditioner_default_connections(self) -> None:
-        """Declare the default connections from the two air conditioners."""
-        self.add_default_connections(self.get_default_connections_from_simple_air_conditioner())
+        """Declare the default connections from the air conditioner."""
         self.add_default_connections(self.get_default_connections_from_air_conditioner())
 
     def has_air_conditioner(self) -> bool:
@@ -172,11 +171,6 @@ class BuildingAirConditionerPorts:
                 air_in_celsius = max(aired_temperature_in_celsius, fully_aired_in_celsius)
         stsv.set_output_value(self.temperature_without_air_conditioner_channel, air_in_celsius)
         stsv.set_output_value(self.indoor_air_response_channel, response_in_kelvin_per_watt)
-
-    @classmethod
-    def get_default_connections_from_simple_air_conditioner(cls) -> List[cp.ComponentConnection]:
-        """Get the simple air conditioner's default connection: the heat it draws from the room, >= 0."""
-        return [cp.ComponentConnection(cls.HeatRemovedByAirConditionerInWatt, "SimpleAirConditioner", "HeatDrawnForCoolingInWatt")]
 
     @classmethod
     def get_default_connections_from_air_conditioner(cls) -> List[cp.ComponentConnection]:

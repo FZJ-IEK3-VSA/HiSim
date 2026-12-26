@@ -202,8 +202,6 @@
             "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
             "hisim.components.night_setback_controller.NightSetbackController",
             "hisim.components.room_thermostat.RoomThermostat",
-            "hisim.components.simple_air_conditioner.SimpleAirConditioner",
-            "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
             "hisim.components.simple_heat_source.SimpleHeatSource",
             "hisim.components.simple_water_storage.SimpleDHWStorage",
             "hisim.components.simple_water_storage.SimpleHotWaterStorage",
@@ -5895,103 +5893,6 @@
                     "type": "number"
                   },
                   "set_cooling_temperature_in_celsius": {
-                    "type": "number"
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.simple_air_conditioner.SimpleAirConditioner"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "nominal_cooling_power_w": {
-                    "type": "number"
-                  },
-                  "rated_energy_efficiency_ratio": {
-                    "type": "number"
-                  },
-                  "evaporator_approach_in_kelvin": {
-                    "type": "number"
-                  },
-                  "condenser_approach_in_kelvin": {
-                    "type": "number"
-                  },
-                  "minimal_refrigerant_lift_in_kelvin": {
-                    "type": "number"
-                  },
-                  "air_conditioner_type": {
-                    "enum": [
-                      "SPLIT",
-                      "MULTI_SPLIT",
-                      "VRF"
-                    ]
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.simple_air_conditioner.SimpleAirConditionerController"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "deadband_k": {
                     "type": "number"
                   }
                 }

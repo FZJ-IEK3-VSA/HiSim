@@ -605,8 +605,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_heater())
         self.add_dynamic_default_connections(self.get_default_connections_from_solar_thermal_system())
         self.add_dynamic_default_connections(self.get_default_connections_from_electric_car_charger())
-        for air_conditioner_class_name in ("AirConditioner", "SimpleAirConditioner"):
-            self.add_dynamic_default_connections(self.get_default_connections_from_air_conditioner(air_conditioner_class_name))
+        self.add_dynamic_default_connections(self.get_default_connections_from_air_conditioner())
 
     def connect_with_dynamic_connections_list(self, dynamic_component_connections: List[dynamic_component.DynamicComponentConnection]) -> None:
         """Grow the ports of one participant, but none for the charger of a car that a setup connected itself.
@@ -634,17 +633,14 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             )
         ]
 
-    def get_default_connections_from_air_conditioner(self, source_class_name: str) -> List[dynamic_component.DynamicComponentConnection]:
+    def get_default_connections_from_air_conditioner(self) -> List[dynamic_component.DynamicComponentConnection]:
         """Get the default connection from an air conditioner, whose consumption the manager measures and never steers.
 
         What it draws lowers the surplus the manager shares out, and a battery covers it at night.
-
-        Args:
-            source_class_name: The class of the air conditioner.
         """
         return [
             dynamic_component.DynamicComponentConnection(
-                source_class_name=source_class_name,
+                source_class_name="AirConditioner",
                 source_component_field_name="ElectricalPowerConsumption",
                 source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT,
                 source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],

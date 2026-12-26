@@ -1,4 +1,4 @@
-"""The Carnot law the air conditioners share: its domain, its lift and the two efficiencies."""
+"""The Carnot law the air conditioner follows: its domain, its lift and the two efficiencies."""
 
 from typing import Any, Callable, ClassVar, Dict
 

@@ -8,7 +8,7 @@ runs at, on the room of the current step.
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -24,7 +24,7 @@ from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
+from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
@@ -285,11 +285,7 @@ class AirConditionerConfig(ConfigBase):
         needed_in_watt = cls.CAPACITY_SHARE_FOR_BUILDING_LOAD * heating_load_in_watt
         entries = utils.load_smart_appliance(cls.CATALOGUE_NAME)
         capacities_in_watt = [
-            AirConditioner.value_at_temperature(
-                outdoor_temperature_in_celsius=heating_reference_temperature_in_celsius,
-                point_temperatures_in_celsius=entry["Outdoor temperature range - heating"],
-                point_values=entry["Heating capacity W"],
-            )
+            RatingCurve.value_at(heating_reference_temperature_in_celsius, entry["Outdoor temperature range - heating"], entry["Heating capacity W"])
             for entry in entries
         ]
         selected = min(range(len(entries)), key=lambda index: abs(capacities_in_watt[index] - needed_in_watt))
@@ -324,6 +320,58 @@ class AirConditionerConfig(ConfigBase):
             heating_points=points("heating", "COP W/W"),
             minimum_power_share=cls.minimum_power_share_of_size(nominal_cooling_power_of_the_unit_in_watt),
         )
+
+
+class RatingCurve(NamedTuple):
+    """The rating points of one direction as arrays over the outdoor temperature, prepared once because every pass reads them."""
+
+    #: The outdoor temperatures of the points in rising order, in °C; empty for a direction without points.
+    temperatures_in_celsius: np.ndarray
+    capacities_in_watt: np.ndarray
+    #: The share of a loss-free Carnot cycle's efficiency the unit reaches at each point, dimensionless.
+    quality_grades: np.ndarray
+
+    @staticmethod
+    def value_at(
+        outdoor_temperature_in_celsius: float,
+        point_temperatures_in_celsius: Union[Sequence[float], np.ndarray],
+        point_values: Union[Sequence[float], np.ndarray],
+    ) -> float:
+        """Return a value stated at some outdoor temperatures, at any other: the straight line between, constant beyond.
+
+        For example, a capacity of 4200 W at 23 °C and 3500 W at 35 °C is 3850 W at 29 °C, 4200 W at 15 °C and 3500 W at 40 °C.
+        The capacity and the quality grade of the unit both follow it.
+
+        Args:
+            outdoor_temperature_in_celsius: The outdoor temperature asked for, in °C.
+            point_temperatures_in_celsius: The temperatures the value is stated at, in °C, in rising order.
+            point_values: The values, in the same order, in any unit.
+
+        Returns:
+            The value, in the unit of ``point_values``.
+        """
+        return float(np.interp(outdoor_temperature_in_celsius, point_temperatures_in_celsius, point_values))
+
+    @classmethod
+    def through(cls, points: Sequence[AirConditionerRatingPoint], quality_grades: Sequence[float]) -> "RatingCurve":
+        """Return the curve through the points of a direction.
+
+        Args:
+            points: The cooling or the heating points of a configuration.
+            quality_grades: The quality grade of each point, in the same order.
+        """
+        temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
+        return cls(np.array(temperatures_in_celsius), np.array([point.capacity_in_watt for point in points]), np.array(quality_grades))
+
+    def capacity_in_watt_at(self, outdoor_temperature_in_celsius: float) -> float:
+        """Return the heat the unit moves at full power at an outdoor temperature, in W; 0 for a direction without points."""
+        if not self.temperatures_in_celsius.size:
+            return 0.0
+        return self.value_at(outdoor_temperature_in_celsius, self.temperatures_in_celsius, self.capacities_in_watt)
+
+    def quality_grade_at(self, outdoor_temperature_in_celsius: float) -> float:
+        """Return the quality grade at an outdoor temperature, dimensionless, for a direction with points."""
+        return self.value_at(outdoor_temperature_in_celsius, self.temperatures_in_celsius, self.quality_grades)
 
 
 class AirConditioner(cp.PhysicsComponent):
@@ -388,7 +436,7 @@ class AirConditioner(cp.PhysicsComponent):
         config: AirConditionerConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
-        """Initialize the unit and work out the quality grade of each of its rating points."""
+        """Initialize the unit and prepare the curves through its rating points."""
         self.my_simulation_parameters = my_simulation_parameters
         self.config: AirConditionerConfig = config
         super().__init__(
@@ -397,8 +445,8 @@ class AirConditioner(cp.PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.cooling_quality_grades: List[float] = config.cooling_quality_grades()
-        self.heating_quality_grades: List[float] = config.heating_quality_grades()
+        self.cooling_curve = RatingCurve.through(config.cooling_points, config.cooling_quality_grades())
+        self.heating_curve = RatingCurve.through(config.heating_points, config.heating_quality_grades())
         #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
         self.minimal_refrigerant_lift_warning_logged: bool = False
 
@@ -593,40 +641,6 @@ class AirConditioner(cp.PhysicsComponent):
 
         return opex_cost_data_class
 
-    @staticmethod
-    def value_at_temperature(
-        *, outdoor_temperature_in_celsius: float, point_temperatures_in_celsius: Sequence[float], point_values: Sequence[float]
-    ) -> float:
-        """Return a value stated at some outdoor temperatures, at any other: the straight line between, constant beyond.
-
-        For example, a capacity of 4200 W at 23 °C and 3500 W at 35 °C is 3850 W at 29 °C, 4200 W at 15 °C and 3500 W at 40 °C.
-        The capacity and the quality grade of the unit both follow it.
-
-        Args:
-            outdoor_temperature_in_celsius: The outdoor temperature asked for, in °C.
-            point_temperatures_in_celsius: The temperatures the value is stated at, in °C, in rising order.
-            point_values: The values, in the same order, in any unit.
-
-        Returns:
-            The value, in the unit of ``point_values``.
-        """
-        return float(np.interp(outdoor_temperature_in_celsius, point_temperatures_in_celsius, point_values))
-
-    def capacity_in_watt(self, points: Sequence[AirConditionerRatingPoint], outdoor_temperature_in_celsius: float) -> float:
-        """Return the heat the unit moves at full power at an outdoor temperature, in W; 0 for a direction without points.
-
-        Args:
-            points: The cooling or the heating points of the configuration.
-            outdoor_temperature_in_celsius: The outdoor temperature, in °C.
-        """
-        if not points:
-            return 0.0
-        return self.value_at_temperature(
-            outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
-            point_temperatures_in_celsius=[point.outdoor_temperature_in_celsius for point in points],
-            point_values=[point.capacity_in_watt for point in points],
-        )
-
     def efficiency(
         self, *, is_heating: bool, indoor_air_temperature_in_celsius: float, outdoor_air_temperature_in_celsius: float
     ) -> float:
@@ -640,17 +654,12 @@ class AirConditioner(cp.PhysicsComponent):
             indoor_air_temperature_in_celsius: The indoor air temperature of the pass, in °C.
             outdoor_air_temperature_in_celsius: The outdoor air temperature of the pass, in °C.
         """
-        points = self.config.heating_points if is_heating else self.config.cooling_points
-        quality_grade = self.value_at_temperature(
-            outdoor_temperature_in_celsius=outdoor_air_temperature_in_celsius,
-            point_temperatures_in_celsius=[point.outdoor_temperature_in_celsius for point in points],
-            point_values=self.heating_quality_grades if is_heating else self.cooling_quality_grades,
-        )
+        curve = self.heating_curve if is_heating else self.cooling_curve
         law = RefrigerantCycle.coefficient_of_performance if is_heating else RefrigerantCycle.energy_efficiency_ratio
         return law(
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
             outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
-            eta_carnot=quality_grade,
+            eta_carnot=curve.quality_grade_at(outdoor_air_temperature_in_celsius),
             **self.config.carnot_parameters(),
         )
 
@@ -706,13 +715,17 @@ class AirConditioner(cp.PhysicsComponent):
             timestep: The step.
             stsv: The values of the pass.
             force_convergence: Not read: the unit is physics and calculates in a forced pass as in any other.
+
+        Raises:
+            ValueError: If the controller asks for more than the unit's full power, or for a ratio outside [0, 1].
         """
         outdoor_in_celsius = stsv.get_input_value(self.t_out_channel)
         indoor_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
         signal = stsv.get_input_value(self.modulating_power_signal_channel)
+        PartLoadRule.validated_ratio(abs(signal), self.modulating_power_signal_channel.fullname)
         ratio = self.part_load_command.requested_ratio(stsv)
-        greatest_cooling_power_in_watt = self.capacity_in_watt(self.config.cooling_points, outdoor_in_celsius)
-        greatest_heating_power_in_watt = self.capacity_in_watt(self.config.heating_points, outdoor_in_celsius)
+        greatest_cooling_power_in_watt = self.cooling_curve.capacity_in_watt_at(outdoor_in_celsius)
+        greatest_heating_power_in_watt = self.heating_curve.capacity_in_watt_at(outdoor_in_celsius)
 
         greatest_power_in_watt = greatest_heating_power_in_watt if signal > 0.0 else greatest_cooling_power_in_watt
         # positive while the unit heats, negative while it cools

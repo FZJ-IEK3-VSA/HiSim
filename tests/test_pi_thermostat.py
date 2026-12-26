@@ -29,28 +29,31 @@ class TestPiThermostatValve:
         valve = PiThermostatValve()
         # 1 K error over 900 s with 2 K band and 3600 s T_i: (1/2) * (900/3600) = 0.125
         assert valve.next_integral(
-            integral=0.0, error_in_kelvin=1.0, opening=0.5, seconds_per_timestep=900, active=True
+            integral=0.0, error_in_kelvin=1.0, opening=0.5, seconds_per_timestep=900
         ) == pytest.approx(0.125)
         # Anti-windup at upper saturation: error > 0 does not integrate
         assert valve.next_integral(
-            integral=0.4, error_in_kelvin=1.5, opening=1.0, seconds_per_timestep=900, active=True
+            integral=0.4, error_in_kelvin=1.5, opening=1.0, seconds_per_timestep=900
         ) == pytest.approx(0.4)
         # Error < 0 at upper saturation unwinds the integral
         assert valve.next_integral(
-            integral=0.4, error_in_kelvin=-1.0, opening=1.0, seconds_per_timestep=900, active=True
+            integral=0.4, error_in_kelvin=-1.0, opening=1.0, seconds_per_timestep=900
         ) == pytest.approx(0.275)
         # Anti-windup at lower saturation: error < 0 does not integrate
         assert valve.next_integral(
-            integral=-0.3, error_in_kelvin=-1.0, opening=0.0, seconds_per_timestep=900, active=True
+            integral=-0.3, error_in_kelvin=-1.0, opening=0.0, seconds_per_timestep=900
         ) == pytest.approx(-0.3)
         # Clamped to [-1, 1]
         assert valve.next_integral(
-            integral=0.95, error_in_kelvin=2.0, opening=0.5, seconds_per_timestep=900, active=True
+            integral=0.95, error_in_kelvin=2.0, opening=0.5, seconds_per_timestep=900
         ) == pytest.approx(1.0)
-        # Inactive season resets integral to 0
-        assert valve.next_integral(
-            integral=0.5, error_in_kelvin=1.0, opening=0.5, seconds_per_timestep=900, active=False
-        ) == pytest.approx(0.0)
+        # Outside the heating season nothing is carried into the next one
+        out_of_season = valve.decide_step(
+            room_temperature_in_celsius=19.0, set_heating_temperature_in_celsius=20.0, set_cooling_temperature_in_celsius=25.0,
+            is_heating_season=False, cooling_enabled=False, integral_heating=0.5, integral_cooling=0.0, previous_state=1,
+            previous_opening=0.5, previous_secant=PiValveSecantMemory(), timestep=1, seconds_per_timestep=900,
+        )
+        assert (out_of_season.state, out_of_season.opening, out_of_season.integral_heating) == (0, 0.0, 0.0)
 
     def test_bracketed_secant_converges_for_high_loop_gain_plant(self) -> None:
         """A plant with loop gain G = 4 (where plain iteration diverges) converges within a few secant passes."""

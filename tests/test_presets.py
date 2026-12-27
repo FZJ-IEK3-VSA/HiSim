@@ -506,11 +506,7 @@ def test_a_preset_reports_the_plain_fields_it_moves_off_their_class_default():
         for preset_info in describe_config(GenericBoilerControllerConfig).presets
     }
     assert controller["modulating"].sets == ()
-    assert dict(controller["on_off"].sets) == {
-        "is_modulating": False,
-        "minimum_runtime_in_seconds": 0,
-        "minimum_resting_time_in_seconds": 0,
-    }
+    assert dict(controller["on_off"].sets) == {"is_modulating": False}
 
 
 @pytest.mark.base

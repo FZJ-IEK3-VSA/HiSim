@@ -211,9 +211,6 @@ class BoilerControllerSteps:
 
     """The boiler's controller stepped over a charge on fake inputs, a namespace."""
 
-    #: The first step number: the controller keeps the burner off for its minimum resting time from step 0.
-    FIRST_TIMESTEP = 100
-
     @staticmethod
     def run(
         seconds_per_timestep: int, *, steps: int, heating_season: bool, lift_per_step_in_kelvin: float
@@ -258,8 +255,7 @@ class BoilerControllerSteps:
                     GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 40.0,
                     GenericBoilerController.HeatingSeason: 1.0 if heating_season else 0.0,
                 },
-                # past the controller's resting time from the start of the run
-                timestep=timestep + BoilerControllerSteps.FIRST_TIMESTEP,
+                timestep=timestep,
             )
             mode = HeatingMode(int(outputs[GenericBoilerController.OperatingMode]))
             modes.append(mode)

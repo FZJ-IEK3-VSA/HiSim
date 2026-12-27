@@ -50,8 +50,9 @@ controller (#941).
   600 s: a run with longer steps and a part-load threshold at or above its step is refused when the buffer is built.
   Today the hot-water cylinder of stage C (#909) still returns the step
   mean of its temperature to its generators (`StepMeanWaterTemperatureToHeatGeneratorInCelsius`), while the
-  controllers decide on its start-of-step temperature (part-load spec, decision 3; the solar controller reads
-  `WaterTemperatureAtStartOfStepInCelsius` since #941). A new store follows the rule above.
+  controllers decide on its start-of-step temperatures (part-load spec, decision 3): the backups' on the upper sensor's,
+  `WaterTemperatureAtStartOfStepInCelsius`, and the solar controller's switch-on on the lower sensor's,
+  `LowerSensorWaterTemperatureAtStartOfStepInCelsius`. A new store follows the rule above.
 - **Power outputs are step means, energy outputs step totals.** A power published for a step is its mean over the
   step, so power times step length is the step's energy (`hisim/energy_port.py` converts it so). A value at the
   start or end of the step is a sensor or a state, and its name says so (`WaterTemperatureAtEndOfStepInCelsius`).

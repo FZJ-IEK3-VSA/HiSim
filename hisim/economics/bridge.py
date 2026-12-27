@@ -44,6 +44,7 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister
 from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
+from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
@@ -1092,7 +1093,7 @@ def compute_lifecycle_costs(
     port_energies: Optional[PortEnergies] = None,
     generate_report: bool = False,
     audit_heatmap: bool = False,
-) -> None:
+) -> EvaluationMatrix:
     """Run the lifecycle cost engine on a finished run (option COMPUTE_LIFECYCLE_COSTS).
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
@@ -1119,6 +1120,9 @@ def compute_lifecycle_costs(
         generate_report: Whether option LIFECYCLE_COST_REPORT is set too.
         audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
             heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
+
+    Returns:
+        The results of every evaluated perspective, as written into `lifecycle_costs.json`.
 
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
@@ -1242,11 +1246,7 @@ def compute_lifecycle_costs(
                 ),
             )
             written.append(write_cost_summary(matrix, plausibility, result_directory))
-            written.append(
-                write_lifecycle_report(
-                    matrix, plausibility, result_directory, input_audit, scenario_cube=scenario_cube
-                )
-            )
+            written.append(write_lifecycle_report(matrix, plausibility, result_directory, input_audit, scenario_cube=scenario_cube))
             report_plots_written = write_report_plots(matrix, result_directory)
             written.extend(report_plots_written.paths)
             plot_skips.extend(report_plots_written.skipped)
@@ -1267,6 +1267,7 @@ def compute_lifecycle_costs(
         _remove_partial_exports(written)
         raise
     log.information("Lifecycle cost engine: wrote lifecycle_costs.json and companion exports.")
+    return matrix
 
 
 def _write_skipped_plots_note(skips: List["SkippedPlot"], result_directory: str) -> Optional[str]:

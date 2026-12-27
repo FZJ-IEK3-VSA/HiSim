@@ -18,23 +18,19 @@ Each test states the failure mode it catches.
 
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar, Dict
 
 import pytest
 
+from hisim.calculation_progress import ProgressCallback
+from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.executor import (
-    EnergySystemExecutor,
-    ProgressCallback,
-    SimulationParametersReader,
-    build_energy_system,
-    run_energy_system,
-    simulate_energy_system,
-)
+from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system, simulate_energy_system
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import StrayWriteError
 from tests.test_energy_system_classes import ExpectedFailures
 
 
@@ -417,7 +413,7 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
 @pytest.mark.base
 def test_simulate_energy_system_forwards_progress_callbacks_and_record_directory(tmp_path: Path) -> None:
     """Catches simulate_energy_system dropping progress callbacks or ignoring an explicit record directory."""
-    from hisim.simulator import ProgressEvent, SimulationProgress
+    from hisim.calculation_progress import ProgressEvent, SimulationProgress
 
     events: list[ProgressEvent] = []
 
@@ -440,3 +436,25 @@ def test_simulate_energy_system_forwards_progress_callbacks_and_record_directory
     assert (records_dir / "realized.energy_system.yaml").is_file()
     assert (records_dir / "realized.simulation.yaml").is_file()
     assert not (Path(parameters.result_directory) / "realized.energy_system.yaml").exists()
+
+
+@pytest.mark.base
+def test_run_energy_system_hands_the_progress_callbacks_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``run_energy_system`` dropping the callbacks, which would leave a caller without any report of the loop."""
+    handed_on: Dict[str, Any] = {}
+    monkeypatch.setattr("hisim.energy_system.executor.simulate_energy_system", lambda *_arguments, **options: handed_on.update(options))
+    callback: ProgressCallback = print
+
+    run_energy_system(Fixtures.MINIMAL, Fixtures.PARAMETERS, result_directory=str(tmp_path), progress_callbacks=(callback,))
+
+    assert handed_on["progress_callbacks"] == (callback,)
+
+
+@pytest.mark.base
+def test_a_record_directory_outside_the_calculations_directories_is_refused(tmp_path: Path) -> None:
+    """Catches the records written past the write guard, to a directory the calculation was not given."""
+    with pytest.raises(StrayWriteError):
+        with CalculationScope.open(label="records", run_directory=str(tmp_path / "output")):
+            simulate_energy_system(Fixtures.MINIMAL, Fixtures.parameters(tmp_path / "output"), record_directory=str(tmp_path / "elsewhere"))
+
+    assert not (tmp_path / "elsewhere" / "realized.energy_system.yaml").exists()

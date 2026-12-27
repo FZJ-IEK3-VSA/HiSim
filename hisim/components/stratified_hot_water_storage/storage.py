@@ -351,7 +351,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the heat distribution's outlet height (the top one by "
+                "Sub-step mean temperature at the heat distribution's outlet height (the top layer by "
                 "default), the supply temperature sent to the heat distribution system."
             ),
             fluid_loop=self.distribution_loop.temperature_out,
@@ -362,7 +362,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the primary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the primary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the primary heat generator."
             ),
             fluid_loop=self.generator_loop.temperature_out if parallel else None,
@@ -373,7 +373,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the secondary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the secondary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the secondary heat generator."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,

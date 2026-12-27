@@ -1,7 +1,8 @@
 """The houses with a solar collector have the layered hot-water cylinder, and the collector gives more heat into it.
 
 The first test reads every energy-system file with a hot-water cylinder. The second one runs the two composed solar houses
-for a week of June, once as recorded with ``StratifiedDHWStorage`` and once with ``SimpleDHWStorage`` in its place.
+for a week of June, once as recorded with ``StratifiedDHWStorage`` and once with ``SimpleDHWStorage`` in its place. The
+third one gives the gas house a collector that is large for its cylinder.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any, ClassVar, Dict, Mapping, Tuple
 import pytest
 
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
-from hisim.components.solar_thermal_system import SolarThermalSystemConfig
+from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemController
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.energy_system.loader import load_energy_system
 from tests.test_stratified_dhw_storage import _column, _run_solar_setup
@@ -105,3 +106,27 @@ def test_the_collector_gives_more_heat_into_the_layered_cylinder(tmp_path: Path,
     assert layered["collector"] + layered["backup"] == pytest.approx(layered["tap"], rel=0.25), layered
     assert layered["tap"] == pytest.approx(mixed["tap"], rel=0.01)
     assert layered["unmet"] <= mixed["unmet"] + 1e-6
+
+
+@pytest.mark.system_setups
+def test_a_large_collector_keeps_every_layer_near_the_maximum_storage_temperature(tmp_path: Path) -> None:
+    """The pump stops on the upper sensor, so 10 m² beside the 250 l cylinder charge it to 80 °C and no layer far beyond.
+
+    In these sunny days of May the bottom layer stays several kelvin colder. A pump that stopped on the lower sensor would
+    heat the layers above it past the 90 °C at which the cylinder refuses to go on.
+    """
+    source = SolarHouses.ENERGY_SYSTEMS / "household_gas_solar_thermal_building_sizer.composed.energy_system.yaml"
+    import_line = "    assembly: heating/solar_thermal\n"
+    text = source.read_text(encoding="utf-8")
+    assert text.count(import_line) == 1
+    large = tmp_path / source.name
+    large.write_text(text.replace(import_line, f"{import_line}    parameters: {{area_in_m2: 10.0}}\n"), encoding="utf-8")
+
+    _, built = _run_solar_setup(tmp_path / "run", large, start="2021-05-13", end="2021-05-19", seconds_per_timestep=900, class_overrides={})
+
+    frame = built.simulator.results_data_frame
+    layers = [name for name in frame.columns if name.startswith(f"{SolarHouses.CYLINDER} - WaterTemperatureOfLayer")]
+    assert len(layers) == 10
+    hottest_in_celsius = float(frame[layers].to_numpy().max())
+    maximum_in_celsius = SolarThermalSystemController.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS
+    assert maximum_in_celsius - 1.0 <= hottest_in_celsius <= maximum_in_celsius + 1.0

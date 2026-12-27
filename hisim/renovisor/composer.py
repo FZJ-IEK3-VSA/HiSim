@@ -200,14 +200,19 @@ class AssemblyComposer:
 
     @classmethod
     def _imports(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool, with_cooling: bool) -> Dict[str, ImportEntry]:
-        """Return the imports of one house by name, without their place in the evaluation order."""
+        """Return the imports of one house by name, without their place in the evaluation order.
+
+        A solar collector charges the cooler lower part of the hot-water tank through a coil of its own, so a house with one has
+        the tank whose water is simulated in layers. Every other house has the tank of one temperature.
+        """
+        cylinder = "dhw/stratified_cylinder" if with_solar_thermal else "dhw/indirect_cylinder"
         entries = [
             ImportEntry(
                 name="heating",
                 assembly=blueprint.heating_assembly,
                 verbs=BindingVerbs(optional_bind=dict.fromkeys(blueprint.ems_ports, cls.ENERGY_MANAGER_IMPORT)),
             ),
-            ImportEntry(name="dhw", assembly="dhw/indirect_cylinder", verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
+            ImportEntry(name="dhw", assembly=cylinder, verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
             ImportEntry(name="pv", assembly="pv/array", instances={"pv_system": InstanceEntry(name="pv_system")}),
             ImportEntry(name="battery", assembly="storage/battery", instances={"battery": InstanceEntry(name="battery")}),
             ImportEntry(name=cls.ENERGY_MANAGER_IMPORT, assembly="control/ems_self_consumption"),

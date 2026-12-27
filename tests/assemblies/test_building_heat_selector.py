@@ -47,6 +47,7 @@ def test_the_test_building_reads_the_heat_every_located_device_beside_it_release
     for path, expected in (
         ("heating/gas_condensing_boiler", {"subject-Buffer", "DHWStorage"}),
         ("dhw/indirect_cylinder", {"Buffer", "subject-DHWStorage"}),
+        ("dhw/stratified_cylinder", {"Buffer", "subject-DHWStorage"}),
         ("heating/district_heating", {"DHWStorage"}),
         ("storage/battery", {"PVArray", "subject-Battery"}),
         ("pv/array", {"subject-PVSystem"}),

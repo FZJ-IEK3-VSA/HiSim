@@ -1164,13 +1164,13 @@ class MeasureRegistry:
             block.update(written)
             context.record("faces", status, note)
             context.target(*(ComposedRoleTable.SOLAR_FIELD_TARGETS[key] for key in written))
-            if context.stage_zero:
-                years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
-                if years:
-                    block["installation_year"] = min(years)
+            years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
+            if context.stage_zero and years:
+                block["installation_year"] = min(years)
             cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
         context.target("imports.solar")
+        context.line.note = None if context.stage_zero else SelectsNothing.SOLAR_THERMAL_BIVALENT_CYLINDER_NOTE
 
     @classmethod
     def record_area_in_m2(cls, record: Mapping[str, Any], faces: Sequence[Mapping[str, Any]]) -> Optional[float]:

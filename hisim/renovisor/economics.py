@@ -163,25 +163,24 @@ class RealizedTwin:
             return None if facts is None or facts.is_not_installed() else facts
         return None
 
-    def cost_facts(self, component_class: str) -> Optional[Tuple[str, ComponentCostFacts]]:
-        """The component of one class and its cost facts, as the cost adapter extracts them.
+    def cost_facts(self, component_classes: Tuple[str, ...]) -> Optional[Tuple[str, ComponentCostFacts]]:
+        """The component of one of some classes and its cost facts, as the cost adapter extracts them.
 
         Args:
-            component_class: A key of :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`.
+            component_classes: Keys of :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`, the preferred one first.
 
         Returns:
-            ``(component name, facts)`` for the first component of that class, or ``None`` when the
+            ``(component name, facts)`` for the first component of these classes, or ``None`` when the
             twin has none, when the adapter prices no variant of it
             or when it is configured at zero size, i.e. not installed.
         """
-        extractor = FactsExtractors.BY_CLASS_NAME[component_class]
-        for name, class_name, config in self.components:
-            if class_name != component_class:
-                continue
-            facts = extractor(config)
-            if facts is None or facts.is_not_installed():
-                return None
-            return name, facts
+        for component_class in component_classes:
+            extractor = FactsExtractors.BY_CLASS_NAME[component_class]
+            for name, class_name, config in self.components:
+                if class_name == component_class:
+                    facts = extractor(config)
+                    if facts is not None and not facts.is_not_installed():
+                        return name, facts
         return None
 
 
@@ -1329,7 +1328,7 @@ class EconomicContextBuilder:
         assets = []
         controls = self._controls(with_plan=False)
         for equipment in TwinEquipment.ALL:
-            found = self._baseline_twin.cost_facts(equipment.component_class)
+            found = self._baseline_twin.cost_facts(equipment.all_component_classes())
             if found is None:
                 continue
             component, facts = found
@@ -1338,10 +1337,10 @@ class EconomicContextBuilder:
             # Part of another system (the battery's controller, or the energy manager a heating control is): replaced when that
             # system is, dated as it is or at mid-life where the request has no year for it, and costing nothing when written off.
             owner = TwinEquipment.owner_of(equipment, self._raw_original, controls)
-            replacing_measure = equipment.measure_id if owner is None else owner.measure_id
+            replacing_measure = equipment.replacing_measure(self._measure_ids) if owner is None else owner.measure_id
             if replacing_measure in self._measure_ids:
                 plan_twin = self._plan_twin if self._plan_twin is not None else self._baseline_twin
-                successor = plan_twin.cost_facts(equipment.component_class)
+                successor = plan_twin.cost_facts(equipment.all_component_classes())
                 if successor is not None:
                     replaced = [successor[1].asset_class]
                 else:
@@ -1890,6 +1889,8 @@ class EconomicContextBuilder:
         if self._plan_twin is not None and EnergyManagement.MEASURE in self._measure_ids and EnergyManagement.MEASURE not in result.subjects.values():
             note = EnergyManagement.nothing_bought_note(self._applied.house, self._controls(with_plan=True))
             result.declare_nothing_bought(EnergyManagement.MEASURE, note)
+        for measure_id, note in TwinEquipment.superseded_measures(self._plan_twin, self._measure_ids).items():
+            result.declare_nothing_bought(measure_id, note)
 
     #: Percent in a whole, for turning a battery's state of health into a share.
     PERCENT: ClassVar[float] = 100.0

@@ -131,11 +131,11 @@ class SimulatedPurchases:
         if twin is not None:
             for equipment in TwinEquipment.ALL:
                 owner = TwinEquipment.owner_of(equipment, house, controls)
-                installed = twin.cost_facts(equipment.component_class)
+                installed = twin.cost_facts(equipment.all_component_classes())
                 if installed is not None and owner is not None:
                     parts[installed[0]] = owner.measure_id
-                elif installed is not None and equipment.measure_id is not None:
-                    marks[installed[0]] = equipment.measure_id
+                elif installed is not None and (buyer := equipment.replacing_measure(measure_ids)) is not None:
+                    marks[installed[0]] = buyer
             if twin.facts_of_component(ComposedNames.SHARED.cooling) is not None:
                 marks[ComposedNames.SHARED.cooling] = CoolingUnit.MEASURE
         marks = {component: measure_id for component, measure_id in marks.items() if measure_id in measure_ids}

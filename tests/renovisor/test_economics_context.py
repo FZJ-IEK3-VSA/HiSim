@@ -1510,9 +1510,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_every_equipment_row_names_a_class_the_cost_adapter_extracts(self) -> None:
         """The register reads sizes through the adapter's own table, so every row must be in it."""
         for equipment in TwinEquipment.ALL:
-            assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
-            if equipment.measure_id is not None:
-                assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
+            assert all(name in FactsExtractors.BY_CLASS_NAME for name in equipment.all_component_classes()), equipment
+            assert all(MeasureRegistry.function_for(measure_id) is not None for measure_id in equipment.all_measure_ids()), equipment
         for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
             assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
@@ -1602,7 +1601,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
     @staticmethod
     def _priced_battery(translated: Any) -> ComponentCostFacts:
         """The battery's cost facts as the engine prices them: the adapter's, merged with the economic context."""
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None
         inputs = EvaluationInputs(simulation_year=2024, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts(*found)])
         bridge._merge_context(inputs, translated.economic_context)  # pylint: disable=protected-access
@@ -1614,7 +1613,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
         document["package"]["measures"][0]["options"] = {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}
         translated = _translated(document)
 
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None and found[1].size == pytest.approx(8.0)
         assert translated.economic_context.purchased_sizes_by_subject == {found[0]: pytest.approx(10.0)}
         assert self._priced_battery(translated).size == pytest.approx(10.0)
@@ -1625,7 +1624,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
         document["home_inventory"]["already_performed_measures"]["battery_system"]["state_of_health_in_percent"] = 75
         translated = _translated(document)
 
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None and found[1].size == pytest.approx(6.0)
         assert self._priced_battery(translated).size == pytest.approx(8.0)
 

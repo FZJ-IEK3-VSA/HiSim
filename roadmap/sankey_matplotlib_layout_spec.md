@@ -377,7 +377,7 @@ module_area_in_square_metre=None)`:
 | `STATE_OF_CHARGE` | a battery's state of charge in [0, 1] with `capacity_in_kilowatt_hour` (`Battery.StateOfCharge`, `CarBattery`) | `mean_state_of_charge`, `equivalent_full_cycles` (Σ positive SOC increments: the charged energy of the cells over the capacity) |
 | `INDOOR_AIR_TEMPERATURE` | the building's `TemperatureIndoorAir` | `min_in_celsius`, `max_in_celsius` (the comfort K·h figures stay KPIs) |
 | `OUTDOOR_AIR_TEMPERATURE` | `Weather.TemperatureOutside` | `coldest_day`, `coldest_day_mean_in_celsius` (daily means over the run's calendar days) |
-| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean) |
+| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean), `maximum_occupants` (the most people at home at once: the size of the household in any run with a night) |
 
 Written as `statistics.states[<component>][<output>] = {"role": ..., "rated_in_watt": ..., ...}` and
 `statistics.site = {"coldest_day": ..., "coldest_day_mean_outdoor_in_celsius": ...}`. A tag on an output whose
@@ -971,13 +971,13 @@ x, C(x) of its input x; "heat out" is the sum of the node's heat productions to 
 | ambient share (%) | the same | ambient heat in / heat out × 100 | with the SPF |
 | generator efficiency (%) | `GENERATOR` consuming a fuel or `DISTRICT_HEAT`, or `ELECTRICITY` without `AMBIENT_HEAT` | heat out / fuel (or district heat, or electricity) in × 100 | note block; left out when it is 100.0 % by construction (the electric heater) |
 | collector efficiency (%) | `SOLAR_COLLECTOR` | heat out / solar in × 100 | note block |
-| battery round trip, AC to AC (%) | `ELECTRIC_STORAGE` | discharge to the meter / (charge from the meter + stored energy released − energy stored) × 100: the storage change counts, since over a January week it is not small (without it the first try read 194 %) | note block |
+| battery round trip, AC to AC (%) | `ELECTRIC_STORAGE` | discharge to the meter / (charge from the meter − standby + stored energy released − energy stored) × 100, the standby from the KPI "Battery standby energy": the storage change counts, since over a January week it is not small (without it the first try read 194 %) | note block |
 | equivalent full cycles (1/a) | `ELECTRIC_STORAGE`, `VEHICLE_STORAGE` | `statistics.states[..].equivalent_full_cycles` (see the scaling rule below) | note block |
 | specific yield (kWh/kWp) | `PV` | `specific_yield_in_kilowatt_hour_per_kilowatt` of the `ELECTRIC_OUTPUT_POWER` tag | note block, with the kWp; a value, never judged (D20) |
 | PV performance ratio (–) | `PV` | specific AC yield (kWh/kWp) / irradiation on the module plane (kWh/m², the PV's `SOLAR` consumption over the run divided by `module_area_in_square_metre` of its tag, §5.2), the standard test irradiance of 1 kW/m² making the ratio dimensionless: PR = E_AC · 1 kW/m² · A / (P_rated · E_sun). Period-independent, location-independent (D20) | judged against the table (§7.3); in the note block only when it has a warning |
 | specific heat to the rooms (kWh/(m²a)) | `BUILDING` | heat received from the `DISTRIBUTION` or `GENERATOR` / KPI "Conditioned floor area" | note block |
 | internal gains (Wh/(m²d)) | `HOUSEHOLD` | (appliance heat + body heat to the building) / floor area / run days × 1,000 | note block |
-| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `mean_occupants` | note block |
+| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `maximum_occupants` | note block |
 | energy efficiency ratio (–) | `COOLER` | heat removed / electricity in | note block |
 | substation efficiency (%) | `GENERATOR` consuming `DISTRICT_HEAT` | as generator efficiency | note block |
 | loop temperatures (°C) | every link that is a loop | `supply_mean_flow_weighted` / `return_mean_flow_weighted` · "max" `supply_p99_flow_weighted`; a fourth line "n h above the d °C design supply" when the loop has a limit, red when n > 0 | on the band |
@@ -1071,7 +1071,7 @@ Errors (red), in this order within a component:
 2. the component's balance does not close (verdict `does_not_close` in the report);
 3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red stub arrow out
    of the tank's N side labelled "not delivered ⚠n" with its kWh (the prototype's `draw_unmet`), an obstacle and a
-   label like any other; a future unmet space-heating KPI joins the same rule;
+   label like any other (the arrow and its text are one box); a future unmet space-heating KPI joins the same rule;
 4. a loop ran above its design supply: `hours_above_design_supply` > 0.
 
 Plausibility warnings (orange): a metric of §7.1 outside its applicable range of §7.3. A metric without a range
@@ -1079,21 +1079,21 @@ gets no marker. The heat pump's peak thermal power against its rating is shown i
 
 ### 8.2 The warnings box (D6)
 
-Bottom right, 62 % of the figure width, two columns at 8.5 pt, a light orange background with an orange frame,
+Right of the data panel, as wide as its texts or the room that is left, up to two columns at 8.5 pt, a light orange background with an orange frame,
 headed "Warnings (n) — by component, errors (red) before plausibility warnings (orange)". Entries are numbered
 1…n in the order: components in the diagram's order (the chain root's tree in depth-first order by placement x,
 then the further trees by their anchor x), within a component errors first (§8.1's order) then plausibility
 warnings by metric order of §7.1. Each entry: a bold heading "⚠n  <component title> · <value> (<range>)" in the
 severity's colour, one or two sentences of context from a template per metric with the run's numbers filled in,
-and an italic "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
+and a grey "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
 The marker ⚠n is drawn after the value on the diagram (note block or band label). Entries are wrapped to the
 column width and distributed over the two columns by lines; the box's height is computed from the wrapped text,
-and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box and
-the data panel takes the full width.
+and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box.
+Where the panel and the box do not fit side by side, the figure gets wider.
 
 ### 8.3 The data panel (D7)
 
-Left of the box (38 % of the width, two columns of sections), rows "name … value", one section per present role,
+Left of the box, two columns of sections, each as wide as its widest row by measured text widths, rows "name … value", one section per present role,
 in this order with these rows:
 
 | Section | Rows (left out when the input is absent) |

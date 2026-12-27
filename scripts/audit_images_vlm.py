@@ -32,15 +32,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.plausibility_audit_lib.checks_p0 import is_cooling_enabled  # noqa: E402  # pylint: disable=wrong-import-position
-from scripts.plausibility_audit_lib.models import (  # noqa: E402  # pylint: disable=wrong-import-position
-    SEVERITY_ORDER,
-    find_csv_file,
-    flatten_kpis,
-    load_csv_optional,
-    load_json_optional,
-    load_yaml_optional,
-    parse_power_to_kw,
-)
+from scripts.plausibility_audit_lib.models import Severity, find_csv_file, flatten_kpis, load_csv_optional, load_json_optional, load_yaml_optional, parse_power_to_kw  # noqa: E402  # pylint: disable=wrong-import-position
 
 PROMPT_VERSION: str = "v1"
 
@@ -475,7 +467,7 @@ def normalize_vlm_response(parsed: Dict[str, Any], rel_posix: str, sha256_hex: s
         )
 
     if normalized_findings:
-        highest = min((f["severity"] for f in normalized_findings), key=lambda s: SEVERITY_ORDER.get(s, 99))
+        highest = min((f["severity"] for f in normalized_findings), key=Severity.ALL.index)
         verdict = "fail"
     else:
         raw_verdict = str(parsed.get("verdict") or "pass").lower()

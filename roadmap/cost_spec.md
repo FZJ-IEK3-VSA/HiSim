@@ -1471,7 +1471,7 @@ scenario / RenoVisor request:
   },
   "feed_in": {
     // FIXED_TARIFF (EEG, nominally constant for its duration) | MARKET_LINKED (supplier-set, escalates with
-    // the carrier rate from year 1, e.g. the Irish Clean Export Guarantee) | SPOT_REFERENCED (direct marketing)
+    // the carrier rate from year 2 on, e.g. the Irish Clean Export Guarantee) | SPOT_REFERENCED (direct marketing)
     "kind": "FIXED_TARIFF", "rate_in_euro_per_kwh": 0.081, "duration_in_years": 20
   },
   "controllability_discount": {

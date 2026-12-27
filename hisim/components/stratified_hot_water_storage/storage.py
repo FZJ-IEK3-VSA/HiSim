@@ -689,8 +689,26 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         streams: Tuple[hydronics.Inflow, hydronics.Inflow, hydronics.Inflow],
         surrounding_c: float,
         mean_end_c: float,
+        number_of_substeps: int,
     ) -> Tuple[float, float, float]:
-        """Return capacity-weighted mean end temperatures with each circuit idled in turn (for coarse-step part load)."""
+        """Return capacity-weighted mean end temperatures with each circuit idled in turn (for coarse-step part load).
+
+        For example, with only the heat pump and the radiators flowing, the first value is the buffer's end temperature
+        had the radiators alone drawn from it. The step is repeated in at least as many sub-steps as the pass itself, so
+        that the difference between both end temperatures is what the circuit did and not a coarser integration; only if
+        no other circuit flows is it one sub-step, as in every pass without flow. At and below the part-load threshold
+        no controller uses these values, and the end temperature is returned for all three.
+
+        Args:
+            start_temperatures: The layers' temperatures at the start of the step, bottom first, in °C.
+            streams: The inflows of the primary generator, the secondary generator and the heat distribution.
+            surrounding_c: The temperature around the buffer, in °C.
+            mean_end_c: The mean end temperature of the pass with all circuits, in °C.
+            number_of_substeps: The number of sub-steps of that pass.
+
+        Returns:
+            The mean end temperatures without each of the three circuits, in °C; ``mean_end_c`` for one without flow.
+        """
         if not self.my_simulation_parameters.runs_part_load():
             return (mean_end_c, mean_end_c, mean_end_c)
         results: List[float] = []
@@ -705,7 +723,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 coil_streams=without,
                 demand_kg_per_s=0.0,
                 t_amb_c=surrounding_c,
-                largest_earlier_number_of_substeps=1,
+                largest_earlier_number_of_substeps=number_of_substeps,
             )
             results.append(self._mean_temperature(wo_step.t_end_c_per_layer))
         return (results[0], results[1], results[2])
@@ -734,6 +752,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             streams=streams,
             surrounding_c=surrounding_c,
             mean_end_c=mean_end_c,
+            number_of_substeps=layer_step.number_of_substeps,
         )
         self._publish_step(stsv, start_temperatures, surrounding_c, layer_step, mean_end_c, end_without_circuits)
         self.state = StratifiedBufferState(layer_temperatures_in_celsius=layer_step.t_end_c_per_layer)

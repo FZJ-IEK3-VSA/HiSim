@@ -85,7 +85,12 @@ seneschal findings 1623     # what the panel found on this one, numbered
 
 - Seneschal fetches the reports. They lie in the folder its settings name, outside the repository, because the panel's
   project is private: nothing of them is quoted on GitHub.
-- When a report is about an older version, the pull request has moved since. Check which findings still apply.
+- **Only a report without repetitions is judged.** The panel first posts what every lens found, and later the list in which the
+  same fault stands once; its header has the line `- **Dedupe:** …`. Seneschal fetches a report only with that line. The
+  first list costs about a third more work for the same faults, so nobody judges it or builds a report from it.
+- When a report is about an older version, the pull request has moved since. Check which findings still apply. If it is about a
+  state that was corrected so much that judging it is no use, `seneschal settle <number> --outdated --reason …` sets it aside,
+  and the round does not count.
 
 ## 4. How findings are handled
 
@@ -105,7 +110,8 @@ seneschal findings 1623     # what the panel found on this one, numbered
   round only after large new changes: `settle` marks the version it saw, and Seneschal sets `review: panel` again when the
   branch's own commits since then change more than 100 lines of Python in `hisim/`, or more than 30 and golden references
   too. Small fixes, tests, texts, merges and a golden update alone need none. After two rounds Seneschal asks for no other, since
-  each round's fixes would ask for the next; a person can still set the label. Until the panel is done the pull request is not called ready.
+  each round's fixes would ask for the next; a person can still set the label. When findings of a round led to a change, another
+  round begins only after that change is pushed. Until the panel is done the pull request is not called ready.
 
 ## 4a. Corrections in several pull requests, and new reference results
 

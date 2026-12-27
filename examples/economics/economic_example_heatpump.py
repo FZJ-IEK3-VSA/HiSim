@@ -46,6 +46,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
+from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.executor import build_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -236,9 +237,11 @@ def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvid
             "The tariff provider needs an ElectricityMeter to follow the grid draw, and the wired "
             "setup has none."
         )
+    config = TariffProviderConfig.get_default_config()
     provider = TariffProvider(
         my_simulation_parameters=params,
-        config=TariffProviderConfig.get_default_config(),
+        config=config,
+        resolved_tariff=DatabaseTariffResolver().resolve(config.tariff_contract_id),
     )
     provider.connect_input(
         provider.ElectricityFromGridInWatt,

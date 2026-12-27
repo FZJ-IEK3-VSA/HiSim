@@ -1,13 +1,18 @@
 """The values written on the Sankey figure: flow values, node metrics and the caption's key results.
 
-Every value is computed from the drawn flows, the KPIs and the realized configuration; a metric whose input the
-run lacks is left out, never estimated. Values over the run are scaled to a year by 8,760 h over the run's hours
-where the metric is per year (kWh/kWp, kWh/(m²a)).
+Every value is computed from the drawn flows, the KPIs, the realized configuration and the statistics of the balance
+report; a metric whose input the run lacks is left out, never estimated. A value per year (kWh/kWp, kWh/(m²a)) is given
+only for a run of at least a year; a shorter run states it for its own period, and it is not judged.
+
+A metric can have a plausibility range (``plausibility_ranges.yaml``, :class:`PlausibilityTable`);
+:meth:`Metrics.evaluate_graph` compares the drawn nodes with it.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
@@ -60,12 +65,10 @@ class PlausibilityRange:
         return self.role is role and set(self.consumes).issubset(consumed_carriers)
 
     def judge(self, value: float) -> str:
-        """Return ``'below'``, ``'above'``, or ``'ok'`` for ``value`` against ``[low, high]``."""
-        if value < self.low:
-            return "below"
-        if value > self.high:
-            return "above"
-        return "ok"
+        """Return ``'below'``, ``'above'``, or ``'ok'`` for ``value`` against ``[low, high]``; NaN is never ``'ok'``."""
+        if self.low <= value <= self.high:
+            return "ok"
+        return "below" if value < self.low else "above"
 
     def formatted_range(self) -> str:
         """Return a concise human-readable range string with unit."""
@@ -101,7 +104,7 @@ class PlausibilityTable:
     """Loads and validates ``plausibility_ranges.yaml`` against every rule of spec §7.3."""
 
     SCHEMA: ClassVar[str] = "hisim.plausibility_ranges/1"
-    DEFAULT_PATH: ClassVar[Path] = Path(__file__).resolve().parents[1] / "plausibility_ranges.yaml"
+    PATH: ClassVar[Path] = Path(__file__).resolve().parents[1] / "plausibility_ranges.yaml"
 
     def __init__(self, version: str, ranges: Tuple[PlausibilityRange, ...]) -> None:
         """Keep the version of the file and its ranges."""
@@ -109,22 +112,22 @@ class PlausibilityTable:
         self.ranges = ranges
 
     @classmethod
-    def load(cls, path: Optional[Path] = None) -> "PlausibilityTable":
-        """Load and validate a plausibility-range YAML file."""
-        target = cls.DEFAULT_PATH if path is None else path
-        raw = yaml.safe_load(target.read_text(encoding="utf-8"))
-        return cls.from_mapping(raw)
+    def load(cls) -> "PlausibilityTable":
+        """Load and validate the shipped ``plausibility_ranges.yaml``."""
+        return cls.from_mapping(yaml.safe_load(cls.PATH.read_text(encoding="utf-8")))
 
     @classmethod
     def from_mapping(cls, data: Any) -> "PlausibilityTable":
-        """Validate a parsed YAML mapping against every §7.3 rule and return a :class:`PlausibilityTable`."""
+        """Validate a parsed YAML mapping and return its table.
+
+        Raises:
+            ValueError: If the mapping breaks a rule of §7.3, naming the entry and what is wrong with it.
+        """
         if not isinstance(data, Mapping):
             raise ValueError("Plausibility table must be a YAML mapping.")
         if data.get("schema") != cls.SCHEMA:
             raise ValueError(f"Expected plausibility schema {cls.SCHEMA!r}, got {data.get('schema')!r}.")
-        version = str(data.get("version", "")).strip()
-        if not version:
-            raise ValueError("Plausibility table requires a non-empty version date.")
+        version = cls._date(data, "version", "Plausibility table")
         raw_ranges = data.get("ranges")
         if not isinstance(raw_ranges, list) or not raw_ranges:
             raise ValueError("Plausibility table requires a non-empty 'ranges' list.")
@@ -144,9 +147,9 @@ class PlausibilityTable:
         """Validate and parse one entry from ``ranges``."""
         if not isinstance(raw, Mapping):
             raise ValueError("Each plausibility entry must be a mapping.")
-        range_id = str(raw.get("id", "")).strip()
-        if not range_id or range_id in seen_ids:
-            raise ValueError(f"Plausibility entry has missing or duplicate id {range_id!r}.")
+        range_id = cls._text(raw, "id", "Plausibility entry")
+        if range_id in seen_ids:
+            raise ValueError(f"Plausibility entry has duplicate id {range_id!r}.")
         seen_ids.add(range_id)
 
         metric = str(raw.get("metric", ""))
@@ -168,11 +171,11 @@ class PlausibilityTable:
             if carrier not in valid_carriers:
                 raise ValueError(f"Entry {range_id!r} names unknown carrier {carrier!r}.")
 
-        low = float(raw["low"])
-        high = float(raw["high"])
+        owner = f"Entry {range_id!r}"
+        low, high = cls._number(raw, "low", owner), cls._number(raw, "high", owner)
         if not low < high:
             raise ValueError(f"Entry {range_id!r} must satisfy low < high, got {low} >= {high}.")
-        reference = float(raw["reference"]) if raw.get("reference") is not None else None
+        reference = cls._number(raw, "reference", owner) if raw.get("reference") is not None else None
         if reference is not None and not low <= reference <= high:
             raise ValueError(f"Entry {range_id!r} reference {reference} lies outside [{low}, {high}].")
 
@@ -181,22 +184,18 @@ class PlausibilityTable:
         if unit != expected_unit:
             raise ValueError(f"Entry {range_id!r} unit {unit!r} does not match metric {metric!r} unit {expected_unit!r}.")
 
-        basis = str(raw.get("basis", "")).strip()
-        if not basis:
-            raise ValueError(f"Entry {range_id!r} requires a non-empty basis.")
-
+        basis = cls._text(raw, "basis", owner)
         estimate = raw.get("estimate")
         if not isinstance(estimate, bool):
             raise ValueError(f"Entry {range_id!r} must state estimate as a boolean.")
         checked_raw = raw.get("checked")
         checked: Optional[CheckedRecord] = None
         if checked_raw is not None:
-            if not isinstance(checked_raw, Mapping) or not all(str(checked_raw.get(k, "")).strip() for k in ("by", "on", "against")):
-                raise ValueError(f"Entry {range_id!r} checked block requires non-empty by, on, against.")
+            if not isinstance(checked_raw, Mapping):
+                raise ValueError(f"{owner} checked must be a mapping.")
+            block = f"{owner} checked block"
             checked = CheckedRecord(
-                by=str(checked_raw["by"]).strip(),
-                on=str(checked_raw["on"]).strip(),
-                against=str(checked_raw["against"]).strip(),
+                by=cls._text(checked_raw, "by", block), on=cls._date(checked_raw, "on", block), against=cls._text(checked_raw, "against", block)
             )
         if estimate == (checked is not None):
             raise ValueError(f"Entry {range_id!r} must have either checked with estimate: false, or estimate: true without checked.")
@@ -206,14 +205,12 @@ class PlausibilityTable:
         if source_raw is not None:
             if not isinstance(source_raw, Mapping):
                 raise ValueError(f"Entry {range_id!r} source must be a mapping.")
-            for key in ("organisation", "title", "year", "where"):
-                if not str(source_raw.get(key, "")).strip():
-                    raise ValueError(f"Entry {range_id!r} source is missing required field {key!r}.")
+            block = f"{owner} source"
             source = PlausibilitySource(
-                organisation=str(source_raw["organisation"]).strip(),
-                title=str(source_raw["title"]).strip(),
-                year=int(source_raw["year"]),
-                where=str(source_raw["where"]).strip(),
+                organisation=cls._text(source_raw, "organisation", block),
+                title=cls._text(source_raw, "title", block),
+                year=int(cls._number(source_raw, "year", block)),
+                where=cls._text(source_raw, "where", block),
             )
         if not estimate and source is None:
             raise ValueError(f"Checked entry {range_id!r} requires a complete source block.")
@@ -234,8 +231,34 @@ class PlausibilityTable:
         )
 
     @staticmethod
+    def _text(block: Mapping[str, Any], key: str, owner: str) -> str:
+        """Return a non-empty text of the table, stripped; a date that YAML has read as one becomes its ISO text."""
+        value = block.get(key)
+        text = value.isoformat() if isinstance(value, date) else value
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"{owner} requires a non-empty text {key!r}, not {value!r}.")
+        return text.strip()
+
+    @classmethod
+    def _date(cls, block: Mapping[str, Any], key: str, owner: str) -> str:
+        """Return a day of the table as its ISO text, for example "2026-12-25"."""
+        text = cls._text(block, key, owner)
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError as error:
+            raise ValueError(f"{owner} requires a date YYYY-MM-DD as {key!r}, not {text!r}.") from error
+
+    @staticmethod
+    def _number(block: Mapping[str, Any], key: str, owner: str) -> float:
+        """Return a finite number of the table; a missing one, a text and a boolean are refused."""
+        value = block.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{owner} requires a finite number {key!r}, not {value!r}.")
+        return float(value)
+
+    @staticmethod
     def _check_no_overlapping_ranges(entries: List[PlausibilityRange]) -> None:
-        """Refuse two entries for the same metric and role where one's consumes set could overlap the other's."""
+        """Refuse two entries for the same metric and role, whatever carriers they name."""
         for i, first in enumerate(entries):
             for second in entries[i + 1 :]:
                 if first.metric == second.metric and first.role is second.role:
@@ -296,7 +319,8 @@ class Metrics:
             "underheating_degree_hours": "K·h",
         }
     )
-    #: Metrics whose plausibility ranges apply only to full-year runs (§7.1 no-extrapolation rule).
+    #: Metrics that are judged only for a run of at least a year: the values per year and the hours and degree-hours,
+    #: which grow with the length of the run. A longer run's value is scaled to one year first.
     ANNUAL_METRICS: ClassVar[FrozenSet[str]] = frozenset(
         {
             "equivalent_full_cycles_per_a",
@@ -310,7 +334,7 @@ class Metrics:
 
     @staticmethod
     def is_full_year(run_hours: float, seconds_per_timestep: float) -> bool:
-        """Whether the simulated run covers a full year (within one step of 8,760 h; §7.1)."""
+        """Whether the simulated run covers at least a year (within one step of 8,760 h; §7.1)."""
         return run_hours >= Metrics.HOURS_PER_YEAR - seconds_per_timestep / 3600.0
 
     @staticmethod
@@ -321,7 +345,7 @@ class Metrics:
 
     @staticmethod
     def ambient_share_percent(node: DrawnNode) -> Optional[float]:
-        """Return a heat pump's ambient heat share (ambient in / heat out * 100), or None."""
+        """Return a heat pump's ambient heat share (ambient in / heat out * 100), or None if it takes no ambient heat or no electricity."""
         heat_out, electricity, ambient, _, _ = Metrics.sums(node)
         share = Metrics.ratio(ambient, heat_out) if ambient > 0 and electricity > 0 else None
         return None if share is None else share * 100.0
@@ -345,10 +369,16 @@ class Metrics:
         return None if eff is None else eff * 100.0
 
     @staticmethod
-    def battery_round_trip_percent(node: DrawnNode, inputs: Optional[SankeyInputs] = None) -> Optional[float]:
-        """Return a battery's standby-free AC-to-AC round trip efficiency in %."""
+    def battery_round_trip_percent(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
+        """Return a battery's AC round trip without standby in %: discharge over charge less standby plus storage drawdown.
+
+        Over a week a battery may give back more than it took; without the storage change the round trip could read
+        194 %. Example: 16 kWh discharged from 8.3 kWh charged and 11 kWh drawn from storage is 83 %. The standby is the
+        battery's own KPI, so the round trip matches the standby-free one of the KPIs and the economics balance; in a
+        run that wrote no KPIs the standby counts as a loss.
+        """
         raw_charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
-        standby = inputs.kpi_of_component(Metrics.BATTERY_STANDBY_KPI, node.name) or 0.0 if inputs is not None else 0.0
+        standby = inputs.kpi_of_component(Metrics.BATTERY_STANDBY_KPI, node.name) or 0.0
         charge = max(0.0, raw_charge - standby)
         discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
         stored = sum(f.value_kwh for f in node.flows if f.kind is FlowKind.STORAGE)
@@ -372,7 +402,11 @@ class Metrics:
 
     @staticmethod
     def specific_heat_to_rooms(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
-        """Return space-heating heat received by ``node`` divided by its conditioned floor area (over the run)."""
+        """Return the space heating a building receives over the run per m² of its conditioned floor area, in kWh/m².
+
+        The floor area is the one this Building component reports, so in a run with several buildings each node is
+        divided by its own area. None without the floor area or without heat.
+        """
         area = inputs.kpi_of_component(Metrics.FLOOR_AREA_KPI, node.name)
         heat = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value))
         if not area or heat <= 0.0:
@@ -380,33 +414,41 @@ class Metrics:
         return heat / area
 
     @staticmethod
-    def internal_gains_wh_per_m2_d(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
-        """Return a household's internal heat gains to buildings in Wh/(m²·d) (§7.1)."""
-        room_heat_out = -sum(
+    def internal_gains_wh_per_m2_d(graph: DrawnGraph, node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
+        """Return the internal gains of the building a household lives in, in Wh/(m²·d) (§7.1).
+
+        They are the room heat of all households of that building over its floor area. Example: two flats that give
+        500 kWh each in a year to a building of 200 m² are 13.7 Wh/(m²·d), which either household shows. None without
+        a building that takes the heat and reports its floor area.
+        """
+        room_heat = lt.EnergyBalanceCarrier.ROOM_HEAT.value
+        buildings = {f.other_end for f in node.flows_where(is_input=False, kind=FlowKind.LINK, carrier=room_heat)}
+        area = sum(inputs.kpi_of_component(Metrics.FLOOR_AREA_KPI, building) or 0.0 for building in buildings)
+        gains_in_kwh = sum(
             f.value_kwh
-            for f in node.flows_where(is_input=False, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.ROOM_HEAT.value)
+            for building in buildings
+            for f in graph.node(building).flows_where(is_input=True, kind=FlowKind.LINK, carrier=room_heat)
+            if graph.roles[f.other_end] is Role.HOUSEHOLD
         )
-        if room_heat_out <= 0.0 or inputs.run_hours <= 0.0:
-            return None
-        areas = inputs.kpi_per_building(Metrics.FLOOR_AREA_KPI)
-        total_area = sum(areas.values())
-        if total_area <= 0.0:
-            return None
-        run_days = inputs.run_hours / 24.0
-        return room_heat_out / total_area / run_days * 1000.0
+        gains_per_area = Metrics.ratio(gains_in_kwh, area)
+        return None if gains_per_area is None else gains_per_area / (inputs.run_hours / 24.0) * 1000.0
 
     @staticmethod
     def hot_water_per_person(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
-        """Return a DHW tank's tap heat per mean occupant over the run (§7.1)."""
+        """Return a hot-water tank's heat to the taps per person of the household over the run, in kWh, or None without either.
+
+        The household counts with its size, not with the people at home on average: who is out draws hot water as well. The size is
+        the most people at home at once. Example: 1,500 kWh in a household of two, 1.3 of them at home on average, are 750 kWh each.
+        """
         taps_kwh = -sum(
             f.value_kwh
             for f in node.flows_where(is_input=False, kind=FlowKind.BOUNDARY, carrier=lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.value)
         )
         occ_entries = inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value)
-        mean_occ = sum(float(e.get("mean_occupants") or 0.0) for _, _, e in occ_entries)
-        if taps_kwh <= 0.0 or mean_occ <= 0.0:
+        persons = sum(float(e.get("maximum_occupants") or 0.0) for _, _, e in occ_entries)
+        if taps_kwh <= 0.0 or persons <= 0.0:
             return None
-        return taps_kwh / mean_occ
+        return taps_kwh / persons
 
     @staticmethod
     def equivalent_full_cycles(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
@@ -439,7 +481,11 @@ class Metrics:
 
     @staticmethod
     def node_metric_values(graph: DrawnGraph, node: DrawnNode, inputs: SankeyInputs) -> Dict[str, float]:
-        """Return every computed §7.1 metric id and numeric value for ``node`` (omitting unavailable inputs)."""
+        """Return the value over the run of every metric of :attr:`METRIC_UNITS` the node's role has, by metric id.
+
+        A metric whose input the run lacks is left out. The PV's yield and the loop temperatures have no range and are
+        not among them.
+        """
         role = graph.roles[node.name]
         values: Dict[str, float] = {}
         if role is Role.GENERATOR:
@@ -473,7 +519,7 @@ class Metrics:
             if underheating is not None:
                 values["underheating_degree_hours"] = underheating
         elif role is Role.HOUSEHOLD:
-            val = Metrics.internal_gains_wh_per_m2_d(node, inputs)
+            val = Metrics.internal_gains_wh_per_m2_d(graph, node, inputs)
             if val is not None:
                 values["internal_gains_wh_per_m2_d"] = val
         elif role is Role.HOT_WATER_TANK:
@@ -495,14 +541,20 @@ class Metrics:
     def evaluate_node(
         graph: DrawnGraph, node: DrawnNode, inputs: SankeyInputs, table: PlausibilityTable
     ) -> List[MetricFinding]:
-        """Evaluate every applicable plausibility range on ``node`` (skipping annual ranges on sub-year runs)."""
+        """Return one finding per metric of ``node`` that has a plausibility range.
+
+        A metric of :attr:`ANNUAL_METRICS` is left out for a run shorter than a year and scaled to one year for a
+        longer one: 8,784 h of a leap year are judged as 8,760 h.
+        """
         role = graph.roles[node.name]
         consumed = frozenset(f.carrier for f in node.flows_where(is_input=True) if f.carrier is not None)
         full_year = Metrics.is_full_year(inputs.run_hours, inputs.seconds_per_timestep)
         findings: List[MetricFinding] = []
-        for metric_id, value in Metrics.node_metric_values(graph, node, inputs).items():
-            if metric_id in Metrics.ANNUAL_METRICS and not full_year:
+        for metric_id, value_over_the_run in Metrics.node_metric_values(graph, node, inputs).items():
+            is_annual = metric_id in Metrics.ANNUAL_METRICS
+            if is_annual and not full_year:
                 continue
+            value = Metrics.per_year(value_over_the_run, inputs.run_hours) if is_annual else value_over_the_run
             range_entry = table.range_for(metric_id, role, consumed)
             if range_entry is None:
                 continue
@@ -559,6 +611,18 @@ class Metrics:
         return value * Metrics.HOURS_PER_YEAR / run_hours
 
     @staticmethod
+    def specific_value(value_over_the_run: float, unit_over_the_run: str, unit_per_year: str, inputs: SankeyInputs) -> str:
+        """Return a specific value for a label: per year for a run of at least a year, else over the run's days.
+
+        A January week scaled to a year misleads, so nothing is extrapolated. Example: 1,005 kWh/kWp over a year gives
+        "1,005 kWh/kWp·a", 8.2 kWh/kWp over a week gives "8.2 kWh/kWp in 7 d".
+        """
+        if Metrics.is_full_year(inputs.run_hours, inputs.seconds_per_timestep):
+            return f"{Metrics.per_year(value_over_the_run, inputs.run_hours):,.0f} {unit_per_year}"
+        number = f"{value_over_the_run:,.0f}" if value_over_the_run >= 10 else f"{value_over_the_run:.1f}"
+        return f"{number} {unit_over_the_run} in {inputs.run_hours / 24.0:.4g} d"
+
+    @staticmethod
     def sums(node: DrawnNode) -> Tuple[float, float, float, float, float]:
         """Return a node's heat out to drawn nodes, electricity in, ambient heat in, solar in and other non-heat input, in kWh."""
         carrier = lt.EnergyBalanceCarrier
@@ -600,73 +664,44 @@ class Metrics:
 
     @staticmethod
     def pv_lines(node: DrawnNode, inputs: SankeyInputs) -> List[str]:
-        """Return a PV's peak power and its specific yield per year, or nothing without a realized peak power."""
+        """Return a PV's peak power and its specific yield, or nothing without a realized peak power."""
         peak_in_watt = inputs.peak_power_in_watt.get(node.name)
         if not peak_in_watt:
             return []
         produced = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
-        specific = Metrics.per_year(produced, inputs.run_hours) / (peak_in_watt / 1000)
-        return [f"{peak_in_watt / 1000:.1f} kWp", f"{specific:,.0f} kWh/kWp·a"]
+        return [f"{peak_in_watt / 1000:.1f} kWp", Metrics.specific_value(produced / (peak_in_watt / 1000), "kWh/kWp", "kWh/kWp·a", inputs)]
 
     @staticmethod
     def building_lines(node: DrawnNode, inputs: SankeyInputs) -> List[str]:
-        """Return a building's space heating per conditioned floor area and year, or nothing without the floor area.
-
-        The floor area is the one this Building component reports, so in a run with several buildings each node is
-        divided by its own area.
-        """
-        area = inputs.kpi_of_component(Metrics.FLOOR_AREA_KPI, node.name)
-        heat = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value))
-        if not area or heat <= 0:
-            return []
-        return [f"heat to the rooms {Metrics.per_year(heat, inputs.run_hours) / area:.0f} kWh/(m²·a)"]
+        """Return a building's space heating per m² (:meth:`specific_heat_to_rooms`), or nothing without the floor area."""
+        heat = Metrics.specific_heat_to_rooms(node, inputs)
+        return [] if heat is None else [f"heat to the rooms {Metrics.specific_value(heat, 'kWh/m²', 'kWh/(m²·a)', inputs)}"]
 
     @staticmethod
     def generator_line(node: DrawnNode) -> Optional[str]:
         """Return a heat pump's SPF and ambient share, or another generator's efficiency (none when trivially 100 %)."""
-        heat_out, electricity, ambient, _, other = Metrics.sums(node)
-        if ambient > 0 and electricity > 0:
-            spf, share = Metrics.ratio(heat_out, electricity), Metrics.ratio(ambient, heat_out)
-            return f"SPF {spf:.2f} · ambient {share * 100:.0f} %" if spf is not None and share is not None else None
-        efficiency = Metrics.ratio(heat_out, electricity + other)
-        if efficiency is None or (other == 0 and efficiency * 100 >= Metrics.TRIVIAL_EFFICIENCY_PERCENT):
-            return None
-        return f"efficiency {efficiency * 100:.1f} %"
+        spf, share_percent = Metrics.seasonal_performance_factor(node), Metrics.ambient_share_percent(node)
+        if spf is not None and share_percent is not None:
+            return f"SPF {spf:.2f} · ambient {share_percent:.0f} %"
+        efficiency_percent = Metrics.generator_efficiency_percent(node)
+        return None if efficiency_percent is None else f"efficiency {efficiency_percent:.1f} %"
 
     @staticmethod
     def collector_line(node: DrawnNode) -> Optional[str]:
         """Return a solar collector's efficiency: heat out over sunlight in."""
-        heat_out, _, _, solar, _ = Metrics.sums(node)
-        efficiency = Metrics.ratio(heat_out, solar)
-        return f"collector efficiency {efficiency * 100:.0f} %" if efficiency is not None else None
+        efficiency_percent = Metrics.collector_efficiency_percent(node)
+        return None if efficiency_percent is None else f"collector efficiency {efficiency_percent:.0f} %"
 
     @staticmethod
-    def storage_line(node: DrawnNode, inputs: Optional[SankeyInputs] = None) -> Optional[str]:
-        """Return a battery's AC round trip without standby: discharge over charge less standby plus storage drawdown.
-
-        Over a week a battery may give back more than it took; without the storage change the round trip could read
-        194 %. Example: 16 kWh discharged from 8.3 kWh charged and 11 kWh drawn from storage is 83 %. When ``inputs``
-        carries the battery's ``Battery standby energy`` KPI, standby is subtracted from ``charge`` so the Sankey
-        caption matches the standby-free round trip reported by the KPIs and economics balance.
-        """
-        raw_charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
-        standby = (
-            inputs.kpi_of_component(Metrics.BATTERY_STANDBY_KPI, node.name) or 0.0
-            if inputs is not None
-            else 0.0
-        )
-        charge = max(0.0, raw_charge - standby)
-        discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
-        stored = sum(f.value_kwh for f in node.flows if f.kind is FlowKind.STORAGE)
-        round_trip = Metrics.ratio(discharge, charge + stored)
-        return f"round trip {round_trip * 100:.0f} %" if round_trip is not None else None
+    def storage_line(node: DrawnNode, inputs: SankeyInputs) -> Optional[str]:
+        """Return a battery's round trip without standby (:meth:`battery_round_trip_percent`)."""
+        round_trip_percent = Metrics.battery_round_trip_percent(node, inputs)
+        return None if round_trip_percent is None else f"round trip {round_trip_percent:.0f} %"
 
     @staticmethod
     def cooler_line(node: DrawnNode) -> Optional[str]:
         """Return a cooler's energy efficiency ratio: heat removed from the building over electricity in."""
-        _, electricity, _, _, _ = Metrics.sums(node)
-        removed = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.COOLING.value))
-        eer = Metrics.ratio(removed, electricity)
+        eer = Metrics.cooler_eer(node)
         return f"EER {eer:.1f}" if eer is not None else None
 
     @staticmethod

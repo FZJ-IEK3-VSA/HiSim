@@ -225,11 +225,11 @@ class Orientation:
         elif role is Role.ELECTRICITY_METER:
             special = Orientation.meter_rule(graph, flow)
         elif role is Role.HOT_WATER_TANK:
-            special = Orientation.tank_rule(graph, flow) or Orientation.context_rule(role, flow, loss_rank, graph)
+            special = Orientation.tank_rule(graph, flow) or Orientation.context_rule(graph, role, flow, loss_rank)
         elif Orientation.is_further_consumer(graph, flow):
             special = "S"
         else:
-            special = Orientation.context_rule(role, flow, loss_rank, graph)
+            special = Orientation.context_rule(graph, role, flow, loss_rank)
         if special is not None:
             return special
         row = Orientation.TABLE[role]
@@ -242,26 +242,25 @@ class Orientation:
         return row.boundary_out if flow.kind is FlowKind.BOUNDARY else row.loss_out
 
     @staticmethod
-    def context_rule(role: Role, flow: Flow, loss_rank: int, graph: Optional[DrawnGraph] = None) -> Optional[str]:
+    def context_rule(graph: DrawnGraph, role: Role, flow: Flow, loss_rank: int) -> Optional[str]:
         """Return the side of a flow whose side depends on more than its kind, else None.
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
-        north and its space heating into its tail, its room-heat inputs from nodes on or above the chain (hot-water
-        tank, buffer) enter from the north, its losses go head, north, south by rank; a battery's largest loss goes
-        east, the others to its head. The inverter heat to the rooms of a PV system in front of the meter goes south:
-        at the head it would be enclosed between the two. For a PV system above the meter ``sides`` turns it north,
-        because the band to the meter takes the south side.
+        north, as does the room heat of a hot-water tank or a buffer, its space heating into its tail, and its losses
+        go head, north, south by rank; a battery's largest loss goes east, the others to its head. The inverter heat to
+        the rooms of a PV system in front of the meter goes south: at the head it would be enclosed between the two. For
+        a PV system above the meter ``sides`` turns it north, because the band to the meter takes the south side.
         """
         if flow.kind is FlowKind.LINK and not flow.is_input:
             return Orientation.LINK_OUT_SIDES.get((role, flow.carrier))
         if role is Role.BUILDING:
-            return Orientation.building_rule(flow, loss_rank, graph)
+            return Orientation.building_rule(graph, flow, loss_rank)
         if role is Role.ELECTRIC_STORAGE and flow.kind is FlowKind.LOSS:
             return "E" if loss_rank == 0 else "head"
         return None
 
     @staticmethod
-    def building_rule(flow: Flow, loss_rank: int, graph: Optional[DrawnGraph]) -> Optional[str]:
+    def building_rule(graph: DrawnGraph, flow: Flow, loss_rank: int) -> Optional[str]:
         """Return the side of a building's flow whose side depends on its carrier, its rank or its other end, else None.
 
         Example: the building's sun comes from the north ("N"), its space heating enters at the tail.
@@ -273,13 +272,7 @@ class Orientation:
             return "N"
         if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
             return "tail"
-        if (
-            graph is not None
-            and flow.is_input
-            and flow.kind is FlowKind.LINK
-            and flow.carrier == carrier.ROOM_HEAT.value
-            and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER)
-        ):
+        if flow.is_input and flow.carrier == carrier.ROOM_HEAT.value and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER):
             return "N"
         return None
 

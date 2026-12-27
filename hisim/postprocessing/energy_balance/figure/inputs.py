@@ -55,7 +55,7 @@ class ViewLink:
 
 @dataclass(frozen=True)
 class SankeyInputs:
-    """What the figure reads of one run: the overall view, the balance facts, the KPIs and two configuration fields.
+    """What the figure reads of one run: the overall view, the balance facts, the KPIs and a few configuration fields.
 
     Attributes:
         nodes: The nodes of the ``overall`` view, in the order the view lists them.
@@ -72,6 +72,10 @@ class SankeyInputs:
         peak_power_in_watt: The configured ``power_in_watt`` of every component whose realized configuration has
             one, by component name; the PV's peak power is read from it. Empty without a realized record.
         title: The run's name for the figure title (the energy system's name, else the directory's).
+        statistics: The report's ``statistics``: ``loops`` by loop and ``states`` by component and output. Empty for a
+            report without them.
+        realized_meta: The building code and the household of the realized configuration
+            (:meth:`extract_realized_meta`). Empty without a realized record.
     """
 
     nodes: Tuple[ViewNode, ...]
@@ -86,7 +90,7 @@ class SankeyInputs:
     peak_power_in_watt: Mapping[str, float] = field(default_factory=dict)
     title: str = ""
     statistics: Mapping[str, Any] = field(default_factory=dict)
-    realized_meta: Mapping[str, Any] = field(default_factory=dict)
+    realized_meta: Mapping[str, str] = field(default_factory=dict)
 
     #: The prefix the view gives an undeclared component's node.
     UNDECLARED_PREFIX: ClassVar[str] = "undeclared: "
@@ -191,16 +195,27 @@ class SankeyInputs:
         return result
 
     @staticmethod
-    def extract_realized_meta(realized: Mapping[str, Any]) -> Dict[str, Any]:
-        """Extract the two display metadata fields the data panel shows (household profile and TABULA code)."""
-        meta: Dict[str, Any] = {}
+    def extract_realized_meta(realized: Mapping[str, Any]) -> Dict[str, str]:
+        """Return the two facts of a realized record the data panel shows: the buildings' codes and the households.
+
+        A building described by its elements names its TABULA code at the start of the description's source. Example:
+        ``{"building_code": "DE.N.SFH.05.Gen.ReEx.001.002", "profile_name": "CHR01 Couple both at Work"}``. Several
+        different ones are joined by commas; a fact no component states is missing.
+        """
+        codes: List[str] = []
+        households: List[str] = []
         for spec in (realized.get("components") or {}).values():
             config = (spec or {}).get("config") or {}
-            if "building_code" in config and config["building_code"] and "building_code" not in meta:
-                meta["building_code"] = str(config["building_code"])
-            if "profile_name" in config and config["profile_name"] and "profile_name" not in meta:
-                meta["profile_name"] = str(config["profile_name"])
-        return meta
+            if "building_code" in config:
+                described = str((config.get("description") or {}).get("source", "")).split(",", maxsplit=1)[0].removeprefix("TABULA ")
+                codes.append(str(config["building_code"] or described))
+            if config.get("data_acquisition_mode") == "USE_PREDEFINED_PROFILE":
+                households.append(str(config.get("name_of_predefined_loadprofile") or ""))
+            elif "household" in config:
+                references = config["household"] if isinstance(config["household"], list) else [config["household"]]
+                households.extend(str(reference["Name"]) for reference in references)
+        found = {"building_code": codes, "profile_name": households}
+        return {key: ", ".join(dict.fromkeys(filter(None, values))) for key, values in found.items() if any(values)}
 
     def state_for(self, node_name: str, role: str) -> Optional[Mapping[str, Any]]:
         """Return the first ``statistics.states[node_name]`` entry matching ``role``, or None."""
@@ -223,11 +238,6 @@ class SankeyInputs:
         """Return ``statistics.loops`` from the balance report (empty mapping when absent)."""
         loops = self.statistics.get("loops")
         return loops if isinstance(loops, Mapping) else {}
-
-    def site_stats(self) -> Mapping[str, Any]:
-        """Return ``statistics.site`` from the balance report (empty mapping when absent)."""
-        site = self.statistics.get("site")
-        return site if isinstance(site, Mapping) else {}
 
     @staticmethod
     def number(value: Any) -> Optional[float]:

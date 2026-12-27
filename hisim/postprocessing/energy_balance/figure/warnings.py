@@ -119,19 +119,19 @@ class WarningsCollector:
     METRIC_ORDER: ClassVar[Tuple[str, ...]] = tuple(Metrics.METRIC_UNITS.keys())
     METRIC_LABELS: ClassVar[Mapping[str, str]] = {
         "seasonal_performance_factor": "SPF",
+        "ambient_share_percent": "share of ambient heat",
         "generator_efficiency_percent": "generator efficiency",
         "collector_efficiency_percent": "collector efficiency",
         "battery_round_trip_percent": "round-trip efficiency",
-        "equivalent_full_cycles": "equivalent full cycles",
+        "equivalent_full_cycles_per_a": "equivalent full cycles",
         "pv_performance_ratio": "PV performance ratio",
         "specific_heat_to_rooms_kwh_per_m2_a": "specific space heat",
         "internal_gains_wh_per_m2_d": "internal gains",
-        "hot_water_per_person_kwh_per_person_a": "hot water per person",
-        "energy_efficiency_ratio": "EER",
-        "substation_efficiency_percent": "substation efficiency",
-        "building_comfort_underheating_kh": "underheating",
-        "tank_hours_below_40_c": "hours below 40 °C",
-        "tank_hours_at_or_above_60_c": "hours ≥ 60 °C",
+        "hot_water_per_person_kwh_per_a": "hot water per person",
+        "cooler_eer": "EER",
+        "underheating_degree_hours": "underheating",
+        "tank_hours_below_40_celsius": "hours below 40 °C",
+        "tank_hours_at_or_above_60_celsius": "hours ≥ 60 °C",
     }
 
     @classmethod
@@ -389,8 +389,18 @@ class DataPanelBuilder:
         for loop_key, entry in sorted(inputs.loop_stats().items()):
             limit = entry.get("design_supply_limit_in_celsius")
             if limit is not None:
-                rows.append((f"{entry.get('receiver', loop_key)} design supply", f"{float(limit):.0f} °C"))
+                receiver = str(entry.get("receiver") or loop_key)
+                rows.append((f"{DataPanelBuilder.title_of(receiver, inputs, style)} design supply", f"{float(limit):.0f} °C"))
         return DataPanelSection("Storages and loops", tuple(rows)) if rows else None
+
+    @staticmethod
+    def title_of(component: str, inputs: SankeyInputs, style: SankeyStyle) -> str:
+        """Return a component's title in the figure, also of one the run leaves undrawn because it moved no energy; else its name.
+
+        Example: "HeatDistributionSystem" gives "Heat distribution".
+        """
+        kind = style.kinds.get(inputs.class_of.get(component, ""))
+        return kind.title.replace("\n", " ") if kind is not None else component
 
     @classmethod
     def _building_and_comfort_section(cls, graph: DrawnGraph, inputs: SankeyInputs) -> Optional[DataPanelSection]:

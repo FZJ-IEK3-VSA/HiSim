@@ -262,7 +262,7 @@ class ResolvedLoop:
         mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
         supply_temperature_in_celsius: The loop's supply temperature per step, in °C.
         return_temperature_in_celsius: The loop's return temperature per step, in °C.
-        cooling_steps: True for every step in which the supplier takes heat out of the water (:meth:`DeclaredPorts.cooling_steps_of`).
+        cooling_steps: True for every step in which the supplier takes more heat out of the water than the noise (:meth:`DeclaredPorts.cooling_steps_of`).
         design_supply_temperature_in_celsius: The emitter's design supply limit, in °C, or None.
         design_limit_source: Where the design supply limit comes from, or None.
     """
@@ -795,7 +795,8 @@ class DeclaredPorts:
     ) -> List[ResolvedLoop]:
         """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
 
-        A record names the supplying and receiving ends, the carrier and the three result columns' values. A loop
+        A record names the supplying and receiving ends and the carrier, and holds the three result columns' values and the
+        steps in which the loop cools. A loop
         whose flow or step was refused is left out, since its statistics cannot be computed. Where the balance booked
         only one end, the other is named from the wiring's peer of that end, else ``"unlinked"``: a boiler's end alone
         gives the boiler as supplier and the distribution system it feeds as receiver. The design supply limit is the

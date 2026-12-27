@@ -22,7 +22,7 @@ from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from tests import sankey_waste_heat_systems
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.
-Edge = Tuple[str, str, float, Optional[str], str, str]
+Edge = sankey_waste_heat_systems.Edge
 #: One KPI of a synthetic ``all_kpis.json``: building, tag, name, the reporting component (None: derived), value, unit.
 Kpi = Tuple[str, KpiTagEnumClass, str, Optional[str], float, str]
 
@@ -529,8 +529,8 @@ class SankeySystems:
 
         The PV feeds the meter, the meter an air conditioner and a household, the air conditioner the building, and
         the household heats the building twice. The PV's 5.7 kWh of heat to the building join two nodes of the
-        chain's tree, which never slides: from the PV's head the stub ends against the meter's tail, and the
-        building's south side is enclosed by the household's heat. No route exists until the repair turns both ends.
+        chain's tree, which never slides: from the PV's head the stub ends against the meter's tail, so it leaves to
+        the south, and its way to the building's south side is open only outside the household's heat.
         """
         kinds = {
             "sun": "boundary",
@@ -629,18 +629,19 @@ class SankeySystems:
 
     @staticmethod
     def worked_example_dhw_waste_heat() -> SankeyInputs:
-        """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms (ea92 #1)."""
+        """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms."""
         return sankey_waste_heat_systems.worked_example_dhw_waste_heat(SankeySystems.inputs)
 
     @staticmethod
     def electric_heating_pv_solar_battery_waste_heat() -> SankeyInputs:
-        """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms (ea92 #2)."""
+        """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms."""
         return sankey_waste_heat_systems.electric_heating_pv_solar_battery_waste_heat(SankeySystems.inputs)
 
     @staticmethod
     def district_heating_pv_solar_battery_undeclared_hds() -> SankeyInputs:
-        """Return district heating + PV + solar collector + battery with an undeclared HDS rest (ea92 #3)."""
-        return sankey_waste_heat_systems.district_heating_pv_solar_battery_undeclared_hds(SankeySystems.inputs)
+        """Return district heating + PV + solar collector + battery; the heat distribution declares no ports and lacks 3.5 kWh."""
+        inputs = sankey_waste_heat_systems.district_heating_pv_solar_battery_undeclared_hds(SankeySystems.inputs)
+        return replace(inputs, undeclared=("HDS",), class_of={"undeclared: HDS": "HeatDistribution"})
 
     @staticmethod
     def nothing_to_draw() -> SankeyInputs:

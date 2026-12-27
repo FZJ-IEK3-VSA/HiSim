@@ -7,13 +7,13 @@ with the frozen output declarations (:class:`~hisim.contracts.run_record.Compone
 per-timestep results frame, the energy balance's :class:`~hisim.contracts.port_energies.PortEnergies`, and the
 frozen :class:`~hisim.contracts.run_record.RunParameters`.
 
-``hisim.economics`` reads only these plain frozen contract types and never touches live ``Component``,
-``ComponentWrapper``, ``ComponentOutput``, or ``ConfigBase`` instances.
+In a simulation run ``hisim.economics`` reads only this record and touches no live ``Component``,
+``ComponentWrapper``, ``ComponentOutput``, or ``ConfigBase`` instance.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Optional, Tuple
 
@@ -63,7 +63,12 @@ class ComponentEconomicsRecord:
     capacity_billing_interval: Optional[Tuple[EnergyCarrier, int]] = None
 
     def config_view(self) -> SimpleNamespace:
-        """Return a plain attribute bag over this component's frozen scalar configuration fields."""
+        """Return a plain attribute bag over this component's frozen configuration.
+
+        It holds the plain fields of the configuration and its plain public properties, for example the
+        ``nominal_cooling_power_in_watt`` an air conditioner works out from its rating points. A list or a nested
+        configuration is left out; reading one raises an ``AttributeError``.
+        """
         return SimpleNamespace(**dict(self.config_scalars))
 
     def output_constant(self, constant_name: str) -> Optional[str]:
@@ -97,7 +102,7 @@ class EconomicsInput:
     outputs: Tuple[ComponentOutputRecord, ...]
     components: Tuple[ComponentEconomicsRecord, ...]
     run_parameters: RunParameters
-    port_energies: PortEnergies = field(default_factory=PortEnergies)
+    port_energies: PortEnergies
     economic_parameters: Optional[Any] = None
     economic_context: Optional[Any] = None
     generate_report: bool = False

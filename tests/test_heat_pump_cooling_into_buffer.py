@@ -865,7 +865,8 @@ def test_a_step_with_hot_water_and_cooling_keeps_the_running_share_of_the_hot_wa
     heat_pump.operation_in_mode = recorded  # type: ignore[method-assign]
     SingleStep.step(heat_pump, HotWaterAndCooling.INPUTS)
     SingleStep.step(heat_pump, {**HotWaterAndCooling.INPUTS, MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 0})
-    both, hot_water = operations
+    assert len(operations) == 2
+    both, hot_water = operations[0], operations[1]
     assert both.cools and not hot_water.cools
     assert both.compressor_running_share == pytest.approx(hot_water.compressor_running_share)
     assert both.compressor_running_share == pytest.approx(0.4)

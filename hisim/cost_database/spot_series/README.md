@@ -22,3 +22,8 @@ as a one-column CSV (header `price_in_euro_per_kwh`) in this directory and refer
 the contract's `spot_series`. The rows are the hours of one year from 1 January 00:00 in standard
 time, 8760 or, for a leap year, 8784; market data in EUR/MWh has to be divided by 1000. Another
 number of rows and prices beyond 10 EUR/kWh are refused.
+
+A run in a leap year may use a series of 8760 rows as well. It is read day by day from 1 January, as
+every profile of 365 days is, so 29 February gets the 60th day and a run that reaches 31 December is
+refused. This also holds for `synthetic_reference_hourly.csv`: the shipped contract
+`DE_DYNAMIC_SYNTHETIC_2024` serves the whole of 2021, but not the whole of 2024.

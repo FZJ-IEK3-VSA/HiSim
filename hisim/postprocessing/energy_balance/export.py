@@ -266,7 +266,8 @@ class EnergyBalanceReport:
         added; every heat generator's peak on the coldest day refers to it.
 
         Returns:
-            ``states``, one entry per component and tagged output, and ``site``, empty without an outdoor temperature.
+            ``states``, by component one entry per series of :meth:`tagged_series`, so a boiler's two circuits are one entry
+            under their joined name; and ``site``, empty without an outdoor temperature.
         """
         tagged = self.tagged_series()
         coldest_day: Optional[str] = None

@@ -1135,7 +1135,9 @@ class HeatDistribution(cp.PhysicsComponent):
         The emitter family describes the water after the mixing valve: the mean, maximal and minimal flow temperature
         (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
         the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
-        maximal and minimal inlet temperature and inlet less return. The attribute comment above
+        maximal and minimal inlet temperature and inlet less return. Both count every step of the run, also those in which the
+        pump stands and the temperature is that of the standing water: without a buffer the minimal flow temperature is the
+        coldest pipe water of the summer, not a supply to the emitters. The attribute comment above
         :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
         (:meth:`emitter_kpi_entries`); without a buffer, steps in which no water flows do not count as a supply below the
         heating curve.

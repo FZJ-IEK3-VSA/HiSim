@@ -8,7 +8,7 @@ tariff contract, and each bill component is escalated with its own rate:
 - ENERGY_CAPACITY_CHARGE: the grid-fee rate (the general rate when unset).
 - FEED_IN_REVENUE: an EEG-style fixed tariff stays nominal for its guaranteed duration, then escalates at the
   feed-in rate; a market-linked rate (Ireland's Clean Export Guarantee) escalates with the electricity price from
-  year 1 (`resolve_feed_in_escalation_rate`).
+  year 2 on (`resolve_feed_in_escalation_rate`).
 - ENERGY_CO2_PRICE: not escalated; read off the CO2 price path per year.
 
 Every entry cites the ledger record of each rate it escalates with. A CO2 price entry cites the path point it was
@@ -751,7 +751,7 @@ def build_energy_flows(
             feed_in = bill.by_category.get(CostCategory.FEED_IN_REVENUE)
             if feed_in is not None and not macro and feed_in.minimum != 0:
                 # An EEG-style fixed tariff stays nominal for its duration (§8.5); a market-linked
-                # rate has no fixed period and follows the electricity price from year 1.
+                # rate has no fixed period and follows the electricity price from year 2 on.
                 within_fixed_period = projection_year <= contract.feed_in.fixed_period_in_years
                 feed_escalation = 1.0
                 escalated_provenance_ids = feed_in_provenance_ids

@@ -17,6 +17,7 @@ class PlainMessages:
     AFTER_THE_VALUE: ClassVar[Mapping[str, str]] = {
         "int_type": "is not a whole number.",
         "int_from_float": "is not a whole number.",
+        "bool_type": "is not true or false.",
         "float_type": "is not a number.",
         "finite_number": "is not a finite number.",
         "string_type": "is not a string.",
@@ -40,4 +41,6 @@ class PlainMessages:
             return f"{str(err['loc'][-1])!r} {PlainMessages.AFTER_THE_KEY[err['type']]}"
         if err["type"] in PlainMessages.AFTER_THE_VALUE:
             return f"{err['input']!r} {PlainMessages.AFTER_THE_VALUE[err['type']].format(**(err.get('ctx') or {}))}"
+        if err["type"] == "value_error":
+            return str(err["ctx"]["error"])  # without the "Value error, " Pydantic puts before the text of a check
         return err["msg"]

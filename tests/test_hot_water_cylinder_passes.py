@@ -33,7 +33,7 @@ def test_a_pass_without_a_coil_ends_where_the_pass_before_said(
         storage.state = StratifiedTankState(layer_temperatures_in_celsius=tuple(15.0 + 4.0 * layer for layer in range(10)))
     storage.i_save_state()
     storage.i_restore_state()
-    flows_in_kg_per_s = {"primary_flow_kg_per_s": 0.59, "secondary_flow_kg_per_s": 0.04}
+    flows_in_kg_per_s = {"primary_flow_kg_per_s": 0.59, "secondary_flow_kg_per_s": 0.15}
     set_inputs(stsv, sources, secondary_temp_c=80.0, water_consumption_liter=20.0, **flows_in_kg_per_s)
     storage.i_simulate(0, stsv, False)
     if isinstance(storage, StratifiedDHWStorage):
@@ -43,7 +43,7 @@ def test_a_pass_without_a_coil_ends_where_the_pass_before_said(
         if without_primary
         else (
             storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel,
-            storage.lower_sensor_water_temperature_at_end_of_step_channel,
+            storage.water_temperature_at_end_of_step_in_celsius_channel,
         )
     )
     announced_c, end_with_both_c = output_value(stsv, announced_channel), output_value(stsv, end_channel)
@@ -60,7 +60,7 @@ def test_a_pass_without_a_coil_ends_where_the_pass_before_said(
 def test_at_the_part_load_threshold_the_end_temperatures_without_a_coil_are_the_end_temperatures(
     build: Callable[..., Union[SimpleDHWStorage, StratifiedDHWStorage]],
 ) -> None:
-    """At 600 s no controller runs part load, so nothing is computed twice and each pocket repeats its end temperature."""
+    """At 600 s no controller runs part load, so nothing is computed twice and both repeat the end temperature."""
     storage = build(seconds_per_timestep=600)
     stsv, sources = wire_inputs(storage)
     storage.i_save_state()
@@ -70,7 +70,7 @@ def test_at_the_part_load_threshold_the_end_temperatures_without_a_coil_are_the_
         stsv, storage.water_temperature_at_end_of_step_in_celsius_channel
     )
     assert output_value(stsv, storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel) == output_value(
-        stsv, storage.lower_sensor_water_temperature_at_end_of_step_channel
+        stsv, storage.water_temperature_at_end_of_step_in_celsius_channel
     )
 
 

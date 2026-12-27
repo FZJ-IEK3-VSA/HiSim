@@ -647,8 +647,8 @@ def test_a_port_that_is_not_finite_fails_the_run_naming_the_port_and_its_first_s
 
 
 @pytest.mark.base
-def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -> None:
-    """A component with no declared port is listed as undeclared; the run passes."""
+def test_a_component_without_ports_is_undeclared_and_a_demo_may_run_with_it(tmp_path: Path) -> None:
+    """A component with no declared port is listed as undeclared; a demo passes with it."""
     balance_report = report(
         [("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0]), *vessel(4000.0, 700.0, 200.0, 250.0)],
         extra_components=["Weather"],
@@ -665,10 +665,10 @@ def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -
 
 
 @pytest.mark.base
-def test_a_run_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
-    """No port anywhere: not an error; the report's verdict is nothing_declared."""
+def test_a_demo_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
+    """No port anywhere: no error in a demo; the report's verdict is nothing_declared."""
     balance_report = report([("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0])], extra_components=["Weather"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -914,7 +914,7 @@ def test_a_booking_only_the_sender_declares_fails_the_run_naming_both_the_carrie
 
 @pytest.mark.base
 def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: Path) -> None:
-    """The tank books heat from an undeclared boiler and to an undeclared building: no link, the run passes."""
+    """The tank books heat from an undeclared boiler and to an undeclared building: no link, a demo passes."""
     columns: List[Column] = [
         ("Tank", "HeatOut", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [0.7]),
         ("Boiler", "Flow", lt.Units.KWH, None, [0.7]),
@@ -924,7 +924,7 @@ def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: P
         "Building": [wired_input("HeatFromTank", "Tank", "HeatOut")],
     }
     balance_report = report(columns, inputs=inputs, extra_components=["Building"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -1423,9 +1423,9 @@ def test_a_meter_gap_within_the_tolerance_is_listed_but_not_drawn(tmp_path: Path
 def test_a_meter_that_publishes_other_than_it_reads_is_reported_while_a_component_is_undeclared(
     tmp_path: Path,
 ) -> None:
-    """With the occupancy undeclared, the meter may read flows no port declares: the gap is reported, not failed."""
+    """With the occupancy undeclared, the meter may read flows no port declares: a demo reports the gap and passes."""
     balance_report = house(metered_import_watt=(4000.0, 0.0, 0.0), extra_components=["Occupancy"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -1475,13 +1475,13 @@ def test_a_fuel_port_its_gas_meter_reads_comes_from_the_supply_through_the_meter
 
 @pytest.mark.base
 def test_a_bought_carrier_port_no_meter_reads_is_unmetered_reported_then_failing(tmp_path: Path) -> None:
-    """Without a meter the gas comes straight from its supply: reported while a component is undeclared, else fails.
+    """Without a meter the gas comes straight from its supply: a demo with an undeclared component reports it.
 
     A meter that declares no metered exchange counts nothing the balance can check: it is exempt, never a peer.
     """
     balance_report = boiler(metered=False, extra_components=["Occupancy"])
     assert flows(balance_report.sankeys()["overall"])[("natural gas supply", "Boiler")] == pytest.approx(1.0)
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None

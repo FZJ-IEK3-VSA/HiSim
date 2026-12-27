@@ -4,10 +4,10 @@ The car reads how far it drives from a :class:`hisim.components.car_driving.CarD
 controller needs, the controller reads from there too.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # -*- coding: utf-8 -*-
-from typing import ClassVar, List
+from typing import ClassVar, List, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -17,6 +17,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Johanna Ganglbauer"
@@ -46,13 +47,29 @@ class CarConfig(ConfigBase):
     #: Consumption per kilometre in l/km of the diesel car :meth:`preset_diesel` configures.
     DIESEL_VEHICLE_CONSUMPTION_PER_KM: ClassVar[float] = 0.06
 
+    #: What a car can run on.
+    FUELS: ClassVar[Tuple[lt.LoadTypes, ...]] = (lt.LoadTypes.ELECTRICITY, lt.LoadTypes.DIESEL)
+
     component_id: ComponentID
     #: priority of the component in hierachy: the higher the number the lower the priority
     source_weight: int
-    #: type of fuel, either Electricity or Diesel
-    fuel: lt.LoadTypes
-    #: consumption per kilometer driven, either in kWh/km or l/km
-    consumption_per_km: float
+    #: type of fuel, one of :attr:`FUELS`
+    fuel: lt.LoadTypes = field(metadata={"enum": [fuel.name for fuel in FUELS]})
+    #: consumption per kilometer driven, above 0, in the unit of the fuel: kWh/km for electricity, l/km for diesel
+    consumption_per_km: float = field(metadata={"exclusiveMinimum": 0.0})
+
+    def __post_init__(self) -> None:
+        """Refuse a fuel no car runs on and a consumption that is not above 0.
+
+        Such a car would run and publish nothing, or no or negative energy, and its balance would still close.
+
+        Raises:
+            ValueError: For a fuel that is not in :attr:`FUELS` or a consumption per kilometre of 0 or less.
+        """
+        if self.fuel not in self.FUELS:
+            raise ValueError(f"A car runs on {' or '.join(fuel.name for fuel in self.FUELS)}, not on {self.fuel}.")
+        if not self.consumption_per_km > 0.0:
+            raise ValueError(f"The consumption per kilometre of a car must be above 0, not {self.consumption_per_km}.")
 
     @preset(note="an electric car: 0.15 kWh/km")
     @classmethod
@@ -114,20 +131,18 @@ class Car(cp.PhysicsComponent):
     energy balance then checks in every step that the battery gave the car what it used.
 
     A diesel car buys its fuel at a filling station, past every meter of the house: its output ``DieselPowerInWatt``
-    converts ``FuelConsumption`` (in litres) via :attr:`DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER` and carries the
+    is ``FuelConsumption`` (in litres) times the lower heating value of diesel
+    (:attr:`~hisim.physics_constants.PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`) and carries the
     car's unmetered ``CONSUMPTION`` port of vehicle diesel (``EnergyBalanceCarrier.VEHICLE_DIESEL``) from the
-    ``diesel supply`` boundary node (owner decision Q1, Option A of 2026-12-26 on bead
-    ``hisim-diesel-car-ports-q3v8``). Its ``DrivingPowerInWatt`` is its ``PRODUCTION`` port of driving energy,
-    leaving the system at the ``driving`` node.
+    ``diesel supply`` boundary node. Its ``DrivingPowerInWatt`` is its ``PRODUCTION`` port of driving energy, leaving
+    the system at the ``driving`` node.
+
+    Driving energy is what the drive takes, not what arrives at the wheels: the losses of the electric motor and the
+    heat of the diesel engine are part of it, because the car knows only its consumption per kilometre. So a diesel
+    car shows about four times the driving energy of an electric one over the same distance.
     """
 
     cost_relevance = CostRelevance.PRICED
-
-    #: Lower heating value (net calorific value, NCV / Hi) of road diesel (DIN EN 590) in kWh/l:
-    #: Umweltbundesamt / AG Energiebilanzen (42.6 MJ/kg at ~0.83 kg/l ≈ 35.3 MJ/l ≈ 9.8 kWh/l);
-    #: matches ``CalorificBasis.reported_for(LoadTypes.DIESEL) == CalorificBasis.NET`` and
-    #: ``CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER``.
-    DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER: ClassVar[float] = 9.8
 
     # Inputs
     #: The distance the car drives in the step, in m.
@@ -140,7 +155,8 @@ class Car(cp.PhysicsComponent):
     ElectricityOutput = "ElectricityOutput"
     #: The diesel power the car consumes while driving, in W (diesel car only).
     DieselPowerInWatt = "DieselPowerInWatt"
-    #: The driving power the diesel car delivers while driving, in W (diesel car only).
+    #: The power the diesel car's drive takes, in W (diesel car only). Its load type is the fuel's, as that of the
+    #: electric car's ``ElectricityOutput`` is electricity; that it is driving energy says its port.
     DrivingPowerInWatt = "DrivingPowerInWatt"
 
     def __init__(
@@ -218,7 +234,7 @@ class Car(cp.PhysicsComponent):
                 postprocessing_flag=[lt.ComponentType.CAR],
                 output_description=(
                     "The diesel power the car consumes while driving, in W: FuelConsumption in litres times "
-                    "the lower heating value of diesel per step duration."
+                    "the lower heating value of diesel in kWh/l, converted from kWh per step to W."
                 ),
                 aggregation=lt.OutputAggregation.MEAN,
                 # bought at a filling station past every meter of the house, from 'diesel supply'
@@ -231,8 +247,8 @@ class Car(cp.PhysicsComponent):
                 unit=lt.Units.WATT,
                 postprocessing_flag=[lt.ComponentType.CAR],
                 output_description=(
-                    "The driving power the diesel car delivers while driving, in W: equal to DieselPowerInWatt, "
-                    "leaving the system at the driving node."
+                    "The power the diesel car's drive takes while driving, in W: equal to DieselPowerInWatt, "
+                    "because the heat of the engine is part of it."
                 ),
                 aggregation=lt.OutputAggregation.MEAN,
                 energy_port=EnergyPort(
@@ -292,14 +308,13 @@ class Car(cp.PhysicsComponent):
             )  # conversion Wh to W
             stsv.set_output_value(self.electricity_output, watt_used)
 
-        # if not already running: check if activation makes sense
         elif self.config.fuel == lt.LoadTypes.DIESEL:
             liters_used = (
                 driven_distance_in_meter * self.config.consumption_per_km * 1e-3
             )  # conversion meter to kilometer
             diesel_power_in_watt = (
                 liters_used
-                * self.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
+                * PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
                 * 3600.0
                 * 1000.0
                 / self.my_simulation_parameters.seconds_per_timestep
@@ -345,7 +360,7 @@ class Car(cp.PhysicsComponent):
                 and output.unit == lt.Units.LITER
             ):
                 consumption_in_liter = round(sum(postprocessing_results.iloc[:, index]), 1)
-                consumption_in_kwh = round((self.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * consumption_in_liter), 1)
+                consumption_in_kwh = round(PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * consumption_in_liter, 1)
 
                 diesel_demand_in_liter_kpi_entry = KpiEntry(
                     name="Diesel demand for driving",

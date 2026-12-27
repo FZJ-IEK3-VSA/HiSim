@@ -1,10 +1,15 @@
-# Tier 1 of the golden-reference gate: re-runs the one-week pairs of January, July and October on every
-# simulation-relevant PR (selected by scripts/ci_changes.py) and push to main,
+# Tier 1 of the golden-reference gate: re-runs the one-week pairs of January, July and October,
 # comparing KPIs against the committed golden references. Every entry of golden_config.json is an energy-system file.
+#
+# NOT ON PULL REQUESTS. There tests-pants.yml runs the same weeks against the same goldens, one test file per run
+# (tests/golden_week/), and takes from the shared cache what a pull request cannot have changed; this workflow computes
+# every run anew. It runs every night on main (nightly-main.yml), on Mondays without a cache (weekly-cold-cache.yml) and
+# by hand on any branch. The conditions on pull requests below therefore never apply at present; they stay so that the
+# trigger alone brings it back. A pull request from a fork runs no goldens: start this workflow by hand for its content.
 #
 # THREE WEEKS. January covers heating, July cooling, solar heat and domestic hot water alone, and the
 # first week of October the switch of the heating season, which goes off and on again in it. The full
-# years run in Pants (tests-pants.yml), and so do the same weeks once more.
+# years run in Pants too (tests-pants.yml) and nightly in golden-year.yml.
 # Whether the July and October weeks find anything the full years do not is looked at in the middle of
 # January 2027 (bead hisim-week-goldens-beside-pants-j7k2).
 #
@@ -33,18 +38,12 @@
 # Gate: BLOCKING. Any KPI divergence or run error, in any mode, fails its shard and the
 # summary job.
 #
-# The heavier full-year pairs run separately, in tests-pants.yml, which starts at the same
-# time as this workflow and does not wait for it.
+# The heavier full-year pairs run separately, in golden-year.yml.
 
 name: golden-check
 
 on:
-  pull_request:
-    branches: [ '**' ]
-    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
-  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
-  # Runnable by hand as well, for the three weeks together (the default), one of them or the year.
+  # Runnable by hand, for the three weeks together (the default), one of them or the year.
   workflow_dispatch:
     inputs:
       horizon:
@@ -52,7 +51,7 @@ on:
         type: choice
         default: week july_week october_week
         options: [ week july_week october_week, week, july_week, october_week, year ]
-  # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
+  # Called by nightly-main.yml, and by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
     inputs:
       cold_cache:
@@ -97,7 +96,7 @@ jobs:
       - id: filter
         run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       - id: gen
-        # The three weeks for automatic triggers; the chosen horizons for a manual dispatch.
+        # The three weeks for the scheduled callers; the chosen horizons for a manual dispatch.
         # golden_matrix.py is stdlib-only, so no dependency install is needed here.
         env:
           HORIZONS: ${{ inputs.horizon || 'week july_week october_week' }}

@@ -53,8 +53,11 @@ def fixture_unmet_layout() -> Layout:
 # the panel
 
 
-@pytest.mark.parametrize("name", ["Hot-water tank", "Hot-water tank " + "in_the_cellar_of_the_house_next_door_" * 3])
-@pytest.mark.parametrize(("width_px", "warnings"), [(100.0, 0), (3000.0, 0), (100.0, 1), (3000.0, 1), (100.0, 5), (3000.0, 5)])
+@pytest.mark.parametrize("width_px", [100.0, 3000.0])
+@pytest.mark.parametrize(
+    ("warnings", "name"),
+    [(0, ""), *((count, name) for count in (1, 5) for name in ("Hot-water tank", "Hot-water tank " + "in_the_cellar_of_the_house_next_door_" * 3))],
+)
 def test_the_band_has_no_overlap_and_stays_inside_its_width(width_px: float, warnings: int, name: str) -> None:
     """However narrow the figure is, no text touches another, and the band asks for the width it needs, also for a word wider than a column."""
     panel = PanelBuilder.build(SECTIONS, [replace(warning(k + 1), component_title=name) for k in range(warnings)], width_px, MEASURE)
@@ -124,8 +127,12 @@ def test_lines_and_places_of_sections_and_warnings() -> None:
     """The heading has the severity's colour; the values end at the column's right edge; both helpers return the y below them."""
     assert "(3)" in PanelBuilder.warning_header(3)
     error, plausibility = (PanelBuilder.warning_lines(warning(1, severity), 5000.0, MEASURE) for severity in (WarningSeverity.ERROR, WarningSeverity.PLAUSIBILITY))
-    assert [(line.split(), color, bold) for line, color, bold in error] == [(part.split(), color, bold) for part, color, bold in PanelBuilder.warning_parts(warning())]
-    assert len(error) == 3 and error[0][1:] == (FigureTexts.ERROR_RED, True) and plausibility[0][1:] == (PanelBuilder.WARNING_ORANGE, True)
+    assert [(line.split(), color, bold) for line, color, bold in error] == [
+        (["⚠1", "Hot-water", "tank", "·", "0.4", "kWh", "unmet", "(0", "kWh)"], FigureTexts.ERROR_RED, True),
+        (warning().context.split(), FigureTexts.TEXT, False),
+        (["Source:", "KPI"], PanelBuilder.SOURCE_GREY, False),
+    ]
+    assert [line[1:] for line in plausibility] == [(PanelBuilder.WARNING_ORANGE, True), (FigureTexts.TEXT, False), (PanelBuilder.SOURCE_GREY, False)]
     texts: List[PlacedLabel] = []
     below = PanelBuilder.place_sections(SECTIONS, 20.0, 400.0, MEASURE, texts)
     assert len(texts) == 10 and below < min(text.box.y0 for text in texts)
@@ -213,4 +220,5 @@ def test_drawing_labels_arrows_and_the_band() -> None:
     band = figure.get_axes()[-1]
     assert band.get_xlim() == (0.0, panel.width_px) and len(band.texts) == len(panel.texts) and len(band.patches) == 1
     assert band.get_position().bounds == pytest.approx((0.0, 0.1, 1.0, 0.3)) and band.get_ylim() == (-panel.height_px, 0.0)
-    assert -10.0 > band.texts[0].get_position()[1] > -10.0 - PanelBuilder.LINE_PITCH_PX  # the first heading, just below the band's upper edge
+    heading, first = panel.texts[0].box, band.texts[0].get_position()
+    assert first[0] == heading.x0 and heading.y0 < first[1] < heading.y1 <= 0.0  # the first heading is drawn where it was placed

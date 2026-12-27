@@ -112,7 +112,6 @@ is documented via autodoc.
   (:py:mod:`~hisim.components.lpg_household`)
 
 * **Configuration & templates** —
-  :py:mod:`~hisim.components.configuration`,
   :py:mod:`~hisim.components.example_template`,
   :py:mod:`~hisim.components.example_component`,
   :py:mod:`~hisim.components.example_storage`,

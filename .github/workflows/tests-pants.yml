@@ -12,8 +12,8 @@
 #   pull requests take most of the results from the cache in seconds.
 # - The golden runs are one test file each (tests/golden_week/, tests/golden_year/, tags `golden_week` and `golden_year`) that
 #   depends on its golden, its house and the components in it. A run that a change cannot affect comes from the cache. The
-#   ordinary tests fail when a run of golden_config.json has no file there. golden-check.yml runs the same weeks without
-#   Pants on every pull request, golden-year.yml the same years every night on main.
+#   ordinary tests fail when a run of golden_config.json has no file there. golden-check.yml runs the same weeks and
+#   golden-year.yml the same years without Pants every night on main.
 # - Pants puts a target into a shard by a checksum of its address, so the shards differ in length and one may hold no full year.
 #   Pants then runs nothing and succeeds.
 # - The job `closing checks` fails when a test of the repository was not run or skipped itself, the golden runs included. It

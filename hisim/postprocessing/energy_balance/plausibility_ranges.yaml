@@ -2,7 +2,8 @@
 #
 # Review rule (D9 / D21): an agent never writes a ``checked`` block. Every entry enters with ``estimate: true`` and
 # is rendered as "estimate, unsourced" in the warnings box until a human reviews the original source passage and
-# replaces ``estimate: true`` with ``estimate: false`` plus a ``checked: {by, on, against}`` block.
+# replaces ``estimate: true`` with ``estimate: false`` plus a ``checked: {by, on, against}`` block. A checked entry
+# also needs its ``source: {organisation, title, year, where}``.
 
 schema: hisim.plausibility_ranges/1
 version: "2026-12-27"

@@ -12,7 +12,7 @@ from typing import Any, FrozenSet, Mapping, Optional, Sequence, Tuple, Type
 from hisim.component_system import BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import RuleClass
-from hisim.setup_rules.rule import Fault, KeyPathStep, RuleSubject, SetupRule
+from hisim.setup_rules.rule import Fault, KeyPathStep, RuleStage, RuleSubject, SetupRule
 
 
 @dataclass(frozen=True)
@@ -72,12 +72,13 @@ class SampleRules:
         stage = RuleSubject.stage_of(subject)
         if stage is None:
             raise TypeError(f"{subject!r} is not a setup-rule subject")
+        resolved_stage: RuleStage = stage
 
         class SampleRule(SetupRule[subject]):  # type: ignore[valid-type]  # the subject is chosen per test
             __doc__ = cls.DOCSTRING
             CODE = code
             NAME = name
-            STAGE = stage
+            STAGE = resolved_stage
             ENFORCED = enforced
             REQUIRES = requires
             WAIVED_FOR = waived_for

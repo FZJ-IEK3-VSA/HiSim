@@ -7,23 +7,24 @@ introspection, but leaks Python enum names and repr tokens into the realized aud
 
 :class:`SizingLawFormatter` walks the live AST and renders each law as an expert-readable
 equation using the clean labels declared on ``Size.*`` terms and bare sibling field names for
-``Self(...)`` terms. Expression laws never carry a hand-written override, so the sentence can
-never drift from the formula; opaque :class:`~hisim.config.laws._FunctionLaw` instances keep
-their declared description.
+``Self(...)`` terms. Expression laws never carry a hand-written override, so the sentence always
+follows the formula; opaque :class:`~hisim.config.laws._FunctionLaw` instances keep their declared
+description. Factors, bounds and steps are rounded to six significant digits to stay readable
+(``1 / 365`` reads ``0.00273973``); the exact numbers stand in the audit's ``law`` beside the sentence.
 """
 
 from __future__ import annotations
 
 import enum
-from typing import Any, ClassVar, Tuple, Union
+from typing import Any, ClassVar, Tuple
 
 from hisim.config.laws import (
+    SizingError,
     SizingLaw,
     _ClampedLaw,
     _ConstantLaw,
     _FactTerm,
     _FunctionLaw,
-    _ManyTerm,
     _MinimumLaw,
     _RoundedLaw,
     _ScaledLaw,
@@ -48,15 +49,16 @@ class SizingLawFormatter:
     #: Significant digits kept when rendering a non-integer float factor or bound.
     SIGNIFICANT_DIGITS: ClassVar[int] = 6
 
-    #: AST node types whose rendering is compound (infix, suffixed, or multi-word aggregation)
-    #: and must be bracketed when multiplied by a scalar factor so operator precedence stays clear.
-    COMPOUND_OPERAND_TYPES: ClassVar[Tuple[type, ...]] = (
-        _ScaledLaw,
-        _ClampedLaw,
-        _RoundedLaw,
-        _StepRoundedLaw,
-        _SumLaw,
-    )
+    #: The laws whose rendering may hold a comma, bracketed inside ``min(..., ...)``: without the
+    #: brackets, ``min(x, at least 5, y)`` reads as three arguments.
+    BRACKETED_IN_MINIMUM: ClassVar[Tuple[type, ...]] = (_ClampedLaw, _RoundedLaw, _StepRoundedLaw, _FunctionLaw)
+
+    #: The laws bracketed behind a factor, so the factor applies to the whole of them.
+    BRACKETED_BEHIND_FACTOR: ClassVar[Tuple[type, ...]] = BRACKETED_IN_MINIMUM + (_ScaledLaw, _SumLaw)
+
+    #: The laws bracketed before a trailing clause: ``(1.1 * x), at least 5000`` bounds the product,
+    #: while ``1.1 * x, at least 5000`` could also be read as bounding ``x``.
+    BRACKETED_BEFORE_CLAUSE: ClassVar[Tuple[type, ...]] = (_ScaledLaw, _FunctionLaw)
 
     @classmethod
     def format(cls, sizing_law: SizingLaw) -> str:
@@ -69,56 +71,48 @@ class SizingLawFormatter:
             A concise developer-English equation or sentence without ``Size.`` or ``Self(`` tokens.
 
         Raises:
-            TypeError: If ``sizing_law`` is an unrecognised :class:`SizingLaw` subclass.
+            SizingError: If ``sizing_law`` is an unrecognised :class:`SizingLaw` subclass.
         """
-        if isinstance(sizing_law, _ManyTerm):
-            text = f"every {cls._fact_label(sizing_law)}"
-        elif isinstance(sizing_law, _FactTerm):
-            text = cls._fact_label(sizing_law)
+        if isinstance(sizing_law, _FactTerm):
+            text = sizing_law.label
         elif isinstance(sizing_law, _SelfTerm):
             text = sizing_law.field_name
-        elif isinstance(sizing_law, _SumLaw) and isinstance(sizing_law.inner, _ManyTerm):
-            text = f"sum of {cls._fact_label(sizing_law.inner)} across providers"
         elif isinstance(sizing_law, _SumLaw):
-            text = f"sum of {cls.format(sizing_law.inner)}"
+            text = f"sum of {cls.format(sizing_law.inner)} across providers"
         elif isinstance(sizing_law, _MinimumLaw):
-            text = f"min({cls.format(sizing_law.first)}, {cls.format(sizing_law.second)})"
+            first = cls._format_operand(sizing_law.first, cls.BRACKETED_IN_MINIMUM)
+            second = cls._format_operand(sizing_law.second, cls.BRACKETED_IN_MINIMUM)
+            text = f"min({first}, {second})"
         elif isinstance(sizing_law, _ScaledLaw):
-            text = f"{cls._format_number(sizing_law.factor)} * {cls._format_factor_operand(sizing_law.inner)}"
+            operand = cls._format_operand(sizing_law.inner, cls.BRACKETED_BEHIND_FACTOR)
+            text = f"{cls._format_number(sizing_law.factor)} * {operand}"
         elif isinstance(sizing_law, _ClampedLaw):
             text = cls._format_clamped(sizing_law)
         elif isinstance(sizing_law, _RoundedLaw):
             unit = "decimal" if sizing_law.digits == 1 else "decimals"
-            text = f"{cls.format(sizing_law.inner)}, rounded to {sizing_law.digits} {unit}"
+            operand = cls._format_operand(sizing_law.inner, cls.BRACKETED_BEFORE_CLAUSE)
+            text = f"{operand}, rounded to {sizing_law.digits} {unit}"
         elif isinstance(sizing_law, _StepRoundedLaw):
-            text = f"{cls.format(sizing_law.inner)}, rounded to nearest {cls._format_number(sizing_law.step)}"
+            operand = cls._format_operand(sizing_law.inner, cls.BRACKETED_BEFORE_CLAUSE)
+            text = f"{operand}, rounded to nearest {cls._format_number(sizing_law.step)}"
         elif isinstance(sizing_law, _ConstantLaw):
             text = f"constant {cls._format_constant(sizing_law.value)}"
         elif isinstance(sizing_law, _FunctionLaw):
             text = sizing_law.describe()
         else:
-            raise TypeError(
-                f"SizingLawFormatter cannot format unknown SizingLaw subclass {type(sizing_law).__name__}"
-            )
+            raise SizingError(f"SizingLawFormatter cannot format the unknown SizingLaw subclass {type(sizing_law).__name__}")
         return text
 
     @classmethod
-    def _fact_label(cls, term: _FactTerm) -> str:
-        """Returns the term's clean declared label, falling back to its snake_case field name."""
-        return term.label if term.label else term.field_name
-
-    @classmethod
-    def _format_factor_operand(cls, inner: SizingLaw) -> str:
-        """Renders the right operand of a scalar product, bracketing compound subexpressions."""
+    def _format_operand(cls, inner: SizingLaw, bracketed_types: Tuple[type, ...]) -> str:
+        """Renders a law standing inside another one, in brackets if it is one of ``bracketed_types``."""
         rendered = cls.format(inner)
-        if isinstance(inner, cls.COMPOUND_OPERAND_TYPES):
-            return f"({rendered})"
-        return rendered
+        return f"({rendered})" if isinstance(inner, bracketed_types) else rendered
 
     @classmethod
     def _format_clamped(cls, clamped: _ClampedLaw) -> str:
         """Renders lower and/or upper clamp bounds as readable trailing clauses."""
-        rendered = cls.format(clamped.inner)
+        rendered = cls._format_operand(clamped.inner, cls.BRACKETED_BEFORE_CLAUSE)
         if clamped.minimum is not None:
             rendered += f", at least {cls._format_number(clamped.minimum)}"
         if clamped.maximum is not None:
@@ -126,10 +120,8 @@ class SizingLawFormatter:
         return rendered
 
     @classmethod
-    def _format_number(cls, value: Union[int, float]) -> str:
+    def _format_number(cls, value: float) -> str:
         """Formats a numeric constant cleanly without trailing ``.0`` or noisy float tails."""
-        if isinstance(value, bool):
-            return str(value)
         if isinstance(value, int):
             return str(value)
         if value.is_integer() and abs(value) < cls.EXACT_INTEGER_LIMIT:
@@ -141,10 +133,6 @@ class SizingLawFormatter:
         """Formats the payload of a :class:`_ConstantLaw` for human readers."""
         if isinstance(value, enum.Enum):
             return value.name
-        if isinstance(value, bool):
-            return str(value)
         if isinstance(value, (int, float)):
             return cls._format_number(value)
-        if value is None:
-            return "None"
         return repr(value)

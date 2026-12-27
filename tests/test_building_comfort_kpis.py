@@ -30,6 +30,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components.building.building import Building, HeatingSeasonComfort, degree_hours_above, degree_hours_below
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID
+from hisim.contracts.kpi_names import ComfortKpiNames
 
 pytestmark = pytest.mark.base
 
@@ -94,6 +95,8 @@ def test_the_building_publishes_both_sums_under_names_that_ignore_its_setpoints(
     assert at_20[Building.UNDERHEATING_DEGREE_HOURS_KPI] == pytest.approx(0.5 + 1.5)
     assert at_18[Building.UNDERHEATING_DEGREE_HOURS_KPI] == pytest.approx(0.5)
     assert at_20[Building.OVERHEATING_DEGREE_HOURS_KPI] == pytest.approx(1.0 + 2.5)
+    assert at_20["Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature"] == pytest.approx(2.0)
+    assert at_20[ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE] == 17.5
 
 
 class HeatingSeasonComfortCases:

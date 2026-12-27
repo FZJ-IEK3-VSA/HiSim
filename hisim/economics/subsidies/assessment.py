@@ -457,7 +457,7 @@ class SubsidyDecision:
         written regardless of payout kind, so the schema is stable and two runs diff field by field.
         ``maximum_by_scheme`` is not written.
         """
-        return SubsidyCodecs.DECISION.to_json(self)
+        return SubsidyCodecs.DECISION.as_json(self)
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "SubsidyDecision":

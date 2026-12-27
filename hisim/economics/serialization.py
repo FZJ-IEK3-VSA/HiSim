@@ -179,7 +179,7 @@ class _InputCodecs:
 
 def facts_to_json(facts: ComponentCostFacts) -> dict:
     """Serialize `ComponentCostFacts`, including per-field overrides, `override_source` and the stated origins."""
-    return _InputCodecs.COST_FACTS.to_json(facts)
+    return _InputCodecs.COST_FACTS.as_json(facts)
 
 
 def facts_from_json(raw: dict) -> ComponentCostFacts:
@@ -189,7 +189,7 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
 
 def asset_to_json(asset: ExistingAsset) -> dict:
     """Serialize one existing asset, i.e. a piece of the building as it was before the measure."""
-    return _InputCodecs.EXISTING_ASSET.to_json(asset)
+    return _InputCodecs.EXISTING_ASSET.as_json(asset)
 
 
 def asset_from_json(item: dict) -> ExistingAsset:
@@ -203,7 +203,7 @@ def subsidy_context_to_json(context: SubsidyContext) -> dict:
     Every field is written even when None, because an unanswered field is undetermined in the condition language, not
     false.
     """
-    return _InputCodecs.SUBSIDY_CONTEXT.to_json(context)
+    return _InputCodecs.SUBSIDY_CONTEXT.as_json(context)
 
 
 def subsidy_context_from_json(raw: dict) -> SubsidyContext:
@@ -218,7 +218,7 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
     subjects the extraction could not describe travel with it, so re-pricing an archived run fails the same way as the
     original instead of pricing a smaller system. `write_inputs` adds the country and the resolved price basis year.
     """
-    return {EvaluationInputs.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION, **_InputCodecs.EVALUATION_INPUTS.to_json(inputs)}
+    return {EvaluationInputs.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION, **_InputCodecs.EVALUATION_INPUTS.as_json(inputs)}
 
 
 def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME) -> EvaluationInputs:

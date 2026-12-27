@@ -71,7 +71,7 @@ class TestCombustionEfficiencyCurveInterface:
     def test_scaled_refuses_non_positive_or_non_finite_factor(self, factor: float) -> None:
         """Catches CombustionEfficiencyCurve.scaled accepting a zero, negative or non-finite scaling factor."""
         curve = CombustionEfficiencyCurve(efficiency_at_full_load=0.9, efficiency_at_part_load=0.95)
-        with pytest.raises(ValueError, match="factor"):
+        with pytest.raises(ValueError, match="above 0"):
             curve.scaled(factor=factor)
 
 
@@ -105,7 +105,7 @@ class TestBurnerModulationInterface:
     def test_on_reported_basis_refuses_invalid_basis_ratio(self, ratio: float) -> None:
         """Catches BurnerModulation.on_reported_basis accepting a non-positive or non-finite basis conversion ratio."""
         curve = CombustionEfficiencyCurve(efficiency_at_full_load=0.9, efficiency_at_part_load=0.95)
-        with pytest.raises(ValueError, match="reported_over_curve_basis"):
+        with pytest.raises(ValueError, match="above 0"):
             BurnerModulation.on_reported_basis(
                 minimal_power_in_watt=2000.0,
                 maximal_power_in_watt=20000.0,

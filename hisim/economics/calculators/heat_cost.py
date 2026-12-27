@@ -98,7 +98,7 @@ class HeatCostBasis:
 
     def to_json(self) -> Dict[str, Any]:
         """Serialize the heat-cost basis for ``lifecycle_costs.json`` so LCOH recomputes identically on reload."""
-        return HeatCostCodecs.BASIS.to_json(self)
+        return HeatCostCodecs.BASIS.as_json(self)
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "HeatCostBasis":

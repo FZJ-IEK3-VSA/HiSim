@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import numbers
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -92,16 +92,6 @@ class ComponentWrapper:
                 frozen.append((name, float(value.value)))
         return tuple(frozen)
 
-    @staticmethod
-    def _freeze_output_constants(component_class: type) -> Tuple[Tuple[str, str], ...]:
-        """Freeze public string class constants of a component class as ``(name, value)`` pairs."""
-        constants: Dict[str, str] = {}
-        for cls in reversed(component_class.__mro__):
-            for name, value in vars(cls).items():
-                if not name.startswith("_") and isinstance(value, str):
-                    constants[name] = value
-        return tuple(constants.items())
-
     def economics_record(
         self,
         all_outputs: Sequence[Any],
@@ -132,6 +122,8 @@ class ComponentWrapper:
                     declared_energy_flow_facts = None
                 except CostDataError as err:
                     declared_energy_flow_facts_error = str(err)
+        exchanges_getter = getattr(component, "metered_exchanges", None)
+        metered_exchanges = tuple(exchanges_getter()) if callable(exchanges_getter) else ()
         contract = getattr(component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
         carrier = getattr(contract, "carrier", None)
@@ -152,8 +144,8 @@ class ComponentWrapper:
             declared_cost_facts_error=declared_cost_facts_error,
             declared_energy_flow_facts=declared_energy_flow_facts,
             declared_energy_flow_facts_error=declared_energy_flow_facts_error,
+            metered_exchanges=metered_exchanges,
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
-            output_constants=self._freeze_output_constants(component_class),
             capacity_billing_interval=billing_interval,
             declared_weather_years=declared_weather_years,
         )

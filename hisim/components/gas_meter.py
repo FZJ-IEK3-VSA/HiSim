@@ -14,6 +14,7 @@ from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
@@ -360,17 +361,30 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         return dynamic_connections
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """The gas this meter publishes as bought and as passed out, in Wh: natural gas or hydrogen, as configured (spec §4.4).
+        """The gas this meter publishes as bought and as passed out, in Wh: natural gas, hydrogen or LPG.
 
         The energy balance draws the meter between the gas's supply node, its export node ("hydrogen export") and the
         burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
-        ``GasToGridInWattHour`` equals what they burn minus what they produce.
+        ``GasToGridInWattHour`` equals what they burn minus what they produce. A natural-gas meter supplied from an
+        LPG tank (``GasSupply.LPG_TANK``) keeps ``NATURAL_GAS`` for the energy balance and sets
+        ``billing_carrier=EnergyCarrier.LPG`` so the cost engine bills LPG prices and emissions.
 
         Returns:
             The one exchange of the configured gas.
         """
+        carrier = EnergyPort.carrier_of_fuel(self.gas_loadtype)
+        billing_carrier = (
+            EnergyCarrier.LPG
+            if self.gas_loadtype == lt.LoadTypes.GAS and self.config.gas_supply == lt.GasSupply.LPG_TANK
+            else None
+        )
         return (
-            MeteredExchange(EnergyPort.carrier_of_fuel(self.gas_loadtype), self.GasFromGrid, self.GasToGridInWattHour),
+            MeteredExchange(
+                carrier,
+                self.GasFromGrid,
+                self.GasToGridInWattHour,
+                billing_carrier=billing_carrier,
+            ),
         )
 
     def sort_inputs_by_channel(self) -> None:

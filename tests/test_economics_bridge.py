@@ -238,6 +238,15 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
         kpis = json.load(file)["Lifecycle costs"]
     assert any("Equivalent annual cost" in name for name in kpis)
 
+    # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
+    with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
+        extract = json.load(file)
+    assert len(extract["billing"]) == 1
+    assert len(extract["port_energies"]["meters"]) == 1
+    assert extract["billing"][0]["energy_bought_in_kwh"] == extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"]
+    assert extract["billing"][0]["energy_sold_in_kwh"] == extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"]
+
 
 # --------------------------------------------------------------------- bridge policy (no run)
 
@@ -841,11 +850,11 @@ class TestSharedHelpers:
 
         # pylint: disable=protected-access
         assert bridge._sum_output_column("Meter", "A", outputs, frame, 900) == pytest.approx(3.0)
-        series = bridge._power_series("Meter", "B", outputs, frame)
+        series = bridge.MeterExchangeBilling.power_series_in_watt("Meter", "B", outputs, frame, 900)
         assert series is not None
         assert series.tolist() == [7.0, 8.0]
         assert bridge._sum_output_column("Meter", "C", outputs, frame, 900) is None
-        assert bridge._power_series("Meter", "C", outputs, frame) is None
+        assert bridge.MeterExchangeBilling.power_series_in_watt("Meter", "C", outputs, frame, 900) is None
 
 
 class _FreeOfCostComponent(NamedComponentSource):

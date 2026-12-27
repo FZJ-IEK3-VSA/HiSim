@@ -993,14 +993,14 @@ class Component:
         Unlike `get_cost_facts` this hook needs the results frame, because the answer is an
         integral over the whole run rather than a property of the configuration.
 
-        It is the *first* thing `hisim.economics.bridge` asks a component about its flows, exactly
-        as `get_cost_facts` is asked before the adapter's cost table (§9.1); only a component that
-        returns None here falls back to the class-name `adapter.get_meter_spec` table. One
-        determinant of the richer `BillingDeterminants` of §8.4 cannot be expressed in this record
-        — the capacity-charge peaks — and it keeps coming from the `MeterSpec` of a component that
-        also has a table entry. The energy itself is always kWh, whatever the carrier; fuels the
-        market quotes per ton or per liter are converted on the price side (D26), so a meter never
-        has to report anything but kWh. A meter with no table entry is billed without capacity
+        It is the *first* thing `hisim.economics.bridge` asks a component about its flows; a
+        component that returns None here is billed from its declared `metered_exchanges()`
+        instead. One determinant of the richer `BillingDeterminants` of §8.4 cannot be expressed
+        in this record — the capacity-charge peaks — and it comes from the electricity exchange's
+        import output when the component also declares `metered_exchanges()`. The energy itself is
+        always kWh, whatever the carrier; fuels the market quotes per ton or per liter are
+        converted on the price side (D26), so a meter never has to report anything but kWh. A
+        meter that uses only this hook without `metered_exchanges()` is billed without capacity
         charges, and it must declare `cost_relevance = METER` itself, since the relevance
         inference cannot call a hook that needs the results frame.
 

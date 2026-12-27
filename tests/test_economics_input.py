@@ -35,6 +35,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
 from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import EconomicsInput
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import RunParameters
@@ -267,6 +268,9 @@ def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract
     frozen_eval = bridge.build_evaluation_inputs(captured_inputs[0])
     frozen_extract_json = json.dumps(serialization.inputs_to_json(frozen_eval), sort_keys=True)
     assert frozen_extract_json == legacy_extract_json[0]
+    for record in captured_inputs[0].components:
+        assert isinstance(record.metered_exchanges, tuple)
+        assert all(isinstance(exchange, MeteredExchange) for exchange in record.metered_exchanges)
 
     lifecycle = json.loads((result_dir / "lifecycle_costs.json").read_text(encoding="utf-8"))
     assert "greenfield_gross" in lifecycle
@@ -308,3 +312,57 @@ def test_lifecycle_costs_failure_policy_for_required_and_optional_runs() -> None
     with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=CostDataError("bad catalog")):
         with pytest.raises(CostDataError, match="bad catalog"):
             Simulator.compute_lifecycle_costs(optional_input)
+
+
+def test_component_wrapper_freezes_metered_exchanges_and_bills_identically() -> None:
+    """`ComponentWrapper.economics_record` freezes `metered_exchanges()` so frozen billing matches live billing."""
+    from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+    from hisim.components.gas_meter import GasMeter, GasMeterConfig
+    from hisim.contracts.carriers import EnergyCarrier
+
+    params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+    elec_meter = ElectricityMeter(
+        my_simulation_parameters=params,
+        config=ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+    )
+    gas_config = GasMeterConfig.preset_standard("GasMeter")
+    gas_config.gas_loadtype = lt.LoadTypes.GAS
+    gas_config.gas_supply = lt.GasSupply.LPG_TANK
+    gas_meter = GasMeter(my_simulation_parameters=params, config=gas_config)
+
+    wrappers = [
+        ComponentWrapper(elec_meter, is_cachable=False, connect_automatically=False),
+        ComponentWrapper(gas_meter, is_cachable=False, connect_automatically=False),
+    ]
+    outputs = [
+        elec_meter.electricity_from_grid_in_watt_channel,
+        elec_meter.electricity_to_grid_in_watt_channel,
+        gas_meter.gas_from_grid_channel,
+        gas_meter.gas_to_grid_channel,
+    ]
+    frame = pd.DataFrame(
+        {
+            0: [4000.0, 8000.0, 4000.0, 4000.0],  # 5 kWh bought, 8 kW peak
+            1: [2000.0, 0.0, 2000.0, 0.0],  # 1 kWh sold
+            2: [1500.0, 1500.0, 0.0, 0.0],  # 3 kWh LPG bought
+            3: [0.0, 0.0, 0.0, 0.0],  # 0 kWh LPG sold
+        }
+    )
+    frozen_records = tuple(wrapper.economics_record(outputs, frame) for wrapper in wrappers)
+    frozen_input = EconomicsInput(
+        results=frame,
+        outputs=tuple(output.to_record() for output in outputs),
+        components=frozen_records,
+        run_parameters=RunParameters.from_simulation_parameters(params),
+        port_energies=PortEnergies(),
+    )
+    _assert_no_live_objects(frozen_input)
+
+    frozen_eval = bridge.build_evaluation_inputs(frozen_input)
+    live_eval = bridge.build_evaluation_inputs(wrappers, outputs, frame, params, port_energies=PortEnergies())
+
+    assert serialization.inputs_to_json(frozen_eval) == serialization.inputs_to_json(live_eval)
+    assert [(b.carrier, b.energy_bought_in_kwh, b.energy_sold_in_kwh, b.annual_peak_in_kw) for b in frozen_eval.billing] == [
+        (EnergyCarrier.ELECTRICITY, pytest.approx(5.0), pytest.approx(1.0), pytest.approx(8.0)),
+        (EnergyCarrier.LPG, pytest.approx(3.0), pytest.approx(0.0), pytest.approx(0.0)),
+    ]

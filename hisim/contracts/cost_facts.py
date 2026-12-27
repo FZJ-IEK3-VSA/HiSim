@@ -185,7 +185,7 @@ def missing_meter_column_error(component_name: str, field_name: str, role: str) 
 
     A meter is the only place a carrier is billed from, so a missing column must not be skipped: the bill would
     silently lack a flow. The error makes the meter an unresolved subject and the evaluation refuses to price the rest.
-    It lives here so both the bridge (reading via a `MeterSpec`) and a meter implementing `get_energy_flow_facts` raise
+    It lives here so both the bridge (reading via `metered_exchanges()`) and a meter implementing `get_energy_flow_facts` raise
     the same error; a component may not import the bridge.
 
     Args:

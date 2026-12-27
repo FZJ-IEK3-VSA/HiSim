@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from hisim import hydronics, loadtypes as lt
+from hisim.contracts.carriers import EnergyCarrier
 from hisim.physics_constants import PhysicsConfig
 
 
@@ -383,18 +384,23 @@ class MeteredExchange:
         carrier: The carrier the meter counts.
         import_output: The meter's output that counts what enters the house, a power or an energy.
         export_output: The meter's output that counts what leaves it, or None for a carrier that is only bought.
+        billing_carrier: Optional pricing carrier when the meter's bill uses a different carrier than its energy-balance
+            carrier (for example, a gas meter supplied from an LPG tank counts ``NATURAL_GAS`` in the energy balance
+            and bills ``EnergyCarrier.LPG``); None bills under the pricing carrier matching ``carrier``.
     """
 
     carrier: lt.EnergyBalanceCarrier
     import_output: str
     export_output: Optional[str] = None
+    billing_carrier: Optional[EnergyCarrier] = None
 
     def __post_init__(self) -> None:
         """Refuse an exchange of a carrier no meter counts, or whose import and export are the same output.
 
         Raises:
             ValueError: If the carrier is not electricity or a bought carrier (:attr:`EnergyPort.METERED_CARRIERS`),
-                or if ``import_output`` and ``export_output`` coincide: one output cannot be both directions.
+                if ``import_output`` and ``export_output`` coincide, or if ``billing_carrier`` is not an
+                :class:`~hisim.contracts.carriers.EnergyCarrier`.
         """
         if lt.EnergyBalanceCarrier(self.carrier) not in EnergyPort.METERED_CARRIERS:
             raise ValueError(
@@ -404,6 +410,10 @@ class MeteredExchange:
         if self.export_output is not None and self.export_output == self.import_output:
             raise ValueError(
                 f"A metered exchange names two outputs, one per direction; got {self.import_output!r} for both."
+            )
+        if self.billing_carrier is not None and not isinstance(self.billing_carrier, EnergyCarrier):
+            raise ValueError(
+                f"MeteredExchange.billing_carrier must be an EnergyCarrier or None, got {self.billing_carrier!r}."
             )
 
     def import_node(self) -> str:

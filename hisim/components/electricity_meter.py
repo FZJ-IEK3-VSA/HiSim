@@ -12,8 +12,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts, missing_meter_column_error
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.energy_port import MeteredExchange
@@ -584,9 +583,9 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
         per device, and `count` stays at its default of one. Reading the size as kW or kWh here
         would be a category error, not just a scaling one.
 
-        Note the strict separation from `get_energy_flow_facts` below: this method describes the
-        box on the wall, that one describes the kWh that flowed through it. Nothing about energy
-        prices appears in either.
+        Note the strict separation from `metered_exchanges()`: this method describes the box on the
+        wall, while `metered_exchanges()` declares the boundary outputs the energy balance and
+        billing engine read. Nothing about energy prices appears in either.
 
         Returns:
             The facts for this meter device; never None, since the class declares `METER`.
@@ -596,65 +595,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
             size=1.0,
             size_unit=lt.Units.ANY,
             kpi_tag=KpiTagEnumClass.ELECTRICITY_METER,
-        )
-
-    def get_energy_flow_facts(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> EnergyFlowFacts:
-        """Carrier flows at the grid boundary for the lifecycle cost engine (roadmap/cost_spec.md §3.4).
-
-        Integrates the two directions of the grid connection over the whole simulated period:
-        `ElectricityFromGrid` becomes the energy bought, `ElectricityToGrid` the energy sold.
-        This meter is the *only* boundary at which electricity enters the cost model — every
-        consumer inside the building is billed implicitly through it — which is what makes double
-        counting structurally impossible rather than a thing to watch out for.
-
-        This is the §3.4 declaration of that boundary, and it is the path the pipeline actually
-        uses: `hisim.economics.bridge` asks this hook first and falls back to reading the columns
-        itself, guided by `adapter.get_meter_spec`, only for meters that have not adopted it. The
-        peak series for capacity charges, which `EnergyFlowFacts` cannot carry, still comes from
-        that `MeterSpec`, so the two paths must stay in agreement about which outputs constitute
-        the boundary.
-
-        Both source outputs are in **watt-hours** per timestep, so the summed column is scaled by
-        `1e-3` into the kilowatt-hours the tariff engine prices; the unit filter on
-        `lt.Units.WATT_HOUR` makes sure a same-named power output in watts can never be summed
-        here by accident. Outputs are located positionally, because the results frame carries no
-        names the engine could rely on. The two directions are reported separately rather than as
-        one signed net flow, because they are priced at different rates; the engine's sign
-        convention (cost positive, revenue negative) is applied later, when the bill is booked
-        onto the timeline.
-
-        Args:
-            all_outputs: All component outputs, aligned with the columns of the results frame.
-            postprocessing_results: The simulation results frame.
-
-        Returns:
-            The electricity bought and sold at this meter, in kWh over the simulated period.
-
-        Raises:
-            CostDataError: If either declared column is not among this run's outputs. Both are
-                declarations of this class, so a run without one is a broken extraction, not an
-                unused direction — and the two of them are the only place electricity enters the
-                cost model. Reporting 0.0 instead published a grid bill of zero and a feed-in
-                revenue of zero as if they had been measured; the bridge's `MeterSpec` fallback has
-                always refused the same run, and it is the same refusal (`missing_meter_column_error`)
-                so the hook and the fallback cannot disagree about what a missing column means.
-        """
-        totals = {}
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name and output.unit == lt.Units.WATT_HOUR:
-                if output.field_name in (self.ElectricityFromGrid, self.ElectricityToGrid):
-                    totals[output.field_name] = float(postprocessing_results.iloc[:, index].sum()) * 1e-3
-        for field_name, role in ((self.ElectricityFromGrid, "bought energy"), (self.ElectricityToGrid, "sold energy")):
-            if field_name not in totals:
-                raise missing_meter_column_error(self.component_name, field_name, role)
-        return EnergyFlowFacts(
-            carrier=EnergyCarrier.ELECTRICITY,
-            energy_bought_in_kwh=totals[self.ElectricityFromGrid],
-            energy_sold_in_kwh=totals[self.ElectricityToGrid],
         )
 
     def get_component_kpi_entries(
@@ -680,15 +620,17 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                 elif output.field_name == self.ElectricityToGridInWatt:
                     total_power_to_grid_in_kw = postprocessing_results.iloc[:, index] * 1e-3
 
-        (mean_total_power_from_grid_in_kw,
-        max_total_power_from_grid_in_kw,
-        min_total_power_from_grid_in_kw,
-         ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=total_power_from_grid_in_kw)
+        (
+            mean_total_power_from_grid_in_kw,
+            max_total_power_from_grid_in_kw,
+            min_total_power_from_grid_in_kw,
+        ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=total_power_from_grid_in_kw)
 
-        (mean_total_power_to_grid_in_kw,
-        max_total_power_to_grid_in_kw,
-        min_total_power_to_grid_in_kw,
-         ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=total_power_to_grid_in_kw)
+        (
+            mean_total_power_to_grid_in_kw,
+            max_total_power_to_grid_in_kw,
+            min_total_power_to_grid_in_kw,
+        ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=total_power_to_grid_in_kw)
 
         total_energy_from_grid_in_kwh_entry = KpiEntry(
             name="Total energy from grid",

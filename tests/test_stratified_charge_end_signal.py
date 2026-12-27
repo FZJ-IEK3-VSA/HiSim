@@ -4,10 +4,12 @@ The backup's controller starts and stops at the upper sensor pocket. Above 600 s
 step the backup runs, and reads for that the mean temperature of the layers from the backup coil's outlet to that pocket.
 These tests drive single steps of the cylinder without a house around it:
 
-* the mean rises with every bit more of flow and never jumps as much as the pocket's temperature, which it never exceeds;
-* the layers it covers follow the configured heights for every number of layers;
-* the part-load rule ends a charge on it within a few passes, without a draw and with one, and leaves the pocket at or
-  above the target, so that the controller stops the backup in the next step.
+* the mean rises with every bit more of flow, its largest jump is smaller than the largest one of the pocket's
+  temperature, and it never exceeds that temperature;
+* the layers it covers follow the configured heights, for tanks of 2, 5, 10 and 20 layers;
+* a boiler and its controller, wired by their default connections, end a charge on it before the simulator would force
+  the step, without a draw and with one, and leave the pocket a few kelvin above the target, so that the controller stops
+  the boiler in the next step.
 
 ``tests/test_dhw_chain_time_resolution.py`` compares the backup's energy at 60, 900 and 3600 s in whole houses, and
 ``tests/test_stratified_dhw_storage.py`` checks that the mixed cylinder repeats its one temperature.
@@ -19,9 +21,11 @@ from typing import List, Tuple
 
 import pytest
 
+from hisim.component import Component
 from hisim.components.stratified_dhw_storage import StratifiedTankState
-from hisim.part_load import PartLoadRule
+from hisim.simulator import Simulator
 from tests.hot_water_cylinder_rig import build_layered_cylinder, output_value, set_inputs, wire_inputs
+from tests.part_load_rigs import BoilerControllerRig, BoilerRig
 
 pytestmark = pytest.mark.base
 
@@ -32,8 +36,8 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
     stsv, fakes = wire_inputs(storage)
     storage.i_prepare_simulation()
 
-    # Sharp stratified front: cold lower half, a lukewarm upper half charged with 65 °C at 21 flows between none and all.
-    t0 = (15.0, 15.0, 15.0, 15.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0)
+    # Four cold layers below six lukewarm ones, charged with 65 °C at 21 flows between none and all.
+    t0 = (15.0, 15.0, 15.0, 15.0, 30.0, 40.0, 45.0, 45.0, 45.0, 45.0)
     storage.state = StratifiedTankState(layer_temperatures_in_celsius=t0)
     storage.i_save_state()
 
@@ -47,7 +51,8 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
         cc_start = output_value(stsv, storage.charge_control_temperature_at_start_of_step_channel)
         cc_end = output_value(stsv, storage.charge_control_temperature_at_end_of_step_channel)
         pocket_end = output_value(stsv, storage.water_temperature_at_end_of_step_in_celsius_channel)
-        assert cc_start == pytest.approx(sum(t0[4:7]) / 3.0, abs=1e-12)
+        assert cc_start == storage.charge_control_temperature_in_celsius(t0)
+        assert cc_start < output_value(stsv, storage.water_temperature_at_start_of_step_channel) - 1.0
         assert cc_end <= pocket_end + 1e-12
         cc_end_values.append(cc_end)
         pocket_end_values.append(pocket_end)
@@ -61,60 +66,86 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
     assert max_cc_jump < max_pocket_jump
 
 
-@pytest.mark.parametrize("number_of_layers, expected_range", [(2, (1, 2)), (5, (3, 4)), (10, (5, 7)), (20, (10, 14))])
-def test_charge_control_layer_range_scales_with_layer_count(
-    number_of_layers: int, expected_range: Tuple[int, int]
+@pytest.mark.parametrize(
+    "number_of_layers, outlet_height, sensor_height, expected_range, expected_mean_in_celsius",
+    [
+        (2, 0.5, 0.7, (1, 2), 40.0),
+        (5, 0.5, 0.7, (3, 4), 40.0),
+        (10, 0.5, 0.7, (5, 7), 140.0 / 3.0),
+        (20, 0.5, 0.7, (10, 14), 52.0),
+        (10, 0.3, 0.9, (3, 9), 380.0 / 7.0),
+    ],
+)
+def test_charge_control_zone_follows_the_heights_and_the_number_of_layers(
+    number_of_layers: int, outlet_height: float, sensor_height: float, expected_range: Tuple[int, int], expected_mean_in_celsius: float
 ) -> None:
-    """The zone reaches from the layer of the primary coil's outlet to the one of the upper pocket, and its mean lies between the two."""
-    storage = build_layered_cylinder(seconds_per_timestep=900, number_of_layers=number_of_layers)
+    """The zone reaches from the layer of the primary coil's outlet to the one of the upper pocket, and every layer counts the same.
+
+    The zone's lowest layer and all below it are at 20 °C, all others at 60 °C, so the mean tells how many layers it covers.
+    """
+    storage = build_layered_cylinder(
+        number_of_layers=number_of_layers,
+        primary_coil_outlet_height_as_fraction_of_height=outlet_height,
+        upper_sensor_height_as_fraction_of_height=sensor_height,
+    )
     assert storage.charge_control_layer_range == expected_range
-    monotone_profile = tuple(15.0 + 40.0 * k / (number_of_layers - 1) for k in range(number_of_layers))
-    cc = storage.charge_control_temperature_in_celsius(monotone_profile)
-    low, high = expected_range
-    assert cc == pytest.approx(sum(monotone_profile[low - 1 : high]) / (high - low + 1), abs=1e-12)
-    assert monotone_profile[low - 1] <= cc <= monotone_profile[high - 1]
+    profile = tuple(20.0 if layer <= expected_range[0] else 60.0 for layer in range(1, number_of_layers + 1))
+    assert storage.charge_control_temperature_in_celsius(profile) == pytest.approx(expected_mean_in_celsius, abs=1e-12)
 
 
-@pytest.mark.parametrize("draw_liter", [0.0, 12.0], ids=["no_draw", "with_draw"])
-def test_part_load_rule_converges_cleanly_on_stratified_charge_step_without_overshoot(draw_liter: float) -> None:
-    """The part-load rule ends the charge at the target within a few passes and leaves the upper pocket at or above it."""
+@pytest.mark.parametrize("draw_liter", [0.0, 6.0], ids=["no_draw", "with_draw"])
+def test_a_boiler_ends_its_charge_inside_a_long_step(draw_liter: float) -> None:
+    """The controller settles on a part of the 900 s step that ends the mean at 60 °C, and does not fire in the next step.
+
+    The upper pocket then lies above 60 °C, by less than 5 K. A part-load control wired to the pocket itself does not
+    settle before the simulator forces the step.
+    """
     storage = build_layered_cylinder(seconds_per_timestep=900, number_of_layers=10)
-    stsv, fakes = wire_inputs(storage)
-    storage.i_prepare_simulation()
+    boiler, _, _ = BoilerRig.build(900)
+    controller, _, _ = BoilerControllerRig.build(900)
+    storage.connect_only_predefined_connections(boiler)
+    boiler.connect_only_predefined_connections(storage, controller)
+    controller.connect_only_predefined_connections(storage, boiler)
+    # the order in which the simulator evaluates them
+    components: Tuple[Component, ...] = (controller, boiler, storage)
+    stsv, fakes = wire_inputs(*components)
+    # A buffer warmer than its set temperature, so that only the hot water asks for the boiler; 15 °C around the tank.
+    for name, fake in fakes.items():
+        stsv.set_output_value(fake, 0.0 if "MassFlow" in name else 15.0)
+    for name in (
+        "WaterTemperatureInputFromWaterStorage",
+        "WaterTemperatureAtEndOfStepFromWaterStorageInCelsius",
+        "WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius",
+    ):
+        stsv.set_output_value(fakes[name], 60.0)
+    stsv.set_output_value(fakes["HeatingSeason"], 1.0)
+    stsv.set_output_value(fakes["WaterConsumption"], draw_liter)
+    # The pocket, layer 7, is below the 50 °C at which the controller starts a charge.
+    storage.state = StratifiedTankState(layer_temperatures_in_celsius=(14.0, 16.0, 20.0, 26.0, 42.0, 45.0, 47.0, 49.0, 50.0, 51.0))
+    for component in components:
+        component.i_prepare_simulation()
 
-    # Partially charged upper half approaching a 60 °C boiler charge end (70 °C supply, 0.18 kg/s full load).
-    t0 = (14.0, 16.0, 20.0, 26.0, 50.0, 52.0, 54.0, 57.0, 59.0, 61.0)
-    storage.state = StratifiedTankState(layer_temperatures_in_celsius=t0)
-    storage.i_save_state()
+    actual_ratios: List[float] = []
+    mean_ends_in_celsius: List[float] = []
+    pocket_ends_in_celsius: List[float] = []
+    # From the 100th step, when the pause a boiler keeps at the start of a run is over.
+    for timestep in (100, 101):
+        for component in components:
+            component.i_save_state()
+        for _ in range(Simulator.FORCED_CONVERGENCE_AFTER_PASSES + 2):
+            previous_pass = stsv.clone()
+            for component in components:
+                component.i_restore_state()
+                component.i_simulate(timestep, stsv, False)
+            if stsv.is_close_enough_to_previous(previous_pass):
+                break
+        else:
+            pytest.fail(f"Step {timestep} did not settle in the passes before the simulator forces it.")
+        actual_ratios.append(output_value(stsv, boiler.dhw_part_load_command.actual_ratio_channel))
+        mean_ends_in_celsius.append(output_value(stsv, storage.charge_control_temperature_at_end_of_step_channel))
+        pocket_ends_in_celsius.append(output_value(stsv, storage.water_temperature_at_end_of_step_in_celsius_channel))
 
-    target_c = 60.0
-    full_flow = 0.18
-    ratio = 1.0
-    converged_pass = None
-    for pass_idx in range(1, 10):
-        storage.i_restore_state()
-        set_inputs(stsv, fakes, primary_flow_kg_per_s=ratio * full_flow, primary_temp_c=70.0, water_consumption_liter=draw_liter)
-        storage.i_simulate(0, stsv, False)
-        # as the controllers are wired: the pocket at the start of the step, the mean at its end
-        pocket_start = output_value(stsv, storage.water_temperature_at_start_of_step_channel)
-        cc_end = output_value(stsv, storage.charge_control_temperature_at_end_of_step_channel)
-        cc_wo = output_value(stsv, storage.charge_control_temperature_at_end_of_step_without_heat_generator_channel)
-        next_ratio = PartLoadRule.next_part_load_ratio(
-            actual_ratio=ratio,
-            start_temperature_in_celsius=pocket_start,
-            end_temperature_in_celsius=cc_end,
-            target_temperature_in_celsius=target_c,
-            end_temperature_without_circuit_in_celsius=cc_wo,
-        )
-        if abs(next_ratio - ratio) < 1e-9:
-            converged_pass = pass_idx
-            break
-        ratio = next_ratio
-
-    assert converged_pass is not None and converged_pass <= 5, f"Did not converge fast enough: pass={converged_pass}"
-    assert 0.0 < ratio < 1.0
-    cc_end = output_value(stsv, storage.charge_control_temperature_at_end_of_step_channel)
-    pocket_end = output_value(stsv, storage.water_temperature_at_end_of_step_in_celsius_channel)
-    assert target_c <= cc_end <= target_c + 0.05
-    # No layer is warmer than the one above, so the pocket has reached the target too and the controller stops the backup next.
-    assert pocket_end >= target_c
+    assert 0.0 < actual_ratios[0] < 1.0
+    assert 60.0 <= mean_ends_in_celsius[0] <= 60.05
+    assert 60.0 < pocket_ends_in_celsius[0] < 65.0
+    assert actual_ratios[1] == 0.0

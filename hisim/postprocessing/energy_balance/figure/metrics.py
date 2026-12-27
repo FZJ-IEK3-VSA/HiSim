@@ -20,6 +20,7 @@ from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Opti
 import yaml
 
 from hisim import loadtypes as lt
+from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 
@@ -105,6 +106,10 @@ class PlausibilityTable:
 
     SCHEMA: ClassVar[str] = "hisim.plausibility_ranges/1"
     PATH: ClassVar[Path] = Path(__file__).resolve().parents[1] / "plausibility_ranges.yaml"
+    #: The keys an entry of the file may have.
+    ENTRY_KEYS: ClassVar[FrozenSet[str]] = frozenset(
+        {"id", "metric", "applies_to", "low", "high", "reference", "unit", "basis", "source", "estimate", "checked"}
+    )
 
     def __init__(self, version: str, ranges: Tuple[PlausibilityRange, ...]) -> None:
         """Keep the version of the file and its ranges."""
@@ -148,6 +153,8 @@ class PlausibilityTable:
         if not isinstance(raw, Mapping):
             raise ValueError("Each plausibility entry must be a mapping.")
         range_id = cls._text(raw, "id", "Plausibility entry")
+        owner = f"Entry {range_id!r}"
+        cls._refuse_unknown_keys(raw, cls.ENTRY_KEYS, owner)
         if range_id in seen_ids:
             raise ValueError(f"Plausibility entry has duplicate id {range_id!r}.")
         seen_ids.add(range_id)
@@ -159,11 +166,12 @@ class PlausibilityTable:
         applies = raw.get("applies_to")
         if not isinstance(applies, Mapping) or "role" not in applies:
             raise ValueError(f"Entry {range_id!r} requires applies_to with a role.")
-        forbidden = set(applies) - {"role", "consumes"}
-        if forbidden:
-            raise ValueError(f"Entry {range_id!r} applies_to has forbidden keys {sorted(forbidden)} (never class names).")
-        role = Role(str(applies["role"]).lower())
-        consumes_raw = applies.get("consumes") or []
+        cls._refuse_unknown_keys(applies, frozenset({"role", "consumes"}), f"{owner} applies_to")
+        role_name = str(applies["role"]).lower()
+        if role_name not in {role.value for role in Role}:
+            raise ValueError(f"{owner} names unknown role {role_name!r}.")
+        role = Role(role_name)
+        consumes_raw = applies.get("consumes", [])
         if not isinstance(consumes_raw, list):
             raise ValueError(f"Entry {range_id!r} applies_to.consumes must be a list of carriers.")
         consumes = tuple(str(c).lower() for c in consumes_raw)
@@ -171,7 +179,6 @@ class PlausibilityTable:
             if carrier not in valid_carriers:
                 raise ValueError(f"Entry {range_id!r} names unknown carrier {carrier!r}.")
 
-        owner = f"Entry {range_id!r}"
         low, high = cls._number(raw, "low", owner), cls._number(raw, "high", owner)
         if not low < high:
             raise ValueError(f"Entry {range_id!r} must satisfy low < high, got {low} >= {high}.")
@@ -194,6 +201,7 @@ class PlausibilityTable:
             if not isinstance(checked_raw, Mapping):
                 raise ValueError(f"{owner} checked must be a mapping.")
             block = f"{owner} checked block"
+            cls._refuse_unknown_keys(checked_raw, frozenset({"by", "on", "against"}), block)
             checked = CheckedRecord(
                 by=cls._text(checked_raw, "by", block), on=cls._date(checked_raw, "on", block), against=cls._text(checked_raw, "against", block)
             )
@@ -206,10 +214,14 @@ class PlausibilityTable:
             if not isinstance(source_raw, Mapping):
                 raise ValueError(f"Entry {range_id!r} source must be a mapping.")
             block = f"{owner} source"
+            cls._refuse_unknown_keys(source_raw, frozenset({"organisation", "title", "year", "where"}), block)
+            year = cls._number(source_raw, "year", block)
+            if not year.is_integer():
+                raise ValueError(f"{block} requires a whole number 'year', not {year}.")
             source = PlausibilitySource(
                 organisation=cls._text(source_raw, "organisation", block),
                 title=cls._text(source_raw, "title", block),
-                year=int(cls._number(source_raw, "year", block)),
+                year=int(year),
                 where=cls._text(source_raw, "where", block),
             )
         if not estimate and source is None:
@@ -229,6 +241,13 @@ class PlausibilityTable:
             source=source,
             checked=checked,
         )
+
+    @staticmethod
+    def _refuse_unknown_keys(block: Mapping[str, Any], known: FrozenSet[str], owner: str) -> None:
+        """Refuse a misspelled key: read by name only, for example "refference" would drop the reference without a word."""
+        unknown = sorted(str(key) for key in set(block) - known)
+        if unknown:
+            raise ValueError(f"{owner} has unknown keys {unknown}.")
 
     @staticmethod
     def _text(block: Mapping[str, Any], key: str, owner: str) -> str:
@@ -263,18 +282,15 @@ class PlausibilityTable:
             for second in entries[i + 1 :]:
                 if first.metric == second.metric and first.role is second.role:
                     # Two entries for the same metric and role can match the same node whenever a node consumes
-                    # the union of both consumes sets; spec §7.3 allows at most one applicable range per node.
+                    # the union of both consumes sets; spec §7.3 allows at most one range for one metric of a node.
                     raise ValueError(
                         f"Entries {first.range_id!r} and {second.range_id!r} both apply to "
                         f"metric {first.metric!r} on role {first.role.value!r}."
                     )
 
     def range_for(self, metric: str, role: Role, consumed_carriers: FrozenSet[str]) -> Optional[PlausibilityRange]:
-        """Return the one applicable range for ``(metric, role, consumed_carriers)``, or None."""
-        matches = [r for r in self.ranges if r.metric == metric and r.matches(role, consumed_carriers)]
-        if len(matches) > 1:
-            raise ValueError(f"Multiple plausibility ranges match {metric!r} on {role.value!r}.")
-        return matches[0] if matches else None
+        """Return the applicable range for ``(metric, role, consumed_carriers)``, or None; a loaded table has at most one."""
+        return next((r for r in self.ranges if r.metric == metric and r.matches(role, consumed_carriers)), None)
 
 
 class Metrics:
@@ -298,8 +314,8 @@ class Metrics:
         ("Self-sufficiency rate of electricity", "self-sufficiency"),
     )
     #: Comfort KPIs read on a Building node (§7.1).
-    MIN_INDOOR_TEMP_KPI: ClassVar[str] = "Minimum building indoor air temperature reached"
-    UNDERHEATING_DEGREE_HOURS_KPI: ClassVar[str] = "Degree-hours building indoor air temperature is more than 1.0 K below its heating set temperature"
+    MIN_INDOOR_TEMP_KPI: ClassVar[str] = ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE
+    UNDERHEATING_DEGREE_HOURS_KPI: ClassVar[str] = ComfortKpiNames.UNDERHEATING_DEGREE_HOURS
     #: Canonical unit of every §7.1 metric id that can carry a plausibility range (§7.3).
     METRIC_UNITS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {
@@ -339,7 +355,7 @@ class Metrics:
 
     @staticmethod
     def seasonal_performance_factor(node: DrawnNode) -> Optional[float]:
-        """Return a heat pump's SPF (heat out / electricity in), or None if it does not take ambient heat."""
+        """Return a heat pump's SPF (heat out / electricity in), or None if it takes no ambient heat or no electricity."""
         heat_out, electricity, ambient, _, _ = Metrics.sums(node)
         return Metrics.ratio(heat_out, electricity) if ambient > 0 and electricity > 0 else None
 

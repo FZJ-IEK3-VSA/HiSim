@@ -38,8 +38,8 @@ def _build_components(
 ]:
     """Build the weather, idealized heater, building, and occupancy components.
 
-    The heater is configured with a narrow heating/cooling band so that it supplies
-    exactly the building's theoretical thermal demand.
+    The heater has no band of its own: its controller, which the caller adds, holds the
+    room thermostat's band.
     """
     # Set Fake Heater set temperatures
 
@@ -167,8 +167,8 @@ def test_house_with_idealized_electric_heater_for_heating_test(
     """Test that an idealized electric heater holds indoor temperature within setpoints.
 
     Builds a one-week household simulation (weather, occupancy, building, and an
-    idealized electric heater that supplies exactly the building's theoretical
-    thermal demand) and asserts that the resulting indoor air temperature stays
+    idealized electric heater whose controller holds the room thermostat's band)
+    and asserts that the resulting indoor air temperature stays
     between the configured heating and cooling set temperatures at every timestep.
 
     Args:

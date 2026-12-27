@@ -20,7 +20,8 @@ from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory

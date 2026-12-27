@@ -44,16 +44,7 @@ from hisim.contracts.tariffs import (
     time_of_use_band_for,
 )
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.codec import (
-    DataclassCodec,
-    EconomicsCodecModel,
-    EnergyCarrierByValue,
-    FiniteFloat,
-    StrictInt,
-    UncertainField,
-    create_codec_model,
-    enum_annotated,
-)
+from hisim.economics.codec import DataclassCodec, EconomicsCodecModel, EnergyCarrierByValue, FiniteFloat, StrictInt, UncertainField, create_codec_model, enum_annotated
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.sources import RowEvidence, SourceRegistry
 from hisim.economics.timeline import CostCategory

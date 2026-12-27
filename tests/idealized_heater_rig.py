@@ -1,6 +1,7 @@
 """The controller the building tests put between the building and the idealized electric heater."""
 
 from hisim.components import building, heating_curve, idealized_electric_heater, room_thermostat
+from hisim.config import SizingContext
 
 
 def controller_between(
@@ -12,8 +13,8 @@ def controller_between(
     """Build the idealized heater's PI room-thermostat controller and wire it to the building, thermostat, curve and heater.
 
     The controller reads the building's indoor air temperature, the room thermostat's effective heating and cooling set
-    points, and the heating curve's season, and commands ``ThermalPowerSetInWatt`` on the idealized heater. The caller
-    adds the returned controller to its simulator.
+    points, and the heating curve's season, and commands ``ThermalPowerSetInWatt`` on the idealized heater. Its maximum
+    power comes from the building's heating load. The caller adds the returned controller to its simulator.
 
     Args:
         my_building: The building whose indoor air temperature the controller regulates.
@@ -26,7 +27,9 @@ def controller_between(
     """
     controller = idealized_electric_heater.IdealizedElectricHeaterController(
         my_simulation_parameters=my_heater.my_simulation_parameters,
-        config=idealized_electric_heater.IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=idealized_electric_heater.IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController").resolve(
+            SizingContext(heating_load_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt)
+        ),
     )
     controller.connect_only_predefined_connections(my_building, my_room_thermostat, my_heating_curve)
     my_heater.connect_input(

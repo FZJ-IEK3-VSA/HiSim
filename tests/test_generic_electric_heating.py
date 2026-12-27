@@ -24,12 +24,7 @@ from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentOutput
 from hisim.components import building, electricity_meter, lpg_household, weather
-from hisim.components.generic_electric_heating import (
-    ElectricHeating,
-    ElectricHeatingConfig,
-    ElectricHeatingController,
-    ElectricHeatingControllerConfig,
-)
+from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig, ElectricHeatingController, ElectricHeatingControllerConfig
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatingMode
@@ -389,7 +384,7 @@ def test_space_heating_only_steps_scale_with_power_share_up_to_maximum_electric_
 @pytest.mark.base
 @pytest.mark.parametrize("invalid_share", [-0.1, 1.01, float("nan"), float("inf")])
 def test_space_heating_refuses_invalid_power_share(invalid_share: float) -> None:
-    """Refuses a power share outside [0, 1] or non-finite rather than silently clamping or propagating NaN."""
+    """Refuses a power share outside [0, 1] or not a number rather than silently clamping or propagating NaN."""
     heater = _make_electric_heating()
     with pytest.raises(ValueError, match="SpaceHeatingPowerShare"):
         AllInputsRig.step_once(
@@ -663,8 +658,41 @@ def test_the_controller_tracks_effective_set_point_shifts_and_integral_bias() ->
 
 
 @pytest.mark.base
+def test_the_integral_moves_once_per_step_and_starts_at_zero_after_a_day_out_of_season() -> None:
+    """Catches an integral that grows with every pass, with a forced pass, or while the heating season is over.
+
+    A room 0.5 K below its set point moves the integral by ``0.5 K / 2 K * 900 s / 3600 s = 0.0625`` per step, however
+    many passes the step takes. Out of season the integral goes to 0, so no bias of the winter waits for the next one.
+    """
+    controller = ElectricHeatingController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
+        ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController"),
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    cold_room = {
+        ElectricHeatingController.HeatingSeason: 1.0,
+        ElectricHeatingController.TemperatureIndoorAir: 19.5,
+        ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+    }
+    for timestep, unforced_passes in enumerate((1, 5, 11)):
+        controller.i_save_state()
+        for _ in range(unforced_passes):
+            controller.i_restore_state()
+            AllInputsRig.step(controller, stsv, fakes, cold_room, timestep=timestep)
+        controller.i_restore_state()
+        AllInputsRig.step(controller, stsv, fakes, cold_room, timestep=timestep, force_convergence=True)
+        assert controller.state_of_last_free_pass.integral_heating == pytest.approx(0.0625 * (timestep + 1), abs=1e-12)
+    controller.i_save_state()
+    out_of_season = AllInputsRig.step(
+        controller, stsv, fakes, {**cold_room, ElectricHeatingController.HeatingSeason: 0.0}, timestep=3
+    )
+    assert out_of_season[ElectricHeatingController.SpaceHeatingPowerShare] == 0.0
+    assert controller.state_of_last_free_pass.integral_heating == 0.0
+
+
+@pytest.mark.base
 def test_electric_heating_has_no_building_theoretical_demand_inputs() -> None:
-    """Guard against re-introducing Building theoretical demand inputs on ElectricHeating (4g9e / D8)."""
+    """Guard against re-introducing Building theoretical demand inputs on ElectricHeating."""
     heater = _make_electric_heating()
     input_names = {channel.field_name for channel in heater.inputs}
     assert "TheoreticalHeatingDemand" not in input_names

@@ -18,12 +18,16 @@ from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.components.generic_pv_system import PVLibModuleAndInverterEnum, PVSystem, PVSystemConfig
+from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessing.energy_balance.export import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.statistics import StateStatistics
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
+from tests.test_heat_pump_flow_booking import SingleStep
 
 
 class TaggedRun:
@@ -68,8 +72,8 @@ class TaggedRun:
 
 
 @pytest.mark.base
-def test_statistic_tag_refuses_invalid_metadata_and_wrong_units() -> None:
-    """StatisticTag validates required metadata and ComponentOutput refuses a mismatched unit."""
+def test_statistic_tag_refuses_invalid_metadata() -> None:
+    """StatisticTag refuses a missing, a foreign and an impossible number, and a role that is none."""
     with pytest.raises(ValueError, match="requires rated_in_watt"):
         StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER)
     with pytest.raises(ValueError, match="requires capacity_in_kilowatt_hour"):
@@ -89,25 +93,25 @@ def test_statistic_tag_refuses_invalid_metadata_and_wrong_units() -> None:
             StatisticTag(lt.StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=impossible)
         with pytest.raises(ValueError, match="module_area_in_square_metre must be finite and > 0"):
             StatisticTag(lt.StatisticRole.ELECTRIC_OUTPUT_POWER, rated_in_watt=1.0, module_area_in_square_metre=impossible)
-    assert set(StatisticTag.ALLOWED_UNITS) == set(lt.StatisticRole)
-    with pytest.raises(ValueError, match="does not fit unit"):
-        cp.ComponentOutput(
-            "Boiler",
-            "SupplyTemp",
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            component_id=ComponentID("Boiler"),
-            statistic=StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=10000.0),
-        )
-    with pytest.raises(ValueError, match="does not fit unit"):
-        cp.ComponentOutput(
-            "Tank",
-            "Power",
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            component_id=ComponentID("Tank"),
-            statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
-        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("role", list(lt.StatisticRole))
+def test_every_role_refuses_an_output_of_a_foreign_unit(role: lt.StatisticRole) -> None:
+    """A power role refuses °C, a temperature role W, and the other roles refuse both, with the output's name in the message."""
+    numbers = {
+        lt.StatisticRole.THERMAL_OUTPUT_POWER: {"rated_in_watt": 10000.0},
+        lt.StatisticRole.ELECTRIC_OUTPUT_POWER: {"rated_in_watt": 10000.0},
+        lt.StatisticRole.STATE_OF_CHARGE: {"capacity_in_kilowatt_hour": 10.0},
+    }
+    tag = StatisticTag(role, **numbers.get(role, {}))
+    is_power, is_temperature = role.value.endswith("_power"), role.value.endswith("_temperature")
+    for unit, fits in ((lt.Units.WATT, is_power), (lt.Units.CELSIUS, is_temperature)):
+        if fits:
+            assert TaggedRun.output("Device", "Value", unit, tag).statistic is tag
+            continue
+        with pytest.raises(ValueError, match=r"on Device\.Value does not fit unit"):
+            TaggedRun.output("Device", "Value", unit, tag)
 
 
 @pytest.mark.base
@@ -244,7 +248,8 @@ def test_the_report_states_every_role_and_adds_up_the_circuits_of_one_generator(
     """Each role reaches its own statistic with its tag's number, and a boiler's two circuits give one entry.
 
     Catches: a role without a statistic, a rating or capacity lost on the way, the coldest day not reaching the
-    generators, and a generator whose entry holds only one of its circuits.
+    generators, a second outdoor sensor deciding the coldest day, and a generator whose entry holds only one of its
+    circuits.
     """
     role = lt.StatisticRole
     boiler = StatisticTag(role.THERMAL_OUTPUT_POWER, rated_in_watt=10000.0)
@@ -258,6 +263,7 @@ def test_the_report_states_every_role_and_adds_up_the_circuits_of_one_generator(
         TaggedRun.output("Building", "Indoor", lt.Units.CELSIUS, StatisticTag(role.INDOOR_AIR_TEMPERATURE)),
         TaggedRun.output("Household", "People", lt.Units.ANY, StatisticTag(role.OCCUPANTS)),
         TaggedRun.output("Turbine", "Power", lt.Units.WATT, StatisticTag(role.ELECTRIC_OUTPUT_POWER, rated_in_watt=2000.0)),
+        TaggedRun.output("SecondWeather", "Outside", lt.Units.CELSIUS, StatisticTag(role.OUTDOOR_AIR_TEMPERATURE)),
     ]
     columns: List[List[float]] = [
         [8000.0, 4000.0, 0.0, 3000.0],
@@ -269,6 +275,7 @@ def test_the_report_states_every_role_and_adds_up_the_circuits_of_one_generator(
         [20.0, 21.0, 19.0, 20.0],
         [2.0, 0.0, 1.0, 1.0],
         [1000.0, 0.0, 0.0, 3000.0],
+        [-20.0, -20.0, 9.0, 9.0],
     ]
     written = TaggedRun.statistics(outputs, columns)
     assert written["site"] == {"coldest_day": "2021-01-02", "coldest_day_mean_outdoor_in_celsius": pytest.approx(-4.0)}
@@ -311,14 +318,13 @@ def test_circuits_of_one_generator_with_different_ratings_are_refused() -> None:
 
 @pytest.mark.base
 def test_a_boiler_is_rated_by_its_heat_and_not_by_its_fuel() -> None:
-    """The 12 kW condensing gas boiler burns 12 kW and gives 12 kW times its full-load efficiency, on both circuits."""
+    """The condensing gas boiler burns 12 kW and gives 12 kW times 0.877, its efficiency at full load, on both circuits."""
     boiler = GenericBoiler(TaggedRun.PARAMETERS, GenericBoilerConfig.preset_condensing_gas_12kw("Boiler"))
     tags = TaggedRun.tags(boiler)
     assert set(tags) == {GenericBoiler.ThermalPowerGenerationSh, GenericBoiler.ThermalOutputPowerDhw}
     for tag in tags.values():
         assert tag.role is lt.StatisticRole.THERMAL_OUTPUT_POWER
-        assert tag.rated_in_watt == pytest.approx(12000.0 * boiler.efficiency_curve.efficiency_at_full_load)
-        assert tag.rated_in_watt == pytest.approx(10524.0, abs=5.0)
+        assert tag.rated_in_watt == pytest.approx(10524.0)
 
 
 @pytest.mark.base
@@ -371,19 +377,51 @@ def test_an_array_of_no_power_has_no_statistics() -> None:
 
 @pytest.mark.base
 def test_the_batteries_state_the_capacity_they_are_simulated_with() -> None:
-    """The named bslib system S2 has 8.99 kWh whatever the configuration says; the generic one takes the configured 10 kWh."""
-    for system_id, capacity_in_kilowatt_hour in (("SG1", 10.0), ("S2", 8.99)):
+    """The named bslib system S2 has 8.99 kWh whatever the configuration says; the generic one takes the configured 13.5 kWh."""
+    for system_id, capacity_in_kilowatt_hour in (("SG1", 13.5), ("S2", 8.99)):
         config = BatteryConfig(
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
             component_id=ComponentID(name="Battery"),
             system_id=system_id,
             custom_pv_inverter_power_generic_in_watt=5000.0,
-            custom_battery_capacity_generic_in_kilowatt_hour=10.0,
+            custom_battery_capacity_generic_in_kilowatt_hour=13.5,
         )
         tag = TaggedRun.tags(Battery(TaggedRun.PARAMETERS, config))[Battery.StateOfCharge]
         assert tag.capacity_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
-    car_battery = CarBattery(TaggedRun.PARAMETERS, CarBatteryConfig.preset_standard("CarBattery"))
-    assert TaggedRun.tags(car_battery)[CarBattery.StateOfCharge].capacity_in_kilowatt_hour == pytest.approx(30.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("system_id, capacity_in_kilowatt_hour", [("SG1", 30.0), ("S2", 8.99)])
+def test_a_car_battery_stores_what_it_charges_in_the_capacity_it_states(system_id: str, capacity_in_kilowatt_hour: float) -> None:
+    """The tag, the stored energy and the discharge use bslib's capacity, which a named system has whatever is configured.
+
+    One step of 900 s charges with 3 kW and the next discharges 2 kW. Catches the configured 30 kWh beside S2's 8.99 kWh:
+    the battery would store three times the energy it takes, with a loss of its cells of -6.5 kW.
+    """
+    config = CarBatteryConfig.preset_standard("CarBattery")
+    config.system_id = system_id
+    car_battery = CarBattery(TaggedRun.PARAMETERS, config)
+    assert TaggedRun.tags(car_battery)[CarBattery.StateOfCharge].capacity_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
+    command = cp.ComponentOutput("Controller", "Target", lt.LoadTypes.ELECTRICITY, lt.Units.WATT, component_id=ComponentID("Controller"))
+    car_battery.p_set.source_output = command
+    fft.add_global_index_of_components([car_battery, command])
+    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([car_battery, command]))
+    stsv.values[command.global_index] = 3000.0
+    car_battery.i_simulate(0, stsv, False)
+    assert 0.0 < stsv.values[car_battery.cell_loss_channel.global_index] < 100.0
+    charge_before_the_drive = car_battery.state.soc
+    stsv.values[command.global_index] = -2000.0
+    car_battery.i_simulate(1, stsv, False)
+    assert charge_before_the_drive - car_battery.state.soc == pytest.approx(0.5 / capacity_in_kilowatt_hour)
+
+
+@pytest.mark.base
+def test_the_heat_pump_tags_its_total_heat_and_its_start_counter() -> None:
+    """The rating is the configured 10 kW of heat, and the outputs per circuit carry no tag, or their heat would count twice."""
+    assert TaggedRun.tags(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)) == {
+        MoreAdvancedHeatPumpHPLib.CounterOnOff: StatisticTag(lt.StatisticRole.START_COUNTER),
+        MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal: StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=10000.0),
+    }
 
 
 @pytest.mark.extendedbase2
@@ -420,5 +458,8 @@ def test_heat_pump_twin_week_populates_every_statistic_role(tmp_path: Path) -> N
     pv_entry = next(entry for comp in states.values() for entry in comp.values() if entry["role"] == "electric_output_power")
     assert pv_entry["performance_ratio"] is not None and 0.5 < pv_entry["performance_ratio"] < 1.1
     assert "2021-01-01" <= report["statistics"]["site"]["coldest_day"] <= "2021-01-07"
-    storages = {component for component, entries in states.items() for entry in entries.values() if entry["role"] == "storage_temperature"}
-    assert storages == {"heating-Buffer", "dhw-DHWStorage"}, sorted(states)
+    storages = {(component, name) for component, entries in states.items() for name, entry in entries.items() if entry["role"] == "storage_temperature"}
+    assert storages == {
+        ("heating-Buffer", SimpleHotWaterStorage.WaterMeanTemperatureInStorage),
+        ("dhw-DHWStorage", SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius),
+    }, sorted(states)

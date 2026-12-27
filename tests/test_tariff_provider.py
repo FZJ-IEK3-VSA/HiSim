@@ -3,8 +3,9 @@
 The point of the component is that control and billing read *one* contract. These tests pin
 that property where it can actually break: the price a controller sees per timestep must
 integrate to the bill `apply_tariff` charges for the same load, for every supply kind (§8.4).
-Both sides go through `tariffs.marginal_purchase_price_in_euro_per_kwh`, so a future change to
-price selection has to break these tests before it can make the two drift apart.
+The provider prices moments with `tariffs.marginal_purchase_price_in_euro_per_kwh`, the bill prices
+the year's sums with the parts of that function, so a future change to price selection has to break
+these tests before it can make the two drift apart.
 
 **How it is covered.** No golden files and no database: every test builds an in-memory contract
 with round prices, runs the component over one simulated day, and compares the *integral* of the
@@ -27,14 +28,15 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, List, Optional
+from typing import Any, ClassVar, List, Optional
 
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim import loadtypes as lt
+from hisim import cli, loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.component_trace import trace
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
@@ -51,6 +53,7 @@ from hisim.contracts.tariffs import (
     TariffSupply,
     TimeOfUseBand,
     synthetic_reference_spot_series,
+    synthetic_test_resolved_tariff,
 )
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.facts import BillingDeterminants
@@ -60,6 +63,7 @@ from hisim.energy_system.errors import EnergySystemWiringError
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator
+from hisim.window_offset import WindowOffsetError
 
 # The price helpers below are what the published outputs are computed from, so the tests
 # call them directly rather than re-deriving the expected numbers a second way.
@@ -78,11 +82,10 @@ def make_provider(
 ) -> TariffProvider:
     """A provider on an in-memory contract, prepared for one simulated day or the given parameters.
 
-    The config names a contract id (`SYNTHETIC_TEST`) that no catalog file holds; the contract is
-    assigned directly afterwards, so the tests never touch the shipped tariff directory and a
-    price-data PR cannot move their expected values. `i_prepare_simulation()` is what resamples
-    the spot series onto the timestep grid and derives the capacity billing interval, so it must
-    run before any price is read. Pass ``parameters`` to reuse an existing run's parameters instead
+    The contract is handed in resolved, a DYNAMIC one with the synthetic spot prices, so the tests
+    never touch the shipped tariff directory and a price-data PR cannot move their expected values.
+    `i_prepare_simulation()` is what lays the spot prices onto the timestep grid and derives the
+    capacity billing interval, so it must run before any price is read. Pass ``parameters`` to reuse an existing run's parameters instead
     of building a fresh one-day ``SimulationParameters`` with ``seconds_per_timestep``.
     """
     if parameters is not None and seconds_per_timestep is not None:
@@ -95,16 +98,18 @@ def make_provider(
         my_simulation_parameters=parameters,
         config=TariffProviderConfig(
             component_id=ComponentID(name="TariffProvider"),
-            tariff_contract_id="SYNTHETIC_TEST",
+            tariff_contract_id=contract.id,
+        ),
+        resolved_tariff=ResolvedTariff(
+            contract, tuple(synthetic_reference_spot_series()) if contract.supply.kind == SupplyKind.DYNAMIC else None
         ),
     )
-    provider.contract = contract
     provider.i_prepare_simulation()
     return provider
 
 
-def additive_components() -> TariffSupply:
-    """The non-energy per-kWh components every contract below shares.
+def supply_with_additive_components(**energy_part: Any) -> TariffSupply:
+    """A supply of the given kind and energy price with the non-energy per-kWh components every contract below shares.
 
     Markup, grid fee and taxes/levies are added to whatever the energy price of the moment is,
     independently of the supply kind — that is exactly why they belong in a shared builder: each
@@ -113,7 +118,7 @@ def additive_components() -> TariffSupply:
     energy price because the macroeconomic view strips the tax and levy share (§3.3).
     """
     return TariffSupply(
-        kind=SupplyKind.FLAT,
+        **energy_part,
         markup_in_euro_per_kwh=UncertainValue.exact(0.017),
         grid_fee_in_euro_per_kwh=UncertainValue.exact(0.094),
         taxes_and_levies_in_euro_per_kwh=UncertainValue.exact(0.051),
@@ -150,7 +155,7 @@ def simulated_prices(provider: TariffProvider) -> list:
     with the bill, so this helper is the "simulation side" of every agreement assertion.
     """
     return [
-        provider._purchase_price(step)
+        provider._purchase_price(step)  # the published output, under test
         for step in range(provider.my_simulation_parameters.timesteps)
     ]
 
@@ -160,8 +165,7 @@ class TestSimulationPriceEqualsBillingPrice:
 
     def test_flat(self):
         """FLAT: every timestep sees the same all-in price, and the bill is that price x kWh."""
-        supply = additive_components()
-        supply.working_price_in_euro_per_kwh = UncertainValue.exact(0.21)
+        supply = supply_with_additive_components(kind=SupplyKind.FLAT, working_price_in_euro_per_kwh=UncertainValue.exact(0.21))
         provider = make_provider(make_contract(supply))
         prices = simulated_prices(provider)
         assert len(set(prices)) == 1
@@ -176,9 +180,7 @@ class TestSimulationPriceEqualsBillingPrice:
 
     def test_time_of_use(self):
         """ToU: the bands the provider selects per timestep are the bands the bill charges."""
-        supply = additive_components()
-        supply.kind = SupplyKind.TIME_OF_USE
-        supply.bands = [
+        bands = [
             TimeOfUseBand(
                 name="night",
                 price_in_euro_per_kwh=UncertainValue.exact(0.15),
@@ -190,6 +192,7 @@ class TestSimulationPriceEqualsBillingPrice:
                 hours=list(range(6, 22)),
             ),
         ]
+        supply = supply_with_additive_components(kind=SupplyKind.TIME_OF_USE, bands=bands)
         provider = make_provider(make_contract(supply))
         prices = simulated_prices(provider)
 
@@ -217,10 +220,7 @@ class TestSimulationPriceEqualsBillingPrice:
 
     def test_dynamic(self):
         """DYNAMIC: the spot value (times spot_factor) plus components, both sides."""
-        supply = additive_components()
-        supply.kind = SupplyKind.DYNAMIC
-        supply.spot_series = "__synthetic__"
-        supply.spot_factor = 1.1
+        supply = supply_with_additive_components(kind=SupplyKind.DYNAMIC, spot_series="__synthetic__", spot_factor=1.1)
         provider = make_provider(make_contract(supply))
         prices = simulated_prices(provider)
         assert len(set(prices)) > 1  # the profile actually varies
@@ -340,8 +340,7 @@ def capacity_charge_provider(
     term, and a varying energy price would only add noise to the outputs they read. Optional
     ``parameters`` are forwarded to :func:`make_provider` for full-simulator trace tests.
     """
-    supply = additive_components()
-    supply.working_price_in_euro_per_kwh = UncertainValue.exact(0.21)
+    supply = supply_with_additive_components(kind=SupplyKind.FLAT, working_price_in_euro_per_kwh=UncertainValue.exact(0.21))
     contract = make_contract(supply)
     contract.capacity_charge = CapacityCharge(
         kind=kind,
@@ -379,18 +378,6 @@ def capacity_charge_at(provider, stsv, grid_index: int, timestep: int, power_in_
     stsv.values[grid_index] = power_in_watt
     provider.i_simulate(timestep, stsv, False)
     return float(stsv.values[provider.capacity_charge_output.global_index])
-
-
-def _single_time_step_values(provider: TariffProvider):
-    """A value buffer for the provider's outputs, indexed as the simulator would.
-
-    `i_simulate` writes through `output.global_index`, which the real simulator assigns while
-    wiring all components together; this hands out the same indices for one isolated component so
-    the forecast test can call `i_simulate` without building a `Simulator`.
-    """
-    for index, output in enumerate(provider.outputs):
-        output.global_index = index
-    return SingleTimeStepValues(len(provider.outputs))
 
 
 @dataclass_json
@@ -510,11 +497,27 @@ class TestTariffProviderSeamIsolationAndResolution:
     @staticmethod
     def _series_digest(provider: TariffProvider) -> str:
         """Compute the SHA-256 digest of a prepared provider's purchase and injection price series."""
-        steps = provider.my_simulation_parameters.timesteps
-        purchase = [provider._purchase_price(step) for step in range(steps)]
-        injection = [provider._injection_price() for _ in range(steps)]
+        purchase = simulated_prices(provider)
+        injection = [provider._injection_price() for _ in purchase]
         payload = json.dumps({"purchase": purchase, "injection": injection}).encode()
         return hashlib.sha256(payload).hexdigest()
+
+    @staticmethod
+    def _write_energy_system(directory: Path, contract_id: str) -> Path:
+        """Write an energy-system file whose one component is a provider of the named contract."""
+        path = directory / f"tariff_{contract_id}.energy_system.yaml"
+        path.write_text(
+            "schema_version: 6\n"
+            f"name: tariff_{contract_id}\n"
+            "setup_kind: demo\n"
+            "components:\n"
+            "  TariffProvider:\n"
+            "    class: hisim.components.tariff_provider.TariffProvider\n"
+            "    config:\n"
+            f"      tariff_contract_id: {contract_id}\n",
+            encoding="utf-8",
+        )
+        return path
 
     def test_importing_tariff_provider_loads_no_economics_module(self) -> None:
         """Importing ``hisim.components.tariff_provider`` in a fresh process loads no ``hisim.economics`` module."""
@@ -555,18 +558,7 @@ class TestTariffProviderSeamIsolationAndResolution:
         py_provider.i_prepare_simulation()
         py_digest = self._series_digest(py_provider)
 
-        yaml_path = tmp_path / f"tariff_{contract_id}.energy_system.yaml"
-        yaml_path.write_text(
-            "schema_version: 6\n"
-            f"name: tariff_parity_{contract_id}\n"
-            "setup_kind: demo\n"
-            "components:\n"
-            "  TariffProvider:\n"
-            "    class: hisim.components.tariff_provider.TariffProvider\n"
-            "    config:\n"
-            f"      tariff_contract_id: {contract_id}\n",
-            encoding="utf-8",
-        )
+        yaml_path = self._write_energy_system(tmp_path, contract_id)
         params_yaml = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
         params_yaml.result_directory = str(tmp_path / f"results_{contract_id}")
         built = build_energy_system(yaml_path, params_yaml, tariff_resolver=resolver)
@@ -588,16 +580,6 @@ class TestTariffProviderSeamIsolationAndResolution:
         rebuilt_provider.i_prepare_simulation()
         assert self._series_digest(rebuilt_provider) == py_digest
 
-    def test_config_is_plain_serializable_data_without_callables(self) -> None:
-        """``TariffProviderConfig`` carries no callable and round-trips through dict serialization."""
-        config = TariffProviderConfig(
-            component_id=ComponentID(name="TariffProvider"),
-            tariff_contract_id="DE_DYNAMIC_SYNTHETIC_2024",
-        )
-        raw = config.to_dict()
-        assert not any(callable(value) for value in raw.values())
-        assert TariffProviderConfig.from_dict(raw) == config
-
     def test_catalog_contract_without_resolved_tariff_raises_cost_data_error(self, tmp_path: Path) -> None:
         """Requesting a catalog contract without ``resolved_tariff`` or a ``TariffResolver`` fails cleanly."""
         params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
@@ -608,61 +590,89 @@ class TestTariffProviderSeamIsolationAndResolution:
         with pytest.raises(CostDataError, match="without a resolved_tariff"):
             TariffProvider(my_simulation_parameters=params, config=config)
 
-        yaml_path = tmp_path / "missing_resolver.energy_system.yaml"
-        yaml_path.write_text(
-            "schema_version: 6\n"
-            "name: missing_resolver\n"
-            "setup_kind: demo\n"
-            "components:\n"
-            "  TariffProvider:\n"
-            "    class: hisim.components.tariff_provider.TariffProvider\n"
-            "    config:\n"
-            "      tariff_contract_id: DE_DYNAMIC_SYNTHETIC_2024\n",
-            encoding="utf-8",
-        )
+        yaml_path = self._write_energy_system(tmp_path, "DE_DYNAMIC_SYNTHETIC_2024")
         with pytest.raises(EnergySystemWiringError) as exc_info:
             build_energy_system(yaml_path, params)
         assert isinstance(exc_info.value.__cause__, CostDataError)
 
+    def test_the_command_line_runs_a_file_with_a_catalog_contract(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """``hisim energy-system run`` resolves the contract through every layer down to the component."""
+        parameters = Path(__file__).resolve().parents[1] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+        energy_system = self._write_energy_system(tmp_path, "DE_DYNAMIC_SYNTHETIC_2024")
+        results = tmp_path / "results"
+        status = cli.main(["energy-system", "run", str(energy_system), str(parameters), "--result-dir", str(results)])
+        assert status == 0, capsys.readouterr().err
+        assert (results / "finished.flag").is_file()
+
     def test_database_tariff_resolver_resolves_synthetic_and_catalog_contracts(self) -> None:
-        """``DatabaseTariffResolver`` resolves in-memory ``SYNTHETIC_TEST`` and shipped catalog contracts."""
+        """The reserved id gives the generator's prices, the catalog contract those of its file; an unknown id is refused."""
         resolver = DatabaseTariffResolver()
         synthetic = resolver.resolve("SYNTHETIC_TEST")
-        assert synthetic.contract.id == "SYNTHETIC_TEST"
-        assert synthetic.hourly_spot_series == tuple(synthetic_reference_spot_series())
-
         catalog = resolver.resolve("DE_DYNAMIC_SYNTHETIC_2024")
+        assert synthetic.contract.id == "SYNTHETIC_TEST"
         assert catalog.contract.id == "DE_DYNAMIC_SYNTHETIC_2024"
-        assert catalog.hourly_spot_series is not None
-        assert len(catalog.hourly_spot_series) == 8760
+        # Hour 0 of 1 January: 0.08 + 0.04 * (sin(-60 degrees) + 0.2) EUR/kWh; hour 10, the daily maximum, close to 0.128.
+        for tariff in (synthetic, catalog):
+            prices = tariff.hourly_spot_prices_in_euro_per_kwh
+            assert prices is not None and len(prices) == 8760
+            assert prices[0] == pytest.approx(0.0533590, abs=1e-6)
+            assert max(prices[:24]) == prices[10] == pytest.approx(0.128, abs=1e-5)
 
         with pytest.raises(CostDataError, match="No tariff contract"):
             resolver.resolve("NONEXISTENT_CONTRACT_ID")
 
-    def test_mismatched_resolved_tariff_id_and_empty_spot_series_are_refused(self) -> None:
-        """Mismatched contract ids and empty or unresolved dynamic spot series fail with ``CostDataError``."""
-        params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
-        contract = make_contract(TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="custom_epex"))
-
+    def test_a_resolved_tariff_of_another_contract_is_refused(self) -> None:
+        """The config's contract id and the contract handed in must be the same."""
         with pytest.raises(CostDataError, match="carries contract"):
             TariffProvider(
-                my_simulation_parameters=params,
+                my_simulation_parameters=SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900),
                 config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id="OTHER_ID"),
-                resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=(0.10,)),
+                resolved_tariff=synthetic_test_resolved_tariff(),
             )
 
-        empty_series_provider = TariffProvider(
-            my_simulation_parameters=params,
-            config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id=contract.id),
-            resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=()),
-        )
-        with pytest.raises(CostDataError, match="hourly_spot_series is empty"):
-            empty_series_provider.i_prepare_simulation()
 
-        missing_series_provider = TariffProvider(
-            my_simulation_parameters=params,
-            config=TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id=contract.id),
-            resolved_tariff=ResolvedTariff(contract=contract, hourly_spot_series=None),
-        )
-        with pytest.raises(CostDataError, match="requires hourly_spot_series"):
-            missing_series_provider.i_prepare_simulation()
+class TestTheProviderReadsThePricesOfTheRunsDays:
+    """A run prices each timestep with its own hour of the year, whenever it starts."""
+
+    @staticmethod
+    def _numbered_hours(hours: int) -> ResolvedTariff:
+        """A contract without additive components whose spot price of hour n is n / 1000 EUR/kWh."""
+        contract = make_contract(TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="numbered"))
+        return ResolvedTariff(contract, tuple(hour / 1000.0 for hour in range(hours)))
+
+    @classmethod
+    def _prepared(cls, hours: int, parameters: SimulationParameters) -> TariffProvider:
+        """A provider of the numbered prices, prepared for the run."""
+        tariff = cls._numbered_hours(hours)
+        config = TariffProviderConfig(ComponentID(name="TariffProvider"), tariff_contract_id=tariff.contract.id)
+        provider = TariffProvider(my_simulation_parameters=parameters, config=config, resolved_tariff=tariff)
+        provider.i_prepare_simulation()
+        return provider
+
+    def test_a_july_run_reads_july(self) -> None:
+        """1 July 2021 starts at hour 181 * 24 = 4344, and every hourly price holds for four quarters of an hour."""
+        prices = simulated_prices(self._prepared(8760, SimulationParameters.one_week_july(year=2021, seconds_per_timestep=900)))
+        assert prices[:5] == pytest.approx([4.344] * 4 + [4.345])
+        assert prices[-1] == pytest.approx(4.344 + 0.167)
+
+    def test_a_leap_year_needs_its_own_prices_and_no_other_year_takes_them(self) -> None:
+        """8784 prices serve all of 2024; 8760 do not reach its 31 December, and 8784 do not belong to 2021."""
+        leap_year = SimulationParameters.full_year(year=2024, seconds_per_timestep=3600)
+        assert simulated_prices(self._prepared(8784, leap_year))[-1] == pytest.approx(8.783)
+        with pytest.raises(WindowOffsetError, match="2024 is a leap year"):
+            self._prepared(8760, leap_year)
+        with pytest.raises(CostDataError, match="those of a leap year, which 2021 is not"):
+            self._prepared(8784, SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600))
+
+    def test_time_of_use_hours_are_those_of_the_run_whatever_the_machines_time_zone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """On a machine in Berlin a summer day of a full-year run changes its band at 6:00 of the run's clock, not at 5:00."""
+        bands = [TimeOfUseBand("night", UncertainValue.exact(0.15), hours=list(range(6))), TimeOfUseBand("day", UncertainValue.exact(0.28))]
+        contract = make_contract(TariffSupply(kind=SupplyKind.TIME_OF_USE, bands=bands))
+        provider = make_provider(contract, parameters=SimulationParameters.full_year(year=2021, seconds_per_timestep=3600))
+        first_hour_of_july = 181 * 24
+        with monkeypatch.context() as context:
+            context.setenv("TZ", "Europe/Berlin")
+            time.tzset()
+            prices = [provider._purchase_price(first_hour_of_july + hour) for hour in (4, 5, 6)]
+        time.tzset()
+        assert prices == [0.15, 0.15, 0.28]

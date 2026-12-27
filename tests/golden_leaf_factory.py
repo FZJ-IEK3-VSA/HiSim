@@ -1,7 +1,7 @@
 """Golden leaves for the tests of the golden-reference scripts, built from their fields.
 
 Every leaf is built by :func:`scripts.golden_kpis.golden_leaf` from a
-:class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiAddress`, so its key is the
+:class:`~hisim.contracts.kpi_address.KpiAddress`, so its key is the
 address's dotted form and nothing here spells a key by hand.
 """
 

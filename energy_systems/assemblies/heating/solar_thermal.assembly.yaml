@@ -105,7 +105,7 @@ tests:
     - {output: Collector.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
       # active solar pump operating time in the step, in s
     - {output: Collector.NumberOfStarts, unit: ANY, min: 0, max: 10}
-      # solar pump starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
+      # solar pump starts in the step (off-to-on changes; an estimate, maybe a fraction, in steps above the part-load threshold)
   monotone:
     - {parameter: area_in_m2, kpi: Total thermal energy delivered, member: Collector, direction: increasing}
       # a larger collector never delivers less heat; on the test day every area of the range delivers 0 kWh: unlike the

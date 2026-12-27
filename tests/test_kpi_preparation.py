@@ -52,9 +52,8 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
     """Catches a zero-consumption energy balance crashing self-consumption and grid-injection KPIs (T: #641).
 
     A system can produce without consuming anything the meters see — a bare generation chain
-    feeding a converter, like the electrolyzer setup. The computation must finish and write
-    grid injection, self-consumption, and self-consumption rate without emitting the retired
-    ``Self-sufficiency rate of electricity`` KPI.
+    feeding a converter, like the electrolyzer setup. 1 kW over two minutes is then all injected
+    and nothing of it self-consumed.
     """
     preparation = _bare_preparation("BUI1")
     frame = pd.DataFrame(
@@ -68,16 +67,15 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
 
     preparation.compute_self_consumption_and_injection(
         result_dataframe=frame,
-        electricity_production_in_kilowatt_hour=0.5,
+        electricity_production_in_kilowatt_hour=1 / 30,
         building_objects_in_district="BUI1",
         kpi_tag=KpiTagEnumClass.GENERAL,
     )
 
     collected = preparation.kpi_collection_dict_unsorted["BUI1"]
-    assert "Self-sufficiency rate of electricity" not in collected
-    assert "Grid injection of electricity" in collected
-    assert "Self-consumption of electricity" in collected
-    assert "Self-consumption rate of electricity" in collected
+    assert collected["Grid injection of electricity"]["value"] == pytest.approx(1 / 30, abs=1e-12)
+    assert collected["Self-consumption of electricity"]["value"] == 0.0
+    assert collected["Self-consumption rate of electricity"]["value"] == 0.0
 
 
 @pytest.mark.base
@@ -183,6 +181,18 @@ def test_the_total_energy_self_sufficiency_of_no_consumption_is_undefined() -> N
 
     assert undefined_electricity_rate is None
     assert no_consumption is None
+
+
+@pytest.mark.base
+def test_a_house_without_electricity_consumption_keeps_the_self_sufficiency_of_its_gas() -> None:
+    """Catches the electricity rate, undefined at 0 kWh consumed, taking the known 50 % of the gas with it."""
+    assert _bare_preparation("BUI1").get_total_energy_self_sufficiency(
+        self_sufficency_rate_for_electricity_in_percent=None,
+        total_electricity_consumption_in_kwh=0.0,
+        gas_demand_from_grid_in_kwh=50.0,
+        total_gas_consumption_in_kwh=100.0,
+        other_fuel_consumption_in_kwh=0.0,
+    ) == pytest.approx(50.0)
 
 
 def _source(component_name: str) -> KpiSource:

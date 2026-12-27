@@ -304,27 +304,22 @@ class BuildingConfig(ConfigBase):
         }
 
     def sizing_context(self) -> SizingContext:
-        """Derives the building-scope facts from this building configuration.
+        """Return a context carrying the facts of :meth:`sizing_facts`, to size one configuration against this building alone.
 
-        Runs the TABULA/EPISCOPE lookup (:class:`BuildingInformation`) exactly once and
-        snapshots the derived quantities, so no sizing law ever triggers hidden file I/O
-        and no setup recomputes the heating load per component.
-
-        The outside design temperature is not among the facts returned: it is a property of
-        the place and ``WeatherConfig`` contributes it, the building itself being one of its
-        readers (D-21). Neither is the heating set point: the room thermostat contributes it,
-        so a config that reads it sizes from the thermostat rather than from the building.
-        A caller that needs a fact the seed omits adds it with :meth:`SizingContext.with_facts`.
+        For example ``PVSystemConfig.preset_rooftop("PV").resolve(building_config.sizing_context())``. An energy-system
+        run does not call it: its sizing engine reads the same facts through :attr:`SIZING_CONTRIBUTIONS`. A fact the
+        building does not contribute, such as the outside design temperature or the heating set point, is added with
+        :meth:`~hisim.config.context.SizingContext.with_facts`.
 
         Returns:
-            SizingContext: A context with the building-derived facts filled in.
+            SizingContext: the five building facts, every other fact absent.
+
+        Raises:
+            ConfigSizingError: If :attr:`heating_reference_temperature_in_celsius` is still ``AUTO``; without a weather it
+                has to be stated on this configuration first.
         """
-        information = BuildingModelParameters(config=self)
-        return SizingContext(
-            heating_load_in_watt=information.max_thermal_building_demand_in_watt,
-            number_of_apartments=information.number_of_apartments,
-            conditioned_floor_area_in_m2=information.scaled_conditioned_floor_area_in_m2,
-        )
+        resolved = self.resolve(SizingContext())
+        return SizingContext(**self.sizing_facts(resolved, SizingContext()))
 
     @staticmethod
     def sizing_provenance(config: "BuildingConfig") -> Dict[str, Tuple[str, ...]]:

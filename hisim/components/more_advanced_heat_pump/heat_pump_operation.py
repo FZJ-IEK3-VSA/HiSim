@@ -193,6 +193,8 @@ class HeatPumpOperation:
     #: Heat the reverse cycle rejects outdoors to melt the ice, in W; 0 without defrosting. Its own ambient-heat
     #: loss port books it, so the step's three ambient parts stay the non-defrost exchange.
     defrost_heat_to_ambient_in_watt: float
+    #: The fraction of the step the compressor runs to heat, from 0 to 1; 0 in a step that does not heat.
+    compressor_running_share: float = 0.0
 
     @property
     def total_thermal_power_in_watt(self) -> float:
@@ -285,15 +287,13 @@ class HeatPumpOperation:
         conditions: HeatPumpStepConditions,
         *,
         heating: RodAssistedHeating,
+        compressor_running_share: float,
         electrical_power_brine_pump_in_watt: float,
         eer: float,
     ) -> "HeatPumpOperation":
         """Return a step that heats the building; the hot-water circuit idles at its return.
 
-        The brine pump is modelled as a fixed-speed circulation pump running at its rated power while the compressor
-        runs, so it draws ``heating.compressor_running_share`` times its rated power: 100 % on a modulated step where
-        the compressor runs continuously (not the output's capacity share), and the cycling fraction below the
-        compressor's minimum output or on a part-loaded cycling step.
+        The brine pump runs at its rated power while the compressor runs, so it draws the running share of that power.
         """
         return HeatPumpOperation(
             thermal_power_space_heating_in_watt=heating.thermal_power_in_watt,
@@ -301,7 +301,7 @@ class HeatPumpOperation:
             electrical_power_space_heating_in_watt=heating.compressor_electrical_power_in_watt,
             electrical_power_hot_water_in_watt=0.0,
             electrical_power_cooling_in_watt=0.0,
-            electrical_power_brine_pump_in_watt=heating.compressor_running_share * electrical_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=compressor_running_share * electrical_power_brine_pump_in_watt,
             electrical_power_heating_rod_in_watt=heating.heating_rod_electrical_power_in_watt,
             cop=heating.cop,
             eer=eer,
@@ -311,6 +311,7 @@ class HeatPumpOperation:
             mass_flow_hot_water_in_kg_per_second=0.0,
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
+            compressor_running_share=compressor_running_share,
         )
 
     @staticmethod
@@ -318,14 +319,13 @@ class HeatPumpOperation:
         conditions: HeatPumpStepConditions,
         *,
         heating: RodAssistedHeating,
+        compressor_running_share: float,
         electrical_power_brine_pump_in_watt: float,
         eer: float,
     ) -> "HeatPumpOperation":
         """Return a step that heats the hot water; the space-heating circuit idles at its return.
 
-        The brine pump is modelled as a fixed-speed circulation pump running at its rated power while the compressor
-        runs, so it draws ``heating.compressor_running_share`` times its rated power: 100 % on a full-step charge, and
-        the part-load running fraction above the part-load threshold.
+        The brine pump runs at its rated power while the compressor runs, so it draws the running share of that power.
         """
         return HeatPumpOperation(
             thermal_power_space_heating_in_watt=0.0,
@@ -333,7 +333,7 @@ class HeatPumpOperation:
             electrical_power_space_heating_in_watt=0.0,
             electrical_power_hot_water_in_watt=heating.compressor_electrical_power_in_watt,
             electrical_power_cooling_in_watt=0.0,
-            electrical_power_brine_pump_in_watt=heating.compressor_running_share * electrical_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=compressor_running_share * electrical_power_brine_pump_in_watt,
             electrical_power_heating_rod_in_watt=heating.heating_rod_electrical_power_in_watt,
             cop=heating.cop,
             eer=eer,
@@ -343,6 +343,7 @@ class HeatPumpOperation:
             mass_flow_hot_water_in_kg_per_second=heating.mass_flow_in_kg_per_second,
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
+            compressor_running_share=compressor_running_share,
         )
 
     @staticmethod

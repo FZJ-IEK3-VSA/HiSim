@@ -132,9 +132,9 @@ the map does not name fails the run.
 In CI this runs as two tiers (see `.github/workflows/`):
 
 - **`golden-check.yml`** — the pairs of the January week (`one_week_60s`, `one_week_900s`), the July week
-  (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), on simulation-relevant
-  PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers),
-  in four shards per week
+  (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), every night on main (`nightly-main.yml`,
+  on Mondays `weekly-cold-cache.yml`) and by hand on any branch; on pull requests `tests-pants.yml` runs the same weeks.
+  It runs in four shards per week
   (`scripts/golden_matrix.py --horizon week july_week october_week --shards 4`) that run four simulations at
   once each. The shards are
   balanced by each pair's measured duration, `"seconds"` in `scripts/golden_config.json`;
@@ -182,21 +182,21 @@ moves a pair between a job of its own and a shard unannounced.
 Do **not** hand-edit these files. Regenerate them via the CI workflow so the
 reference environment matches the check environment:
 
-> `seneschal references start <number> --reason …` for a pull request of the stack. Without that program: Actions →
-> **golden-update** → *Run workflow* → pick the pull request's branch under *Use workflow from* → give a reason. The
-> reason text does not choose the branch; the bless PR names the branch it ran on.
+> Actions → **golden-update** → *Run workflow* → pick the pull request's branch under
+> *Use workflow from* → give a reason. The reason text does not choose the branch; the
+> bless PR names the branch it ran on.
 
 It regenerates every pair of every parameter set in the CI container (a job per 60 s full-year
 pair, four shards for the 900 s years, four for each week; 39 jobs) and opens a PR with
-the updated `golden_references/`. Review the per-KPI diff, then merge with
-`seneschal references accept` — that merge is the bless. (`scripts/golden_update.py` can be run locally for inspection, but
+the updated `golden_references/`. Review the per-KPI diff, then merge — that merge
+is the bless. (`scripts/golden_update.py` can be run locally for inspection, but
 locally produced goldens are not the canonical committed ones. A local run is
 sticky like the CI one — every leaf the gate would still accept (value within
 tolerance, unit and address fields equal) stays exactly as committed, a changed unit
 always reaches the diff, and nothing is dropped — so add `--force-rewrite` to see the
 fresh leaves verbatim.)
 
-Leave the `force_rewrite` checkbox unticked (`--rewrite` out) for a normal bless: only KPIs beyond the gate's
+Leave the `force_rewrite` checkbox unticked for a normal bless: only KPIs beyond the gate's
 tolerance are rewritten, so the PR shows only what really moved. Tick it only to clear
 accumulated noise, retire a KPI or repair an unreadable golden: it rewrites EVERY value
 (float noise in every golden) and drops KPIs the runs no longer produce.

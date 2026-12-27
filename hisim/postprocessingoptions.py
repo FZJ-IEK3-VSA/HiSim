@@ -85,9 +85,9 @@ class PostProcessingOptions(IntEnum):
     # beside cost_audit.csv; the only lifecycle cost file that needs matplotlib without the report.
     # Implies COMPUTE_LIFECYCLE_COSTS.
     LIFECYCLE_COST_AUDIT_HEATMAP = 31
-    # Writes the publication-quality Matplotlib system overview diagnostic chart pack into
-    # overview_charts/ (roadmap/plausibility_audit_spec.md Section 2). Each figure renders only
-    # when its required sensors/components are present in the simulation results.
+    # Writes the system overview charts into overview_charts/: every chart registered in
+    # hisim/postprocessing/overview_charts/runner.py. A chart whose data the run lacks is left out and
+    # the log says why.
     PLOT_SYSTEM_OVERVIEW = 32
 
     @staticmethod

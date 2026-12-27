@@ -44,7 +44,7 @@ Controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
 
 class Cycle:
 
-    """The numbers of the twin's 389.04 l buffer, its 1945 W minimum output and the 600 s minimum times."""
+    """A 389.04 l buffer beside a 7.78 kW machine, its 1945 W minimum output and the 600 s minimum times."""
 
     #: The heat the buffer takes across a 10 K band (5 K either side of the flow temperature), in J.
     BAND_HEAT_IN_JOULE: ClassVar[float] = SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(389.04) * 10.0
@@ -504,6 +504,7 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
         MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
         MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
         MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+        MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
         MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
         MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_temperature_in_celsius,
         MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,

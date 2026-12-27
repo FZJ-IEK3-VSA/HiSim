@@ -4,9 +4,8 @@
 #
 # A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
 # bound port's items land. `order:` is the evaluation order within a time step.
-# The heating's connection feeds the HeatDistributionSystem directly, without a buffer, so the site states
-# is_behind_buffer: false on the distribution. The district heating connection is the one provider of district heat, so
-# the heating's fuel need binds it by default.
+# The heating's connection feeds the HeatDistributionSystem directly, without a buffer. The district heating
+# connection is the one provider of district heat, so the heating's fuel need binds it by default.
 
 schema_version: 6
 name: household_district_heating_building_sizer
@@ -81,8 +80,6 @@ components:
     order: 11
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
-    config:
-      is_behind_buffer: false                               # the heating feeds the circuit directly
     inputs:
       - HeatDistributionController
       - Building

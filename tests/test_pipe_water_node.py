@@ -1,10 +1,10 @@
-"""Unit tests for the analytical bufferless pipe-water node (``hisim.components.pipe_water_node``)."""
+"""Unit tests for the analytical pipe-water node (``hisim.components.pipe_water_node``)."""
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 import numpy as np
 import pytest
@@ -198,3 +198,37 @@ def test_bufferless_twins_close_per_step_at_60_900_3600s_and_agree_within_1_perc
     assert billed_60 > deliv_60 * 0.9
     assert billed_900 == pytest.approx(billed_60, rel=0.01)
     assert billed_3600 == pytest.approx(billed_60, rel=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("start_in_celsius", [18.0, 20.0, 30.0])
+@pytest.mark.parametrize("fraction", [0.05, 0.4, 0.9])
+def test_the_running_fraction_draws_the_heat_it_is_asked_for(start_in_celsius: float, fraction: float) -> None:
+    """Catches a fraction whose run draws another heat from the buffer than the one it was solved for.
+
+    The pipe water starts colder or warmer than the emitters' return of 28 °C, so it takes heat or gives some back.
+    """
+    node = PipeWaterNode.for_floor_area(121.2)
+    run: Dict[str, Any] = {"t0_c": start_in_celsius, "t_in_c": 35.0, "mass_flow_kg_per_s": 0.27, "heat_delivered_w": 7900.0, "dt_s": 3600.0}
+    step = node.advance_part_of_a_step(running_fraction=fraction, room_temperature_c=20.0, **run)
+    draw_w = step.heat_in_j / 3600.0
+    assert draw_w > 0.0
+    assert node.running_fraction_for_draw(draw_w=draw_w, requested_fraction=0.5, **run) == pytest.approx(fraction, rel=1e-9)
+    assert node.running_fraction_for_draw(draw_w=draw_w, requested_fraction=fraction, **run) == fraction
+    assert node.running_fraction_for_draw(draw_w=20000.0, requested_fraction=0.5, **run) == 1.0
+
+
+@pytest.mark.base
+def test_a_step_run_in_part_stands_for_the_rest_and_closes_its_balance() -> None:
+    """Catches a part-load step that forgets the heat of the standing water, or loses energy between its two parts."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    run: Dict[str, Any] = {
+        "t0_c": 20.0, "t_in_c": 35.0, "mass_flow_kg_per_s": 0.27, "heat_delivered_w": 7900.0, "room_temperature_c": 20.0, "dt_s": 3600.0,
+    }
+    part = node.advance_part_of_a_step(running_fraction=0.4, **run)
+    assert part.heat_delivered_w > 0.4 * 7900.0
+    assert part.heat_in_j == pytest.approx(part.heat_delivered_w * 3600.0 + part.stored_change_j)
+    assert part.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (part.t_end_c - 20.0))
+    assert node.advance_part_of_a_step(running_fraction=1.0, **run) == node.advance(**run)
+    standing = node.advance_part_of_a_step(running_fraction=0.0, **{**run, "t0_c": 30.0})
+    assert standing == node.advance(**{**run, "t0_c": 30.0, "mass_flow_kg_per_s": 0.0, "heat_delivered_w": 0.0})

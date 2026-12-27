@@ -147,7 +147,7 @@ def test_the_hot_water_tank_declares_its_loops_taps_loss_and_stored_heat_and_clo
 
 @pytest.mark.extendedbase2
 def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(twin: Tuple[str, Path]) -> None:
-    """Behind a buffer the distribution system books this step's loop and gives all of it to the building.
+    """Behind a buffer the distribution system books this step's loop and gives it to the building and its pipe water.
 
     Its signed heat is booked in its two directions: heating out to the building, and the heat its cooling mode takes
     from the building in.
@@ -159,8 +159,9 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
         Expected.DISTRIBUTION_LOOP: ("consumption", "space_heating_heat"),
         "HeatDeliveredInWatt": ("production", "space_heating_heat"),
         "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+        "ThermalEnergyIncreaseInPipeWater": ("stored_change", "space_heating_heat"),
     }
-    peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
+    peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"] if port["role"] != "stored_change"}
     # the building reads both directions through its input ports HeatReceivedInWatt and HeatRemovedByCoolingInWatt
     assert peers == {
         Expected.DISTRIBUTION_LOOP: ("component", "heating-Buffer"),
@@ -242,12 +243,12 @@ def test_the_connected_diagram_runs_from_the_generators_through_the_storages(twi
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("setup", Expected.WITHOUT_BUFFER)
-def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_and_closes(
+def test_without_a_buffer_the_distribution_system_takes_the_generator_s_loop_and_closes(
     setup: str, tmp_path: Path
 ) -> None:
     """The district-heating and the boiler house close every component and link without any undeclared node.
 
-    Without a buffer ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
+    ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
     and declares its fluid loop, emitter delivery and pipe-water ``stored_change`` port (hisim-pnw7,
     hisim-boiler-circuit-flow-gap-g2mx). Every component and link closes per step, no component is undeclared, and the
     distribution loop still declares the floor heating's design supply.

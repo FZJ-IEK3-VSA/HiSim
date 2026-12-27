@@ -277,7 +277,6 @@ components:
       emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
       pumps_the_distribution_loop: true
-      is_behind_buffer: false # overrides preset default True
     inputs:
       - building
       - hds_controller

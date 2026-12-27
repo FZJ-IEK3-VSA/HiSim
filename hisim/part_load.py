@@ -425,7 +425,6 @@ class PartLoadCommand:
         actual_ratio_output_name: str,
         device_description: str,
         mandatory: bool = True,
-        delivered_power_channel: Optional[ComponentOutput] = None,
         inlet_temperature_channel: Optional[ComponentOutput] = None,
     ) -> None:
         """Add the requested-ratio input and the actual-ratio output to ``device``.
@@ -437,12 +436,9 @@ class PartLoadCommand:
             device_description: How the output description names the device's run, for example "the boiler's
                 hot-water charge".
             mandatory: Whether the requested-ratio input must be wired; an optional input that is not wired requests 1.
-            delivered_power_channel: Optional delivered-power output channel used by :meth:`requested_ratio_for_draw`
-                to rescale a floor-limited ratio when the circuit's valve moves in the same pass.
-            inlet_temperature_channel: Optional inlet-temperature output channel paired with
-                ``delivered_power_channel`` to verify the supply temperature did not change since the prior pass.
+            inlet_temperature_channel: The device's inlet-temperature output, by which :meth:`draw_budget_in_watt` sees
+                whether the supply temperature changed since the previous pass; without it there is no budget.
         """
-        self.delivered_power_channel: Optional[ComponentOutput] = delivered_power_channel
         self.inlet_temperature_channel: Optional[ComponentOutput] = inlet_temperature_channel
         self.requested_ratio_channel: ComponentInput = device.add_input(
             device.component_name, requested_ratio_input_name, lt.LoadTypes.ANY, lt.Units.FRACTION, mandatory
@@ -492,47 +488,43 @@ class PartLoadCommand:
             PartLoadRule.validated_ratio(actual_ratio, f"{self.actual_ratio_channel.full_name} (actual ratio)"),
         )
 
-    def requested_ratio_for_draw(
+    def draw_budget_in_watt(
         self,
         stsv: SingleTimeStepValues,
         *,
-        full_power_in_watt: float,
+        previous_draw_in_watt: float,
         inlet_temperature_in_celsius: float,
         force_convergence: bool,
-    ) -> float:
-        """Return the requested ratio, rescaled when a floor-limited circuit's full-step draw changed in the same pass.
+    ) -> Optional[float]:
+        """Return the heat a circuit held at its store's floor may draw in this pass, in W as a mean over the step.
 
-        When a controller sets a floor-limiting ``requested_ratio`` strictly inside ``(0, 1)`` from the previous pass's
-        buffer temperature drop, the implied buffer draw budget is ``requested_ratio * Q_full_prev``, where
-        ``Q_full_prev = previous_delivered_power / previous_actual_ratio``. If the circuit's own valve opening moved in
-        this same pass while the supply temperature stayed unchanged, running
-        ``min(1.0, requested_ratio * Q_full_prev / Q_full)`` keeps the buffer directly on its floor without a 1-pass
-        lag. At convergence (or on a forced pass) ``Q_full == Q_full_prev``, so the returned ratio equals
-        ``requested_ratio`` identically.
+        The controller sets a requested ratio between 0 and 1 from the store's fall in the previous pass, so the draw
+        it allows is ``requested_ratio * previous_draw / previous_actual_ratio``. A circuit whose own valve moved in this
+        pass meets that draw with another ratio than the requested one, and running that ratio at once saves the pass in
+        which the controller would correct it. For example, a circuit that drew 3200 W with a ratio of 0.8 and is now
+        asked for 0.75 may draw 3000 W.
+
+        Args:
+            stsv: The step's values, which still hold what the device published in the previous pass.
+            previous_draw_in_watt: What the device drew from the store in the previous pass, in W as a mean over the step.
+            inlet_temperature_in_celsius: The supply temperature of this pass, in °C.
+            force_convergence: Whether the simulator forces the step to converge.
+
+        Returns:
+            The draw the controller allows, or None where the requested ratio holds as it is: at 0 or 1, in a forced
+            pass, after a pass without a draw, and when the supply temperature changed since the previous pass.
         """
         requested_ratio = self.requested_ratio(stsv)
-        if (
-            force_convergence
-            or not 0.0 < requested_ratio < 1.0
-            or full_power_in_watt <= 0.0
-            or self.delivered_power_channel is None
-            or self.inlet_temperature_channel is None
-        ):
-            return requested_ratio
-        if (
-            self.inlet_temperature_channel.global_index < 0
-            or self.actual_ratio_channel.global_index < 0
-            or self.delivered_power_channel.global_index < 0
-        ):
-            return requested_ratio
-        prev_inlet = stsv.values[self.inlet_temperature_channel.global_index]
-        if abs(inlet_temperature_in_celsius - prev_inlet) >= 1e-6:
-            return requested_ratio
-        prev_actual = stsv.values[self.actual_ratio_channel.global_index]
-        prev_power = stsv.values[self.delivered_power_channel.global_index]
-        if prev_actual <= 0.0 or prev_power <= 0.0:
-            return requested_ratio
-        return min(1.0, requested_ratio * (prev_power / prev_actual) / full_power_in_watt)
+        if force_convergence or not 0.0 < requested_ratio < 1.0 or previous_draw_in_watt <= 0.0:
+            return None
+        if self.inlet_temperature_channel is None or min(self.inlet_temperature_channel.global_index, self.actual_ratio_channel.global_index) < 0:
+            return None
+        if abs(inlet_temperature_in_celsius - stsv.values[self.inlet_temperature_channel.global_index]) >= 1e-6:
+            return None
+        previous_actual_ratio = float(stsv.values[self.actual_ratio_channel.global_index])
+        if previous_actual_ratio <= 0.0:
+            return None
+        return requested_ratio * previous_draw_in_watt / previous_actual_ratio
 
 
 class StartOfStepPartLoadRule:

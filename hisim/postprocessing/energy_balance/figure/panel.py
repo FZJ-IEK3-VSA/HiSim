@@ -7,7 +7,7 @@ positions are in pixels, x from the figure's left edge, y upwards from the band'
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar, List, Optional, Sequence, Tuple, TypeVar
 
 import numpy as np
@@ -43,8 +43,7 @@ class PanelLayout:
         """Return every pair of texts that overlap and every text of the data panel that lies on the box of warnings."""
         shapes = []
         if self.warning_box is not None:
-            box = self.warning_box
-            shapes.append(Shape.of(PanelBuilder.BOX_KEY, np.array([(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1)]), ()))
+            shapes.append(Shape.of(PanelBuilder.BOX_KEY, np.array(self.warning_box.corners), ()))
         return OverlapCheck.labels(self.texts, shapes)
 
 
@@ -60,9 +59,11 @@ class PanelBuilder:
     #: The distance between two lines and, as a share of it, the gap after a block of lines.
     LINE_PITCH_PX: ClassVar[float] = 18.0
     BLOCK_GAP_SHARE: ClassVar[float] = 0.6
-    #: The distance from the figure's and the box's edges, between a row's name and its value, and between two columns.
+    #: The distance of the texts from the figure's and the box's edges, half of it at their upper edges.
     MARGIN_PX: ClassVar[float] = 20.0
+    #: The smallest distance between a row's name and its value.
     ROW_GAP_PX: ClassVar[float] = 24.0
+    #: The distance between two columns, in the data panel and in the box, and between the panel and the box.
     COLUMN_GAP_PX: ClassVar[float] = 32.0
     #: The distance of the box's upper edge from the band's, which keeps its outline inside the band.
     BOX_TOP_PX: ClassVar[float] = 2.0
@@ -150,15 +151,13 @@ class PanelBuilder:
         return max(widths)
 
     @staticmethod
-    def text(
-        key: str, line: Line, font_pt: float, position: Tuple[float, float], align: str, measure: TextMeasure, exempt: Tuple[str, ...] = ()
-    ) -> PlacedLabel:
-        """Return one line of text whose left or right edge (``align``) and top edge are at a position; it may lie on the shapes in ``exempt``."""
+    def text(key: str, line: Line, font_pt: float, position: Tuple[float, float], align: str, measure: TextMeasure) -> PlacedLabel:
+        """Return one line of text whose left or right edge (``align``) and top edge are at a position."""
         content, color, bold = line
         width = PanelBuilder.width_px(content, font_pt, bold, measure)
         height = measure.size(TextBlock((content,), font_pt))[1] * measure.constants.px_per_unit
         box = Candidates.anchored(position, align, "top", (width, height)).box
-        return PlacedLabel(key, TextBlock((content,), font_pt, int(bold), color), box, align, False, "", exempt)
+        return PlacedLabel(key, TextBlock((content,), font_pt, int(bold), color), box, align, False, "", ())
 
     @staticmethod
     def place_sections(sections: Sequence[DataPanelSection], x: float, width: float, measure: TextMeasure, texts: List[PlacedLabel]) -> float:
@@ -210,8 +209,7 @@ class PanelBuilder:
         first_x = box[0] + PanelBuilder.MARGIN_PX
         header = (PanelBuilder.warning_header(len(warnings)), FigureTexts.TEXT, True)
         place = (first_x, -PanelBuilder.MARGIN_PX / 2)
-        exempt = (PanelBuilder.BOX_KEY,)
-        texts.append(PanelBuilder.text(PanelBuilder.BOX_KEY + ":header", header, PanelBuilder.WARNING_HEADER_PT, place, "left", measure, exempt))
+        inside = [PanelBuilder.text(PanelBuilder.BOX_KEY + ":header", header, PanelBuilder.WARNING_HEADER_PT, place, "left", measure)]
         blocks = [(warning.number, PanelBuilder.warning_lines(warning, column_width, measure)) for warning in warnings]
         lowest = 0.0
         for index, column in enumerate(PanelBuilder.split_columns(blocks, [len(lines) for _, lines in blocks])):
@@ -220,8 +218,9 @@ class PanelBuilder:
             for number, lines in column:
                 for position, line in enumerate(lines):
                     key = f"{PanelBuilder.BOX_KEY}:{number}:{position}"
-                    texts.append(PanelBuilder.text(key, line, PanelBuilder.HEADING_PT, (x, y), "left", measure, exempt))
+                    inside.append(PanelBuilder.text(key, line, PanelBuilder.HEADING_PT, (x, y), "left", measure))
                     y -= PanelBuilder.LINE_PITCH_PX
                 y -= PanelBuilder.LINE_PITCH_PX * PanelBuilder.BLOCK_GAP_SHARE
             lowest = min(lowest, y)
+        texts.extend(replace(text, exempt=(PanelBuilder.BOX_KEY,)) for text in inside)
         return lowest

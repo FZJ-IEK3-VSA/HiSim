@@ -7,6 +7,7 @@ import math
 import os
 import time
 import traceback
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -713,7 +714,10 @@ class Simulator:
                 if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
                     from hisim.postprocessing.overview_charts.runner import generate_economics_overview_from_directory  # pylint: disable=import-outside-toplevel
 
-                    generate_economics_overview_from_directory(self._simulation_parameters.result_directory)
+                    generate_economics_overview_from_directory(
+                        Path(self._simulation_parameters.result_directory),
+                        formats=(self._simulation_parameters.figure_format.value.lstrip("."),),
+                    )
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines

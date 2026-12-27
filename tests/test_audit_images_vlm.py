@@ -102,6 +102,9 @@ def _create_mock_results(base_dir: Path) -> Path:
         {
             "Building - TemperatureIndoorAir [C]": [18.5, 20.0, 21.5, 22.0],
             "heating-HeatPump - COP [-]": [3.2, 3.5, 3.8, 4.0],
+            "Meter - ElectricityToGridInWatt [Electricity - W]": [0.0, 0.0, 500.0, 0.0],
+            "Meter - ElectricityFromGridInWatt [Electricity - W]": [100.0, 0.0, 0.0, 0.0],
+            "Household - WaterConsumption [WarmWater - L]": [0.0, 2.0, 0.0, 1.0],
         },
         index=pd.date_range("2021-01-01", periods=4, freq="15min"),
     )
@@ -145,6 +148,13 @@ def test_png_discovery_globs_and_sidecar_families(tmp_path: Path) -> None:
     ov_sc = build_sidecar(ctx, res_dir / "overview_01_synchronized_carpets.png")
     assert ov_sc["realized_system"]["emitter_design_supply_c"] == pytest.approx(35.0)
     assert "Building - TemperatureIndoorAir [C]" in ov_sc["csv_column_stats"]
+
+    calendar_stats = build_sidecar(ctx, res_dir / "overview_05_calendar_heatmaps.png")["csv_column_stats"]
+    assert {column.split(" ")[2]: stats["sum"] for column, stats in calendar_stats.items()} == {
+        "ElectricityToGridInWatt": 500.0,
+        "ElectricityFromGridInWatt": 100.0,
+        "WaterConsumption": 3.0,
+    }
 
     legacy_sc = build_sidecar(ctx, res_dir / "Building" / "TemperatureIndoorAir" / "line.png")
     assert legacy_sc["component"] == "Building"

@@ -314,7 +314,7 @@ def build_sidecar(ctx: GroundTruthContext, image_path: Path) -> Dict[str, Any]:
 
     if family == "system_overview":
         key_cols: Dict[str, Any] = {}
-        keywords = (
+        keywords: Tuple[str, ...] = (
             "TemperatureIndoorAir",
             "TemperatureOutside",
             "COP",
@@ -324,6 +324,8 @@ def build_sidecar(ctx: GroundTruthContext, image_path: Path) -> Dict[str, Any]:
             "TotalElectricityToOrFromGrid",
             "DHWStorage",
         )
+        if image_path.name == "overview_05_calendar_heatmaps.png":
+            keywords = (" ElectricityToGridInWatt ", " ElectricityFromGridInWatt ", " WaterConsumption ")
         for col, st in ctx.csv_stats.items():
             if any(kw in col for kw in keywords) and len(key_cols) < 12:
                 key_cols[col] = st

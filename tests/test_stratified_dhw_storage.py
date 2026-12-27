@@ -613,7 +613,7 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
                 StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius
             )
 
-    # 2. Solar controller & collector wire to the lower pocket on both DHW classes.
+    # 2. On both DHW classes the pump starts on the lower pocket, and its full-storage stop reads the upper one.
     collector = by_class["SolarThermalSystem"][0]
     solar_controller = by_class["SolarThermalSystemController"][0]
     for storage_name in ("SimpleDHWStorage", "StratifiedDHWStorage"):
@@ -628,14 +628,17 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
         assert ctrl_map[SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius] == (
             StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
         )
+        assert ctrl_map[SolarThermalSystemController.UpperStorageTemperatureAtStartOfStepInCelsius] == (
+            StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius
+        )
         assert ctrl_map[SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius] == (
-            StratifiedDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius
+            StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius
         )
         assert ctrl_map[SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius] == (
             StratifiedDHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius
         )
 
-    # 3. Solar thermal assembly's cylinder_temperature need binds to the lower-pocket outputs for both classes.
+    # 3. Solar thermal assembly's cylinder_temperature need binds to the same outputs for both classes.
     resolver = AssemblyResolver([ROOT / "energy_systems" / "assemblies"])
     solar_assembly = resolver.resolve("heating/solar_thermal", "test").model
     cyl_need = solar_assembly.ports["cylinder_temperature"]
@@ -644,8 +647,11 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
         SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius: (
             StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
         ),
+        SolarThermalSystemController.UpperStorageTemperatureAtStartOfStepInCelsius: (
+            StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius
+        ),
         SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius: (
-            StratifiedDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius
+            StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius
         ),
         SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: (
             StratifiedDHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius
@@ -653,8 +659,9 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
     }
 
 
-def test_t11_solar_warms_cold_lower_half_while_upper_half_is_hot() -> None:
-    """T11: default lower-pocket wiring runs the solar collector when the lower half is cold and upper half is > 80 °C."""
+@pytest.mark.parametrize(("top_in_celsius", "pump_signal"), [(75.0, 1.0), (82.0, 0.0)])
+def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maximum(top_in_celsius: float, pump_signal: float) -> None:
+    """T11: the pump starts on the cold lower half under a hot upper one, and stands once the upper one is above 80 °C."""
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     storage = build_layered_cylinder(seconds_per_timestep=900, volume_in_liter=250.0, number_of_layers=10)
     collector = SolarThermalSystem(
@@ -727,14 +734,14 @@ def test_t11_solar_warms_cold_lower_half_while_upper_half_is_hot() -> None:
     for key, val in fake_values.items():
         stsv.set_output_value(fakes[key], val)
 
-    # Stratified profile: lower 5 layers cold (20 °C), upper 5 layers hot (82 °C, above 80 °C full-storage stop!).
-    cold_bottom_hot_top = (20.0, 20.0, 20.0, 20.0, 20.0, 82.0, 82.0, 82.0, 82.0, 82.0)
+    # Stratified profile: the lower 5 layers cold, the upper 5 hot.
+    cold_bottom_hot_top = (20.0,) * 5 + (top_in_celsius,) * 5
     storage.state = StratifiedTankState(layer_temperatures_in_celsius=cold_bottom_hot_top)
     for component in all_components:
         component.i_prepare_simulation()
 
     # Step 0 warms the standing collector in the sun; step 1 starts with a hot collector sensor (> 27 °C) while
-    # the lower pocket is ~20 °C and the upper pocket is > 80 °C, so the solar pump switches on and heats layer 1.
+    # the lower pocket is ~20 °C, so the solar pump switches on and heats layer 1 unless the upper pocket is > 80 °C.
     for timestep in (0, 1):
         for component in all_components:
             component.i_save_state()
@@ -745,16 +752,18 @@ def test_t11_solar_warms_cold_lower_half_while_upper_half_is_hot() -> None:
             collector.i_simulate(timestep, stsv, False)
             controller.i_simulate(timestep, stsv, False)
 
-    # Controller reads lower pocket (~20 °C, not >80 °C upper pocket) -> pump runs and heats the bottom layer!
     lower_t0_step1 = stsv.get_input_value(controller.storage_temperature_at_start_deg_c_input_channel)
     assert lower_t0_step1 < 25.0
     assert stsv.get_input_value(collector.inlet_temperature_at_start_of_step_input_channel) == pytest.approx(
         lower_t0_step1
     )
-    assert output_value(stsv, storage.water_temperature_at_start_of_step_channel) > 80.0
-    assert output_value(stsv, controller.control_signal_to_solar_thermal_system_channel) == 1.0
-    assert output_value(stsv, collector.thermal_power_w_output_channel) > 500.0
-    assert storage.state.layer_temperatures_in_celsius[0] > lower_t0_step1
+    assert output_value(stsv, storage.water_temperature_at_start_of_step_channel) > 70.0
+    assert output_value(stsv, controller.control_signal_to_solar_thermal_system_channel) == pump_signal
+    if pump_signal == 1.0:
+        assert output_value(stsv, collector.thermal_power_w_output_channel) > 500.0
+        assert storage.state.layer_temperatures_in_celsius[0] > lower_t0_step1
+    else:
+        assert output_value(stsv, collector.thermal_power_w_output_channel) == 0.0
 
 
 def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path: Path) -> None:
@@ -809,6 +818,8 @@ def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path:
         "    inputs:\n"
         "      - SolarThermalSystem\n"
         "      - input: StorageTemperatureAtStartOfStepInCelsius\n"
+        "        from: DHWStorage.WaterTemperatureAtStartOfStepInCelsius\n"
+        "      - input: UpperStorageTemperatureAtStartOfStepInCelsius\n"
         "        from: DHWStorage.WaterTemperatureAtStartOfStepInCelsius\n"
         "      - input: StorageTemperatureAtEndOfStepInCelsius\n"
         "        from: DHWStorage.WaterTemperatureAtEndOfStepInCelsius\n"

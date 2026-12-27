@@ -282,8 +282,8 @@ class TestBoilerRunTimeAndStarts:
         assert "Operating hours" in kpis and "Number of starts" in kpis
         assert kpis["Operating hours"] == pytest.approx(round(sum(op_times) / 3600.0, 1))
         assert kpis["Number of starts"] == int(round(sum(starts)))
-        if not boiler.burner_times.minimum_firing_time_in_seconds:
-            # Gas/oil/hydrogen: no min firing/pause times, so 4 active steps and 2 exact starts.
+        if seconds_per_timestep >= 900:
+            # no minimum time outlasts the two steps on or the one step off: 4 active steps and 2 exact starts
             assert sum(op_times) == pytest.approx(4 * seconds_per_timestep)
             assert sum(starts) == pytest.approx(2.0)
 
@@ -301,14 +301,15 @@ class TestBoilerRunTimeAndStarts:
             assert kpis["Number of starts"] == 2
 
     def test_gas_boiler_with_and_without_explicit_burner_minimum_times(self) -> None:
-        """Gas boiler defaults to 0/0 min times (1 start/cycling step) and honours explicit config overrides."""
+        """Gas boiler counts its starts from its 120 s / 600 s minimum times and honours explicit config overrides."""
         sh = float(HeatingMode.SPACE_HEATING.value)
-        # Default gas boiler (20 % p_min): signal 1.0, ratio 0.1 -> tau = 0.5 -> 450 s, 1 start per step.
+        # Default gas boiler (20 % p_min): signal 1.0, ratio 0.1 -> tau = 0.5 -> 450 s per step,
+        # cycle period max(120 / 0.5, 600 / 0.5) = 1200 s -> 0.75 starts/step -> 3 starts over 4 steps.
         _, op_default, starts_default, _ = self._run_boiler_sequence(
             GenericBoilerConfig.preset_condensing_gas, 900, [(1.0, sh, 10.0, 0.1)] * 4, is_modulating=True
         )
         assert sum(op_default) == pytest.approx(1800.0)
-        assert sum(starts_default) == pytest.approx(4.0)
+        assert sum(starts_default) == pytest.approx(3.0)
 
         # Gas boiler with explicit minimum firing/pause times (1800 s / 900 s) on its own config (black-box):
         # tau = 0.5 -> cycle period 3600 s -> 0.25 starts/step -> 1.0 start over 4 steps.

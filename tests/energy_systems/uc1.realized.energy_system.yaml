@@ -325,8 +325,6 @@ components:
       minimal_thermal_power_in_watt: 1699.9427060000007 # sized from boiler.minimal_thermal_power_in_watt=1699.9427060000007
       maximal_thermal_power_in_watt: 8499.713530000003 # sized from boiler.maximal_thermal_power_in_watt=8499.713530000003
       set_temperature_difference_for_full_power: 5.0
-      minimum_runtime_in_seconds: 1800.0
-      minimum_resting_time_in_seconds: 1800.0
       with_domestic_hot_water_preparation: false
       secondary_mode: false
       hysteresis_water_temperature_offset: 10.0

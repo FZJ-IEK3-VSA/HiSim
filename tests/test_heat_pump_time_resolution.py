@@ -16,9 +16,10 @@ Two kinds of check, by cost:
 * :class:`BlessedStarts` reads the twin's blessed full-year goldens, which the golden gate keeps equal to a run of the
   same setup, and runs nothing (``base``), as tests/test_space_heating_time_resolution.py reads its 60 s reference.
   The yearly starts at 60 s lie below the 5,500 a year that 90 % of the air/water units of the Fraunhofer ISE field
-  test stay below (WP-QS im Bestand, final report 2025, §6.3), and the 900 s starts, the controller's hysteresis-cycle
-  estimate, lie within 25 % of the 60 s count, the space-heating starts and all starts alike (owner decision of
-  2026-11-26: the starts are an order-of-magnitude figure, not an energy).
+  test stay below (WP-QS im Bestand, final report 2025, §6.3), and the 900 s starts, the controller's estimate for the cycles
+  inside a step and the heat pump's for hot-water charges after such a step, lie within 25 % of the 60 s count, the
+  space-heating starts and all starts alike (owner decision of 2026-11-26: the starts are an order-of-magnitude
+  figure, not an energy).
 """
 
 from pathlib import Path
@@ -246,7 +247,7 @@ def test_the_yearly_starts_at_60_s_lie_in_the_field_range() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("kpi_name", BlessedStarts.STARTS_KPI_NAMES)
 def test_the_900_s_starts_estimate_lies_within_25_percent_of_the_60_s_count(kpi_name: str) -> None:
-    """The year's starts at 900 s, estimated inside and right after cycling steps, within 25 % of the 60 s count.
+    """The year's starts at 900 s, estimated inside cycling steps and, for all starts, right after them, within 25 % of 60 s.
 
     Compares the two stored reference results, so it judges a change only once they are renewed with it. Catches
     references whose coarse-step start count counts the end of every idle step (four times the 60 s count before the

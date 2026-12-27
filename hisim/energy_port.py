@@ -5,8 +5,8 @@ A channel that carries energy states it with an :class:`EnergyPort`, passed to
 role in the balance (:class:`~hisim.loadtypes.EnergyRole`) and its carrier
 (:class:`~hisim.loadtypes.EnergyBalanceCarrier`). The balance check and the Sankeys in
 :mod:`hisim.postprocessing.energy_balance` read nothing else. The check runs in every simulation and fails
-the run on a balance that does not close; a component whose channels declare no port is *undeclared*, which is
-reported, never a failure.
+the run on a balance that does not close; a component whose channels declare no port and
+which states no reason for it is *undeclared*, which fails every run but a demo's.
 
 A port names no other component; the other side is found from the wiring (complete Sankey spec, §4.3, and §3.7 of
 ``roadmap/fluid_loops_spec.md``, decision D9):

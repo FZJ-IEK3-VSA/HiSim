@@ -43,8 +43,9 @@ from __future__ import annotations
 import difflib
 import enum
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Iterable, Optional, Pattern, Sequence, Tuple, Type, TypeVar, Union
+from typing import TYPE_CHECKING, ClassVar, Iterable, Iterator, Optional, Pattern, Sequence, Tuple, Type, TypeVar, Union
 
 from hisim.setup_rules.rule import SetupRuleViolation
 
@@ -695,48 +696,50 @@ class ImportRefusal(CatalogueRefusal):
 
 
 class EnergySystemRuleError(EnergySystemError, SetupRuleViolation):
-    """A setup-rule refusal of an energy-system file that belongs to no single catalogue stage.
+    """Faults of one stage that belong to more than one family of the energy-system rules, raised together.
 
-    Every energy-system rule family raises its own :class:`EnergySystemError` subclass when every
-    fault of a stage comes from that family (:class:`EnergySystemStructureError`,
-    :class:`EnergySystemClassBindingError`, :class:`EnergySystemSizingError`,
-    :class:`EnergySystemWiringError`, :class:`EnergySystemImportsError`). When faults of two
-    families coincide in one stage -- or when a rule outside those families refuses the file --
-    the setup-rules registry raises plain :class:`SetupRuleViolation`. The energy-system boundary
-    wraps any such plain violation in this class, keeping its stage, kind, faults, skipped rules,
-    findings and message intact, so a caller catches every refusal of ``hisim.energy_system`` with
-    :class:`EnergySystemError` without importing ``hisim.setup_rules``, while callers catching
-    :class:`SetupRuleViolation` (or ``ValueError``) continue to match it too.
+    When every fault of a stage comes from one family, the registry of the setup rules raises that family's own
+    error, each of them an :class:`EnergySystemError`: :class:`EnergySystemStructureError`,
+    :class:`EnergySystemClassBindingError`, :class:`EnergySystemSizingError`, :class:`EnergySystemWiringError` or
+    :class:`EnergySystemImportsError`. Faults of two families, or of a rule that names no error of its own, it
+    raises as a plain :class:`SetupRuleViolation`. :meth:`wrapping_violations` turns that into this class, so a
+    caller that loads or builds a file catches every refusal of it as an :class:`EnergySystemError` and need not
+    import ``hisim.setup_rules``; it stays a :class:`SetupRuleViolation`, and with it a ``ValueError``. It has no
+    single ``error_id``: each of its ``faults`` carries the code of its rule.
+
+    It covers the rules that read the file. The rules the simulator runs on the components and on the finished run
+    raise their own errors, for example ``EnergyPortWiringError`` or ``EnergyBalanceError``, for a Python setup and
+    for an energy-system file alike; those are no :class:`EnergySystemError`.
     """
 
     @classmethod
-    def from_violation(cls, violation: SetupRuleViolation) -> EnergySystemRuleError:
-        """Return an :class:`EnergySystemRuleError` carrying the exact fields and findings of a setup-rule violation.
+    @contextmanager
+    def wrapping_violations(cls, cause: Optional[BaseException] = None) -> Iterator[None]:
+        """Run the setup rules of a file inside this block, and every refusal leaves it as an :class:`EnergySystemError`.
+
+        A refusal that is one already leaves unchanged; any other leaves as this class, with the same stage, kind,
+        faults, skipped rules, findings and message. Example::
+
+            with EnergySystemRuleError.wrapping_violations(cause=outcome.cause()):
+                SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)
 
         Args:
-            violation: The plain setup-rule violation to wrap.
+            cause: The exception behind the recorded faults, for example the ``ImportError`` of a class path; the
+                refusal is raised from it. Without one, a wrapped refusal is raised from the violation it wraps.
 
-        Returns:
-            A refusal that is both an :class:`EnergySystemError` and a :class:`SetupRuleViolation`.
+        Raises:
+            EnergySystemError: The refusal of the rules, also a :class:`SetupRuleViolation`.
         """
-        wrapped = cls(violation.stage, violation.kind, violation.faults, violation.skipped)
-        wrapped.findings = violation.findings
-        return wrapped
-
-    @classmethod
-    def wrap_if_needed(cls, violation: SetupRuleViolation) -> SetupRuleViolation:
-        """Return a setup-rule violation unchanged if it is already an :class:`EnergySystemError`, else wrap it.
-
-        Args:
-            violation: Any setup-rule violation raised by the rules registry.
-
-        Returns:
-            An exception guaranteed to be an instance of both :class:`EnergySystemError` and
-            :class:`SetupRuleViolation`.
-        """
-        if isinstance(violation, EnergySystemError):
-            return violation
-        return cls.from_violation(violation)
+        try:
+            yield
+        except SetupRuleViolation as violation:
+            if isinstance(violation, EnergySystemError):
+                if cause is None:
+                    raise
+                raise violation from cause
+            wrapped = cls(violation.stage, violation.kind, violation.faults, violation.skipped)
+            wrapped.findings = violation.findings
+            raise wrapped from (cause if cause is not None else violation)
 
 
 class EnergySystemRecordError(EnergySystemCatalogueError):

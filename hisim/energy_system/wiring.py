@@ -173,10 +173,11 @@ class ComponentBuilder:
 
     Construction is the first irreversible thing a run does — a component reads weather files,
     builds load profiles and allocates its ports — so it happens only once every configuration is
-    complete and sized. The builder itself is thin: HiSim components take their simulation
-    parameters and their configuration and nothing else, so the only judgement here is turning a
-    constructor that raises into a message that names the entry rather than a bare traceback out
-    of a component module.
+    complete and sized. HiSim components take their simulation parameters and their configuration.
+    One whose configuration names a tariff contract (:class:`~hisim.contracts.tariffs.TariffContractConfig`)
+    also gets that contract, resolved, as ``resolved_tariff``; without a resolver it is left to resolve
+    the id itself or refuse it. A resolver or constructor that raises becomes a message that names the
+    entry rather than a bare traceback out of a component module.
     """
 
     def __init__(
@@ -237,11 +238,7 @@ class ComponentBuilder:
                 "my_simulation_parameters": self.simulation_parameters,
                 "config": config,
             }
-            if (
-                self.tariff_resolver is not None
-                and getattr(binding.component_class, "REQUIRES_TARIFF_RESOLUTION", False)
-                and isinstance(config, TariffContractConfig)
-            ):
+            if self.tariff_resolver is not None and isinstance(config, TariffContractConfig):
                 kwargs["resolved_tariff"] = self.tariff_resolver.resolve(config.tariff_contract_id)
             component = binding.component_class(**kwargs)
         except Exception as error:  # pylint: disable=broad-except

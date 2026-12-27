@@ -965,6 +965,7 @@ class DistrictHeatingController(L1ControllerComponent):
     def get_default_connections_from_simple_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
         """Get DHW storage default connections."""
         return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
             ComponentConnection(DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
         ]
 

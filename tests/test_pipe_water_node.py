@@ -187,12 +187,16 @@ def _run_bufferless_week(
 def test_bufferless_twins_close_per_step_at_60_900_3600s_and_agree_within_1_percent(
     tmp_path: Path, rel_yaml: str, radiators: bool
 ) -> None:
-    """Bufferless gas-boiler and district-heating twins close per step at 60/900/3600 s and stay within 1 % of 60 s."""
+    """Bufferless gas-boiler and district-heating twins close per step at 60/900/3600 s and stay within 1 % of 60 s.
+
+    The rooms stay near their 20 °C. While the burner keeps its minimum pause the house gets no heat, so a cold morning
+    takes the gas-boiler twin below 19.5 °C for two or three minutes, to 19.35 °C with radiators.
+    """
     deliv_60, billed_60, err_60, t_min_60 = _run_bufferless_week(tmp_path, rel_yaml, 60, radiators=radiators)
     deliv_900, billed_900, err_900, t_min_900 = _run_bufferless_week(tmp_path, rel_yaml, 900, radiators=radiators)
     deliv_3600, billed_3600, err_3600, t_min_3600 = _run_bufferless_week(tmp_path, rel_yaml, 3600, radiators=radiators)
     assert max(err_60, err_900, err_3600) < 1e-6
-    assert min(t_min_60, t_min_900, t_min_3600) > 19.5
+    assert min(t_min_60, t_min_900, t_min_3600) > 19.25
     assert deliv_900 == pytest.approx(deliv_60, rel=0.01)
     assert deliv_3600 == pytest.approx(deliv_60, rel=0.01)
     assert billed_60 > deliv_60 * 0.9

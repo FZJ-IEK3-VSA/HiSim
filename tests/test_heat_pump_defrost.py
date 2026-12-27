@@ -852,6 +852,17 @@ class TestTheMachine:
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] <= full_load_in_watt
         assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0.0
 
+    def test_a_start_up_beside_a_defrost_draws_the_commanded_power_for_the_rest_of_the_step(self) -> None:
+        """The last 20 s of a defrost leave 40 s of heating, which cost the same in the second minute of a run as a day later."""
+        hp, outputs = MoreAdvancedHeatPumpHPLib, []
+        for heated_in_seconds in (60, 86400):
+            steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
+            steady.heat_pump.state.defrost = DefrostState(2.0, 20.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
+            steady.heat_pump.state.time_on_heating = heated_in_seconds
+            outputs.append(steady.step())
+        assert outputs[0][hp.ElectricalInputPowerSH] == pytest.approx(outputs[1][hp.ElectricalInputPowerSH], rel=1e-9)
+        assert outputs[0][hp.ElectricalInputPowerStartUpLoss] > 0.0 == outputs[1][hp.ElectricalInputPowerStartUpLoss]
+
     def test_a_brine_machine_never_defrosts_and_its_answers_are_bit_identical(self) -> None:
         """Humid air must not change a brine machine's result by one bit."""
         dry = run_hours(1.0, 60, 0.0, brine=True)

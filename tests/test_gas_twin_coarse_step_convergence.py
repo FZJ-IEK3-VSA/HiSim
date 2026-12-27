@@ -17,7 +17,7 @@ from typing import Any, ClassVar, Dict, List
 import pytest
 
 from hisim.component import SingleTimeStepValues
-from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
 from tests.test_heat_distribution_pump import HdsRig
 from tests.test_heat_distribution_standing_convection import run_twin_over_window
@@ -36,7 +36,7 @@ class CircuitAtTheFloor:
 
     def __init__(self) -> None:
         """Build the heat distribution system behind a buffer."""
-        rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        rig = HdsRig(is_behind_buffer=True)
         self.command: PartLoadCommand = rig.hds.part_load_command
         self.stsv: SingleTimeStepValues = rig.stsv
         self.request: Any = rig.fakes[HeatDistribution.RequestedPartLoadRatio]
@@ -136,7 +136,7 @@ def test_the_buffer_stays_at_its_floor_while_the_valve_moves() -> None:
 @pytest.mark.base
 def test_the_heat_distribution_system_keeps_the_allowed_heat_when_its_valve_opens() -> None:
     """Catches the circuit reading its outputs of the previous pass after it has set them, and a stop after a shut valve."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    rig = HdsRig(is_behind_buffer=True)
     supply_and_room: Dict[str, float] = {"supply_in_celsius": 35.0, "room_in_celsius": 20.0}
     half_open = rig.step(valve_state=1, valve_opening=0.5, **supply_and_room).outputs
     opened = rig.step(valve_state=1, valve_opening=1.0, part_load_ratio=0.5, **supply_and_room).outputs

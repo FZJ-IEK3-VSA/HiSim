@@ -143,16 +143,15 @@ class SolarThermalSystemConfig(ConfigBase):
     #: https://www.crses.sun.ac.za/files/services/events/workshops/05_Lay-out_High_and%20low%20flow.pdf).
     PUMP_TARGET_LIFT_IN_KELVIN: ClassVar[float] = 20.0
 
-    #: The smallest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): the low end of the
-    #: 5 to 20 kg/(m² h) an r.p.m.-controlled low-flow pump runs (the AEE INTEC source above; the Austrian Federal
-    #: Ministry of Science and Transport's Forschungsforum 2/97, "Solar systems with layer storage in low-flow
-    #: operation", gives 8 to 18 kg/(m² h) for low flow,
-    #: https://nachhaltigwirtschaften.at/resources/nw_pdf/fofo/fofo2_97_en.pdf). At 5 kg/(m² h) the preset collector
-    #: whose stagnation temperature stood 7 K above the tank lifts the water by 3.3 to 4.3 K (tanks of 20 to 60 °C,
-    #: air of -5 to 25 °C), more than the controller's 3 K switch-off difference, so a pump the controller switches on
-    #: is not switched off in the next step by the cooler sensor its own flow gives. At 10 kg/(m² h) the lift there is
-    #: about 2 K, less than that difference, so only the collector's heat capacity keeps the pump running for a while.
-    PUMP_MINIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 5.0
+    #: The smallest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): 10, a quarter of the
+    #: largest flow below, because one pump has to cover both; a common solar controller runs its pump at 30 % of full
+    #: speed at least (Resol DeltaSol CS/2, manual, as delivered). It lies within the 5 to 20 kg/(m² h) of low-flow
+    #: circuits (the AEE INTEC source above) and the 8 to 18 kg/(m² h) of the Austrian Forschungsforum 2/97, "Solar
+    #: systems with layer storage in low-flow operation",
+    #: https://nachhaltigwirtschaften.at/resources/nw_pdf/fofo/fofo2_97_en.pdf. At this flow the preset collector whose
+    #: stagnation temperature stood 7 K above the tank lifts the water by about 2 K, less than the controller's 3 K
+    #: switch-off difference, so in weak sun the collector's heat capacity decides how long the pump keeps running.
+    PUMP_MINIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 10.0
 
     #: The largest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): 40 kg/(m² h), the low
     #: end of the 40 to 70 kg/(m² h) typical of high-flow circuits (the AEE INTEC source above), the full speed of a
@@ -183,7 +182,7 @@ class SolarThermalSystemConfig(ConfigBase):
         The pump's flow is the collector heat over its target lift, clamped to its two specific flows: a target lift of
         0 K divides by zero, a minimum flow of 0 gives an infinite lift, and a maximum below the minimum is no range.
         The collector's thermal capacity per m² must be finite and above 0 J/(m² K) because the collector temperature
-        ODE divides by it. For example, the preset's 20 K, 5 to 40 kg/(m² h) and 7000 J/(m² K) are accepted;
+        ODE divides by it. For example, the preset's 20 K, 10 to 40 kg/(m² h) and 7000 J/(m² K) are accepted;
         ``pump_target_lift_in_kelvin=-5``, a maximum flow of 5 below a minimum of 10 kg/(m² h), and
         ``heat_capacity_per_area_in_joule_per_m2_kelvin=0`` are refused.
 
@@ -791,8 +790,8 @@ class SolarThermalSystem(PhysicsComponent):
         (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
         above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
         The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
-        45 °C inlet in 20 °C air with a 20 K target lift and 5 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
-        800 W/m², and the smallest flow, 0.0056 kg/s, with an 8.5 K lift (198 W) at 200 W/m².
+        45 °C inlet in 20 °C air with a 20 K target lift and 10 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
+        800 W/m², and the smallest flow, 0.0111 kg/s, with a 4.9 K lift (227 W) at 200 W/m².
 
         Args:
             pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.

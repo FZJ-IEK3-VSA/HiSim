@@ -15,7 +15,6 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import (
     ComponentID,
@@ -35,6 +34,7 @@ from hisim.config import (
 )
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 

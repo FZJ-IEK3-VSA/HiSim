@@ -26,6 +26,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case
@@ -185,7 +186,7 @@ def test_make_network_charts_alone_draws_the_chart_with_results() -> None:
     )
     assert case.ppdt.results_cumulative is not None
     assert case.ppdt.results_monthly is None
-    postprocessing_main.PostProcessor().run(ppdt=case.ppdt)
+    postprocessing_main.PostProcessor().run(ppdt=case.ppdt, energy_balance=RuleHooks.judge_results(case.ppdt))
     result_directory = Path(case.ppdt.simulation_parameters.result_directory)
     assert sorted(path.name for path in result_directory.glob("System_*.png")) == [
         "System_no_Edge_labels.png",

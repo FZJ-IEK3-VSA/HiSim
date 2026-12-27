@@ -19,12 +19,11 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.tariffs import (
-    SYNTHETIC_SPOT_SERIES_ID,
     SYNTHETIC_TEST_CONTRACT_ID,
     CapacityCharge,
     CapacityChargeKind,
@@ -38,8 +37,7 @@ from hisim.contracts.tariffs import (
     TariffSupply,
     TimeOfUseBand,
     marginal_purchase_price_in_euro_per_kwh,
-    synthetic_reference_spot_series,
-    synthetic_test_tariff_contract,
+    synthetic_test_resolved_tariff,
     time_of_use_band_for,
 )
 from hisim.contracts.uncertainty import UncertainValue
@@ -251,11 +249,11 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
 def load_spot_series(series_id: str, base_path: Optional[str] = None) -> List[float]:
     """Load an hourly spot price series in EUR/kWh from ``cost_database/spot_series/<id>.csv``.
 
-    A DYNAMIC contract names its series by id and the simulation-side price provider reads it. Real EPEX series are not
+    A DYNAMIC contract names its series by id, and :class:`DatabaseTariffResolver` reads it for the price provider,
+    checking that it is one year of hourly values (`ResolvedTariff`). Real EPEX series are not
     shipped for licensing reasons, so users supply their own file. The last comma-separated token of each line is read,
     so a one-column file and a ``timestamp,price`` file both work; blank lines and a non-numeric first line (header)
-    are skipped. Expect 8760 values for a full year. Any other unparsable line fails the load, because dropping it
-    would shift every later price by one hour.
+    are skipped. Any other unparsable line fails the load, because dropping it would shift every later price by one hour.
 
     Args:
         series_id: The series id, equal to the CSV's base name.
@@ -300,53 +298,29 @@ class DatabaseTariffResolver:
     never import ``hisim.economics`` or read the cost database directly.
     """
 
-    def __init__(
-        self,
-        tariffs_base_path: Optional[str] = None,
-        spot_series_base_path: Optional[str] = None,
-    ) -> None:
-        """Store optional catalog directory overrides; shipped cost-database paths are used when omitted."""
-        self.tariffs_base_path = tariffs_base_path
-        self.spot_series_base_path = spot_series_base_path
-
     def resolve(self, contract_id: str) -> ResolvedTariff:
-        """Load the contract and, for DYNAMIC supply, its hourly spot series as plain contract data.
+        """Load the contract and, for DYNAMIC supply, its hourly spot prices as plain contract data.
 
-        ``SYNTHETIC_TEST`` resolves in memory without touching the filesystem. For a catalog
-        contract with ``SupplyKind.DYNAMIC``, ``spot_series == "__synthetic__"`` resolves to
-        :func:`synthetic_reference_spot_series`, ``spot_series is None`` raises ``CostDataError``,
-        and any other id reads ``cost_database/spot_series/<id>.csv``.
+        ``SYNTHETIC_TEST`` resolves in memory without touching the filesystem. The spot prices of a
+        catalog contract come from ``cost_database/spot_series/<spot_series>.csv``.
 
         Args:
             contract_id: Contract identifier to resolve.
 
         Returns:
-            The resolved contract and optional hourly spot price series.
+            The resolved contract and any hourly spot prices.
 
         Raises:
-            CostDataError: If the contract or spot series file is missing or malformed, or a
-                DYNAMIC contract names no spot series.
+            CostDataError: If the contract or spot series file is missing or malformed, or the
+                series is not one year of hourly prices.
         """
         if contract_id == SYNTHETIC_TEST_CONTRACT_ID:
-            return ResolvedTariff(
-                contract=synthetic_test_tariff_contract(),
-                hourly_spot_series=tuple(synthetic_reference_spot_series()),
-            )
-        contract = load_tariff_contract(contract_id, base_path=self.tariffs_base_path)
-        hourly_spot_series: Optional[Tuple[float, ...]] = None
-        if contract.supply.kind == SupplyKind.DYNAMIC:
-            series_id = contract.supply.spot_series
-            if series_id == SYNTHETIC_SPOT_SERIES_ID:
-                hourly_spot_series = tuple(synthetic_reference_spot_series())
-            elif series_id is None:
-                raise CostDataError(
-                    f"Tariff {contract.id}: a DYNAMIC contract needs a spot_series (§8.2)."
-                )
-            else:
-                hourly_spot_series = tuple(
-                    load_spot_series(series_id, base_path=self.spot_series_base_path)
-                )
-        return ResolvedTariff(contract=contract, hourly_spot_series=hourly_spot_series)
+            return synthetic_test_resolved_tariff()
+        contract = load_tariff_contract(contract_id)
+        series_id = contract.supply.spot_series
+        if contract.supply.kind != SupplyKind.DYNAMIC or series_id is None:
+            return ResolvedTariff(contract)
+        return ResolvedTariff(contract, tuple(load_spot_series(series_id)))
 
 
 # =========================================================================== engine
@@ -408,8 +382,8 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
             something was sold), plus the volume and flexibility decomposition.
 
     Raises:
-        CostDataError: For a TIME_OF_USE contract without bands or whose determinants name an unknown band, or a
-            DYNAMIC contract whose determinants carry no integrated cost.
+        CostDataError: For a TIME_OF_USE contract whose determinants name an unknown band, or a DYNAMIC contract whose
+            determinants carry no integrated cost.
     """
     bill = Year1Bill()
     energy_bought = determinants.energy_bought_in_kwh
@@ -422,8 +396,6 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
         bill.volume_effect_in_euro = energy_bought * working.best_estimate
         bill.flexibility_value_in_euro = 0.0
     elif supply.kind == SupplyKind.TIME_OF_USE:
-        if not supply.bands:
-            raise CostDataError(f"Tariff {contract.id}: TIME_OF_USE without bands.")
         known_bands = [band.name for band in supply.bands]
         unknown = sorted(set(determinants.energy_bought_per_band_in_kwh) - set(known_bands))
         if unknown:
@@ -446,9 +418,7 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
             # Energy the meter assigned to no band at all (total minus the banded sum) is billed at the
             # fallback band, as the price provider does for an unmatched moment. Energy under an unknown band
             # name was rejected above.
-            fallback = time_of_use_band_for(supply)
-            assert fallback is not None  # bands were checked above
-            total = total + fallback.price_in_euro_per_kwh.scale(unbanded)
+            total = total + time_of_use_band_for(supply).price_in_euro_per_kwh.scale(unbanded)
         additive = contract.marginal_purchase_price_components().scale(energy_bought)
         working = total + additive
         bill.by_category[CostCategory.ENERGY_WORKING] = working
@@ -494,9 +464,7 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
     # Capacity charge: monotone in every peak (§8.4).
     capacity = contract.capacity_charge
     if capacity.kind != CapacityChargeKind.NONE:
-        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(
-            capacity.billed_peak_in_kw(determinants)
-        )
+        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(capacity.billed_peak_in_kw(determinants))
 
     # Feed-in revenue (negative).
     if contract.feed_in.kind != FeedInKind.NONE and determinants.energy_sold_in_kwh > 0:

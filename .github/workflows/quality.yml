@@ -161,8 +161,8 @@ jobs:
     - name: Check component record criteria
       if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_criteria.py
-    # The generated interface, configuration and state tables of every committed component record
-    # (hisim/**/RECORD_*.md) must match what `hisim component-record write` produces from the class.
+    # The generated tables of every component record (hisim/**/RECORD_*.md) must be what
+    # `hisim component-record write` writes for the class now.
     - name: Check component record tables
       if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python -m hisim.cli component-record check

@@ -19,8 +19,8 @@ A second noun reads what a run wrote: ``hisim kpis list`` prints the address, va
 every KPI of one ``all_kpis.json``, filtered by building, tag, name, source, import or instance.
 A third, ``hisim setup-rules``, lists the rules every setup obeys and the kinds that waive them,
 explains one rule, and checks a file against them without simulating (:mod:`hisim.cli_setup_rules`).
-A fourth, ``hisim component-record``, generates and checks the code-derived interface, configuration
-and state tables of ``RECORD_<ClassName>.md`` component records (:mod:`hisim.component_record`).
+A fourth, ``hisim component-record``, writes the tables of a component's record from its class and
+checks the committed ones (:mod:`hisim.component_record`).
 
 Two conventions hold throughout. Nothing here decides anything: every command asks the same code
 the executor asks, so a command can never report something a run would contradict. And a failure
@@ -41,7 +41,6 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
 from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.cli_setup_rules import SetupRuleCommands, Verb
-from hisim.component_record import ComponentRecordCommands
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.repository import RepositoryLayout
 from hisim.setup_rules.rule import SetupRuleViolation
@@ -59,6 +58,25 @@ class ClassLookup:
     to its configuration through the same constructor annotation the validator reads.
     """
 
+    @staticmethod
+    def imported(path: str) -> type:
+        """Imports the class a dotted path names, for example ``hisim.components.csvloader.CSVLoader``.
+
+        Raises:
+            ValueError: If the path has no module part, its module cannot be imported, or the module has no such class.
+        """
+        if "." not in path:
+            raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
+        module_path, class_name = path.rsplit(".", 1)
+        try:
+            module = importlib.import_module(module_path)
+        except ImportError as error:
+            raise ValueError(f"the module '{module_path}' cannot be imported: {error}.") from error
+        found = getattr(module, class_name, None)
+        if not isinstance(found, type):
+            raise ValueError(f"the module '{module_path}' has no class '{class_name}'.")
+        return found
+
     @classmethod
     def resolve(cls, path: str) -> type:
         """Imports one dotted path and returns the configuration class it stands for.
@@ -74,18 +92,9 @@ class ClassLookup:
                 names something that is neither a configuration dataclass nor a component with
                 one.
         """
-        if "." not in path:
-            raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
         from hisim.energy_system.schema_classes import ComponentClassScan  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
-        module_path, class_name = path.rsplit(".", 1)
-        try:
-            module = importlib.import_module(module_path)
-        except ImportError as error:
-            raise ValueError(f"the module '{module_path}' cannot be imported: {error}.") from error
-        found = getattr(module, class_name, None)
-        if not isinstance(found, type):
-            raise ValueError(f"the module '{module_path}' has no class '{class_name}'.")
+        found = cls.imported(path)
         if dataclasses.is_dataclass(found):
             return found
         config_class = ComponentClassScan.config_class_of(found)
@@ -224,6 +233,55 @@ class SankeyCommand:
         return lines
 
 
+class ComponentRecordCommands:
+    """The two verbs of the ``component-record`` noun, for the documents ``RECORD_<ClassName>.md`` beside the components."""
+
+    @staticmethod
+    def write(arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
+        """Writes the generated tables of one component class into its record, which is created if there is none."""
+        from hisim.component_record import ComponentRecord, ComponentRecordError  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
+        try:
+            component_class = ClassLookup.imported(arguments.class_path)
+        except ValueError as error:
+            log.console(str(error), stream=error_stream)
+            return ExitCodes.USAGE
+        path = ComponentRecord.path_of(component_class)
+        try:
+            ComponentRecord.write(component_class, path)
+        except ComponentRecordError as error:
+            log.console(f"{path}: {error}", stream=error_stream)
+            return ExitCodes.FILE_REJECTED
+        log.console(f"Wrote {path}.", stream=out)
+        return ExitCodes.OK
+
+    @staticmethod
+    def check(arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:  # pylint: disable=unused-argument
+        """Compares the tables of every record of the repository with what its class gives now, and prints the differences."""
+        from hisim.component_record import ComponentRecord  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
+        paths = sorted((ComponentRecord.REPOSITORY / "hisim").rglob("RECORD_*.md"))
+        faults = 0
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            try:
+                class_path = ComponentRecord.class_path_in(text)
+                component_class = ClassLookup.imported(class_path)
+                if ComponentRecord.path_of(component_class) != path:
+                    raise ValueError(f"the record of {class_path} belongs in {ComponentRecord.path_of(component_class)}.")
+                difference = ComponentRecord.difference(text, component_class)
+            except ValueError as error:
+                difference = str(error)
+            else:
+                if difference:
+                    difference += f"\nRun: hisim component-record write {class_path}"
+            if difference:
+                faults += 1
+                log.console(f"{path}: {difference}", stream=error_stream)
+        log.console(f"{len(paths)} component record(s), {faults} with faults.", stream=out)
+        return ExitCodes.FILE_REJECTED if faults else ExitCodes.OK
+
+
 class KpiCommands:
     """The verbs of the ``kpis`` noun: reading a run's KPI collection by address.
 
@@ -315,7 +373,12 @@ def build_parser() -> argparse.ArgumentParser:
     sankey.add_argument("--graph", action="store_true", help="print the drawn graph instead of drawing")
 
     SetupRuleCommands.add_parser(nouns)
-    ComponentRecordCommands.add_parser(nouns)
+
+    records = nouns.add_parser("component-record", help="write and check the generated tables of the component records")
+    record_verbs = records.add_subparsers(dest="verb")
+    write = record_verbs.add_parser("write", help="write a component's tables into its RECORD_<ClassName>.md")
+    write.add_argument("class_path", metavar="CLASS", help="<module>.<ClassName> of the component")
+    record_verbs.add_parser("check", help="fail when a record's tables differ from what its class gives now")
 
     kpis = nouns.add_parser("kpis", help="read a run's all_kpis.json by address")
     kpi_verbs = kpis.add_subparsers(dest="verb")
@@ -370,7 +433,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         },
         "kpis": {"list": KpiCommands.list},
         "setup-rules": SetupRuleCommands.verbs(),
-        "component-record": ComponentRecordCommands.verbs(),
+        "component-record": {"write": ComponentRecordCommands.write, "check": ComponentRecordCommands.check},
     }
     verb = verbs_by_noun.get(arguments.noun or "", {}).get(getattr(arguments, "verb", None) or "")
     if verb is None:

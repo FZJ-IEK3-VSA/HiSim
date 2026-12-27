@@ -1,459 +1,334 @@
-"""Tests for ``hisim component-record write`` and ``hisim component-record check``.
-
-Verifies single-source component introspection (:mod:`hisim.component_declarations`), Markdown block
-rendering, byte-preserving in-place updates, staleness detection with unified diffs, CLI round-trips,
-and the committed repository record ``hisim/components/RECORD_Battery.md``.
-"""
+"""Tests of the generated tables of the component records and of ``hisim component-record write`` and ``check``."""
 
 from __future__ import annotations
 
-import ast
-from dataclasses import dataclass
+import collections
+import dataclasses
+import enum
+import re
 from pathlib import Path
-from typing import ClassVar, Optional
+from typing import ClassVar, Dict, Iterator, List, NamedTuple, Set, Type
 
 import pytest
 
-from hisim.calculation_scope import CalculationScope
-from hisim.cli import ExitCodes, main
-from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
-from hisim.component_declarations import ProbeDefaults, StateKind, declaration_of
-from hisim.component_record import (
-    BlockMarkers,
-    ComponentRecordError,
-    check_record,
-    check_repository,
-    render_blocks,
-    update_record_text,
-    write_record,
-)
+from hisim.cli import main
+from hisim.cli_exit import ExitCodes
+from hisim.component import Component, ComponentInput, PhysicsComponent
+from hisim.component_record import ComponentProbes, ComponentRecord, ComponentRecordError, ConfigurationTable, InterfaceTables, Markdown, StateTable
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.electricity_meter import ElectricityMeter
-from hisim.components.generic_boiler import GenericBoiler, GenericBoilerController
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset, resolve_config
+from hisim.components.simple_water_storage import SimpleWaterStorage
+from hisim.components.sumbuilder import SumBuilderForTwoInputs
+from hisim.components.weather import Weather
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.config.introspection import describe_config
 from hisim.loadtypes import LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
 from scripts.check_criteria import CriteriaCheck
+from tests.component_sweep import ComponentSweep
 
 pytestmark = pytest.mark.base
 
-REPO_ROOT: Path = Path(__file__).resolve().parent.parent
+
+class Mode(enum.Enum):
+    """What decides about the port ``ModeOnly`` of :class:`ConditionalComponent`."""
+
+    PLAIN = "plain"
+    RICH = "rich"
 
 
-@dataclass
-class _LooseStateConfig(ConfigBase):
-    """Minimal configuration for synthetic state-handling tests."""
+@dataclasses.dataclass
+class ConditionalConfig(ConfigBase):
+    """The settings of :class:`ConditionalComponent`; a pump needs a pump power."""
 
-    MAIN_CLASS = "tests.test_component_record._LooseStateComponent"
+    MAIN_CLASS = "tests.test_component_record.ConditionalComponent"
     component_id: ComponentID
-    gain: float = 1.0
+    mode: Mode = Mode.PLAIN
+    layers: int = 1
+    has_pump: bool = False
+    pump_power_in_watt: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Refuse a pump without power."""
+        if self.has_pump and not self.pump_power_in_watt:
+            raise ValueError("a pump needs a power")
 
     @preset
     @classmethod
-    def preset_default(cls, name: str) -> "_LooseStateConfig":
-        """Default preset for synthetic state tests."""
-        return cls(component_id=ComponentID(name=name))
+    def preset_plain(cls, name: str) -> ConditionalConfig:
+        """Return the default values."""
+        return cls(component_id=ComponentID(name))
 
 
-class _LooseStateComponent(PhysicsComponent):
-    """Stateful component whose state lives in loose attributes rather than a declared record."""
+class InnerState(NamedTuple):
+    """A state record inside another."""
 
-    def __init__(
-        self,
-        my_simulation_parameters: SimulationParameters,
-        config: _LooseStateConfig,
-        my_display_config: Optional[DisplayConfig] = None,
-    ) -> None:
-        """Initialise one input, one output and a plain integer counter attribute."""
-        super().__init__(
-            name=config.component_id.key,
-            my_simulation_parameters=my_simulation_parameters,
-            my_config=config,
-            my_display_config=my_display_config or DisplayConfig(),
-        )
-        self.counter: int = 0
-        self.in_ch: ComponentInput = self.add_input(self.component_name, "SignalIn", LoadTypes.ANY, Units.ANY, False)
-        self.out_ch: ComponentOutput = self.add_output(
-            self.component_name, "SignalOut", LoadTypes.ANY, Units.ANY, output_description="Test signal output."
-        )
-
-    def i_prepare_simulation(self) -> None:
-        """No preparation needed."""
-
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """No-op step."""
-
-    def i_save_state(self) -> None:
-        """No-op save."""
-
-    def i_restore_state(self) -> None:
-        """No-op restore."""
+    is_on: bool
 
 
-@dataclass(frozen=True)
-class _DeclaredRecordState:
-    """Explicit class-level state record for testing ``STATE_RECORD`` introspection."""
+@dataclasses.dataclass
+class OuterState:
+    """The state record of :class:`ConditionalComponent`."""
 
-    stored_energy_in_kwh: float
-    cycles: int
-
-
-class _DeclaredStateComponent(_LooseStateComponent):
-    """Component declaring its state record explicitly through ``STATE_RECORD``."""
-
-    STATE_RECORD: ClassVar[type] = _DeclaredRecordState
+    temperature_in_celsius: float
+    inner: InnerState
 
 
-@dataclass
-class _MultiPresetFlagConfig(ConfigBase):
-    """Synthetic multi-preset config with one preset-differentiating mode and one guarded boolean flag."""
+class ConditionalComponent(PhysicsComponent):
+    """Declares one port always, one by mode, one per layer and one with a pump."""
 
-    MAIN_CLASS = "tests.test_component_record._MultiPresetFlagComponent"
-    component_id: ComponentID
-    mode: str = "basic"
-    enable_aux: bool = False
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: ConditionalConfig) -> None:
+        """Declare the ports."""
+        super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+        self.state = OuterState(20.0, InnerState(False))
+        self.add_input(self.component_name, "Always", LoadTypes.ANY, Units.ANY, config.mode is Mode.RICH)
+        names = [f"Layer{number}" for number in range(1, config.layers + 1)]
+        names += ["ModeOnly"] if config.mode is Mode.RICH else []
+        names += ["PumpOnly"] if config.has_pump else []
+        for name in names:
+            self.add_output(self.component_name, name, LoadTypes.ANY, Units.ANY, output_description=name)
 
-    @preset
+
+class Tables:
+    """Reads the port rows of an interface block."""
+
+    #: The classes that need data no neutral value stands for: a charging station, a file, a tariff; and an abstract class.
+    NOT_BUILT: ClassVar[Set[str]] = {"L1Controller", "CSVLoader", "TariffProvider", "SimpleWaterStorage"}
+    #: The two settings the heat distribution accepts only together.
+    FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
+        HeatDistribution: ["{position_hot_water_storage_in_system: SERIES, pumps_the_distribution_loop: false}"],
+    }
+
+    @staticmethod
+    def rows(block: str, section: str) -> Dict[str, str]:
+        """Return the rows of the section ``Inputs`` or ``Outputs`` by port name."""
+        lines = block.partition(f"### {section}\n")[2].partition("###")[0].splitlines()
+        return {line.split("`")[1]: line for line in lines if line.startswith("| `")}
+
     @classmethod
-    def preset_basic(cls, name: str) -> "_MultiPresetFlagConfig":
-        """Canonical preset without the extended-mode port."""
-        return cls(component_id=ComponentID(name=name), mode="basic")
-
-    @preset
-    @classmethod
-    def preset_extended(cls, name: str) -> "_MultiPresetFlagConfig":
-        """Second preset adding a preset-only port while keeping ``enable_aux`` false."""
-        return cls(component_id=ComponentID(name=name), mode="extended")
+    def interface(cls, component_class: Type[Component], *further: str) -> str:
+        """Return the interface block of a class."""
+        return ComponentRecord.blocks(component_class, further)["interface"]
 
 
-class _MultiPresetFlagComponent(PhysicsComponent):
-    """Synthetic component combining a preset-only port with a boolean-flag-guarded port."""
-
-    def __init__(
-        self,
-        my_simulation_parameters: SimulationParameters,
-        config: _MultiPresetFlagConfig,
-        my_display_config: Optional[DisplayConfig] = None,
-    ) -> None:
-        """Register base, preset-only and boolean-flag-guarded ports."""
-        super().__init__(
-            name=config.component_id.key,
-            my_simulation_parameters=my_simulation_parameters,
-            my_config=config,
-            my_display_config=my_display_config or DisplayConfig(),
-        )
-        self.mode = config.mode
-        self.enable_aux = config.enable_aux
-        self.add_input(self.component_name, "BaseIn", LoadTypes.ANY, Units.ANY, True)
-        self.add_output(self.component_name, "BaseOut", LoadTypes.ANY, Units.ANY, output_description="Base output.")
-        if self.mode == "extended":
-            self.add_input(self.component_name, "ExtendedOnlyIn", LoadTypes.ANY, Units.ANY, False)
-            self.add_output(
-                self.component_name, "ExtendedOnlyOut", LoadTypes.ANY, Units.ANY, output_description="Extended-only output."
-            )
-        if self.enable_aux:
-            self.add_input(self.component_name, "AuxIn", LoadTypes.ANY, Units.ANY, False)
-            self.add_output(self.component_name, "AuxOut", LoadTypes.ANY, Units.ANY, output_description="Auxiliary output.")
-
-    def i_prepare_simulation(self) -> None:
-        """No preparation needed."""
-
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """No-op step."""
-
-    def i_save_state(self) -> None:
-        """No-op save."""
-
-    def i_restore_state(self) -> None:
-        """No-op restore."""
+@pytest.fixture(name="record_path")
+def fixture_record_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Yield the path the battery's record gets in an otherwise empty repository."""
+    (tmp_path / "hisim").mkdir()
+    path = tmp_path / "hisim" / "RECORD_Battery.md"
+    monkeypatch.setattr(ComponentRecord, "REPOSITORY", tmp_path)
+    monkeypatch.setattr(ComponentRecord, "path_of", staticmethod(lambda _: path))
+    yield path
 
 
-class TestRepositoryRecords:
-    """The real repository's committed component records pass both generated-table and criteria checks."""
-
-    def test_all_committed_records_are_up_to_date(self) -> None:
-        """CI and base tests both fail if any committed RECORD_*.md drifts from its class."""
-        checked, issues = check_repository(REPO_ROOT)
-        assert checked >= 1
-        assert not issues, "\n\n".join(issue.render(REPO_ROOT) for issue in issues)
-
-    def test_committed_battery_record_exists_and_passes_criteria_check(self) -> None:
-        """``hisim/components/RECORD_Battery.md`` exists as a valid draft passing both checkers."""
-        battery_record = REPO_ROOT / "hisim" / "components" / "RECORD_Battery.md"
-        assert battery_record.is_file()
-        assert not check_record(battery_record)
-        assert not CriteriaCheck.check(REPO_ROOT)
-
-    def test_cli_check_passes_on_repository(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """``hisim component-record check`` exits 0 on the clean repository."""
-        code = main(["component-record", "check", "--root", str(REPO_ROOT)])
-        out = capsys.readouterr().out
-        assert code == ExitCodes.OK
-        assert "up to date" in out
-
-    def test_records_are_not_packaged_by_setup_py(self) -> None:
-        """Per the component-record template rule, ``RECORD_*.md`` files are not included in ``package_data``."""
-        tree = ast.parse((REPO_ROOT / "setup.py").read_text(encoding="utf-8"))
-        call = next(node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "setup")
-        patterns = ast.literal_eval(next(kw.value for kw in call.keywords if kw.arg == "package_data"))["hisim"]
-        assert not any("RECORD_" in pattern or pattern.startswith("components/") for pattern in patterns)
-
-    def test_write_refuses_to_run_inside_a_calculation_scope(self, tmp_path: Path) -> None:
-        """Writing component records is a developer tool and must never run inside a simulation scope."""
-        with CalculationScope.open("test-record-guard", run_directory=tmp_path):
-            with pytest.raises(ComponentRecordError, match="CalculationScope"):
-                write_record(Battery, output_path=tmp_path / "RECORD_Battery.md")
+def test_every_port_of_every_built_component_is_in_its_table() -> None:
+    """A port a component of the package has under any configuration it ships stands in the table as it is declared."""
+    components: Dict[Type[Component], List[Component]] = collections.defaultdict(list)
+    for built in ComponentSweep.built_components(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)):
+        components[built.component_class].append(built.component)
+    faults = []
+    for component_class in ComponentSweep.component_classes():
+        try:
+            block = Tables.interface(component_class, *Tables.FURTHER.get(component_class, []))
+        except ComponentRecordError:
+            assert component_class.__name__ in Tables.NOT_BUILT
+            continue
+        for component in components[component_class]:
+            for section, channels in (("Inputs", component.inputs), ("Outputs", component.outputs)):
+                rows = Tables.rows(block, section)
+                for channel in channels:
+                    row = rows.get(channel.field_name, "")
+                    load_type = channel.loadtype if isinstance(channel, ComponentInput) else channel.load_type
+                    expected = [InterfaceTables.energy(channel) or "none"]
+                    expected += [] if "as `" in row else [f"LoadTypes.{load_type.name}", f"Units.{channel.unit.name}"]
+                    faults += [f"{component_class.__name__}.{channel.field_name}: {text}" for text in expected if text not in row]
+    assert not faults
 
 
-class TestDeclarationAndRendering:
-    """Single-source introspection handles Battery, stateless, explicit-state, loose-state, conditional and dynamic components."""
-
-    def test_battery_blocks_match_single_source_declaration(self) -> None:
-        """Battery's rendered interface, configuration and state match ``declaration_of``."""
-        declaration, blocks = render_blocks(Battery)
-
-        # Single-source parity with explicit resolved config probe
-        probe_config = BatteryConfig.preset_sized_to_pv("probe")
-        resolved = resolve_config(probe_config, ProbeDefaults.sizing_context_for(probe_config))
-        single_decl = declaration_of(Battery, config=resolved)
-        assert [item.field_name for item in declaration.inputs] == [item.field_name for item in single_decl.inputs]
-        assert [item.field_name for item in declaration.outputs] == [item.field_name for item in single_decl.outputs]
-        assert [item.energy_ports for item in declaration.outputs] == [item.energy_ports for item in single_decl.outputs]
-
-        # Interface assertions
-        assert "| `LoadingPowerInput` | LoadTypes.ELECTRICITY, Units.WATT | yes | `BatteryController.LoadingPowerSetpointInWatt` |" in blocks.interface
-        assert "| `ChargingPower` | LoadTypes.ELECTRICITY, Units.WATT | CONSUMPTION, ELECTRICITY |" in blocks.interface
-        assert "| `DischargingPower` | LoadTypes.ELECTRICITY, Units.WATT | PRODUCTION, ELECTRICITY, negated |" in blocks.interface
-        assert "| `StoredEnergyIncreaseInWattHour` | LoadTypes.ELECTRICITY, Units.WATT_HOUR | STORED_CHANGE, ELECTRICITY |" in blocks.interface
-        assert "| `HeatToHeatedZoneInWatt` | LoadTypes.HEATING, Units.WATT | PRODUCTION, ROOM_HEAT |" in blocks.interface
-        assert "| `HeatLossInWatt` | LoadTypes.HEATING, Units.WATT | LOSS, ELECTRICITY |" in blocks.interface
-
-        # Configuration assertions
-        assert "| `custom_pv_inverter_power_generic_in_watt` | `Sizable[float]`, Units.WATT | `AUTO` |" in blocks.configuration
-        assert "| `custom_battery_capacity_generic_in_kilowatt_hour` | `Sizable[float]`, Units.KWH | `AUTO` |" in blocks.configuration
-        assert "`sized_to_pv` (canonical)" in blocks.configuration
-
-        # State assertions (BatteryState frozen dataclass)
-        assert declaration.state.kind is StateKind.DECLARED
-        assert "State record: `BatteryState`" in blocks.state
-        assert "| `state_of_charge` | `float` | - |" in blocks.state
-        assert "| `recharging_is_blocked` | `bool` | - |" in blocks.state
-
-    def test_stateless_explicit_declared_and_loose_state_components(self) -> None:
-        """Each state declaration pattern produces its specified generated block."""
-        _, stateless_blocks = render_blocks(BatteryController)
-        assert stateless_blocks.state == "Stateless."
-
-        explicit_decl, explicit_blocks = render_blocks(GenericBoilerController)
-        assert explicit_decl.state.kind is StateKind.DECLARED
-        assert "State record: `GenericBoilerControllerState`" in explicit_blocks.state
-        assert "| `temperature_delta_in_kelvin` | `float` | K |" in explicit_blocks.state
-        assert "| `target_temperature_sh_in_celsius` | `float` | °C |" in explicit_blocks.state
-
-        declared_decl, declared_blocks = render_blocks(_DeclaredStateComponent)
-        assert declared_decl.state.kind is StateKind.DECLARED
-        assert "State record: `_DeclaredRecordState`" in declared_blocks.state
-        assert "| `stored_energy_in_kwh` | `float` | kWh |" in declared_blocks.state
-
-        loose_decl, loose_blocks = render_blocks(_LooseStateComponent)
-        assert loose_decl.state.kind is StateKind.UNDECLARED
-        assert loose_blocks.state == BlockMarkers.UNDECLARED_STATE_TEXT
-
-    def test_configuration_dependent_heat_pump_dhw_ports_carry_their_condition(self) -> None:
-        """Toggling guarded boolean flags captures DHW ports with ``with_domestic_hot_water_preparation=True``."""
-        declaration, blocks = render_blocks(MoreAdvancedHeatPumpHPLib)
-        dhw_inputs = {item.field_name: item for item in declaration.inputs if item.condition is not None}
-        dhw_outputs = {item.field_name: item for item in declaration.outputs if item.condition is not None}
-
-        assert "OnOffSwitchDHW" in dhw_inputs
-        assert dhw_inputs["OnOffSwitchDHW"].condition == "with_domestic_hot_water_preparation=True"
-        assert "RequestedPartLoadRatioDhw" in dhw_inputs
-        assert "ThermalOutputPowerDHW" in dhw_outputs
-        assert dhw_outputs["ThermalOutputPowerDHW"].condition == "with_domestic_hot_water_preparation=True"
-        assert "| Input | Load type, unit | Mandatory | Default source | Condition |" in blocks.interface
-        assert "`with_domestic_hot_water_preparation=True`" in blocks.interface
-
-    def test_dynamic_component_lists_channels_and_runtime_wiring_note(self) -> None:
-        """Dynamic components render their declared channels and state that dynamic ports are resolved at wiring."""
-        declaration, blocks = render_blocks(ElectricityMeter)
-        assert declaration.is_dynamic
-        assert "### Dynamic channels" in blocks.interface
-        assert "`production`" in blocks.interface
-        assert "`consumption_uncontrolled`" in blocks.interface
-        assert "Dynamic ports are resolved at wiring." in blocks.interface
-        # AST fallback also discovers district-only outputs
-        assert "`SurplusUnusedFromBuildingEMSOutput`" in blocks.interface
-
-    def test_preset_carrier_variations_appear_deterministically(self) -> None:
-        """Multi-preset components such as GenericBoiler report every preset carrier deterministically."""
-        _, first = render_blocks(GenericBoiler)
-        _, second = render_blocks(GenericBoiler)
-        assert first == second
-        assert "LoadTypes.GAS / LoadTypes.OIL / LoadTypes.PELLETS / LoadTypes.WOOD_CHIPS / LoadTypes.GREEN_HYDROGEN" in first.interface
-        assert "CONSUMPTION, NATURAL_GAS / CONSUMPTION, HEATING_OIL / CONSUMPTION, PELLETS / CONSUMPTION, WOOD_CHIPS / CONSUMPTION, HYDROGEN" in first.interface
-
-    def test_output_is_deterministic_across_runs(self) -> None:
-        """Two runs for the same class produce byte-identical generated blocks."""
-        _, first_battery = render_blocks(Battery)
-        _, second_battery = render_blocks(Battery)
-        assert first_battery == second_battery
-
-        _, first_hp = render_blocks(MoreAdvancedHeatPumpHPLib)
-        _, second_hp = render_blocks(MoreAdvancedHeatPumpHPLib)
-        assert first_hp == second_hp
-
-    def test_preset_only_ports_keep_preset_condition_when_boolean_flag_is_toggled(self) -> None:
-        """Toggling a boolean flag on the primary preset must not mislabel a non-primary preset's port."""
-        declaration = declaration_of(_MultiPresetFlagComponent)
-        inputs_by_name = {item.field_name: item for item in declaration.inputs}
-        outputs_by_name = {item.field_name: item for item in declaration.outputs}
-
-        assert inputs_by_name["BaseIn"].condition is None
-        assert outputs_by_name["BaseOut"].condition is None
-        assert inputs_by_name["ExtendedOnlyIn"].condition == "preset: extended"
-        assert outputs_by_name["ExtendedOnlyOut"].condition == "preset: extended"
-        assert inputs_by_name["AuxIn"].condition == "enable_aux=True"
-        assert outputs_by_name["AuxOut"].condition == "enable_aux=True"
+def test_a_port_is_listed_with_the_setting_it_depends_on() -> None:
+    """An enumeration and a whole number each explain the ports they add, and a cell that changes names its reason."""
+    block = Tables.interface(ConditionalComponent)
+    inputs, outputs = Tables.rows(block, "Inputs"), Tables.rows(block, "Outputs")
+    assert "yes (`mode` = RICH)" in inputs["Always"] and "no (`mode` = PLAIN)" in inputs["Always"]
+    assert outputs["ModeOnly"].endswith("| `mode` = RICH |")
+    assert outputs["Layer1"].endswith("|  |")
+    assert outputs["Layer8"].endswith("| `layers` = 8, 9 |")
 
 
-class TestWriteUpdateAndCheck:
-    """Creating skeletons, preserving hand-written prose byte-for-byte, and catching every staleness/marker fault."""
+def test_a_refused_value_is_named_and_a_further_configuration_shows_what_it_adds() -> None:
+    """The pump's port needs two settings at once: the block says the flag was refused, or lists the port if both are given."""
+    alone = Tables.interface(ConditionalComponent)
+    assert "PumpOnly" not in alone and "`has_pump` = True." in alone
+    together = Tables.interface(ConditionalComponent, "{has_pump: true, pump_power_in_watt: 50.0}")
+    assert Tables.rows(together, "Outputs")["PumpOnly"].endswith("| `has_pump` = True |")
+    assert "refuses" not in together
 
-    def test_write_creates_a_valid_draft_skeleton_passing_both_checkers(self, tmp_path: Path) -> None:
-        """A freshly created record passes both ``check_record`` and ``scripts/check_criteria.py``."""
-        record_path = tmp_path / "hisim" / "components" / "RECORD_Battery.md"
-        written = write_record(Battery, output_path=record_path)
 
-        assert written == record_path.resolve()
-        assert not check_record(record_path)
-        assert not CriteriaCheck.check(tmp_path)
+@pytest.mark.parametrize("written", ["{has_a_pump: true}", "{mode: LOUD}", "has_pump"])
+def test_a_further_configuration_that_does_not_fit_the_class_is_refused(written: str) -> None:
+    """An unknown field, an unknown value and a text that is no mapping are refused."""
+    with pytest.raises(ComponentRecordError):
+        ComponentProbes(ConditionalComponent, [written])
 
-    def test_write_preserves_every_byte_outside_generated_markers(self, tmp_path: Path) -> None:
-        """Updating an existing record touches ONLY the text between the three generated block markers."""
-        record_path = tmp_path / "RECORD_Battery.md"
-        prose_header = (
-            "# Component record: Battery\n\n"
-            "Status: draft. Component key: `battery`.\n"
-            "Class: `hisim.components.advanced_battery_bslib.Battery`. Kind: physics.\n"
-            "Custom note with Unicode — °C, α, β — and trailing spaces!  \n\n"
-            "## 2. Interface\n\n"
-            f"{BlockMarkers.start('interface')}\nstale interface content\n{BlockMarkers.END}\n\n"
-            "Hand-written interface prose that must stay identical byte-for-byte.\n\n"
-            "## 3. Configuration\n\n"
-            f"{BlockMarkers.start('configuration')}\nstale config content\n{BlockMarkers.END}\n\n"
-            "Hand-written configuration prose.\n\n"
-            "## 4. State\n\n"
-            f"{BlockMarkers.start('state')}\nstale state content\n{BlockMarkers.END}\n\n"
-            "## 5. Behaviour\n\nExact prose footer without trailing newline."
-        )
-        record_path.write_text(prose_header, encoding="utf-8", newline="\n")
 
-        write_record(Battery, output_path=record_path)
-        updated = record_path.read_text(encoding="utf-8")
-
-        # Verify all prose segments outside the three generated markers are byte-identical
-        def strip_generated(text: str) -> str:
-            result = text
-            for name in BlockMarkers.NAMES:
-                start_marker = BlockMarkers.start(name)
-                s_idx = result.index(start_marker) + len(start_marker)
-                e_idx = result.index(BlockMarkers.END, s_idx)
-                result = result[:s_idx] + "<BLOCK>" + result[e_idx:]
-            return result
-
-        assert strip_generated(updated) == strip_generated(prose_header)
-        assert not check_record(record_path)
-
-    @pytest.mark.parametrize(
-        ("block_name", "old_fragment", "new_fragment"),
-        [
-            ("interface", "| `LoadingPowerInput` | LoadTypes.ELECTRICITY, Units.WATT | yes |", "| `LoadingPowerInput` | LoadTypes.ELECTRICITY, Units.WATT | no |"),
-            ("configuration", "| `source_weight` | `int` | `1` | no |", "| `source_weight` | `int` | `99` | no |"),
-            ("state", "| `state_of_charge` | `float` | - |", "| `state_of_charge` | `int` | - |"),
-        ],
+def test_the_brine_ports_of_the_heat_pump_come_from_a_further_configuration() -> None:
+    """A brine heat pump needs four settings at once, given by their names in the file format."""
+    further = (
+        "{group_id: 2, fluid_primary_side: brine, specific_heat_capacity_of_primary_fluid: 3800.0, "
+        "electrical_input_power_brine_pump_in_watt: 100.0}"
     )
-    def test_check_fails_when_any_generated_cell_is_mutated(
-        self,
-        tmp_path: Path,
-        block_name: str,
-        old_fragment: str,
-        new_fragment: str,
-    ) -> None:
-        """Mutating a single cell in interface, configuration or state fails ``check_record`` with diff and fix command."""
-        record_path = tmp_path / "RECORD_Battery.md"
-        write_record(Battery, output_path=record_path)
-        mutated = record_path.read_text(encoding="utf-8").replace(old_fragment, new_fragment, 1)
-        assert old_fragment != new_fragment
-        record_path.write_text(mutated, encoding="utf-8", newline="\n")
+    rows = Tables.rows(Tables.interface(MoreAdvancedHeatPumpHPLib, further), "Outputs")
+    assert "`group_id` = 2, 5" in rows["BrineTemperaturePrimaryIn"]
+    assert "`with_domestic_hot_water_preparation` = True" in rows["ThermalOutputPowerDHW"]
 
-        issues = check_record(record_path)
-        assert len(issues) == 1
-        assert f"generated '{block_name}' block is out of date" in issues[0].message
-        assert "hisim component-record write hisim.components.advanced_battery_bslib.Battery" in issues[0].message
-        assert "---" in issues[0].diff and "+++" in issues[0].diff
 
-    def test_check_fails_on_missing_marker_unimportable_class_or_missing_header(self, tmp_path: Path) -> None:
-        """Missing markers, missing Class header, or unimportable classes are reported clearly."""
-        record_path = tmp_path / "RECORD_Battery.md"
-        write_record(Battery, output_path=record_path)
+def test_a_class_without_configuration_is_refused() -> None:
+    """The abstract storage names no configuration class."""
+    with pytest.raises(ComponentRecordError, match="names no configuration class"):
+        ComponentProbes(SimpleWaterStorage)
 
-        # Missing state marker
-        broken_markers = record_path.read_text(encoding="utf-8").replace(BlockMarkers.start("state"), "<!-- removed -->")
-        record_path.write_text(broken_markers, encoding="utf-8")
-        marker_issues = check_record(record_path)
-        assert any("block 'state'" in issue.message and "missing opening marker" in issue.message for issue in marker_issues)
 
-        # Unimportable class in header
-        bad_class = tmp_path / "RECORD_Missing.md"
-        bad_class.write_text(
-            "# Component record: Missing\n\nClass: `hisim.components.does_not_exist.Missing`. Kind: physics.\n",
-            encoding="utf-8",
-        )
-        import_issues = check_record(bad_class)
-        assert len(import_issues) == 1
-        assert "cannot load class" in import_issues[0].message
+def test_a_carrier_taken_from_a_setting_is_named_once() -> None:
+    """A port that takes its load type from a setting names the setting instead of every load type."""
+    assert "| as `loadtype`, as `unit` |" in Tables.interface(SumBuilderForTwoInputs)
 
-        # Missing Class header
-        no_header = tmp_path / "RECORD_NoHeader.md"
-        no_header.write_text("# Component record: NoHeader\n\n## 1. Purpose\n", encoding="utf-8")
-        header_issues = check_record(no_header)
-        assert len(header_issues) == 1
-        assert "missing 'Class:" in header_issues[0].message
 
-        # Duplicate marker error on update_record_text
-        _, blocks = render_blocks(Battery)
-        dup_text = f"{BlockMarkers.start('interface')}\n{BlockMarkers.END}\n{BlockMarkers.start('interface')}\n{BlockMarkers.END}\n"
-        with pytest.raises(ComponentRecordError, match="duplicate opening marker"):
-            update_record_text(dup_text, blocks)
+def test_loops_exchange_and_channels_have_their_sections() -> None:
+    """The boiler's hot-water loop, the meter's exchange with the grid and its channels are listed."""
+    assert re.search(r"### Fluid loops\n[^#]*\| `dhw` \|", Tables.interface(GenericBoiler))
+    meter = Tables.interface(ElectricityMeter)
+    assert "### Metered exchange" in meter and "### Dynamic channels" in meter
 
-    def test_cli_write_and_check_round_trip(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        """CLI ``write`` and ``check`` round-trip cleanly and exit 1/2 on drift or bad arguments."""
-        record_path = tmp_path / "hisim" / "components" / "RECORD_Battery.md"
 
-        assert main(["component-record", "write", "hisim.components.advanced_battery_bslib.Battery", "--out", str(record_path)]) == ExitCodes.OK
-        assert str(record_path) in capsys.readouterr().out
+def test_every_sizing_fact_gets_a_value() -> None:
+    """The neutral facts cover the whole sizing context, so a new fact needs no entry in the generator."""
+    context = ComponentProbes.sizing_context(BatteryConfig, LoadTypes.GAS)
+    assert all(getattr(context, field.name) is not None for field in dataclasses.fields(context))
+    assert isinstance(context.pv_peak_power_in_watt, tuple)
 
-        assert main(["component-record", "check", str(record_path)]) == ExitCodes.OK
-        assert "1 component record(s) up to date" in capsys.readouterr().out
 
-        assert main(["component-record", "check", "--root", str(tmp_path)]) == ExitCodes.OK
-        capsys.readouterr()
+def test_the_single_changes_of_a_configuration() -> None:
+    """A flag is turned over, an enumeration takes its other members, a number its other values; a power stays."""
+    changes = list(ComponentProbes.changes(ConditionalConfig.preset_plain("Probe")))
+    assert ("mode", Mode.RICH) in changes and ("has_pump", True) in changes and ("layers", 9) in changes
+    assert ("mode", Mode.PLAIN) not in changes and ("layers", 1) not in changes
+    assert "pump_power_in_watt" not in dict(changes)
 
-        # Dotted class path target against committed repository record
-        assert main(["component-record", "check", "hisim.components.advanced_battery_bslib.Battery"]) == ExitCodes.OK
-        capsys.readouterr()
 
-        # Mutate one cell and verify exit 1
-        original_text = record_path.read_text(encoding="utf-8")
-        mutated_text = original_text.replace("`'SG1'`", "`'BROKEN'`", 1)
-        assert mutated_text != original_text
-        record_path.write_text(mutated_text, encoding="utf-8", newline="\n")
-        assert main(["component-record", "check", str(record_path)]) == ExitCodes.FILE_REJECTED
-        stderr = capsys.readouterr().err
-        assert "generated 'configuration' block is out of date" in stderr
+def test_the_presets_are_described_by_what_they_change() -> None:
+    """A preset names the fields it sets; one that sets none says so."""
+    presets = {found.name: ConfigurationTable.preset(found) for found in describe_config(GenericBoilerConfig).presets}
+    assert any("sets `energy_carrier` = `OIL`" in text for text in presets.values())
+    plain = describe_config(ConditionalConfig).presets[0]
+    assert ConfigurationTable.preset(plain) == "`plain` (canonical): the defaults of the table."
 
-        # Bad class path -> usage error (exit 2)
-        assert main(["component-record", "write", "hisim.components.nowhere.Nothing"]) == ExitCodes.USAGE
-        assert "cannot be imported" in capsys.readouterr().err
+
+def test_a_path_in_a_table_does_not_name_the_machine() -> None:
+    """A preset that names a file of the package shows it relative to the repository."""
+    block = ComponentRecord.blocks(Weather)["configuration"]
+    assert "`'hisim/inputs/weather" in block and str(ComponentRecord.REPOSITORY) not in block
+
+
+def test_the_fields_of_a_nested_state_record_are_listed() -> None:
+    """A record inside the state record is followed by its own fields; a type that is no record has none."""
+    assert list(StateTable.fields(OuterState)) == [
+        ("temperature_in_celsius", "float"),
+        ("inner", "InnerState"),
+        ("inner.is_on", "bool"),
+    ]
+    assert not list(StateTable.fields(int))
+
+
+def test_the_state_block_of_a_record_and_of_loose_attributes() -> None:
+    """A state record is listed field by field; a component without one says that it is not declared."""
+    assert "| `state_of_charge` | `float` |" in ComponentRecord.blocks(Battery)["state"]
+    assert ComponentRecord.blocks(SumBuilderForTwoInputs)["state"] == StateTable.NOT_DECLARED
+    assert ComponentRecord.blocks(BatteryController)["state"] == "Stateless."
+
+
+def test_a_markdown_cell_escapes_the_column_mark() -> None:
+    """A vertical bar in a cell does not open a column."""
+    assert Markdown.table(["A"], [["x | y"]]).splitlines()[-1] == "| x \\| y |"
+
+
+def test_the_skeleton_is_a_draft_the_criteria_check_accepts(record_path: Path, tmp_path: Path) -> None:
+    """A record created from the template names its class and its key, and has nothing the criteria check refuses."""
+    ComponentRecord.write(Battery, record_path)
+    text = record_path.read_text(encoding="utf-8")
+    assert text.startswith("# Component record: Battery\n\nStatus: draft. Component key: `battery`")
+    assert ComponentRecord.class_path_in(text) == "hisim.components.advanced_battery_bslib.Battery"
+    assert not CriteriaCheck.check(tmp_path)
+
+
+def test_writing_changes_nothing_outside_the_blocks(record_path: Path) -> None:
+    """Text written by hand around the blocks stays, also with odd blanks and other scripts, and a second write changes nothing."""
+    ComponentRecord.write(Battery, record_path)
+    written = record_path.read_text(encoding="utf-8").replace("## 5. Behaviour", "Trailing blanks  \n\u00e4\u00f6\u00fc \u00b0C\n## 5. Behaviour")
+    record_path.write_text(written.replace("| `StateOfCharge` |", "| `Stale` |"), encoding="utf-8")
+    ComponentRecord.write(Battery, record_path)
+    assert record_path.read_text(encoding="utf-8") == written
+
+
+@pytest.mark.parametrize("fault", ["missing", "doubled", "open"])
+def test_a_block_without_its_two_markers_is_refused(fault: str) -> None:
+    """A block whose opening marker is missing or doubled, or which is not closed, is refused."""
+    opening = "<!-- generated: state (hisim component-record write) -->"
+    text = ComponentRecord.skeleton(Battery)
+    before, _, after = text.partition(opening)
+    broken = {
+        "missing": before + after,
+        "doubled": text + opening + ComponentRecord.CLOSING,
+        "open": before + opening + after.replace(ComponentRecord.CLOSING, ""),
+    }[fault]
+    with pytest.raises(ComponentRecordError, match="'state'"):
+        ComponentRecord.updated(broken, Battery)
+
+
+def test_the_command_writes_and_checks(record_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A fresh record passes; an edited cell fails with the difference and the command that repairs it."""
+    class_path = "hisim.components.advanced_battery_bslib.Battery"
+    assert main(["component-record", "write", class_path]) == ExitCodes.OK
+    assert main(["component-record", "check"]) == ExitCodes.OK
+    fresh = record_path.read_text(encoding="utf-8")
+    record_path.write_text(fresh.replace("| `StateOfCharge` |", "| `Stale` |"), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+    printed = capsys.readouterr().err
+    assert "-| `Stale` |" in printed and "+| `StateOfCharge` |" in printed
+    assert f"hisim component-record write {class_path}" in printed
+
+
+@pytest.mark.parametrize("header", ["", "Class: `hisim.components.no_such_module.Battery`."])
+def test_a_record_that_names_no_class_fails_the_check(record_path: Path, header: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """A record whose class line is missing or names a class that cannot be imported fails, with its path."""
+    record_path.write_text(f"# Component record: Battery\n\n{header}\n", encoding="utf-8")
+    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+    assert str(record_path) in capsys.readouterr().err
+
+
+def test_a_record_in_the_wrong_place_fails_the_check(record_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A record belongs beside the module of its class under the name of the class."""
+    ComponentRecord.write(Battery, record_path.with_name("RECORD_Copy.md"))
+    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+    assert "belongs in" in capsys.readouterr().err
+
+
+def test_a_class_path_that_names_nothing_is_a_usage_error(record_path: Path) -> None:
+    """``write`` creates no file for a class that does not exist."""
+    assert main(["component-record", "write", "hisim.components.advanced_battery_bslib.NoSuchClass"]) == ExitCodes.USAGE
+    assert not record_path.exists()
+
+
+def test_the_record_stands_beside_the_module() -> None:
+    """The path follows from the module that defines the class, also in a package of several modules."""
+    folder = ComponentRecord.REPOSITORY / "hisim" / "components" / "more_advanced_heat_pump"
+    assert ComponentRecord.path_of(MoreAdvancedHeatPumpHPLib) == folder / "RECORD_MoreAdvancedHeatPumpHPLib.md"
+
+
+def test_the_committed_records_are_current() -> None:
+    """The tables of every record in the repository are what its class gives now."""
+    assert main(["component-record", "check"]) == ExitCodes.OK

@@ -88,8 +88,7 @@ rules:
         # `hisim setup-rules check` builds a file in a temporary result directory without simulating
         # it and writes its findings as JSON to the stream it is given (stdout).
         - /hisim/cli_setup_rules.py
-        # `hisim component-record write` writes RECORD_<ClassName>.md beside a component module;
-        # it is a developer command and refuses to run inside an active CalculationScope.
+        # `hisim component-record write` writes RECORD_<ClassName>.md beside a component module, outside any calculation.
         - /hisim/component_record.py
         - /hisim/energy_system/schema_export.py
         - /hisim/energy_system/assemblies/schema.py

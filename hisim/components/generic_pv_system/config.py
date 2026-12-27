@@ -202,8 +202,8 @@ class PVSystemConfig(ConfigBase):
     #: the battery's laws sum all of them (``Sum(Many(...))``), and a consumer that means some of
     #: them names each as "<its name>.pv_peak_power_in_watt" in its ``sizing_sources``.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("pv_peak_power_in_watt",),
+        FactContribution.with_provenance(
+            {"pv_peak_power_in_watt": ("power_in_watt",)},
             compute=lambda config, ctx: {"pv_peak_power_in_watt": concrete(config.power_in_watt)},
         ),
     )

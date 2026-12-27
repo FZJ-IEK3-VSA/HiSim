@@ -220,6 +220,18 @@ class LpgHouseholdConfig(ConfigBase):
         ),
     )
 
+    @staticmethod
+    def household_electricity_provenance(config: "LpgHouseholdConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names what the household's yearly electricity comes from: the fields that choose its profile, and the year.
+
+        The profile is the one :meth:`lpg_requests_of` asks for, so the fields are those it reads for a shipped profile
+        or for one the LoadProfileGenerator computes.
+        """
+        profile: Tuple[str, ...] = ("household", "energy_intensity", "travel_route_set", "transportation_device_set", "charging_station_set")
+        if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            profile = ("name_of_predefined_loadprofile", "predefined_loadprofile_filepaths")
+        return {"household_electricity_consumption_in_kwh_per_year": ("data_acquisition_mode", *profile, "simulation_year")}
+
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=("household_electricity_consumption_in_kwh_per_year",),
@@ -227,6 +239,7 @@ class LpgHouseholdConfig(ConfigBase):
             reads=("simulation_year",),
             prepared=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
             on_demand=True,
+            provenance=household_electricity_provenance,
         ),
     )
 

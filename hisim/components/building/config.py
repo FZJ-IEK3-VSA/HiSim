@@ -303,6 +303,51 @@ class BuildingConfig(ConfigBase):
             "technical_room_location": config.technical_room_location,
         }
 
+    @staticmethod
+    def sizing_provenance(config: "BuildingConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names the fields each fact of :meth:`sizing_facts` is computed from.
+
+        A TABULA building names its code and the fields that adjust the row; one of them that is ``None`` left the
+        row's value. An explicit building names the parts of its :attr:`description`. A stated
+        :attr:`max_thermal_building_demand_in_watt` is the heating load and then its only input.
+
+        Args:
+            config: This building configuration.
+
+        Returns:
+            The field names of every fact.
+        """
+        if config.description is None:
+            floor_area: Tuple[str, ...] = ("building_code", "absolute_conditioned_floor_area_in_m2", "total_base_area_in_m2")
+            apartments: Tuple[str, ...] = (*floor_area, "number_of_apartments")
+            roof_area: Tuple[str, ...] = (*floor_area, "roof_area_in_m2")
+            envelope = ("building_code", *(name for name in BuildingConfig.TABULA_OVERRIDE_FIELDS if name != "number_of_apartments"))
+        else:
+            floor_area = ("description.conditioned_floor_area_in_m2",)
+            apartments = ("description.number_of_apartments",)
+            roof_area = ("description.roof.area_in_m2",)
+            envelope = (
+                "description.floor",
+                "description.wall",
+                "description.roof",
+                "description.window",
+                "description.door",
+                "description.use_air_change_rate_per_hour",
+                "description.infiltration_air_change_rate_per_hour",
+                "description.conditioned_air_volume_in_m3",
+                "description.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin",
+            )
+        heating_load: Tuple[str, ...] = ("max_thermal_building_demand_in_watt",)
+        if config.max_thermal_building_demand_in_watt is None:
+            heating_load = (*envelope, "heating_reference_temperature_in_celsius", *heating_load)
+        return {
+            "heating_load_in_watt": heating_load,
+            "number_of_apartments": apartments,
+            "conditioned_floor_area_in_m2": floor_area,
+            "roof_area_in_m2": roof_area,
+            "technical_room_location": ("technical_room_location",),
+        }
+
     #: Sizing facts this config contributes to the scenario-wide fact pool: the building is the
     #: root of the envelope fact graph, and these five are what the heaters and meters size against.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
@@ -315,6 +360,7 @@ class BuildingConfig(ConfigBase):
                 "technical_room_location",
             ),
             compute=sizing_facts,
+            provenance=sizing_provenance,
         ),
     )
 

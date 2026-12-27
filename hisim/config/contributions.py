@@ -17,8 +17,9 @@ the rest of HiSim.
 from __future__ import annotations
 
 import dataclasses
+import operator
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, List, Mapping, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.config.context import SizingContext
 from hisim.config.laws import SizingError
@@ -45,6 +46,14 @@ class FactContribution:
     declared as always, so binding and ambiguity do not depend on it; it is for a value that costs something to
     compute, such as the yearly sum of the occupancy's load profile, which would otherwise load the profile in every
     sizing run, whether anything reads the sum or not.
+
+    ``provenance`` names what each fact is computed from, so that the realized audit can lead a sized value back to the
+    configuration. It maps every fact to the names of its inputs: fields of the configuration, a part of a field with
+    dots (``"description.roof"``), or facts of ``reads``; ``()`` says that the fact is a constant of the class.
+    A configuration whose own values decide which inputs count gives a function of itself that returns the mapping.
+    Example: ``{"maximal_thermal_power_in_watt": ("connected_load_in_w",)}``. The names stand beside the computation
+    and are not derived from it, so ``tests/test_contribution_inputs.py`` compares the two for every component. ``None``,
+    no statement, is for the configurations of tests.
     """
 
     #: Name of the class attribute under which a config class declares its
@@ -61,6 +70,8 @@ class FactContribution:
     #: preparation package). The engine refuses the contribution before computing it when the sizing was given no
     #: prepared series holding them.
     prepared: Tuple[Any, ...] = ()
+    #: The names of the inputs of every fact, or a function of the configuration returning them.
+    provenance: Optional[Union[Mapping[str, Tuple[str, ...]], Callable[[Any], Mapping[str, Tuple[str, ...]]]]] = None
 
     def __post_init__(self) -> None:
         """Validates the declared fact names against the SizingContext registry.
@@ -75,6 +86,64 @@ class FactContribution:
                 f"FactContribution declares unknown fact(s) {unknown}; every fact must be "
                 "a SizingContext field (add the field and its Size term first)."
             )
+
+    @classmethod
+    def with_provenance(cls, provenance: Mapping[str, Tuple[str, ...]], *, compute: Callable[[Any, SizingContext], Mapping[str, Any]]) -> "FactContribution":
+        """Declares a contribution whose facts are the keys of ``provenance``, so that no fact is named twice.
+
+        Example: ``with_provenance({"pv_peak_power_in_watt": ("power_in_watt",)}, compute=sizing_facts)``.
+
+        Args:
+            provenance: The names of the inputs of every fact, as :attr:`provenance` takes them.
+            compute: Computes the facts from the configuration and the context.
+
+        Returns:
+            The contribution.
+        """
+        return cls(facts=tuple(provenance), compute=compute, provenance=provenance)
+
+    def resolve_provenance(
+        self, producer: str, config: Any, ctx: SizingContext, read_sources: Mapping[str, str]
+    ) -> Optional[Dict[str, Tuple[Tuple[str, Any], ...]]]:
+        """Returns the inputs of every fact as ``(source, value)`` pairs, or ``None`` when none are declared.
+
+        Example: the producer ``"pv"`` with ``{"pv_peak_power_in_watt": ("power_in_watt",)}`` gives
+        ``{"pv_peak_power_in_watt": (("pv.power_in_watt", 5000.0),)}``. A fact of :attr:`reads` is named after its
+        provider instead, for example ``"<seed>.simulation_year"``.
+
+        Args:
+            producer: The name of the contributing configuration.
+            config: That configuration, resolved.
+            ctx: The facts the contribution read.
+            read_sources: The provider of each of those facts.
+
+        Raises:
+            SizingError: If the declaration does not cover exactly :attr:`facts`, or names an input that is neither a
+                field of the configuration nor a fact the contribution read.
+        """
+        if self.provenance is None:
+            return None
+        declared = self.provenance(config) if callable(self.provenance) else self.provenance
+        if set(declared) != set(self.facts):
+            raise SizingError(
+                f"{type(config).__name__} '{producer}' declares provenance for {sorted(declared)} but contributes {sorted(self.facts)}."
+            )
+        config_fields = {field.name for field in dataclasses.fields(config)}
+        resolved: Dict[str, Tuple[Tuple[str, Any], ...]] = {}
+        for fact, names in declared.items():
+            inputs: List[Tuple[str, Any]] = []
+            for name in names:
+                if name.partition(".")[0] in config_fields:
+                    inputs.append((f"{producer}.{name}", operator.attrgetter(name)(config)))
+                elif name in read_sources:
+                    inputs.append((f"{read_sources[name]}.{name}", getattr(ctx, name)))
+                else:
+                    raise SizingError(
+                        f"{type(config).__name__} '{producer}' declares '{name}' as an input of '{fact}', which is neither one of its "
+                        f"fields nor a fact the contribution reads; its fields: {sorted(config_fields)}."
+                    )
+            resolved[fact] = tuple(inputs)
+        return resolved
 
 
 def declared_facts_of(config_class: type) -> Tuple[str, ...]:

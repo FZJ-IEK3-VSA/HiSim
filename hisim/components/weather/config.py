@@ -484,10 +484,8 @@ class WeatherConfig(ConfigBase):
     #: Every scenario has exactly one weather, so the bare fact ``heating_reference_temperature_in_celsius`` binds
     #: to this contribution without any consumer naming a source.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("heating_reference_temperature_in_celsius",),
-            compute=design_temperature_facts,
-            provenance={"heating_reference_temperature_in_celsius": ("heating_reference_temperature_in_celsius",)},
+        FactContribution.with_provenance(
+            {"heating_reference_temperature_in_celsius": ("heating_reference_temperature_in_celsius",)}, compute=design_temperature_facts
         ),
     )
 

@@ -18,16 +18,18 @@ elsewhere).
 
 <!-- generated: interface (hisim component-record write) -->
 
+Read from the component as built from each preset, from each configuration this record names under 'Also built with', and from each of them with one setting changed: a yes/no field turned over, an enumeration field set to another member, a whole number set to 1 to 9, the component placed in a district. A port that needs anything else is not listed.
+
 ### Inputs
 
-| Input | Load type, unit | Mandatory | Default source |
-|---|---|---|---|
-| `LoadingPowerInput` | LoadTypes.ELECTRICITY, Units.WATT | yes | `BatteryController.LoadingPowerSetpointInWatt` |
+| Input | Load type, unit | Mandatory | Default source | Energy port or fluid loop |
+| --- | --- | --- | --- | --- |
+| `LoadingPowerInput` | LoadTypes.ELECTRICITY, Units.WATT | yes | `BatteryController.LoadingPowerSetpointInWatt` | none |
 
 ### Outputs
 
-| Output | Load type, unit | Energy port |
-|---|---|---|
+| Output | Load type, unit | Energy port or fluid loop |
+| --- | --- | --- |
 | `AcBatteryPowerUsed` | LoadTypes.ELECTRICITY, Units.WATT | none |
 | `DcBatteryPowerUsed` | LoadTypes.ELECTRICITY, Units.WATT | none |
 | `StateOfCharge` | LoadTypes.ANY, Units.ANY | none |
@@ -52,15 +54,15 @@ what positive means, what an unconnected input is taken as.>
 <!-- generated: configuration (hisim component-record write) -->
 
 | Field | Type, unit | Default | Sized by |
-|---|---|---|---|
-| `component_id` | `ComponentID` | (required) | no |
+| --- | --- | --- | --- |
+| `component_id` | `ComponentID` | `(required)` | no |
 | `source_weight` | `int` | `1` | no |
 | `system_id` | `str` | `'SG1'` | no |
 | `custom_pv_inverter_power_generic_in_watt` | `Sizable[float]`, Units.WATT | `AUTO` | `500.0 * Self("custom_battery_capacity_generic_in_kilowatt_hour")` |
 | `custom_battery_capacity_generic_in_kilowatt_hour` | `Sizable[float]`, Units.KWH | `AUTO` | `Min(2.0 * (0.0027397260273972603 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR), 1.5 * (0.001 * Sum(Many(Size.PV_PEAK_POWER_IN_WATT)))).at_least(10.0).rounded_to(0.5)` |
 | `installation_location` | `Sizable[hisim.loadtypes.InstallationLocation]` | `AUTO` | `Size.TECHNICAL_ROOM_LOCATION` |
 
-Presets: `sized_to_pv` (canonical): AUTO: `custom_pv_inverter_power_generic_in_watt`, `custom_battery_capacity_generic_in_kilowatt_hour`, `installation_location`.
+- Preset `sized_to_pv` (canonical): the defaults of the table.
 
 <!-- end generated -->
 
@@ -73,10 +75,12 @@ standard or assumption with its reason; the refusal and its condition.>
 
 State record: `BatteryState`
 
-| Field | Type | Unit |
-|---|---|---|
-| `state_of_charge` | `float` | - |
-| `recharging_is_blocked` | `bool` | - |
+| Field | Type |
+| --- | --- |
+| `state_of_charge` | `float` |
+| `recharging_is_blocked` | `bool` |
+
+What the component keeps beside this record is not listed.
 
 <!-- end generated -->
 

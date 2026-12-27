@@ -11,7 +11,7 @@ file with its tag names already decoded into enumeration members, because the mo
 package keeps every value as the plain string the author wrote and matching needs the members.
 And :class:`TagDecoder` is the step between the two: it turns a written name into the member,
 and records a name neither vocabulary knows as a refusal listing both, which the wiring rule ``EF-2A``
-(``hisim/setup_rules/wiring.py:KnownTag``) refuses.
+(``hisim/energy_system/rules/wiring.py:KnownTag``) refuses.
 
 The rule that picks a channel for a feed — most-specific subset — and the checks that follow from
 it live next door in :mod:`hisim.energy_system.channel_matching`.

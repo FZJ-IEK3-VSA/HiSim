@@ -4,7 +4,7 @@
 types live in :mod:`hisim.components.shared`. No old component module exposes the moved names, and the
 old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed. The LPG helpers that moved on to
 :mod:`hisim.lpg` and the subcomponents of the dual-circuit generators that moved to :mod:`hisim.subcomponents` left
-nothing behind either.
+nothing behind either, nor did ``PhysicsConfig``, which lives in :mod:`hisim.physics_constants`.
 """
 
 import importlib
@@ -13,14 +13,13 @@ import sys
 
 import pytest
 
-from hisim.components import configuration, heat_distribution_system, heating_curve
+from hisim.components import heat_distribution_system, heating_curve
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
     ("module", "name"),
     [
-        (configuration, "HouseholdWarmWaterDemandConfig"),
         (heat_distribution_system, "HeatDistributionSystemType"),
         (heating_curve, "HeatDistributionSystemType"),
     ],
@@ -34,6 +33,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
 @pytest.mark.parametrize(
     "module_name",
     [
+        "hisim.components.configuration",
         "hisim.components.lpg_car_information",
         "hisim.components.shared.lpg_car_information",
         "hisim.components.lpg_local_time",
@@ -46,7 +46,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
     ],
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:
-    """The old helper modules no longer exist: the LPG's live in :mod:`hisim.lpg`, the generators' in :mod:`hisim.subcomponents`."""
+    """The old modules no longer exist under ``hisim.components``; what they held lives in a module of its own."""
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module(module_name)
 

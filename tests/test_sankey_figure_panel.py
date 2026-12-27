@@ -116,7 +116,8 @@ def test_widths_columns_and_wrapping() -> None:
     assert len(lines) > 1 and " ".join(lines) == warning().context
     assert all(100.0 < drawn_width_px(line, PanelBuilder.HEADING_PT) <= 200.0 for line in lines[:-1])
     assert PanelBuilder.wrap("two words", 1.0, False, MEASURE) == ["two", "words"]
-    assert PanelBuilder.wrap("two  words", 5000.0, False, MEASURE) == ["two words"] and PanelBuilder.wrap("", 5000.0, False, MEASURE) == []
+    assert PanelBuilder.wrap("two  words", 5000.0, False, MEASURE) == ["two words"]
+    assert not PanelBuilder.wrap("", 5000.0, False, MEASURE)
 
 
 def test_lines_and_places_of_sections_and_warnings() -> None:

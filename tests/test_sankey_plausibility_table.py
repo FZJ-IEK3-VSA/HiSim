@@ -12,11 +12,11 @@ import pytest
 
 from hisim.components.building.building import Building
 from hisim.contracts.kpi_names import ComfortKpiNames
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics, PlausibilityRange, PlausibilityTable
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import SankeySystems
 from tests.test_sankey_figure_graph import make_node
 

@@ -30,9 +30,9 @@ from hisim.components import (
     weather,
 )
 from hisim.config import SizingContext, concrete
+from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
 from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake

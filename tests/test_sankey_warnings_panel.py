@@ -11,6 +11,7 @@ import pytest
 import yaml
 from matplotlib.text import Text
 
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputs, draw_overall
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder, Role
@@ -21,7 +22,6 @@ from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts
 from hisim.postprocessing.energy_balance.figure.warnings import DataPanelBuilder, LoopLabels, SankeyWarning, WarningsCollector, WarningSeverity, annotate_metric_lines
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import SankeySystems
 
 

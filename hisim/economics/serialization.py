@@ -16,6 +16,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
+from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
@@ -53,7 +54,6 @@ from hisim.economics.tariffs import TariffContract, contract_to_json, load_tarif
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource, KpiTagEnumClass
 
 
 class SerializationFileNames:

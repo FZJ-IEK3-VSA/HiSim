@@ -19,8 +19,8 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.results import Finite, NonFiniteResultsError
 from hisim.setup_rules.subjects import RunResults
 from hisim.simulationparameters import SimulationParameters

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import FrozenSet, Mapping, Optional, Sequence, Tuple, Type
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import RuleClass
 from hisim.setup_rules.rule import Fault, KeyPathStep, RuleSubject, SetupRule
 from hisim.setup_rules.subjects import BuiltSystem

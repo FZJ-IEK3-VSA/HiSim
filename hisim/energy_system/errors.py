@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, ClassVar, Iterable, Iterator, Optional, Patter
 from hisim.setup_rules.rule import SetupRuleViolation
 
 if TYPE_CHECKING:
-    from hisim.setup_rules.kinds import SetupKind
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.rule import Fault, RuleStage, Skip
 
 #: The catalogue error a refusal is raised as (:meth:`CatalogueRefusal.error`).

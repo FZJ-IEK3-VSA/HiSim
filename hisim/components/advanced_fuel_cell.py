@@ -11,10 +11,10 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.physics_constants import PhysicsConfig
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

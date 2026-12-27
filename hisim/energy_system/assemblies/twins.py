@@ -23,9 +23,9 @@ from types import MappingProxyType
 from typing import AbstractSet, ClassVar, Mapping, TypeVar
 
 from hisim.config.names import NameSyntax
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, ImportEntry
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
 
 class UnmappedMemberError(ValueError):

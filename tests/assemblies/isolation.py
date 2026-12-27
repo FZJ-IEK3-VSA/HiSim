@@ -66,6 +66,7 @@ from hisim.calculation_scope import CalculationScope
 from hisim.component import Component
 from hisim.config import AddressStep, ComponentID, ConfigurationRefusedError
 from hisim.config.contributions import declared_facts_of
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.model import MemberTemplate
 from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
@@ -75,7 +76,6 @@ from hisim.energy_system.executor import SimulationParametersReader, build_energ
 from hisim.energy_system.imports_model import Port, PortKind, PortState
 from hisim.energy_system.model import EnergySystemFile
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.setup_rules.kinds import SetupKind
 from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerRegistry, TestPartnerRegistryError
 
 #: The import key of the assembly under test in its isolation system.

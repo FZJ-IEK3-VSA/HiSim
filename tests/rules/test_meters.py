@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.meters import MeterBalanceAgrees, MeteredPortHasAMeter
 from hisim.setup_rules.results import EnergyBalanceError
 from tests import functions_for_testing as fft

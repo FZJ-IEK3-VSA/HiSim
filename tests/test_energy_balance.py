@@ -20,6 +20,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
@@ -29,7 +30,6 @@ from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
 from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.energy_ports import EnergyPortWiringError, InputPortPairs
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.results import EnergyBalanceError
 from hisim.setup_rules.subjects import BuiltSystem
 from tests import functions_for_testing as fft

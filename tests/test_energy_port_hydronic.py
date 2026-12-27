@@ -20,11 +20,11 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
 from hisim.setup_rules.energy_ports import EnergyPortWiringError
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.results import EnergyBalanceError
 from tests import functions_for_testing as fft
 

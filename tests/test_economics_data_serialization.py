@@ -346,8 +346,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
+        from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
         from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
-        from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))
@@ -386,8 +386,8 @@ class TestSerializationRoundtrip:
         from dataclasses import replace
 
         from hisim.config import ComponentID, DisplayConfig
+        from hisim.contracts.kpi_structure import KpiSource
         from hisim.economics.serialization import SerializationFileNames, read_inputs, write_inputs
-        from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
         source = KpiSource.for_component(ComponentID("HeatPump"), DisplayConfig(pretty_name="Heat pump"))
         write_inputs(replace(self._inputs(), component_sources={"HeatPump": source}), str(tmp_path))

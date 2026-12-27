@@ -6,7 +6,7 @@ import pandas as pd
 
 from hisim.component import ComponentOutput
 from hisim.component_wrapper import ComponentWrapper
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 
 

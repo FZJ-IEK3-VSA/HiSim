@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation, Skip
 from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument
 from tests.rules.sample_rules import Finding, SampleRules

@@ -10,7 +10,7 @@ from typing import ClassVar, FrozenSet, Sequence
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleCodes, RuleDocstring, RuleStage, RuleSubject, SetupRule, SetupRuleViolation
 from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument, RunResults
 from tests.rules.sample_rules import SampleRules

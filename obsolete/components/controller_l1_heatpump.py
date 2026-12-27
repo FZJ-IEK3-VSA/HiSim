@@ -25,7 +25,7 @@ from hisim import utils
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
 from hisim.loadtypes import LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.economics.facts import CostRelevance
 
 __authors__ = "edited Johanna Ganglbauer"

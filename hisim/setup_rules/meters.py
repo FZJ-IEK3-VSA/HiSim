@@ -17,7 +17,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Sequence
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.results import EnergyBalanceRule
 from hisim.setup_rules.rule import Fault, RuleStage
 from hisim.setup_rules.subjects import RunResults

@@ -19,11 +19,11 @@ from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.economics.facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatDistributionSystemType, LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 

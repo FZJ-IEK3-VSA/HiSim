@@ -27,7 +27,7 @@ from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingModelParameters
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.config import ComponentID
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
+from hisim.contracts.kpi_structure import KpiEntry
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 

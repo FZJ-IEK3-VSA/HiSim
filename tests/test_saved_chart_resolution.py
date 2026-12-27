@@ -16,8 +16,9 @@ import pandas as pd
 import pytest
 from PIL import Image as PilImage
 
+from hisim.contracts.chartbase import SavedChartResolution
 from hisim.postprocessing.chart_singleday import ChartSingleDay
-from hisim.postprocessing.chartbase import ChartFontsAndSize, SavedChartResolution
+from hisim.postprocessing.chartbase import ChartFontsAndSize
 from hisim.postprocessing.charts import BarChart, Carpet, Line
 from hisim.simulationparameters import FigureFormat
 

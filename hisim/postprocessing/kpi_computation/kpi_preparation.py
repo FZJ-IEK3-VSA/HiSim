@@ -215,10 +215,9 @@ class KpiPreparation:
         result_dataframe["building_production"] = building_production_in_watt.clip(lower=0).sum(axis=1)
         result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)
-        result_dataframe["battery_charge"] = (
-            in_watt(battery_charge_discharge_ids).clip(lower=0).sum(axis=1) - battery_standby_in_watt
-        ).clip(lower=0.0)
-        result_dataframe["battery_discharge"] = in_watt(battery_charge_discharge_ids).clip(upper=0).sum(axis=1) * (-1)
+        result_dataframe["battery_charge"], result_dataframe["battery_discharge"] = (
+            KpiHelperClass.battery_charging_and_discharging_power_in_watt(in_watt(battery_charge_discharge_ids), battery_standby_in_watt)
+        )
         result_dataframe["battery_stored_energy_increase_in_watt_hour"] = self._columns_in_unit(
             results, all_outputs, battery_stored_energy_increase_ids, self.WATT_HOUR_PER_ENERGY_UNIT, "Wh"
         ).sum(axis=1)
@@ -578,10 +577,7 @@ class KpiPreparation:
     def compute_battery_kpis(self, result_dataframe: pd.DataFrame) -> Tuple[float, float, float]:
         """Return the batteries' charged energy, discharged energy and losses over the run, in kWh.
 
-        The losses are the charged minus the discharged energy minus the increase of the stored energy
-        (:meth:`KpiHelperClass.compute_storage_losses_in_kilowatt_hour`), so a battery that ends the run fuller than it
-        started does not report the energy it still holds as lost, and one that ends emptier does not report the
-        energy it held at the start as a negative loss.
+        A battery's own KPIs come from the same function (:meth:`KpiHelperClass.battery_energies_in_kilowatt_hour`).
 
         Args:
             result_dataframe: The frame of :meth:`filter_results_according_to_postprocessing_flags`, with the columns
@@ -591,33 +587,11 @@ class KpiPreparation:
         Returns:
             The charged energy, the discharged energy and the losses, in kWh.
         """
-
-        if not result_dataframe["battery_charge"].empty:
-            battery_charging_energy_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["battery_charge"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            )
-            battery_discharging_energy_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["battery_discharge"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            )
-            stored_energy_increase_in_kilowatt_hour = (
-                float(result_dataframe["battery_stored_energy_increase_in_watt_hour"].sum()) / 1e3
-            )
-            battery_losses_in_kilowatt_hour = KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
-                charged_energy_in_kilowatt_hour=battery_charging_energy_in_kilowatt_hour,
-                discharged_energy_in_kilowatt_hour=battery_discharging_energy_in_kilowatt_hour,
-                stored_energy_increase_in_kilowatt_hour=stored_energy_increase_in_kilowatt_hour,
-            )
-        else:
-            battery_charging_energy_in_kilowatt_hour = 0.0
-            battery_discharging_energy_in_kilowatt_hour = 0.0
-            battery_losses_in_kilowatt_hour = 0.0
-
-        return (
-            battery_charging_energy_in_kilowatt_hour,
-            battery_discharging_energy_in_kilowatt_hour,
-            battery_losses_in_kilowatt_hour,
+        return KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=result_dataframe["battery_charge"],
+            discharging_power_in_watt=result_dataframe["battery_discharge"],
+            stored_energy_increase_in_watt_hour=result_dataframe["battery_stored_energy_increase_in_watt_hour"],
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
 
     def get_electricity_to_and_from_grid_from_electricity_meter(

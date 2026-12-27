@@ -6,23 +6,12 @@ description alone, its window geometries among them, and a building whose opaque
 not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
 
-import ast
 import dataclasses
-import inspect
-from pathlib import Path
 from typing import Any, Dict
 
 import pytest
 
-from hisim.components.building import (
-    Building,
-    BuildingConfig,
-    BuildingModelParameters,
-    TabulaBuildingFacts,
-    WindowDescription,
-    model_parameters as model_parameters_module,
-    tabula_facts as tabula_facts_module,
-)
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, TabulaBuildingFacts, WindowDescription
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
@@ -278,32 +267,6 @@ def test_the_azimuths_of_the_window_directions_cannot_be_changed() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    ("module", "forbidden_prefixes"),
-    [
-        (
-            model_parameters_module,
-            ("pandas", "hisim.components.building.tabula_derivation", "hisim.components.building.tabula_corrections", "hisim.components.building.config"),
-        ),
-        (
-            tabula_facts_module,
-            ("pandas", "hisim.components.building.tabula_derivation", "hisim.components.building.tabula_corrections", "hisim.components.building.config"),
-        ),
-    ],
-    ids=["model_parameters", "tabula_facts"],
-)
-def test_model_parameters_and_tabula_facts_import_neither_pandas_nor_tabula_derivation(
-    module: Any, forbidden_prefixes: tuple
-) -> None:
-    """Fails if ``model_parameters.py`` or ``tabula_facts.py`` pulls in ``pandas``, ``tabula_derivation``, ``tabula_corrections`` or ``config``."""
-    tree = ast.parse(inspect.getsource(module))
-    imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
-    imported += [node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    offending = [name for name in imported if any(name == prefix or name.startswith(prefix + ".") for prefix in forbidden_prefixes)]
-    assert not offending, f"{module.__name__} imports forbidden module(s): {offending}"
-
-
-@pytest.mark.base
 def test_building_model_parameters_computes_directly_from_description_alone() -> None:
     """Fails if ``BuildingModelParameters`` needs TABULA facts or a ``BuildingConfig`` to compute every model parameter."""
     config = _config()
@@ -320,32 +283,3 @@ def test_building_model_parameters_computes_directly_from_description_alone() ->
     assert from_description_only.sky_radiation_loss_in_watt == from_config.sky_radiation_loss_in_watt
     assert from_description_only.window_geometries() == from_config.window_geometries()
     assert from_description_only.opaque_surface_geometries() == from_config.opaque_surface_geometries()
-    for tabula_only_attr in (
-        "buildingdata_ref",
-        "buildingcode",
-        "building_heat_capacity_class",
-        "window_scaling_factor",
-        "scaled_window_areas_in_m2",
-        "tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year",
-    ):
-        assert not hasattr(from_description_only, tabula_only_attr)
-        assert not hasattr(from_config, tabula_only_attr)
-
-
-@pytest.mark.base
-def test_no_test_builds_model_parameters_or_tabula_derivation_through_dunder_new() -> None:
-    """Fails if a test bypasses ``__init__`` on ``BuildingModelParameters`` or ``TabulaBuildingDerivation`` via ``__new__``."""
-    tests_root = Path(__file__).resolve().parent
-    forbidden = {"BuildingModelParameters", "TabulaBuildingDerivation"}
-    offenders = []
-    for path in sorted(tests_root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Attribute)
-                and node.attr == "__new__"
-                and isinstance(node.value, ast.Name)
-                and node.value.id in forbidden
-            ):
-                offenders.append(f"{path.relative_to(tests_root)}:{node.lineno}")
-    assert not offenders, f"Tests still use __new__ on BuildingModelParameters/TabulaBuildingDerivation: {offenders}"

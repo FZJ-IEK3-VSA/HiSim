@@ -873,11 +873,11 @@ class Battery(PhysicsComponent):
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:
         """Return this battery's charging energy, discharging energy, losses and standby energy over the run, in kWh.
 
-        Charging energy excludes the idle standby draw and losses subtract the stored-energy increase
-        (:meth:`KpiHelperClass.compute_storage_losses_in_kilowatt_hour`), matching the building-level derived
-        battery KPIs so per-instance values sum identically to the building totals. Charging, discharging and losses
-        stay unrounded; standby energy is reported in its own entry rounded to 0.1 kWh. For example, charging 4 kWh,
-        discharging 3 kWh with 0.5 kWh more stored and idling 25 h at 4 W reports 4.0, 3.0, 0.5 and 0.1 kWh.
+        Charging energy excludes the idle standby draw and losses subtract the stored-energy increase. The building's
+        totals come from the same two functions of :class:`KpiHelperClass`, so the values of all batteries sum to them.
+        Charging, discharging and losses stay unrounded; standby energy is reported in its own entry rounded to
+        0.1 kWh. For example, charging 4 kWh, discharging 3 kWh with 0.5 kWh more stored and idling 25 h at 4 W reports
+        4.0, 3.0, 0.5 and 0.1 kWh.
 
         Args:
             all_outputs: Every output of the run, in column order.
@@ -902,24 +902,14 @@ class Battery(PhysicsComponent):
             all_outputs, postprocessing_results, field_name=self.StoredEnergyIncreaseInWattHour, unit=Units.WATT_HOUR
         )
 
-        charging_power_in_watt = (
-            ac_power_in_watt.clip(lower=0.0) - standby_power_in_watt.clip(lower=0.0)
-        ).clip(lower=0.0)
-        discharging_power_in_watt = ac_power_in_watt.clip(upper=0.0) * (-1.0)
-
-        charging_energy_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
-            power_timeseries_in_watt=charging_power_in_watt,
-            time_resolution_in_seconds=seconds_per_timestep,
+        charging_power_in_watt, discharging_power_in_watt = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
+            ac_power_in_watt.to_frame(), standby_power_in_watt.clip(lower=0.0)
         )
-        discharging_energy_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
-            power_timeseries_in_watt=discharging_power_in_watt,
+        charging_energy_in_kwh, discharging_energy_in_kwh, losses_in_kwh = KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=charging_power_in_watt,
+            discharging_power_in_watt=discharging_power_in_watt,
+            stored_energy_increase_in_watt_hour=stored_energy_increase_in_watt_hour,
             time_resolution_in_seconds=seconds_per_timestep,
-        )
-        stored_energy_increase_in_kwh = float(stored_energy_increase_in_watt_hour.sum()) / 1e3
-        losses_in_kwh = KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
-            charged_energy_in_kilowatt_hour=charging_energy_in_kwh,
-            discharged_energy_in_kilowatt_hour=discharging_energy_in_kwh,
-            stored_energy_increase_in_kilowatt_hour=stored_energy_increase_in_kwh,
         )
         standby_energy_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=standby_power_in_watt,

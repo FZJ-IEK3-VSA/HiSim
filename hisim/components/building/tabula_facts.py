@@ -15,25 +15,63 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Tuple
 
 from hisim.components.building.description import ElementOrigin
+from hisim.components.building.summation import left_associated_float_sum
 
 
 @dataclass(frozen=True)
 class EnvelopeElement:
-    """One row of the TABULA envelope-element descriptor table.
+    """One row of the envelope-element table of ``TabulaBuildingDerivation``: floor, wall, roof, window or door.
 
-    Names the TABULA columns of an element's reference sub-areas, actual U-values and transmission adjustment factors,
-    the two ``BuildingConfig`` override fields, the fixed adjustment factor when TABULA's ``b_Transmission`` columns are
-    not consulted, and whether a zero reference area keeps the raw first U-value instead of dividing by zero.
+    A descriptor names the TABULA columns of the element's reference sub-areas, actual
+    U-values and transmission adjustment factors, the two ``BuildingConfig`` fields
+    that override area and U-value, and the two rules that vary between elements: the
+    adjustment factor used when TABULA's b_Transmission columns are not consulted, and
+    the zero-reference-area guard against dividing the U-value average by zero. The
+    descriptors are consumed by
+    :py:meth:`TabulaBuildingDerivation._scaled_element_area_in_m2` and
+    :py:meth:`TabulaBuildingDerivation.element_u_value_and_adjustment_factor`.
     """
 
+    #: Human-readable element name; it is the key of :attr:`TabulaBuildingFacts.element_origins`
+    #: and makes the frozen dataclass repr identify the element during debugging and in test output.
     element_name: str
+    #: TABULA columns holding the element's reference sub-areas in m2 (``A_*``). Their
+    #: sum, scaled with the conditioned-living-area scaling factor, is the element
+    #: area, and it is also the weight and divisor of the U-value average.
     area_columns: Tuple[str, ...]
+    #: TABULA columns holding the element's actual U-values in W/(m2 K)
+    #: (``U_Actual_*``), parallel to :py:attr:`area_columns` entry by entry so the
+    #: area-weighted U-value average pairs each U-value with its own sub-area.
     u_value_columns: Tuple[str, ...]
+    #: TABULA columns holding the element's transmission adjustment factors
+    #: (``b_Transmission_*``); when the U-value comes from TABULA, the element's factor
+    #: is the U-value-times-area-weighted average of these over its sub-elements with
+    #: positive reference area. Empty for window and door, whose factor is never taken
+    #: from TABULA.
     transmission_adjustment_columns: Tuple[str, ...]
+    #: Name of the ``BuildingConfig`` field whose non-``None`` value replaces the
+    #: scaled TABULA area for this element (the ``*_area_in_m2`` fields).
     configured_area_field: str
+    #: Name of the ``BuildingConfig`` field whose non-``None`` value replaces the
+    #: TABULA U-value average (the ``*_u_value_in_watt_per_m2_per_kelvin`` fields).
     configured_u_value_field: str
+    #: Transmission adjustment factor used whenever the b_Transmission columns are not
+    #: consulted: always for elements that declare none (window and door use 1), and
+    #: when the U-value is configured for those that do (floor uses 0.5, wall and
+    #: roof use 1).
     fixed_adjustment_factor: float
+    #: Whether a zero total TABULA reference area keeps the first raw U-value instead
+    #: of dividing by zero. The door and the window set this. The door's single-column
+    #: weighted average is the pinned ``(u * area) / area`` float round trip (findings
+    #: log entries 7 and 17), which the guard skips when ``A_Door_1`` is 0; the window's
+    #: two-column average divides by zero for a row whose reference window areas are
+    #: both zero (hisim-component-physics-4g9.1). A zero-area element has zero conductance either way,
+    #: so the kept raw U-value is the material's property, unused by the physics.
     keep_u_value_when_reference_area_is_zero: bool = False
+
+    def reference_area_in_m2(self, buildingdata_ref: Any) -> float:
+        """Return the unscaled TABULA reference area [m2] of the element: its sub-areas summed left to right."""
+        return left_associated_float_sum(float(buildingdata_ref[area_column].values[0]) for area_column in self.area_columns)
 
 
 @dataclass(frozen=True)

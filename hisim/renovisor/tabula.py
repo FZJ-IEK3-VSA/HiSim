@@ -56,9 +56,8 @@ from types import MappingProxyType
 from typing import ClassVar, Collection, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
-from hisim.components.building import BuildingConfig
+from hisim.components.building import BuildingConfig, UnclearRoofError
 from hisim.components.building.tabula_corrections import TabulaCorrections
-from hisim.components.building.tabula_derivation import UnclearRoofError
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 

@@ -15,6 +15,7 @@ import yaml
 
 from scripts.audit_images_vlm import (
     PROMPT_VERSION,
+    _extract_top_kpis,
     audit_images_directory,
     build_sidecar,
     classify_chart_family,
@@ -272,3 +273,20 @@ def test_dry_run_cli_writes_payloads_without_network(tmp_path: Path) -> None:
     assert data["summary"]["total_images"] == 4
     assert data["summary"]["dry_run"] == 4
     assert all("sidecar" in img and "user_prompt" in img for img in data["images"])
+
+
+@pytest.mark.base
+def test_the_top_kpis_are_the_buildings_totals_and_not_those_of_one_device(tmp_path: Path) -> None:
+    """Catches one array's or battery's KPI, or the ratio named after the PV production, shown as the building's value."""
+    entries = {
+        "Rooftop PV": {"PV production (East)": 6.0, "PV production (West)": 4.0},
+        "Battery": {"Battery charging energy": 5.0, "Battery charging energy (Battery1)": 3.0, "Battery charging energy (Battery2)": 2.0},
+        "General": {"PV production": 10.0, "Ratio between PV production and total consumption": 47.0},
+    }
+    document = {
+        tag: {key: {"name": key.partition(" (")[0], "value": value, "unit": "kWh"} for key, value in items.items()}
+        for tag, items in entries.items()
+    }
+    (tmp_path / "all_kpis.json").write_text(json.dumps({"BUI1": document}), encoding="utf-8")
+
+    assert _extract_top_kpis(load_ground_truth_context(tmp_path)) == {"pv_production_kwh": 10.0, "battery_charge_kwh": 5.0}

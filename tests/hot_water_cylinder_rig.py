@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from hisim import loadtypes as lt
-from hisim.component import ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
+from hisim.component import Component, ComponentOutput, SingleTimeStepValues
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
@@ -44,10 +44,27 @@ def build_mixed_cylinder(seconds_per_timestep: int = 900) -> SimpleDHWStorage:
     return mixed
 
 
-def wire_inputs(storage: SimpleWaterStorage) -> Tuple[SingleTimeStepValues, Dict[str, ComponentOutput]]:
-    """Attach fake outputs to every input of a DHW storage and return ``(stsv, fake_outputs_by_field)``."""
+def wire_inputs(*components: Component) -> Tuple[SingleTimeStepValues, Dict[str, ComponentOutput]]:
+    """Attach every input to the output of ``components`` it names, or else to a fake output.
+
+    Example: a cylinder alone gets a fake for each of its inputs. A cylinder whose default connections to a collector
+    were made before reads the collector's supply, and only the inputs left over, as the tapped water, get fakes.
+
+    Args:
+        components: The components under test. No two of them may leave an input of the same name open.
+
+    Returns:
+        The values of one step, in the order fakes, then ``components``, and the fakes by the input they feed.
+    """
+    outputs: Dict[Tuple[Optional[str], Optional[str]], ComponentOutput] = {
+        (component.component_name, output.field_name): output for component in components for output in component.outputs
+    }
     fakes: Dict[str, ComponentOutput] = {}
-    for idx, inp in enumerate(storage.inputs):
+    for idx, inp in enumerate(inp for component in components for inp in component.inputs):
+        inp.source_output = outputs.get((inp.src_object_name, inp.src_field_name))
+        if inp.source_output is not None:
+            continue
+        assert inp.field_name not in fakes, f"Two components leave the input {inp.field_name} open."
         fake = ComponentOutput(
             f"Fake{idx}",
             inp.field_name,
@@ -59,7 +76,7 @@ def wire_inputs(storage: SimpleWaterStorage) -> Tuple[SingleTimeStepValues, Dict
         inp.src_object_name = fake.component_name
         inp.src_field_name = fake.field_name
         fakes[inp.field_name] = fake
-    items: List[Any] = [*fakes.values(), storage]
+    items: List[Any] = [*fakes.values(), *components]
     stsv = SingleTimeStepValues(fft.get_number_of_outputs(items))
     fft.add_global_index_of_components(items)
     return stsv, fakes

@@ -403,15 +403,16 @@ simulation).
 
 | Module | Contents |
 |---|---|
-| `uncertainty.py` | `UncertainValue` (min/best_estimate/max triplet) and the slot arithmetic (§3.9). Revenue bands are mirrored via `as_revenue()` so slot ordering always holds. |
-| `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`). |
+| `hisim/contracts/uncertainty.py` | `UncertainValue` (min/best_estimate/max triplet) and the slot arithmetic (§3.9). Revenue bands are mirrored via `as_revenue()` so slot ordering always holds. |
+| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`). |
 | `parameters.py` | `EconomicParameters`: horizon, interest, escalation rates, CO2 scenario, country, data paths (§3.2). |
-| `facts.py` | What components/meters declare: `ComponentCostFacts`, `EnergyFlowFacts`, `BillingDeterminants`, `ExistingAsset(Register)`, `CostRelevance` (§3.3, §3.4, §9.2). Deliberately a leaf module so `hisim/component.py` can import it. |
+| `hisim/contracts/cost_facts.py` | What components/meters declare: `ComponentCostFacts`, `EnergyFlowFacts`, `CostRelevance` (§3.3, §3.4). In the contracts, so `hisim/component.py` can import it. |
+| `facts.py` | What the engine adds to it: `BillingDeterminants`, `QuotedPurchase`, `ExistingAsset(Register)` (§9.2). |
 | `database.py` | Loads/validates `hisim/cost_database/` (device entries, energy prices, CO2 paths, escalation defaults, source registry) and applies scenario **data overlays** (§3.5, §4.6). |
-| `provenance.py` | The provenance ledger: interned `ParameterProvenance` records with the unit and evidence of each database value, `ProvenanceReport` rendering (§3.10). |
+| `hisim/contracts/provenance.py`, `provenance.py` | The provenance records and the ledger: interned `ParameterProvenance` records with the unit and evidence of each database value, `ProvenanceReport` rendering (§3.10). |
 | `input_labels.py`, `input_names.json` | The English label of every ledger record ("Photovoltaics, price per kW"), built from the parameter and the committed name tables alone: one text per field, one name per asset class, carrier and catalogue measure, the subsidy schemes' display names. A parameter the tables cannot name raises `InputLabelError`, so no input is published under its identifier (cost provenance spec, step 4). |
 | `engine_defaults.py` | `EngineDefaults`: the horizon, interest, escalation, CO2 damage cost, anyway threshold and fallback service life the engine assumes when the caller sets none, each recorded once per evaluation as `ENGINE_DEFAULT` (or `CONFIG_OVERRIDE` when set) (§4.3). |
-| `sources.py`, `evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
+| `sources.py`, `hisim/contracts/evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
 | `timeline.py` | `CashFlowEntry`, `CashFlowTimeline`, `CostCategory`, `Actor` — the canonical timeline and its NPV/pivot helpers (§3.6). |
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
 | `perspectives.py` | `Perspective` and its five dimensions; loads the default bundle (§4, §7.1). |

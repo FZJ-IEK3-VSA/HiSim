@@ -649,7 +649,7 @@ class LoopConservationRig:
             hds.add_output("hds", name, lt.LoadTypes.HEATING, lt.Units.WATT, output_description="delivered heat")
             data[f"hds.{name}"] = hds_booked_in_watt
 
-        outputs = tuple([*hds.outputs, *boiler.outputs])
+        outputs = (*hds.outputs, *boiler.outputs)
         steps = len(hds_flows)
         index = pd.date_range("2021-01-01", periods=steps, freq="900s")
         columns = [data[f"{output.component_name}.{output.field_name}"] for output in outputs]
@@ -754,7 +754,7 @@ class TestFluidLoopMassConserved:
         Member.link(hds, buffer)
         Member.link(buffer, boiler)
         Member.link(boiler, hds)
-        outputs = tuple([*hds.outputs, *buffer.outputs, *boiler.outputs])
+        outputs = (*hds.outputs, *buffer.outputs, *boiler.outputs)
         # HDS pumps 0.27 -> Buffer changes it to 0.35 -> Boiler faithfully passes 0.35 back to HDS.
         row = [0.27, 45.0, 0.35, 48.0, 0.35, 55.0]
         table = pd.DataFrame([row], index=pd.date_range("2021-01-01", periods=1, freq="900s"))

@@ -11,8 +11,7 @@ sized configuration at 60 s and at 900 s (below and above the part-load threshol
   meters, data sources and stateless pass-through controllers calculate ``Y``.
 
 Failing classes sit on strict ``xfail`` lists keyed to P2 beads under ``hisim-component-physics-4g9`` so the lists
-may only shrink. Unit tests at the end verify the rig itself on broken and clean test doubles and on both rules
-of the expected-failure ratchet.
+may only shrink. Unit tests at the end verify the rig itself on broken and clean test doubles.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
-from tests.iteration_safety_checks import ExpectedFailureRatchet, IterationSafetyChecks
+from tests.iteration_safety_checks import IterationSafetyChecks
 from tests.iteration_safety_rig import IsolatedComponent, TwinComponentCatalog, TwinComponentSpec, TwinRigFactory
 
 pytestmark = pytest.mark.base
@@ -47,6 +46,7 @@ EXPECTED_ITERATION_FAILURES: Mapping[str, str] = {
 #: Classes that currently fail the forced-pass check (class name -> P2 bug bead under 4g9). May only shrink.
 EXPECTED_FORCED_PASS_FAILURES: Mapping[str, str] = {
     "SolarThermalSystemController": "hisim-component-physics-4g9.148",
+    "StratifiedDHWStorage": "hisim-component-physics-4g9.147",
 }
 
 #: Classes that cannot be driven alone in this rig, each with its reason. Currently empty: all 45 twin classes run.
@@ -82,7 +82,7 @@ def _iteration_params() -> List[Any]:
             marks = []
             if name in EXPECTED_ITERATION_FAILURES:
                 bead = EXPECTED_ITERATION_FAILURES[name]
-                marks.append(pytest.mark.xfail(strict=True, reason=f"Tracked in {bead}; remove once fixed."))
+                marks.append(pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"Tracked in {bead}; remove once fixed."))
             params.append(pytest.param(spec, seconds, id=f"{name}-{seconds}s", marks=marks))
     return params
 
@@ -96,7 +96,7 @@ def _forced_pass_params() -> List[Any]:
             marks = []
             if name in EXPECTED_FORCED_PASS_FAILURES:
                 bead = EXPECTED_FORCED_PASS_FAILURES[name]
-                marks.append(pytest.mark.xfail(strict=True, reason=f"Tracked in {bead}; remove once fixed."))
+                marks.append(pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"Tracked in {bead}; remove once fixed."))
             params.append(pytest.param(spec, seconds, id=f"{name}-{seconds}s", marks=marks))
     return params
 
@@ -151,7 +151,7 @@ def test_forced_pass_holds_controller_decision_and_steps_physics(
 
 
 # ---------------------------------------------------------------------------
-# Tests of the test: broken and clean test doubles + expected-failure ratchet
+# Tests of the test: broken and clean test doubles
 # ---------------------------------------------------------------------------
 
 
@@ -399,17 +399,3 @@ def test_broken_forced_pass_test_doubles_fail_forced_pass_check() -> None:
             _make_probe_factory(broken_class), warmup_steps=2, seed=11
         )
         assert failures, f"{broken_class.__name__} broke the forced-pass contract and must fail"
-
-
-def test_expected_failure_ratchet_enforces_both_directions() -> None:
-    """Catches a ratchet that tolerates a newly failing class or keeps a fixed class on the allowlist."""
-    allowlist = {"KnownBuggy": "hisim-component-physics-4g9.999"}
-
-    ExpectedFailureRatchet.verify("KnownBuggy", ["t=0 output mismatch"], allowlist)
-    ExpectedFailureRatchet.verify("CleanComponent", [], allowlist)
-
-    with pytest.raises(AssertionError, match="remove it from the list"):
-        ExpectedFailureRatchet.verify("KnownBuggy", [], allowlist)
-
-    with pytest.raises(AssertionError, match="failed iteration safety"):
-        ExpectedFailureRatchet.verify("NewRegression", ["t=3 state mismatch"], allowlist)

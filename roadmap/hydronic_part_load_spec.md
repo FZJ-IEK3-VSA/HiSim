@@ -54,7 +54,7 @@ Owner, 2026-10-09:
    at 3600 s; above 600 s `MoreAdvancedHeatPumpHPLib` now takes the inverse of the mean of 1 / COP over the tank's
    `[T_start, T_end]` rise, with the calibration of stated SCOPs at each outlet (`ScopCalibration.cop_while_the_tank_warms`), keeping 60 s
    bit-identical and bringing every energy figure of both heat-pump twins within 1 % of 60 s at both 900 s and 3600 s.
-   (3) Heat-pump `C_d` was retired in favor of explicit start-up loss per start (`roadmap/heat_pump_model_rework_spec.md`
+   (3) The heat pump's degradation coefficient `Cdh` was retired in favor of explicit start-up loss per start (`roadmap/heat_pump_model_rework_spec.md`
    decision 5, `roadmap/heat_pump_modulation_spec.md` §4.6); boiler part-load efficiency above 30 % is active
    (`hisim-ef6u`). The boiler's losses from cycling below 30 % load are not modelled at any step length (38.8 % of the
    space-heating fuel is burnt there at 60 s, 37.0 % at 900 s): `hisim-boiler-cycling-below-30-percent-k5n8`.
@@ -588,7 +588,7 @@ converges without a forced pass, and gas-boiler DHW forced partial steps drop by
 
 **Part-load open points vs 60 s reference (hisim-3y10), measured 2026-12-25**, full year 2021 with the predefined
 occupancy on the four composed twins (`60 s` reference → `900 s` / `3600 s` relative drift; heat-pump twins show
-`T_bar` → closed-form `[T_start, T_end]` harmonic-mean DHW COP above 600 s):
+`T_bar` → DHW COP along the tank's `[T_start, T_end]` rise above 600 s):
 
 | twin, step | SH heat | DHW primary heat | solar heat | total electricity or fuel | SH elec / fuel | DHW elec / fuel | unmet DHW (60 s → coarse) |
 |---|---|---|---|---|---|---|---|
@@ -601,8 +601,9 @@ occupancy on the four composed twins (`60 s` reference → `900 s` / `3600 s` re
 | gas + solar, 900 s | +0.01 % | +0.28 % | -0.59 % | +0.54 % | +0.61 % | +0.20 % | 0.00 → 0.00 kWh |
 | gas + solar, 3600 s | -1.18 % | +0.09 % | -0.39 % | -0.48 % | -0.62 % | +0.17 % | 0.00 → 0.00 kWh |
 
-With the closed-form `[T_start, T_end]` harmonic-mean DHW COP above 600 s, every energy figure of both heat-pump twins
-lies within 1 % of 60 s at both 900 s and 3600 s (3600 s DHW electricity: +8.84 % → +0.05 % on heat pump, +9.79 % →
+With the DHW COP along the tank's `[T_start, T_end]` rise above 600 s, every heat and electricity figure of both heat-pump
+twins lies within 1 % of 60 s at both 900 s and 3600 s; the unmet hot water, 8 to 18 kWh a year, rises with the step length
+as the table shows (3600 s DHW electricity: +8.84 % → +0.05 % on heat pump, +9.79 % →
 -0.99 % on heat pump + solar; total electricity: +2.11 % → -0.22 % and +1.57 % → -0.42 %).
 
 
@@ -623,5 +624,5 @@ Epic hisim-hydronics-fxix.
 | hisim-bq3h (P3) | solar priority as a control strategy | – |
 | hisim-ign9 (P2) | the space-heating buffer, after stage D (hisim-hydronics-fxix.5): the boiler and district heating with decision 21, the heat pump's space heating with decision 22 | stage D |
 | hisim-6ehm (P1, closed) | the modulating boiler's swing above 600 s: it lands the buffer by its control signal (decision 21, amended 2026-12-01 and 2026-12-05) | #1314 |
-| hisim-3y10 (P2, closed) | the open points of decision 5: measured vs 60 s; closed-form `[T_start, T_end]` DHW COP above 600 s | 2026-12-25 |
+| hisim-3y10 (P2, closed) | the open points of decision 5: measured vs 60 s; DHW COP along the tank's rise above 600 s | 2026-12-25 |
 | hisim-w510 (P4) | room-temperature devices (parent hisim-component-physics-4g9) | – |

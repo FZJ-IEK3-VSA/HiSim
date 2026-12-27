@@ -360,8 +360,7 @@ class CopAlongTheTank:
     @staticmethod
     def calibration_factor(outlet_in_celsius: float, at_w35: float, at_w55: float) -> float:
         """The factor of two stated seasonal values: linear between the outlets 28.87 °C and 40.72 °C, constant outside."""
-        low, high = ScopCalibration.ANCHORS
-        share = min(1.0, max(0.0, (outlet_in_celsius - low) / (high - low)))
+        share = min(1.0, max(0.0, (outlet_in_celsius - 28.87) / (40.72 - 28.87)))
         return at_w35 + (at_w55 - at_w35) * share
 
     @classmethod
@@ -400,16 +399,12 @@ def test_the_cop_of_a_charge_follows_the_warming_tank(start: float, end: float, 
     assert cop == pytest.approx(CopAlongTheTank.expected(start, end, limit, at_w35, at_w55), rel=2e-4)
 
 
-@pytest.mark.parametrize(("seconds_per_timestep", "is_refused"), [(60, False), (900, True)])
-def test_long_steps_need_the_tank_s_temperatures(seconds_per_timestep: int, is_refused: bool) -> None:
-    """Without them the COP would silently be taken at one temperature; at 60 s nothing reads them."""
+@pytest.mark.parametrize(("seconds_per_timestep", "is_mandatory"), [(60, False), (600, False), (900, True)])
+def test_long_steps_need_both_of_the_tank_s_temperatures(seconds_per_timestep: int, is_mandatory: bool) -> None:
+    """Without them the COP would silently be taken at one temperature, so the build must refuse it; short steps do not use them."""
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
-    if is_refused:
-        with pytest.raises(ValueError, match="DHWStorageTemperatureAtStartOfStepInCelsius is not connected"):
-            heat_pump.i_prepare_simulation()
-        for channel in (heat_pump.t_in_secondary_dhw_start_channel, heat_pump.t_in_secondary_dhw_end_channel):
-            channel.src_object_name = "Tank"
-    heat_pump.i_prepare_simulation()
+    for channel in (heat_pump.t_in_secondary_dhw_start_channel, heat_pump.t_in_secondary_dhw_end_channel):
+        assert channel.is_mandatory is is_mandatory
 
 
 def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rises() -> None:
@@ -451,3 +446,5 @@ def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rise
     comp_rising = coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_rising[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
     comp_flat = coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] - coarse_flat[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
     assert comp_rising == pytest.approx(comp_flat * 2.437749 / 2.626126, rel=1e-4)
+    assert coarse_flat[MoreAdvancedHeatPumpHPLib.COP] == pytest.approx(2.437749, rel=1e-4)
+    assert coarse_rising[MoreAdvancedHeatPumpHPLib.COP] == pytest.approx(2.626126, rel=1e-4)

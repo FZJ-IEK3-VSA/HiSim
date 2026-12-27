@@ -665,13 +665,13 @@ fed at its top; a file would state the reverse only by mistake); the conduction 
 at the step length (§4.4; it binds only at N = 40 and 3600 s on the preset tank, where it is 2.4). Nothing about the
 flows (D6).
 
-Twins and assemblies: the three recorded solar twins state the stratified class (D12, §5); every other recorded twin
-and the assemblies keep the mixed class. The `partner:` lists of the needs that name `SimpleDHWStorage`
+Twins and assemblies: the three recorded solar twins have the stratified class (D12, §5); every other recorded twin
+keeps the mixed class. The `partner:` lists of the needs that name `SimpleDHWStorage`
 (`dhw_temperature` of the five heating assemblies, `cylinder_temperature` of `heating/solar_thermal`, `cylinder_heat`
 and the circuit ends of `test_partners.yaml`) list both classes, so a system that states the stratified class binds;
-the `cylinder_temperature` need binds the solar controller to the lower pocket's two outputs. A stratified assembly
-(`dhw/stratified_cylinder`) is written when a system composed from assemblies needs it; the solar twins are recorded
-files, not compositions, and need none.
+the `cylinder_temperature` need binds the solar controller to the lower pocket's two outputs. The assembly
+`dhw/stratified_cylinder` has the ports and parameters of `dhw/indirect_cylinder`; the two solar twins composed from
+assemblies import it, and `household_gas_solar_thermal` names the class itself.
 
 ### 4.8 Where the code goes
 
@@ -1116,7 +1116,7 @@ guarantee comes from, at about 0.1 point on the totals.
 Measured on the implemented `StratifiedDHWStorage` (N = 10, combined rule, port mapping `k = max(1, ceil(h N))` of
 §4.2, full years, no post-processing). Because `RENOVISOR_LPG_KEY` was unavailable locally, all runs used the
 predefined occupancy profile (`USE_PREDEFINED_PROFILE`, 2,854.0 kWh/a tap demand vs 3,044 kWh/a in the computed
-profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather file (D15 amendment of
+profile of §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather file (D15 amendment of
 2026-12-22) rather than the old NSRDB 2019 file of §7.2.
 
 **A1 and A2 — Convergence, tank-side totals and balance residual (Aachen TRY 2021, 4 m², 250 l; kWh/a, % against stratified 60 s):**
@@ -1140,12 +1140,17 @@ profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 w
   at 900 s and 1016 vs 601 at 3600 s.
 - **A2**: at 900 s every tank-side total on both twins holds within **0.94 %** of the 60 s run (target about 1 %):
   heat pump −0.40 % collector, +0.56 % backup heat, −0.07 % tap, +0.49 % standby; gas +0.27 % collector, −0.57 %
-  backup heat, 0.00 % tap, −0.94 % standby. At 3600 s the gas twin holds within 1.25 % on every total; the heat-pump
+  backup heat, 0.00 % tap, −0.94 % standby. At 3600 s the gas twin holds within 1.25 % on every tank-side total; the heat-pump
   twin is −1.59 % collector, +2.86 % backup heat, +0.02 % tap, +1.45 % standby (same mechanism noted in §6 A2 and
   §7.3). Every run's maximum per-step balance residual is at most **2.7e-11 Wh/step** (target ≤ 1e-10 Wh/step).
   Compared with the mixed cylinder at 900 s, `StratifiedDHWStorage` raises collector heat by +58.9 % (heat pump) and
   +78.3 % (gas), cuts backup final energy by −35.8 % and −42.8 %, cuts standby loss by −15.3 % and −18.7 %, and cuts
   heat-pump unmet DHW from 12.5 to 2.9 kWh/a.
+- **The heat-pump rows are for a heat pump without the energy manager.** In `household_heatpump_solar_thermal_building_sizer`
+  the energy manager now also raises the hot-water set point when there is surplus photovoltaic power, and the heat pump then
+  heats water that the collector would have heated. With it, at 900 s, the collector gives 1758.5 kWh/a into the
+  stratified cylinder and 768.8 into the mixed one (+129 %), the backup 1355.3 against 2388.8 (−43 %), and 3.2 against 13.4
+  kWh/a stay unmet. Without it the same run gives the table's figures.
 
 **A3 — The six #94 RenoVisor cases at 900 s with N = 10 (Dublin Open-Meteo 2019, 250 l; kWh/a):**
 
@@ -1158,12 +1163,25 @@ profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 w
 | gas6 | 6 | stratified N = 10 | 2073.1 | 346 | 67.0 % | 1022.5 | 1087.3 | 245.0 | 43.6 | 1.5e-11 |
 | gas10 | 10 | stratified N = 10 | — | — | — | — | — | — | — | tripped 90 °C guard at 90.23 °C |
 
-With Open-Meteo 2019 Dublin weather (D15 amendment) and N = 10, the 4 m² and 6 m² cases land directly inside
-renovisorissues #94's targets: `hp4` gives 462 kWh/(m² a) and 60.7 % share, `gas4` 447 kWh/(m² a) and 58.2 %, `gas6`
-346 kWh/(m² a) and 67.0 %, with `gas0` kept on `SimpleDHWStorage` per D12. On the oversized 10 m² / 250 l cases
-(`hp10`, `gas10`), bright spring irradiance warms upper layers above the solar coil inlet (layer 3) to 90.23 °C before
-layer 1 (the lower pocket) reaches the controller's 80 °C stop, tripping `check_converged_mean_water_temperature`'s
-90 °C ceiling (§4.6).
+With Open-Meteo 2019 Dublin weather (D15 amendment) and N = 10, the 4 m² and 6 m² cases reach the yield of
+renovisorissues #94 (300 to 500 kWh/(m² a)): `hp4` 462, `gas4` 447 and `gas6` 346 kWh/(m² a). The solar share of `gas4`,
+58.2 %, lies in the 50 to 60 % named there; `hp4` with 60.7 % and `gas6` with 67.0 % lie above. `gas0` keeps
+`SimpleDHWStorage` per D12.
+
+**A collector that is large for its cylinder stops the run.** The solar controller stops its pump when layer 1 (the lower
+pocket) starts a step above 80 °C. The solar coil heats from layer 3 upwards, so on a bright day layers 3 to 10 are
+10 K and more above layer 1 and pass the 90 °C at which `check_converged_mean_water_temperature` ends the run (§4.6). Full
+years at 900 s with 250 l:
+
+| House | Weather | Collector, m² | Hottest layer |
+|---|---|---|---|
+| gas and heat-pump twin | Aachen TRY 2021 | 4 (the default) | 88.9 °C, the year finishes |
+| gas and heat-pump twin | Aachen TRY 2021 | 5, 6, 10; gas also 7, 8, 15, 20 | above 90 °C, the run stops between March and July |
+| `hp10`, `gas10` | Dublin Open-Meteo 2019 | 10 | above 90 °C, the run stops |
+
+At 60 s the gas twin with 5 m² stops as well (4 July). With `SimpleDHWStorage`, whose one temperature the controller reads,
+the gas twin finishes the year with 10 and with 20 m². A smaller cylinder reaches the limit earlier: the gas twin with 4 m²
+and 120 l stops at 90.9 °C on 17 May, and finishes with `SimpleDHWStorage`.
 
 **A4 and A5 — Sub-step `n` distribution and simulation-loop cost at N = 10 (combined rule, uncontended 900 s and 3600 s runs):**
 
@@ -1253,8 +1271,8 @@ and not a configuration field (§4.4); a flow-free pass runs `n = 1` and does no
 the prototype did); the conduction condition is checked at build for the full step length (D6); `NumberOfSubsteps` is
 an output of the stratified class (§4.1); the product `h N` within 1e-9 of a whole number counts as that whole number
 (§4.2); a package with both `hot_water_system` and `solar_thermal_system` buys one cylinder, the bivalent one, under
-the solar measure, and the measure's main subject for a quote stays the collector (§4.8); the solar twins need no
-stratified assembly (§4.7).
+the solar measure, and the measure's main subject for a quote stays the collector (§4.8). That the solar twins need no
+stratified assembly held until they were composed from assemblies (§4.7).
 
 ## 9. Beads and pull requests
 

@@ -237,7 +237,7 @@ def test_the_run_reads_each_built_component_as_the_verdict_says(
 ) -> None:
     """Catches a verdict of this test that the balance of a run would not reach, so the two never drift apart.
 
-    The run asks :meth:`Exemptions.reason` of every component that meters nothing: a class exempt by its reason
+    The run asks :meth:`Exemptions.reason` of the frozen record of every component that meters nothing: a class exempt by its reason
     gets that reason, a controller its kind's, a declared class none.
     """
     failures = []
@@ -245,7 +245,9 @@ def test_the_run_reads_each_built_component_as_the_verdict_says(
         if entry.component_class in PortCoverage.NEVER_BUILT or entry.component.metered_exchanges():
             continue
         verdict = PortCoverage.verdict(channels[entry.component_class])
-        reason = Exemptions.reason(entry.component)
+        reason = Exemptions.reason(entry.component.run_record())
+        if reason != Exemptions.reason(entry.component):
+            failures.append(f"{entry.component_class.__name__} ({entry.label}): its record gives {reason!r}, the component another reason")
         expected: Optional[str] = None
         if verdict is Verdict.EXEMPT_BY_REASON:
             expected = PortCoverage.stated_reason(entry.component_class)

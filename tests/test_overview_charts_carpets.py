@@ -1,18 +1,29 @@
-"""Unit tests for the overview charts core infrastructure and Chart 01 (Synchronized Carpets)."""
+"""Unit tests for the shared chart code of the overview charts and Chart 01 (Synchronized Carpets)."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, List, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.common import OverviewChartContext, get_pv_output_in_kw, humanize_component_name
+from hisim import log
+from hisim.postprocessing.overview_charts import runner, sync_carpets
+from hisim.postprocessing.overview_charts.common import (
+    OverviewChartContext,
+    OverviewChartResult,
+    design_supply_temp_in_celsius,
+    humanize_component_name,
+    load_lifecycle_jsons,
+    reshape_to_carpet,
+)
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
 from hisim.postprocessing.overview_charts.sync_carpets import CHART_STEM, render_sync_carpets
-from hisim.postprocessingoptions import PostProcessingOptions
 
 pytestmark = pytest.mark.base
 
@@ -44,59 +55,168 @@ def _make_synthetic_df(days: int = 365, freq: str = "60min") -> pd.DataFrame:
             "home-Battery - StateOfCharge [Any - -]": soc,
             "my-EMS - SpaceHeatingWaterStorageTemperatureModifier [Temperature - °C]": ems_sh,
             "my-EMS - DomesticHotWaterStorageTemperatureModifier [Temperature - °C]": ems_dhw,
-            "hds-FloorLoop - WaterTemperatureInlet [Temperature - °C]": emitter_in,
+            "hds-FloorLoop - EffectiveSupplyTemperatureInCelsius [Temperature - °C]": emitter_in,
+            "hds-FloorLoop - WaterTemperatureInlet [Temperature - °C]": emitter_in + 20.0,
+            "hds-FloorLoop - WaterMassFlowHDS [WarmWater - kg/s]": np.where(hour < 12.0, 0.2, 0.0),
             "bldg_1-Building - TemperatureIndoorAir [Temperature - °C]": t_in,
         },
         index=index,
     )
 
 
-def test_plot_system_overview_enum_value() -> None:
-    """PostProcessingOptions.PLOT_SYSTEM_OVERVIEW takes wire value 32."""
-    assert PostProcessingOptions.PLOT_SYSTEM_OVERVIEW == 32
+@pytest.fixture(name="drawn")
+def fixture_drawn(monkeypatch: pytest.MonkeyPatch) -> List[Figure]:
+    """Collect the figures of Chart 01 instead of writing them."""
+    figures: List[Figure] = []
+
+    def keep(fig: Figure, output_dir: Path, stem: str, **_: Any) -> Tuple[Path, ...]:
+        figures.append(fig)
+        return (output_dir / f"{stem}.png",)
+
+    monkeypatch.setattr(sync_carpets, "save_figure", keep)
+    return figures
+
+
+def _track_axes(figure: Figure) -> List[Any]:
+    """Return the axes of the tracks, without those of the colour bars."""
+    return [axis for axis in figure.axes if axis.get_title(loc="left")]
 
 
 def test_sync_carpets_renders_png_and_pdf_without_mutating_rcparams(tmp_path: Path) -> None:
-    """Full 5-track synchronized carpet renders PNG + PDF and leaves global rcParams untouched."""
-    before_dpi = plt.rcParams["savefig.dpi"]
-    before_font = plt.rcParams["font.size"]
-    ctx = OverviewChartContext(results=_make_synthetic_df(days=60, freq="60min"), output_dir=tmp_path, formats=("png", "pdf"))
+    """The chart is written in both formats and leaves every global Matplotlib setting as it was."""
+    before = dict(plt.rcParams)
+    ctx = OverviewChartContext(results=_make_synthetic_df(days=60), output_dir=tmp_path, formats=("png", "pdf"), dpi=60)
     outcome = render_sync_carpets(ctx)
-    assert outcome.rendered
-    assert outcome.stem == CHART_STEM
-    assert (tmp_path / f"{CHART_STEM}.png").stat().st_size > 10_000
-    assert (tmp_path / f"{CHART_STEM}.pdf").stat().st_size > 5_000
-    assert plt.rcParams["savefig.dpi"] == before_dpi
-    assert plt.rcParams["font.size"] == before_font
+    assert outcome.paths == (tmp_path / f"{CHART_STEM}.png", tmp_path / f"{CHART_STEM}.pdf")
+    assert all(path.stat().st_size > 5_000 for path in outcome.paths)
+    assert dict(plt.rcParams) == before
 
 
-def test_sync_carpets_handles_partial_system_and_short_window(tmp_path: Path) -> None:
-    """Partial systems omit absent tracks cleanly, and windows < 28 days skip gracefully."""
-    full_df = _make_synthetic_df(days=35, freq="60min")
-    partial_df = full_df[["custom-meter - ElectricityFromGridInWatt [Electricity - W]", "bldg_1-Building - TemperatureIndoorAir [Temperature - °C]"]]
-    partial_res = render_sync_carpets(OverviewChartContext(results=partial_df, output_dir=tmp_path))
-    assert partial_res.rendered
-    assert len(partial_res.paths) == 1
+def test_sync_carpets_draws_five_tracks_with_their_values(tmp_path: Path, drawn: List[Figure]) -> None:
+    """Every track shows its own output in its own unit, and the time of day lies at the edges of the rows."""
+    results = _make_synthetic_df(days=60)
+    render_sync_carpets(OverviewChartContext(results=results, output_dir=tmp_path, metadata={"design_supply_temp_in_celsius": 38.0}))
+    axes = _track_axes(drawn[0])
+    titles = [axis.get_title(loc="left") for axis in axes]
+    assert [title[:12] for title in titles] == ["A. Signed Ne", "B. Battery S", "C. EMS Stora", "D. Emitter I", "E. Indoor Ai"]
+    soc_in_percent = axes[1].images[0].get_array()
+    np.testing.assert_allclose(soc_in_percent[:, 3], 100.0 * results["home-Battery - StateOfCharge [Any - -]"].to_numpy()[72:96])
+    assert "home-Battery" in titles[1] and "bldg_1-Building" in titles[4]
+    emitter = results["hds-FloorLoop - EffectiveSupplyTemperatureInCelsius [Temperature - °C]"]
+    hours_above_with_flow = int(((emitter > 38.0) & (emitter.index.hour < 12)).sum())
+    assert hours_above_with_flow > 0
+    assert f"design supply 38 °C (cyan contour), {hours_above_with_flow:,} h above it with flow" in titles[3]
+    np.testing.assert_allclose(axes[0].get_yticks(), [-0.5, 5.5, 11.5, 17.5, 23.5])
 
-    short_df = _make_synthetic_df(days=10, freq="60min")
-    short_res = render_sync_carpets(OverviewChartContext(results=short_df, output_dir=tmp_path / "short"))
-    assert not short_res.rendered
-    assert short_res.skipped_reason is not None
+
+def test_sync_carpets_names_no_limit_that_is_not_known_or_not_reached(tmp_path: Path, drawn: List[Figure]) -> None:
+    """Without a design supply the title states none; a limit above every value is stated without a contour."""
+    results = _make_synthetic_df(days=30)
+    render_sync_carpets(OverviewChartContext(results=results, output_dir=tmp_path))
+    render_sync_carpets(OverviewChartContext(results=results, output_dir=tmp_path, metadata={"design_supply_temp_in_celsius": 70.0}))
+    without, not_reached = (_track_axes(figure)[3].get_title(loc="left") for figure in drawn)
+    assert "design supply" not in without
+    assert "design supply 70 °C, 0 h above it with flow" in not_reached
 
 
-def test_column_discovery_sums_multiple_pv_arrays_and_humanizes_names(tmp_path: Path) -> None:
-    """Multiple PV arrays are summed automatically and raw component IDs humanize cleanly."""
-    df = _make_synthetic_df(days=3, freq="60min")
-    pv_kw = get_pv_output_in_kw(df)
-    assert pv_kw is not None
-    expected_kw = (
-        df["roof_east-PVSystem - ElectricityOutput [Electricity - W]"]
-        + df["roof_west-PVSystem - ElectricityOutput [Electricity - W]"]
-    ) / 1000.0
-    np.testing.assert_allclose(pv_kw.to_numpy(), expected_kw.to_numpy())
+def test_sync_carpets_draws_a_run_of_daily_steps(tmp_path: Path, drawn: List[Figure]) -> None:
+    """One step per day gives carpets of one row, which have no contour."""
+    results = _make_synthetic_df(days=60).iloc[::24]
+    assert render_sync_carpets(OverviewChartContext(results=results, output_dir=tmp_path, metadata={"design_supply_temp_in_celsius": 38.0})).rendered
+    assert _track_axes(drawn[0])[0].images[0].get_array().shape == (1, 60)
+
+
+def test_sync_carpets_handles_partial_system_and_short_window(tmp_path: Path, drawn: List[Figure]) -> None:
+    """Absent, empty and inactive tracks are left out; a short window or a run without any track gives a reason."""
+    full_df = _make_synthetic_df(days=35)
+    partial_df = full_df[["custom-meter - ElectricityFromGridInWatt [Electricity - W]", "bldg_1-Building - TemperatureIndoorAir [Temperature - °C]"]].copy()
+    partial_df["home-Battery - StateOfCharge [Any - -]"] = np.nan
+    partial_df["my-EMS - SpaceHeatingWaterStorageTemperatureModifier [Temperature - °C]"] = 0.0
+    assert render_sync_carpets(OverviewChartContext(results=partial_df, output_dir=tmp_path)).rendered
+    assert [axis.get_title(loc="left")[:12] for axis in _track_axes(drawn[0])] == ["A. Signed Ne", "B. Indoor Ai"]
+
+    short = render_sync_carpets(OverviewChartContext(results=_make_synthetic_df(days=10), output_dir=tmp_path))
+    assert short.skipped_reason == "Requires at least 28 days (got 10.0)."
+    other = pd.DataFrame({"a - b [Any - -]": 1.0}, index=full_df.index)
+    without_tracks = render_sync_carpets(OverviewChartContext(results=other, output_dir=tmp_path))
+    assert without_tracks.skipped_reason is not None and without_tracks.skipped_reason.startswith("No compatible grid")
+
+
+def test_a_carpet_needs_whole_days_from_midnight() -> None:
+    """A carpet has one column per day; values that start later or end within a day give none."""
+    hours = pd.Series(np.arange(48.0), index=pd.date_range("2021-01-31", periods=48, freq="60min"))
+    carpet = reshape_to_carpet(hours, 24)
+    assert carpet is not None
+    np.testing.assert_allclose(carpet.matrix[:, 1], np.arange(24.0, 48.0))
+    assert carpet.month_labels == ("Jan", "Feb") and carpet.month_starts == (0, 1)
+    assert reshape_to_carpet(hours.iloc[:-1], 24) is None
+    assert reshape_to_carpet(hours.iloc[1:25], 24) is None
+    assert reshape_to_carpet(hours, 12) is None
+
+
+def test_the_context_refuses_results_without_regular_times_and_unknown_formats(tmp_path: Path) -> None:
+    """Row numbers, a gap in the time and a format Matplotlib cannot write are refused before a chart is drawn."""
+    results = _make_synthetic_df(days=2)
+    context = OverviewChartContext(results=results, output_dir=tmp_path)
+    assert (context.timestep_in_hours, context.steps_per_day, context.number_of_days) == (1.0, 24, 2.0)
+    with pytest.raises(TypeError, match="RangeIndex"):
+        OverviewChartContext(results=results.reset_index(drop=True), output_dir=tmp_path)
+    with pytest.raises(ValueError, match="regular times"):
+        OverviewChartContext(results=results.drop(results.index[5]), output_dir=tmp_path)
+    for formats in ((), ("png", "bogus")):
+        with pytest.raises(ValueError, match="format"):
+            OverviewChartContext(results=results, output_dir=tmp_path, formats=formats)
+    with pytest.raises(ValueError, match="cannot be read from results with 0 rows"):
+        _ = OverviewChartContext(results=pd.DataFrame(), output_dir=tmp_path).timestep_in_seconds
+
+
+def test_a_result_has_either_files_or_a_reason() -> None:
+    """A chart result with both, or with neither, is refused."""
+    for paths, reason in (((Path("a.png"),), "too short"), ((), None), ((), "")):
+        with pytest.raises(ValueError, match="either files or a reason"):
+            OverviewChartResult(chart_id="a", stem="a", paths=paths, skipped_reason=reason)
+
+
+def test_a_failing_chart_is_logged_with_its_traceback_and_the_others_are_drawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A chart that raises is an error in the log and a reason in the outcome, not a chart without data."""
+    errors: List[str] = []
+    monkeypatch.setattr(log, "error", errors.append)
+
+    def broken(_: OverviewChartContext) -> OverviewChartResult:
+        raise KeyError("no such column")
+
+    monkeypatch.setattr(runner, "CHART_REGISTRY", (runner.ChartSpec("broken", "broken", broken), runner.ChartSpec("carpets", CHART_STEM, render_sync_carpets)))
+    pack = generate_overview_charts(OverviewChartContext(results=_make_synthetic_df(days=30), output_dir=tmp_path, dpi=60))
+    assert [result.skipped_reason for result in pack.skipped] == ["it failed with KeyError: 'no such column'"]
+    assert pack.rendered_paths == (tmp_path / f"{CHART_STEM}.png",)
+    assert len(errors) == 1 and "Traceback" in errors[0]
+
+
+def test_the_design_supply_comes_from_the_loops_of_the_run() -> None:
+    """The one limit the loops declare is returned, and none where no loop declares one or two differ."""
+
+    def component(*limits: Any) -> Any:
+        loops = tuple(SimpleNamespace(loop=SimpleNamespace(design_supply_temperature_in_celsius=limit)) for limit in limits)
+        return SimpleNamespace(port_sets=loops, balance_port_sets=())
+
+    assert design_supply_temp_in_celsius([component(None, 35.0), component(35.0)]) == 35.0
+    assert design_supply_temp_in_celsius([component(None), component()]) is None
+    assert design_supply_temp_in_celsius([component(35.0), component(55.0)]) is None
+
+
+def test_component_names_become_labels() -> None:
+    """The KPI tag comes first, then the last part of the component's name; an unknown name is split into words."""
     assert humanize_component_name("pv-pv_system-PVSystem") == "PV System"
-    assert humanize_component_name("heating-HeatPump", {"kpi_tag": "Heat Pump For SH and DHW"}) == "Heat Pump"
+    assert humanize_component_name("heating-Unknown", {"kpi_tag": "Heat Pump For SH and DHW"}) == "Heat Pump"
+    assert humanize_component_name("heating-Unknown", {"kpi_tag": "Rooftop PV"}) == "Rooftop PV"
+    assert humanize_component_name("heating-Unknown", {"asset_class": "Battery"}) == "Battery Storage"
+    assert humanize_component_name("roof-SolarArray") == "Solar Array"
 
-    empty_pack = generate_overview_charts(OverviewChartContext(results=pd.DataFrame(), output_dir=tmp_path / "empty"))
-    assert not empty_pack.rendered_paths
-    assert len(empty_pack.skipped) >= 1
+
+def test_lifecycle_files_are_read_where_they_exist(tmp_path: Path) -> None:
+    """An absent file gives None, a broken one raises."""
+    (tmp_path / "lifecycle_costs.json").write_text('{"a": 1}', encoding="utf-8")
+    assert load_lifecycle_jsons(tmp_path) == ({"a": 1}, None)
+    (tmp_path / "component_costs.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_lifecycle_jsons(tmp_path)

@@ -399,6 +399,9 @@ def test_trunk_box_and_caption(layout: Layout, context: TextContext) -> None:
     assert layout.drawing is not None
     box = FigureTexts.trunk_box(layout.parameters.diagram("Meter"), layout.drawing.drawn["Meter"], layout.parameters.kwh_per_unit)
     assert box.centre == pytest.approx(layout.drawing.drawn["Meter"].centre)
+    household = layout.parameters.diagram("Household")
+    box = FigureTexts.trunk_box(household, layout.drawing.drawn["Household"], layout.parameters.kwh_per_unit)
+    assert household.axis.is_horizontal and box.x1 - box.x0 == pytest.approx(household.trunklength)  # its band enters from above
     caption = FigureTexts.caption(layout.graph, context.inputs, 40.0, True, CONSTANTS)
     assert "365 days" in caption[0] and "1 unit = 40 kWh" in caption[0] and "†" in caption[0]
 

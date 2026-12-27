@@ -48,13 +48,17 @@ class PipeWaterNode(Subcomponent):
     Publishing ``T_mean`` as the generator circuit's return makes the generator's booked heat
     ``m c (T_in - T_mean) dt_s`` equal ``Q_del dt_s + C (T_end - T0)`` identically at every step length (60 s, 900 s,
     3600 s and beyond), while keeping ``T_mean`` and ``T_end`` strictly bounded without explicit Euler overshoot.
+
+    The pipes' water volume is an estimate from the floor area, taken from a floor heating's pipe layout. It is used for
+    radiator circuits as well, whose pipes and radiators may hold less water.
     """
 
     #: Inner diameter of the distribution pipes, in m (IEA SHC Task 44 / Annex 38).
     INNER_PIPE_DIAMETER_IN_METER: ClassVar[float] = 0.016
     #: Outer diameter of the distribution pipes, in m (16 mm inner + 2 mm wall, IEA SHC Task 44 / Annex 38).
     OUTER_PIPE_DIAMETER_IN_METER: ClassVar[float] = 0.018
-    #: Pipe length per conditioned floor area, in m/m² (underfloor/distribution loop layout assumption).
+    #: Pipe length per conditioned floor area, in m/m²: a floor heating's pipe layout,
+    #: https://www.heizsparer.de/heizung/heizkorper/fussbodenheizung/fussbodenheizung-planen-heizkreise-berechnen
     PIPE_LENGTH_PER_FLOOR_AREA_IN_METER_PER_M2: ClassVar[float] = 8.8
     #: Screed cover thickness above the pipes, in m.
     SCREED_HEIGHT_IN_METER: ClassVar[float] = 0.04
@@ -240,6 +244,9 @@ class PipeWaterNode(Subcomponent):
     ) -> PipeWaterStep:
         """Integrate the pipe-water temperature analytically over one step.
 
+        For example, water at 21 °C heated by 0.27 kg/s at 35 °C whose emitters give 7900 W moves towards an
+        equilibrium of 28 °C. Without flow the heat delivered alone changes the temperature, linearly over the step.
+
         Args:
             t0_c: Pipe water temperature at the start of the step, in °C.
             t_in_c: Supply temperature entering from the generator, in °C.
@@ -275,9 +282,10 @@ class PipeWaterNode(Subcomponent):
                     allow_cooling=allow_cooling,
                 )
             stored_change_j = -heat_delivered_w * dt_s
+            t_end_c = t0_c + stored_change_j / heat_capacity_j_per_k
             return PipeWaterStep(
-                t_mean_c=t0_c,
-                t_end_c=t0_c + stored_change_j / heat_capacity_j_per_k,
+                t_mean_c=(t0_c + t_end_c) / 2.0,
+                t_end_c=t_end_c,
                 stored_change_j=stored_change_j,
                 heat_in_j=0.0,
                 heat_delivered_w=heat_delivered_w,

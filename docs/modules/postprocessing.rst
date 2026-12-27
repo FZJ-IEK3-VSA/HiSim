@@ -77,6 +77,10 @@ Sub-packages and Modules
 * :mod:`hisim.postprocessing.chart_singleday` — single-day chart generation
   via :class:`~hisim.postprocessing.chart_singleday.ChartSingleDay`.
 
+* :mod:`hisim.postprocessing.overview_charts` — sub-package with the system
+  overview charts, one module per chart; its ``runner`` draws every chart that
+  is registered there.
+
 * :mod:`hisim.postprocessing.system_chart` — component network/flow diagram
   generation via :class:`~hisim.postprocessing.system_chart.SystemChart`.
 

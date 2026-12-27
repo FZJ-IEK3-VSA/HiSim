@@ -7,14 +7,17 @@ instances (such as multi-orientation PV arrays) automatically.
 
 from __future__ import annotations
 
+import functools
+import operator
 import re
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
-from hisim import log
+from hisim import loadtypes as lt, log
+from hisim.contracts.energy_ports import EnergyPort
 
 
 @dataclass(frozen=True)
@@ -50,8 +53,9 @@ class HeatPumpSeries:
 class ThermalGeneratorSeries:
     """Space-heating and hot-water output and electrical input of the heat generators, in kW.
 
-    ``thermal_total_in_kw`` is the sum of the space-heating and hot-water output; it stands alone where a generator
-    publishes one output that is not divided between the two.
+    ``thermal_total_in_kw`` is everything the generators deliver: the space heating, the hot water and the output of a
+    generator that does not divide its heat between the two. With such a generator it is more than the sum of the parts,
+    and without another one it stands alone.
     """
 
     thermal_sh_in_kw: Optional[pd.Series]
@@ -69,7 +73,11 @@ class ThermalGeneratorSeries:
 
 
 def parse_column_name(column: str) -> ParsedColumn:
-    """Parse a HiSim column header into component, field, load type, and unit."""
+    """Parse a HiSim column header into component, field, load type, and unit.
+
+    The header is the one :meth:`~hisim.contracts.run_record.ComponentOutputRecord.column_header` writes. Of a header of
+    another form the whole text becomes the field name; the component, the load type and the unit are empty then.
+    """
     match = ParsedColumn.HEADER_PATTERN.match(column.strip())
     if match:
         return ParsedColumn(
@@ -86,12 +94,17 @@ def find_columns(
     df: pd.DataFrame,
     *,
     field_names: Sequence[str],
+    component_names: Sequence[str] = (),
     component_hints: Sequence[str] = (),
     exclude_component_hints: Sequence[str] = (),
     load_types: Sequence[str] = (),
     units: Sequence[str] = (),
 ) -> List[str]:
-    """Locate all columns matching exact field names plus optional component/load/unit filters."""
+    """Locate all columns matching exact field names plus optional component/load/unit filters.
+
+    ``component_names`` are whole names; ``component_hints`` and ``exclude_component_hints`` are parts of names, so the
+    hint "battery" also finds "CarBattery".
+    """
     target_fields = {name.lower() for name in field_names}
     inc_hints = tuple(hint.lower() for hint in component_hints)
     exc_hints = tuple(hint.lower() for hint in exclude_component_hints)
@@ -102,6 +115,8 @@ def find_columns(
     for col in df.columns:
         parsed = parse_column_name(str(col))
         if parsed.field_name.lower() not in target_fields:
+            continue
+        if component_names and parsed.component_name not in component_names:
             continue
         comp_low = parsed.component_name.lower()
         if inc_hints and not any(hint in comp_low for hint in inc_hints):
@@ -121,6 +136,20 @@ def numeric_series(series: pd.Series) -> pd.Series:
     return pd.to_numeric(series, errors="raise").astype(float)
 
 
+def refuse_not_finite(series: Mapping[str, Optional[pd.Series]]) -> None:
+    """Refuse values that are not finite: they are a fault of the results, which a sum or a search for the lowest value hides.
+
+    Args:
+        series: The values by name; None for a series the run does not have.
+
+    Raises:
+        ValueError: If a value is not finite; the message has the names of the series.
+    """
+    not_finite = [name for name, values in series.items() if values is not None and not np.isfinite(values.to_numpy(dtype=float)).all()]
+    if not_finite:
+        raise ValueError(f"The results have values that are not finite in {', '.join(not_finite)}.")
+
+
 def convert_power_to_kw(series: pd.Series, column_name: str) -> pd.Series:
     """Convert a power series to kW by the unit in its column header.
 
@@ -134,10 +163,10 @@ def convert_power_to_kw(series: pd.Series, column_name: str) -> pd.Series:
     Raises:
         ValueError: If the header names another unit or none.
     """
-    kw_per_unit: Dict[str, float] = {"w": 0.001, "kw": 1.0}
+    kw_per_unit: Dict[str, float] = {unit.value.lower(): factor for unit, factor in EnergyPort.POWER_UNITS_IN_KILOWATT.items()}
     unit = parse_column_name(column_name).unit
     if unit.lower() not in kw_per_unit:
-        raise ValueError(f"The column {column_name!r} is read as a power, but its unit is {unit!r}, neither W nor kW.")
+        raise ValueError(f"The column {column_name!r} is read as a power, but its unit is {unit!r}, none of {', '.join(kw_per_unit)}.")
     return numeric_series(series) * kw_per_unit[unit.lower()]
 
 
@@ -145,7 +174,7 @@ def convert_energy_to_kwh(series: pd.Series, column_name: str, timestep_in_hours
     """Convert an energy per step or a power to kWh per step by the unit in its column header.
 
     Args:
-        series: The values, in Wh or kWh per step, or in W or kW.
+        series: The values, an energy per step (Wh, kWh, J or kJ) or a power (W or kW).
         column_name: The column's header.
         timestep_in_hours: The step length in hours.
 
@@ -155,10 +184,11 @@ def convert_energy_to_kwh(series: pd.Series, column_name: str, timestep_in_hours
     Raises:
         ValueError: If the header names another unit or none.
     """
-    kwh_per_unit: Dict[str, float] = {"wh": 0.001, "kwh": 1.0, "w": 0.001 * timestep_in_hours, "kw": timestep_in_hours}
+    kwh_per_unit: Dict[str, float] = {unit.value.lower(): factor for unit, factor in EnergyPort.ENERGY_UNITS_IN_KILOWATT_HOUR.items()}
+    kwh_per_unit |= {unit.value.lower(): factor * timestep_in_hours for unit, factor in EnergyPort.POWER_UNITS_IN_KILOWATT.items()}
     unit = parse_column_name(column_name).unit
     if unit.lower() not in kwh_per_unit:
-        raise ValueError(f"The column {column_name!r} is read as an energy, but its unit is {unit!r}, none of Wh, kWh, W and kW.")
+        raise ValueError(f"The column {column_name!r} is read as an energy, but its unit is {unit!r}, none of {', '.join(kwh_per_unit)}.")
     return numeric_series(series) * kwh_per_unit[unit.lower()]
 
 
@@ -166,6 +196,7 @@ def first_series(
     df: pd.DataFrame,
     *,
     field_names: Sequence[str],
+    component_names: Sequence[str] = (),
     component_hints: Sequence[str] = (),
     exclude_component_hints: Sequence[str] = (),
     units: Sequence[str] = (),
@@ -181,6 +212,7 @@ def first_series(
         cols = find_columns(
             df,
             field_names=(field_name,),
+            component_names=component_names,
             component_hints=component_hints,
             exclude_component_hints=exclude_component_hints,
             units=units,
@@ -197,6 +229,7 @@ def sum_series(
     df: pd.DataFrame,
     *,
     field_names: Sequence[str],
+    component_names: Sequence[str] = (),
     component_hints: Sequence[str] = (),
     exclude_component_hints: Sequence[str] = (),
     load_types: Sequence[str] = (),
@@ -207,17 +240,13 @@ def sum_series(
     cols = find_columns(
         df,
         field_names=field_names,
+        component_names=component_names,
         component_hints=component_hints,
         exclude_component_hints=exclude_component_hints,
         load_types=load_types,
         units=units,
     )
-    if not cols:
-        return None
-    total = pd.Series(0.0, index=df.index, dtype=float)
-    for col in cols:
-        total = total + (convert_power_to_kw(df[col], col) if power_to_kw else numeric_series(df[col]))
-    return total
+    return sum_of_present(*(convert_power_to_kw(df[col], col) if power_to_kw else numeric_series(df[col]) for col in cols))
 
 
 def grid_power_in_kw(df: pd.DataFrame, power_field_name: str, energy_field_name: str, timestep_in_hours: float) -> Optional[pd.Series]:
@@ -236,12 +265,8 @@ def grid_power_in_kw(df: pd.DataFrame, power_field_name: str, energy_field_name:
     if power is not None:
         return power
     columns = find_columns(df, field_names=(energy_field_name,), units=("Wh", "kWh"))
-    if not columns:
-        return None
-    total_in_kwh = pd.Series(0.0, index=df.index, dtype=float)
-    for column in columns:
-        total_in_kwh = total_in_kwh + convert_energy_to_kwh(df[column], column, timestep_in_hours)
-    return total_in_kwh / timestep_in_hours
+    total_in_kwh = sum_of_present(*(convert_energy_to_kwh(df[column], column, timestep_in_hours) for column in columns))
+    return None if total_in_kwh is None else total_in_kwh / timestep_in_hours
 
 
 def get_grid_import_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Optional[pd.Series]:
@@ -324,8 +349,8 @@ def get_battery_loss_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Option
         return None
     # A car's battery publishes the increase of its stored energy as well, but no "ChargingPower".
     batteries = tuple(parse_column_name(column).component_name for column in find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",)))
-    discharging = sum_series(df, field_names=("DischargingPower",), component_hints=batteries, power_to_kw=True)
-    stored_in_watt_hour = sum_series(df, field_names=("StoredEnergyIncreaseInWattHour",), component_hints=batteries, units=("Wh",))
+    discharging = sum_series(df, field_names=("DischargingPower",), component_names=batteries, power_to_kw=True)
+    stored_in_watt_hour = sum_series(df, field_names=("StoredEnergyIncreaseInWattHour",), component_names=batteries, units=("Wh",))
     if discharging is None or stored_in_watt_hour is None:
         raise ValueError(f"The battery {', '.join(batteries)} publishes no DischargingPower or no StoredEnergyIncreaseInWattHour.")
     # The battery publishes its discharging as a negative power.
@@ -335,12 +360,23 @@ def get_battery_loss_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Option
 def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return the state of charge of the house's battery in percent, without the batteries of cars.
 
-    The battery publishes a share from 0 to 1 without a unit; a column in percent is taken as it is.
+    The house's battery is the component that publishes a "ChargingPower" of electricity beside its state of charge; the
+    battery of a car and a controller that knows a state of charge do not. A share from 0 to 1, which has no unit, is
+    converted; a column in percent is taken as it is.
+
+    Raises:
+        ValueError: If the state of charge has another unit.
     """
-    soc = first_series(df, field_names=("StateOfCharge",), component_hints=("battery", "bess"), exclude_component_hints=("car", "ev", "vehicle"))
+    charging = find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",))
+    batteries: Tuple[str, ...] = tuple(parse_column_name(column).component_name for column in charging)
+    soc = first_series(df, field_names=("StateOfCharge",), component_names=batteries) if batteries else None
     if soc is None:
         return None
-    return soc if parse_column_name(str(soc.name)).unit == "%" else soc * 100.0
+    unit = parse_column_name(str(soc.name)).unit
+    percent_per_unit = {lt.Units.ANY.value: 100.0, lt.Units.PERCENT.value: 1.0}
+    if unit not in percent_per_unit:
+        raise ValueError(f"The column {soc.name!r} is read as a state of charge, but its unit is {unit!r}, none of {', '.join(percent_per_unit)}.")
+    return soc * percent_per_unit[unit]
 
 
 def get_ems_temp_shift_in_kelvin(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -353,18 +389,18 @@ def get_ems_temp_shift_in_kelvin(df: pd.DataFrame) -> Optional[pd.Series]:
     raises = [
         raise_in_kelvin
         for field_name in ("SpaceHeatingWaterStorageTemperatureModifier", "DomesticHotWaterStorageTemperatureModifier")
-        if (raise_in_kelvin := first_series(df, field_names=(field_name,))) is not None
+        if (raise_in_kelvin := first_series(df, field_names=(field_name,), units=("°C",))) is not None
     ]
-    return pd.concat(raises, axis=1).max(axis=1) if raises else None
+    return functools.reduce(np.maximum, raises) if raises else None
 
 
 def get_emitter_inlet_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return the temperature of the water that enters the emitters, in °C.
 
-    This is the supply behind the mixing valve of the heat distribution system. What the buffer or the generator
-    delivers in front of the valve can be hotter and stands in only where the results lack the other.
+    This is the supply behind the mixing valve of the heat distribution system. The water in front of the valve, its
+    "WaterTemperatureInlet", can be hotter and is not what the emitters get.
     """
-    return first_series(df, field_names=("EffectiveSupplyTemperatureInCelsius", "WaterTemperatureInlet"), units=("°C",))
+    return first_series(df, field_names=("EffectiveSupplyTemperatureInCelsius",), units=("°C",))
 
 
 def get_emitter_return_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -373,8 +409,12 @@ def get_emitter_return_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
 
 
 def get_emitter_mass_flow_in_kg_per_second(df: pd.DataFrame) -> Optional[pd.Series]:
-    """Return heat distribution water mass flow rate in kg/s."""
-    return first_series(df, field_names=("WaterMassFlowHDS", "WaterMassFlow"), component_hints=("heatdistribution", "hds", "emitter"))
+    """Return the water the heat distribution system draws from the buffer or the generator, in kg/s.
+
+    It is 0 while the emitters' pump stands still. While the valve mixes return water into a hotter supply, it is less
+    than the flow through the emitters, so it does not give their heat together with the emitters' inlet temperature.
+    """
+    return first_series(df, field_names=("WaterMassFlowHDS",), units=("kg/s",))
 
 
 def get_building_heat_delivered_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -395,7 +435,8 @@ def get_outdoor_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
 def get_dhw_tank_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return the temperature of the domestic hot water tank in °C.
 
-    The hints leave out "hotwater", since the space-heating buffer is a ``SimpleHotWaterStorage``.
+    The hints leave out "hotwater", since the space-heating buffer is a ``SimpleHotWaterStorage`` or a
+    ``StratifiedHotWaterStorage``.
     """
     return first_series(
         df,
@@ -424,7 +465,7 @@ def get_heating_season(df: pd.DataFrame) -> Optional[pd.Series]:
 def sum_of_present(*series: Optional[pd.Series]) -> Optional[pd.Series]:
     """Return the sum of the series that are not None, or None if all are."""
     present = [item for item in series if item is not None]
-    return pd.concat(present, axis=1).sum(axis=1, skipna=False) if present else None
+    return functools.reduce(operator.add, present) if present else None
 
 
 def divide_rod_electricity(rod_in_kw: np.ndarray, heat_sh_in_kw: np.ndarray, heat_dhw_in_kw: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -466,17 +507,39 @@ def get_hp_series(df: pd.DataFrame) -> Optional[HeatPumpSeries]:
         elec_dhw_in_kw=el_dhw,
         elec_total_in_kw=el_tot,
         elec_rod_in_kw=sum_series(df, field_names=("ElectricalInputPowerHeatingRod",), component_hints=("heatpump", "hp"), power_to_kw=True),
-        supply_temp_sh_in_celsius=first_series(df, field_names=("TemperatureOutputSH",), component_hints=("heatpump", "hp")),
-        supply_temp_dhw_in_celsius=first_series(df, field_names=("TemperatureOutputDHW",), component_hints=("heatpump", "hp")),
+        supply_temp_sh_in_celsius=first_series(df, field_names=("TemperatureOutputSH",), component_hints=("heatpump", "hp"), units=("°C",)),
+        supply_temp_dhw_in_celsius=first_series(df, field_names=("TemperatureOutputDHW",), component_hints=("heatpump", "hp"), units=("°C",)),
         defrost_heat_in_kw=sum_series(df, field_names=("DefrostHeatFromCircuitInWatt",), component_hints=("heatpump", "hp"), power_to_kw=True),
+    )
+
+
+def get_simple_heat_pump_series(df: pd.DataFrame) -> Optional[ThermalGeneratorSeries]:
+    """Return the heating of the simple heat pump that heats the room directly, or None without one.
+
+    The device also cools. A step in which it cools counts as a step without heat and without electricity here.
+    """
+    heating_in_kw = sum_series(df, field_names=("Heating",), component_hints=("heatpump",), load_types=("Heating",), power_to_kw=True)
+    if heating_in_kw is None:
+        return None
+    electricity_in_kw = sum_series(df, field_names=("ElectricityOutput",), component_hints=("heatpump",), load_types=("Electricity",), power_to_kw=True)
+    electricity_for_heating_in_kw = None if electricity_in_kw is None else electricity_in_kw.where(heating_in_kw > 0.0, 0.0)
+    return ThermalGeneratorSeries(
+        thermal_sh_in_kw=heating_in_kw,
+        thermal_dhw_in_kw=None,
+        thermal_total_in_kw=heating_in_kw,
+        elec_sh_in_kw=electricity_for_heating_in_kw,
+        elec_dhw_in_kw=None,
+        elec_total_in_kw=electricity_for_heating_in_kw,
+        is_heat_pump=True,
     )
 
 
 def get_thermal_generator_series(df: pd.DataFrame) -> Optional[ThermalGeneratorSeries]:
     """Return the output of the house's heat pump or, without one, of its other heat generators.
 
-    The others are boilers, CHP units, district heating, electric heating and the simple heat pump that heats the room directly;
-    a fuel cell gives only a total. In a house with a heat pump and a second generator the second is left out.
+    The simple heat pump that heats the room directly is a heat pump too. The others are boilers, CHP units, district
+    heating and electric heating; the fuel cell ``advanced_fuel_cell.CHP`` gives only a total. In a house with a heat pump
+    and a second generator the second is left out.
     """
     hp = get_hp_series(df)
     if hp is not None:
@@ -489,10 +552,10 @@ def get_thermal_generator_series(df: pd.DataFrame) -> Optional[ThermalGeneratorS
             elec_total_in_kw=hp.elec_total_in_kw,
             is_heat_pump=True,
         )
-    space_heating = sum_of_present(
-        sum_series(df, field_names=("ThermalOutputPowerSh", "ThermalOutputShPower", "ThermalPowerOutputBuilding"), power_to_kw=True),
-        sum_series(df, field_names=("ThermalPowerDelivered",), component_hints=("heatpump",), power_to_kw=True),
-    )
+    simple_heat_pump = get_simple_heat_pump_series(df)
+    if simple_heat_pump is not None:
+        return simple_heat_pump
+    space_heating = sum_series(df, field_names=("ThermalOutputPowerSh", "ThermalOutputShPower", "ThermalPowerOutputBuilding"), power_to_kw=True)
     hot_water = sum_series(df, field_names=("ThermalOutputPowerDhw", "ThermalOutputDhwPower", "ThermalPowerOutputDHW"), power_to_kw=True)
     total = sum_of_present(space_heating, hot_water, sum_series(df, field_names=("ThermalOutputPower",), power_to_kw=True))
     if total is None:

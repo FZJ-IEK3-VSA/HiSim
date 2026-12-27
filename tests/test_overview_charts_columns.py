@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import log
+from hisim import loadtypes as lt, log
+from hisim.contracts.run_record import ComponentOutputRecord
 from hisim.postprocessing.overview_charts import columns
 
 pytestmark = pytest.mark.base
@@ -24,14 +25,23 @@ def _first(series: pd.Series | None) -> float | None:
     return None if series is None else float(series.iloc[0])
 
 
+def test_the_header_of_a_result_column_is_taken_apart() -> None:
+    """The header the simulator writes gives its four parts back; a header of another form is a field name alone."""
+    header = ComponentOutputRecord.column_header("roof-PV", "ElectricityOutput", lt.LoadTypes.ELECTRICITY, lt.Units.WATT)
+    assert columns.parse_column_name(header) == columns.ParsedColumn(header, "roof-PV", "ElectricityOutput", "Electricity", "W")
+    assert columns.parse_column_name("no header") == columns.ParsedColumn("no header", "", "no header", "", "")
+
+
 def test_units_are_converted_by_the_header_and_others_refused() -> None:
-    """W, kW, Wh and kWh are converted; any other unit, or none, is an error and not a power in W."""
+    """Powers and energies are converted; any other unit, or none, is an error and not a power in W."""
     one = pd.Series([3000.0])
     assert _first(columns.convert_power_to_kw(one, "a - b [Electricity - W]")) == pytest.approx(3.0)
     assert _first(columns.convert_power_to_kw(one, "a - b [Electricity - kW]")) == pytest.approx(3000.0)
-    for unit, expected in (("Wh", 3.0), ("kWh", 3000.0), ("W", 0.75), ("kW", 750.0)):
+    for unit, expected in (("Wh", 3.0), ("kWh", 3000.0), ("kJ", 3000.0 / 3600.0), ("W", 0.75), ("kW", 750.0)):
         assert _first(columns.convert_energy_to_kwh(one, f"a - b [Electricity - {unit}]", 0.25)) == pytest.approx(expected)
-    for header in ("a - b [Electricity - J]", "a - b [Any - %]", "b"):
+    with pytest.raises(ValueError, match="its unit is"):
+        columns.convert_power_to_kw(one, "a - b [Electricity - J]")
+    for header in ("a - b [Any - %]", "b"):
         with pytest.raises(ValueError, match="its unit is"):
             columns.convert_power_to_kw(one, header)
         with pytest.raises(ValueError, match="its unit is"):
@@ -42,6 +52,14 @@ def test_a_cell_that_is_no_number_is_an_error() -> None:
     """A text in a result column raises instead of becoming a gap."""
     with pytest.raises(ValueError):
         columns.numeric_series(pd.Series(["1.0", "n/a"]))
+
+
+def test_a_value_that_is_not_finite_is_refused_by_name() -> None:
+    """A gap and an infinite value are errors that name their series; a series the run does not have is none."""
+    whole = pd.Series([1.0, 2.0])
+    columns.refuse_not_finite({"load": whole, "household": None})
+    with pytest.raises(ValueError, match="not finite in export, import."):
+        columns.refuse_not_finite({"load": whole, "export": pd.Series([1.0, np.nan]), "import": pd.Series([np.inf, 1.0])})
 
 
 def test_pv_arrays_are_summed_and_nothing_else_is_taken_for_pv() -> None:
@@ -60,25 +78,34 @@ def test_household_electricity_is_not_the_air_conditioners() -> None:
 
 
 def test_state_of_charge_is_the_house_batterys_in_percent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A share becomes percent, even one that never exceeds 1 %; cars and controllers are not the battery; a second one is named in the log."""
+    """The component that is charged is the battery, whatever its name; a share becomes percent; a second battery is named in the log."""
     warnings: List[str] = []
     monkeypatch.setattr(log, "warning", warnings.append)
     others = {"CarBattery - StateOfCharge [Any - -]": 0.9, "PTXController - StateOfCharge [Any - -]": 0.8}
     assert columns.get_battery_soc_in_percent(_frame(others)) is None
-    assert _first(columns.get_battery_soc_in_percent(_frame({**others, "home-Battery - StateOfCharge [Any - -]": 0.5}))) == pytest.approx(50.0)
-    assert _first(columns.get_battery_soc_in_percent(_frame({"home-Battery - StateOfCharge [Any - %]": 0.5}))) == pytest.approx(0.5)
+
+    def soc_in_percent(name: str, unit: str) -> float | None:
+        battery = {f"{name} - StateOfCharge [Any - {unit}]": 0.5, f"{name} - ChargingPower [Electricity - W]": 100.0}
+        return _first(columns.get_battery_soc_in_percent(_frame({**others, **battery})))
+
+    assert [soc_in_percent(name, "-") for name in ("Battery", "DeviceStorage")] == pytest.approx([50.0, 50.0])
+    assert soc_in_percent("Battery", "%") == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="its unit is 'kWh'"):
+        soc_in_percent("Battery", "kWh")
     assert not warnings
-    two = columns.get_battery_soc_in_percent(_frame({"Battery1 - StateOfCharge [Any - -]": 0.1, "Battery2 - StateOfCharge [Any - -]": 0.2}))
+    frame = _frame({"Battery1 - StateOfCharge [Any - -]": 0.1, "Battery2 - StateOfCharge [Any - -]": 0.2})
+    frame[["Battery1 - ChargingPower [Electricity - W]", "Battery2 - ChargingPower [Electricity - W]"]] = 100.0
+    two = columns.get_battery_soc_in_percent(frame)
     assert two is not None and two.name == "Battery1 - StateOfCharge [Any - -]"
     assert len(warnings) == 1 and "Battery2" in warnings[0]
 
 
 def test_the_energy_managers_raise_is_the_larger_of_the_two_storages() -> None:
-    """8 K for one storage and none for the other are 8 K; a night setback of the room is not a raise of a storage."""
+    """8 K for one storage and 3 K for the other are 8 K; a night setback of the room is not a raise of a storage."""
     frame = _frame(
         {
             "EMS - SpaceHeatingWaterStorageTemperatureModifier [Temperature - °C]": 8.0,
-            "EMS - DomesticHotWaterStorageTemperatureModifier [Temperature - °C]": 0.0,
+            "EMS - DomesticHotWaterStorageTemperatureModifier [Temperature - °C]": 3.0,
         }
     )
     assert _first(columns.get_ems_temp_shift_in_kelvin(frame)) == pytest.approx(8.0)
@@ -86,7 +113,7 @@ def test_the_energy_managers_raise_is_the_larger_of_the_two_storages() -> None:
 
 
 def test_the_emitter_inlet_is_the_water_behind_the_mixing_valve() -> None:
-    """The effective supply is taken, the water in front of the valve only without it, and only a column in °C."""
+    """The effective supply is taken and never the water in front of the valve, and only a column in °C."""
     frame = _frame(
         {
             "hds-HeatDistribution - WaterTemperatureInlet [Temperature - °C]": 50.0,
@@ -94,8 +121,14 @@ def test_the_emitter_inlet_is_the_water_behind_the_mixing_valve() -> None:
         }
     )
     assert _first(columns.get_emitter_inlet_temp_in_celsius(frame)) == pytest.approx(40.0)
-    assert _first(columns.get_emitter_inlet_temp_in_celsius(frame.iloc[:, :1])) == pytest.approx(50.0)
+    assert columns.get_emitter_inlet_temp_in_celsius(frame.iloc[:, :1]) is None
     assert columns.get_indoor_air_temp_in_celsius(_frame({"Building - TemperatureIndoorAir [Temperature - K]": 294.0})) is None
+
+
+def test_the_emitters_flow_is_found_whatever_the_component_is_called() -> None:
+    """The output's name is unique to the heat distribution system; a column in another unit is not taken."""
+    assert _first(columns.get_emitter_mass_flow_in_kg_per_second(_frame({"Loop - WaterMassFlowHDS [WarmWater - kg/s]": 0.2}))) == pytest.approx(0.2)
+    assert columns.get_emitter_mass_flow_in_kg_per_second(_frame({"Loop - WaterMassFlowHDS [WarmWater - L]": 0.2})) is None
 
 
 def test_the_buffer_is_not_the_hot_water_tank() -> None:
@@ -132,8 +165,29 @@ def test_every_heat_generator_gives_its_space_heating_and_hot_water(space_heatin
     assert _first(generator.thermal_total_in_kw) == pytest.approx(7.0)
 
 
+def test_heat_that_is_not_divided_counts_into_the_total_alone() -> None:
+    """A fuel cell's 1 kW beside a boiler's 5 kW of space heating are 6 kW in total and still 5 kW of space heating."""
+    generator = columns.get_thermal_generator_series(
+        _frame({"GasBoiler - ThermalOutputPowerSh [Heating - W]": 5000.0, "FuelCell - ThermalOutputPower [Heating - W]": 1000.0})
+    )
+    assert generator is not None and generator.thermal_dhw_in_kw is None
+    assert (_first(generator.thermal_sh_in_kw), _first(generator.thermal_total_in_kw)) == pytest.approx((5.0, 6.0))
+
+
+def test_the_simple_heat_pump_is_a_heat_pump_that_may_cool() -> None:
+    """Its heating and the electricity for it are taken; a step in which it cools has neither."""
+    frame = _frame({"HeatPump - Heating [Heating - W]": 4000.0, "HeatPump - ElectricityOutput [Electricity - W]": 1000.0})
+    frame.iloc[1] = [0.0, 700.0]
+    simple = columns.get_thermal_generator_series(frame)
+    assert simple is not None and simple.label == "Heat Pump"
+    for heat in (simple.thermal_sh_in_kw, simple.thermal_total_in_kw):
+        assert heat is not None and heat.tolist() == [4.0, 0.0]
+    assert simple.elec_total_in_kw is not None and simple.elec_total_in_kw.tolist() == [1.0, 0.0]
+    assert columns.get_thermal_generator_series(_frame({"AirConditioner - Heating [Heating - W]": 4000.0})) is None
+
+
 def test_the_heat_pumps_series_are_found() -> None:
-    """The heat pump's outputs are taken, its electricity is summed where no total is published, and it is named as one."""
+    """The heat pump's outputs are taken; its electricity is the total it publishes and the sum of its two parts without one."""
     frame = _frame(
         {
             "heating-HeatPump - ThermalOutputPowerSH [Heating - W]": 6000.0,
@@ -145,8 +199,9 @@ def test_the_heat_pumps_series_are_found() -> None:
     assert generator is not None and generator.label == "Heat Pump"
     assert _first(generator.thermal_total_in_kw) == pytest.approx(6.0)
     assert _first(generator.elec_total_in_kw) == pytest.approx(2.0)
-    simple = columns.get_thermal_generator_series(_frame({"HeatPump - ThermalPowerDelivered [Heating - W]": 4000.0}))
-    assert simple is not None and _first(simple.thermal_sh_in_kw) == pytest.approx(4.0)
+    frame["heating-HeatPump - ElectricalInputPowerTotalHeatpump [Electricity - W]"] = 2100.0
+    with_total = columns.get_thermal_generator_series(frame)
+    assert with_total is not None and _first(with_total.elec_total_in_kw) == pytest.approx(2.1)
     assert columns.get_thermal_generator_series(_frame({"Building - ThermalPowerDelivered [Heating - W]": 4000.0})) is None
 
 

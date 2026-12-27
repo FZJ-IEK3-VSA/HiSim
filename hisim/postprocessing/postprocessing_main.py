@@ -190,7 +190,7 @@ class PostProcessor:
         scenario-evaluation outputs, KPI JSON files, and on request the energy balance, which
         is judged in every run),
         generates plot images (line, carpet,
-        single-day, monthly bar, and network charts), and may open the result directory in
+        single-day, monthly bar, network, and system overview charts), and may open the result directory in
         the system file explorer.
 
         Args:
@@ -318,7 +318,7 @@ class PostProcessor:
 
             generate_overview_charts_from_ppdt(ppdt)
 
-        # Open the file explorer last, when every file is written
+        # Open the file explorer last, when the post-processing has written its files; the lifecycle costs follow after it
         if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
             log.information("Opening the explorer.")
             self.open_dir_in_file_explorer(ppdt)

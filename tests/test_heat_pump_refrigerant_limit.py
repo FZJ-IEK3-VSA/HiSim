@@ -208,7 +208,6 @@ class TestLowLimitRodCompressorSplitUnit:
             compressor_thermal_capacity_in_watt=7000.0,
             compressor_maximal_outlet_temperature_in_celsius=60.0,
             compressor_cop=2.4,
-            compressor_minimum_thermal_power_in_watt=1800.0,
         )
         expected_total = 0.25 * 0.4 * 4180.0 * (68.2 - 63.7)
         expected_rod_share = (68.2 - 60.0) / (68.2 - 30.4)

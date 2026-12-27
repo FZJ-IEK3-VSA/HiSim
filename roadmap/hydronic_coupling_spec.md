@@ -1038,7 +1038,9 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
   fraction of the step at full power burns less fuel than modulating low all step. It is not a coupling error. The law
   is parked as the P1 bead hisim-component-physics-4g9.66 until the open pull requests are merged; stage D is not stacked on it.
 - *The gas twin's extra forced steps* (98 against 94 at 900 s, 504 against 47 at 3600 s) are accepted for now
-  (the P3 bead hisim-hydronics-fxix.25, filed with pull request 7).
+  (the P3 bead hisim-hydronics-fxix.25, filed with pull request 7). Since solved: 28 at 3600 s and 5 at 900 s, with the
+  thermostat law of the valve and the circuit's fraction taken at the present valve opening; the table above keeps the
+  figures of then.
 - *The heat-pump twins' extra forced steps* (S7 not met): 1668 against 1620 and 805 against 618, with solar thermal
   1326 against 946 and 543 against 313. Accepted for stage D and recorded, not asserted; the P1 bead hisim-hydronics-fxix.26,
   filed with pull request 8, addresses them once the current pull requests are merged.
@@ -1058,7 +1060,8 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
   (`tests/test_space_heating_buffer_twins.py`, every file with a buffer, a January day at 900 s); without a buffer
   split out to hisim-pnw7 (owner, 2026-10-16).
 - *District heating's bill (hisim-energy-sankeys-9uoo.12):* split out to hisim-pnw7 (owner, 2026-10-16).
-- *No step at `force_convergence` at 900 s:* not met. The owner accepted the gas twin's forced steps (hisim-hydronics-fxix.25)
+- *No step at `force_convergence` at 900 s:* not met. The owner accepted the gas twin's forced steps
+  (hisim-hydronics-fxix.25, since closed with 5 forced steps left at 900 s)
   and the heat-pump twins' (hisim-hydronics-fxix.26); the district-heating twin forces none.
 - *Heat-pump comfort at 900 s (hisim-6ehm):* 23.0 degree-hours against 16.3 at 60 s (gas 36.8 against 9.5); open.
 - *Goldens re-blessed, the change announced on renovisorissues (D8):* still to do. Pull requests 1, 4, 5, 7 and 8 name

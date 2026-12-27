@@ -192,7 +192,8 @@ class RawDocument:
             node = yaml.compose(text, Loader=StrictYamlLoader)
             cls._reject_duplicate_keys(node, origin)
             document = yaml.load(text, Loader=StrictYamlLoader)
-        except yaml.YAMLError as problem:
+        # The loader raises a bare ValueError for a day the calendar lacks, such as 2021-02-30.
+        except (yaml.YAMLError, ValueError) as problem:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.TOP_LEVEL_SHAPE,
                 origin,

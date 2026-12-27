@@ -149,8 +149,8 @@ compares with an earlier run of its own.
 In CI this runs as two tiers (see `.github/workflows/`):
 
 - **`golden-check.yml`** — the pairs of the January week (`one_week_60s`, `one_week_900s`), the July week
-  (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), on simulation-relevant
-  PRs to `main` (and stacked `bot/**` PRs labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's own
+  (`july_week_60s`) and the October week (`october_week_60s`, `october_week_900s`), every night on main (`nightly-main.yml`,
+  on Mondays `weekly-cold-cache.yml`) and by hand on any branch; on pull requests `tests-pants.yml` runs the same weeks. Each pair's own
   run (`golden_check.py --mode all`, one report per mode), in four shards per week
   (`scripts/golden_matrix.py --horizon week july_week october_week --shards 4 --with-yaml --with-composed`) that run four simulations at
   once each. The shards are

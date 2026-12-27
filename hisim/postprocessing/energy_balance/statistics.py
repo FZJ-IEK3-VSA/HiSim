@@ -1,17 +1,18 @@
 """Statistics of the fluid loops and of the tagged outputs of a finished run.
 
 One fluid loop has three result columns: its mass flow in kg/s and its supply and return temperatures in °C, one row
-per simulation step. The balance report states how many steps the loop carried water, the flow-weighted mean of both
-temperatures, the 99th percentile of the supply, the plain time average of the supply and the hours above the
-emitter's design supply (:class:`LoopStatistics`). An output a component tagged with a role, such as a generator's
-thermal power or a battery's state of charge, gives the statistics of that role (:class:`StateStatistics`). Every
-statistic is a pure function of those arrays, so a few steps pin it without a run. The functions return unrounded
-floats; the report writes them as it writes its other numbers.
+per simulation step. The balance report states how many steps the loop carried heating water, the flow-weighted mean
+of both temperatures and the 99th percentile of the supply over those steps, the plain time average of the supply, the
+hours above the emitter's design supply and, for a loop that also cools, the numbers of its cooling steps
+(:class:`LoopStatistics`). An output a component tagged with a role, such as a generator's thermal power or a
+battery's state of charge, gives the statistics of that role (:class:`StateStatistics`). Every statistic is a pure
+function of those arrays, so a few steps pin it without a run. The functions return unrounded floats; the report
+writes them as it writes its other numbers.
 """
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Optional, Tuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -19,13 +20,24 @@ import pandas as pd
 from hisim import loadtypes as lt
 
 
+class CoolingStatisticsEntry(TypedDict):
+    """The statistics of the steps in which one fluid loop cools, as ``balance_report.json`` writes them under ``cooling``."""
+
+    steps_with_flow: int
+    hours_with_flow: float
+    supply_mean_flow_weighted_in_celsius: float
+    return_mean_flow_weighted_in_celsius: float
+    supply_p01_flow_weighted_in_celsius: float
+
+
 class LoopStatistics:
     """Computes the statistics of one fluid loop from its mass-flow and temperature columns.
 
     A step counts as flowing when its mass flow is greater than :attr:`FLOW_THRESHOLD_IN_KG_PER_SECOND`. A stopped
     pump's numerical noise below that threshold must not dilute a mean; a loop with no flowing step has no water
-    temperature, so every temperature statistic is None. The supply quantile is the inverse of the mass-flow-weighted
-    empirical distribution: the sorted supply values with their cumulative weight fractions, interpolated at 0.99.
+    temperature, so every temperature statistic is None. A caller that wants some of the steps only, the heating or the
+    cooling ones, passes a mass flow of 0 in the others. A supply quantile is the inverse of the mass-flow-weighted
+    empirical distribution: the sorted supply values with their cumulative weight fractions, interpolated at the quantile.
     """
 
     #: A step's mass flow above which the loop carries water, in kg/s: the noise floor of a stopped pump.
@@ -33,10 +45,8 @@ class LoopStatistics:
     #: The quantile of the flow-weighted supply the report calls the loop's maximum: the fraction of the loop's water
     #: at or below it, between 0 and 1. A single hot step of a long run must not set the label alone.
     SUPPLY_QUANTILE: ClassVar[float] = 0.99
-    #: The quantile of the flow-weighted cooling supply: the fraction at or below it (1st percentile).
+    #: The quantile of the flow-weighted supply of the cooling steps the report calls the loop's minimum, between 0 and 1.
     COOLING_SUPPLY_QUANTILE: ClassVar[float] = 0.01
-    #: Minimum temperature drop (return - supply) in K above which a flowing step counts as cooling rather than noise.
-    COOLING_DELTA_THRESHOLD_IN_KELVIN: ClassVar[float] = 1e-6
     #: The length of one hour, in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
@@ -44,8 +54,8 @@ class LoopStatistics:
     def flowing_steps(mass_flow_in_kg_per_second: np.ndarray) -> np.ndarray:
         """Return the boolean mask of the steps whose mass flow exceeds the flow threshold, dimensionless.
 
-        A step at exactly 1e-9 kg/s counts as stopped: only a strictly larger flow carries water. Every temperature
-        statistic uses this one mask, so its steps and its means agree.
+        A step at exactly 1e-9 kg/s counts as stopped: only a strictly larger flow carries water. Every flow-weighted
+        statistic applies this mask to the mass flow it is given, so its steps and its means agree.
 
         Args:
             mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
@@ -146,10 +156,7 @@ class LoopStatistics:
     def supply_p99_flow_weighted_in_celsius(*, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray) -> Optional[float]:
         """Return the 99th percentile of a loop's supply temperature weighted by mass flow, in °C.
 
-        The supply values are sorted, each carrying its step's mass flow as weight; the result is the temperature where
-        the cumulative weight divided by the total weight reaches 0.99, linearly interpolated between the two
-        neighbouring sorted values. With equal weights this is the inverse of the empirical distribution whose steps
-        end at (k+1)/n: five values 10, 20, 30, 40, 50 °C give 49.5 °C. None without a flowing step.
+        For example, five steps of 10, 20, 30, 40 and 50 °C with equal flows give 49.5 °C.
 
         Args:
             supply_temperature_in_celsius: The supply temperature per step, in °C.
@@ -158,6 +165,31 @@ class LoopStatistics:
         Returns:
             The weighted 99th percentile in °C, or None without a flowing step.
         """
+        return LoopStatistics.supply_quantile_flow_weighted_in_celsius(
+            supply_temperature_in_celsius=supply_temperature_in_celsius,
+            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
+            quantile=LoopStatistics.SUPPLY_QUANTILE,
+        )
+
+    @staticmethod
+    def supply_quantile_flow_weighted_in_celsius(
+        *, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray, quantile: float
+    ) -> Optional[float]:
+        """Return a quantile of a loop's supply temperature weighted by mass flow, in °C.
+
+        The supply values are sorted, each carrying its step's mass flow as weight; the result is the temperature where
+        the cumulative weight divided by the total weight reaches ``quantile``, linearly interpolated between the two
+        neighbouring sorted values. With equal weights this is the inverse of the empirical distribution whose steps
+        end at (k+1)/n: five values 10, 20, 30, 40, 50 °C give 49.5 °C at 0.99, and 10 °C at every quantile up to 0.2.
+
+        Args:
+            supply_temperature_in_celsius: The supply temperature per step, in °C.
+            mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
+            quantile: The fraction of the water at or below the result, between 0 and 1.
+
+        Returns:
+            The weighted quantile in °C, or None without a flowing step.
+        """
         flowing = LoopStatistics.flowing_steps(mass_flow_in_kg_per_second)
         if not flowing.any():
             return None
@@ -165,7 +197,7 @@ class LoopStatistics:
         weights = np.asarray(mass_flow_in_kg_per_second, dtype=float)[flowing]
         order = np.argsort(supplies)
         cumulative_weight_fraction = np.cumsum(weights[order]) / weights.sum()
-        return float(np.interp(LoopStatistics.SUPPLY_QUANTILE, cumulative_weight_fraction, supplies[order]))
+        return float(np.interp(quantile, cumulative_weight_fraction, supplies[order]))
 
     @staticmethod
     def supply_mean_time_average_in_celsius(*, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray) -> Optional[float]:
@@ -214,75 +246,47 @@ class LoopStatistics:
         return LoopStatistics.hours_with_flow(flowing_above, seconds_per_timestep)
 
     @staticmethod
-    def heating_mass_flow(
-        *,
-        mass_flow_in_kg_per_second: np.ndarray,
-        supply_temperature_in_celsius: np.ndarray,
-        return_temperature_in_celsius: np.ndarray,
-    ) -> np.ndarray:
-        """Return mass flow on non-cooling flowing steps (supply >= return - noise) and 0 elsewhere, in kg/s."""
-        flow = np.asarray(mass_flow_in_kg_per_second, dtype=float)
-        supply = np.asarray(supply_temperature_in_celsius, dtype=float)
-        returned = np.asarray(return_temperature_in_celsius, dtype=float)
-        is_heating = LoopStatistics.flowing_steps(flow) & (supply >= returned - LoopStatistics.COOLING_DELTA_THRESHOLD_IN_KELVIN)
-        return np.where(is_heating, flow, 0.0)
-
-    @staticmethod
-    def cooling_mass_flow(
-        *,
-        mass_flow_in_kg_per_second: np.ndarray,
-        supply_temperature_in_celsius: np.ndarray,
-        return_temperature_in_celsius: np.ndarray,
-    ) -> np.ndarray:
-        """Return mass flow on strictly cooling flowing steps (supply < return - noise) and 0 elsewhere, in kg/s."""
-        flow = np.asarray(mass_flow_in_kg_per_second, dtype=float)
-        supply = np.asarray(supply_temperature_in_celsius, dtype=float)
-        returned = np.asarray(return_temperature_in_celsius, dtype=float)
-        is_cooling = LoopStatistics.flowing_steps(flow) & (supply < returned - LoopStatistics.COOLING_DELTA_THRESHOLD_IN_KELVIN)
-        return np.where(is_cooling, flow, 0.0)
-
-    @staticmethod
-    def supply_p01_flow_weighted_in_celsius(
-        *, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray
-    ) -> Optional[float]:
-        """Return the 1st percentile of a cooling loop's supply temperature weighted by mass flow, in °C."""
-        flowing = LoopStatistics.flowing_steps(mass_flow_in_kg_per_second)
-        if not flowing.any():
-            return None
-        supplies = np.asarray(supply_temperature_in_celsius, dtype=float)[flowing]
-        weights = np.asarray(mass_flow_in_kg_per_second, dtype=float)[flowing]
-        order = np.argsort(supplies)
-        cumulative_weight_fraction = np.cumsum(weights[order]) / weights.sum()
-        return float(np.interp(LoopStatistics.COOLING_SUPPLY_QUANTILE, cumulative_weight_fraction, supplies[order]))
-
-    @staticmethod
     def cooling_summary(
         *,
-        mass_flow_in_kg_per_second: np.ndarray,
+        cooling_mass_flow_in_kg_per_second: np.ndarray,
         supply_temperature_in_celsius: np.ndarray,
         return_temperature_in_celsius: np.ndarray,
         seconds_per_timestep: float,
-    ) -> Optional[Dict[str, Any]]:
-        """Return cooling-step loop statistics when the loop carries cooling steps, else None."""
-        cooling_flow = LoopStatistics.cooling_mass_flow(
-            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
-            supply_temperature_in_celsius=supply_temperature_in_celsius,
-            return_temperature_in_celsius=return_temperature_in_celsius,
+    ) -> Optional[CoolingStatisticsEntry]:
+        """Return the statistics of the steps in which a loop cools, or None for a loop that never does.
+
+        For example, a loop that cools for two steps of 900 s with 18 and 16 °C at equal flows gives 0.5 h and a mean
+        supply of 17 °C. The 1st percentile of the supply stands for the coldest water, as the 99th does for the hottest
+        water of the heating steps.
+
+        Args:
+            cooling_mass_flow_in_kg_per_second: The loop's mass flow in its cooling steps and 0 in every other, in kg/s.
+            supply_temperature_in_celsius: The supply temperature per step, in °C.
+            return_temperature_in_celsius: The return temperature per step, in °C.
+            seconds_per_timestep: The length of one step, in s.
+
+        Returns:
+            The entry the report writes as ``cooling``, or None without a cooling step.
+        """
+        supply_mean = LoopStatistics.supply_mean_flow_weighted_in_celsius(
+            supply_temperature_in_celsius=supply_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_mass_flow_in_kg_per_second
         )
-        if not LoopStatistics.flowing_steps(cooling_flow).any():
+        return_mean = LoopStatistics.return_mean_flow_weighted_in_celsius(
+            return_temperature_in_celsius=return_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_mass_flow_in_kg_per_second
+        )
+        supply_p01 = LoopStatistics.supply_quantile_flow_weighted_in_celsius(
+            supply_temperature_in_celsius=supply_temperature_in_celsius,
+            mass_flow_in_kg_per_second=cooling_mass_flow_in_kg_per_second,
+            quantile=LoopStatistics.COOLING_SUPPLY_QUANTILE,
+        )
+        if supply_mean is None or return_mean is None or supply_p01 is None:
             return None
         return {
-            "steps_with_flow": LoopStatistics.steps_with_flow(cooling_flow),
-            "hours_with_flow": LoopStatistics.hours_with_flow(cooling_flow, seconds_per_timestep),
-            "supply_mean_flow_weighted_in_celsius": LoopStatistics.supply_mean_flow_weighted_in_celsius(
-                supply_temperature_in_celsius=supply_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
-            ),
-            "return_mean_flow_weighted_in_celsius": LoopStatistics.return_mean_flow_weighted_in_celsius(
-                return_temperature_in_celsius=return_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
-            ),
-            "supply_p01_flow_weighted_in_celsius": LoopStatistics.supply_p01_flow_weighted_in_celsius(
-                supply_temperature_in_celsius=supply_temperature_in_celsius, mass_flow_in_kg_per_second=cooling_flow
-            ),
+            "steps_with_flow": LoopStatistics.steps_with_flow(cooling_mass_flow_in_kg_per_second),
+            "hours_with_flow": LoopStatistics.hours_with_flow(cooling_mass_flow_in_kg_per_second, seconds_per_timestep),
+            "supply_mean_flow_weighted_in_celsius": supply_mean,
+            "return_mean_flow_weighted_in_celsius": return_mean,
+            "supply_p01_flow_weighted_in_celsius": supply_p01,
         }
 
 

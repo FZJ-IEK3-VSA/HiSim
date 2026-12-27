@@ -69,7 +69,7 @@ class FigureTexts:
         title_lines = tuple(title.split("\n"))
         drawn_node = graph.node(node)
         raw_metrics = Metrics.node_lines(graph, drawn_node, inputs)
-        metric_lines = tuple(annotate_metric_lines(drawn_node, raw_metrics, WarningsCollector.marker_map(warnings)))
+        metric_lines = tuple(annotate_metric_lines(drawn_node, raw_metrics, warnings))
         return TextBlock(title_lines + metric_lines, constants.title_pt, len(title_lines))
 
     @staticmethod
@@ -147,7 +147,8 @@ class FigureTexts:
             reason = FigureTexts.residual_reason(context.graph, context.inputs, node)
             if reason:
                 color = FigureTexts.ERROR_RED
-                lines = (*name.split("\n"), reason, FigureTexts.value_text(params))
+                marker = WarningsCollector.marker_map(context.warnings).get(f"node:{node}", "")
+                lines = (*name.split("\n"), f"{reason} {marker}".rstrip(), FigureTexts.value_text(params))
         block = TextBlock(lines, constants.font_pt, 0, color)
         if params.label is not None:
             candidates: List[Candidate] = [FigureTexts.pinned_flow_candidate(drawn, params, context.measure.size(block), constants, kwh_per_unit)]
@@ -355,17 +356,18 @@ class FigureTexts:
 
     @staticmethod
     def caption(graph: DrawnGraph, inputs: SankeyInputs, kwh_per_unit: float, inflated: bool, constants: LayoutConstants) -> List[str]:
-        """Return the caption: data source, period, scale, PV note, balance verdict, the † note and the key results."""
-        days = inputs.run_hours / 24
+        """Return the caption: data source, period, scale, PV note, balance verdict, the † note, what the loop temperatures are and the key results."""
         scale = Metrics.format_kwh(kwh_per_unit) if kwh_per_unit >= 10 else f"{kwh_per_unit:g} kWh"
         first = (
-            f"Energy over the run ({days:.0f} days at {inputs.seconds_per_timestep} s steps) from the run's energy balance, overall view. "
+            f"Energy over the run ({inputs.run_hours / 24:.4g} days at {inputs.seconds_per_timestep} s steps) from the run's energy balance, overall view. "
             f"Band width: 1 unit = {scale}. Arrows show direction; no signs. "
             "A PV system is drawn from its AC output (its sunlight split stays out). "
             f"Balance verdict of the run: {inputs.verdict or 'unknown'}."
         )
         if inflated:
             first += f" † drawn at the minimum width of {constants.min_band_px:g} px, not to scale."
+        if inputs.loop_stats():
+            first += " Loop temperatures: supply/return as means weighted by the water flow, max = 99th percentile of the supply."
         lines = [first]
         results = Metrics.results_line(graph, inputs)
         if results:

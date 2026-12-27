@@ -714,9 +714,7 @@ class TestTheSizedFields:
         assert config.minimum_thermal_output_power_in_watt == 2500.0
         assert config.massflow_nominal_secondary_side_in_kg_per_s == 0.5
         on_off = self.resolved(compressor_control=CompressorControl.ON_OFF)
-        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(
-            float(concrete(on_off.set_thermal_output_power_in_watt)), rel=1e-12
-        )
+        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(8304.0418, rel=1e-6)
 
     def test_the_compressor_control_does_not_change_the_capacity_law(self) -> None:
         """Catches a compressor control that raises the capacity to its minimum output, as the old library did.

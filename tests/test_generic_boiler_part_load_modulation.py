@@ -259,9 +259,13 @@ def test_every_boiler_preset_burns_the_same_fuel_at_60_900_and_3600_s_within_1_p
         _, _, full_heat, _ = BurnerSequence.fuel_burnt_per_step(
             preset, 3600, [full_command], is_modulating=True
         )
-        commanded_power = boiler_60.burner.commanded_power_in_watt(0.5)
+        commanded_power = boiler_60.burner.commanded_power_in_watt(control_signal=0.5)
         assert all(power == pytest.approx(commanded_power, rel=1e-12) for power in fuel_60)
-        ratio = fuel_60[0] * boiler_60.burner.efficiency_at(commanded_power, 35.0) / full_heat[0]
+        ratio = (
+            fuel_60[0]
+            * boiler_60.burner.efficiency_at(burner_power_in_watt=commanded_power, return_temperature_in_celsius=35.0)
+            / full_heat[0]
+        )
         reference_fuel = fuel_60[0]
     else:
         commands_60 = [BurnerSequence.ASK_TO_BURN] * 60 + [BurnerSequence.ASK_TO_STOP] * 60

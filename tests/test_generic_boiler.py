@@ -724,7 +724,7 @@ def test_the_burner_never_runs_below_its_minimal_power(control_signal: float, ex
         maximal_power_in_watt=20000.0,
         efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
-    assert burner.commanded_power_in_watt(control_signal) == expected_power_in_watt
+    assert burner.commanded_power_in_watt(control_signal=control_signal) == expected_power_in_watt
 
 
 @pytest.mark.base
@@ -748,9 +748,9 @@ def test_the_burner_reads_its_efficiency_off_the_curve_at_its_load_ratio(
         maximal_power_in_watt=20000.0,
         efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
-    efficiency = burner.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
+    efficiency = burner.efficiency_at(burner_power_in_watt=burner_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius)
     assert efficiency == pytest.approx(expected_efficiency, rel=1e-12)
-    assert burner.heat_power_in_watt(burner_power_in_watt, return_temperature_in_celsius) == pytest.approx(
+    assert burner.heat_power_in_watt(burner_power_in_watt=burner_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius) == pytest.approx(
         burner_power_in_watt * expected_efficiency, rel=1e-12
     )
 
@@ -763,7 +763,7 @@ def test_a_burner_with_a_single_power_burns_at_its_full_load_efficiency() -> Non
         maximal_power_in_watt=10000.0,
         efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.92, 0.92),
     )
-    assert burner.efficiency_at(10000.0, 50.0) == pytest.approx(0.92, rel=1e-12)
+    assert burner.efficiency_at(burner_power_in_watt=10000.0, return_temperature_in_celsius=50.0) == pytest.approx(0.92, rel=1e-12)
 
 
 @pytest.mark.base
@@ -1384,10 +1384,10 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
     The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
     30 minutes have no effect at hourly steps.
     """
-    assert generic_boiler.BurnerTimes.whole_steps(seconds, seconds_per_timestep) == int(
+    assert generic_boiler.BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
         expected_seconds / seconds_per_timestep
     )
-    assert generic_boiler.BurnerTimes.whole_steps_in_seconds(seconds, seconds_per_timestep) == expected_seconds
+    assert generic_boiler.BurnerTimes.whole_steps_in_seconds(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == expected_seconds
 
 
 @pytest.mark.base
@@ -1411,7 +1411,7 @@ def test_a_burner_names_the_minimum_times_shorter_than_one_step(
     its 30 minutes of minimum firing time had no effect. A gas burner has no minimum times, so nothing to warn about.
     """
     burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier)
-    assert burner_times.times_shorter_than_a_step(seconds_per_timestep) == expected_names
+    assert burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep) == expected_names
 
 
 @pytest.mark.base
@@ -1700,10 +1700,10 @@ def test_a_boiler_without_the_distribution_flow_wired_pumps_its_own_flow_as_befo
         return
     burner = boiler.burner
     return_in_celsius = DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS
+    power_in_watt = burner.commanded_power_in_watt(control_signal=control_signal)
+    heat_in_watt = burner.heat_power_in_watt(burner_power_in_watt=power_in_watt, return_temperature_in_celsius=return_in_celsius)
     pumped = boiler.pump.operating_point(
-        heat_power_in_watt=burner.heat_power_in_watt(burner.commanded_power_in_watt(control_signal), return_in_celsius),
-        return_temperature_in_celsius=return_in_celsius,
-        lift_to_supply_set_temperature_in_kelvin=lift_in_kelvin,
+        heat_power_in_watt=heat_in_watt, return_temperature_in_celsius=return_in_celsius, lift_to_supply_set_temperature_in_kelvin=lift_in_kelvin
     )
     full_load = generic_boiler.GenericBoiler.fired_circuit(
         burner=burner,

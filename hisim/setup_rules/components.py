@@ -356,14 +356,14 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
     ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it (``PostProcessingOptions.requests_lifecycle_costs``):
     components are free to be undeclared in a run that never asks what anything costs. They judge what is visible
     without the cost database (roadmap/cost_spec.md §9.1 and §9.2); whether the facts a source produces can be priced
-    against a country's database stays with the D7 check in the post-processing.
+    against a country's database stays with the D7 check in the cost engine.
     """
 
     @staticmethod
     def requested(subject: AddedSystem) -> bool:
         """Return whether the run requests lifecycle costs, through any option that runs the cost engine.
 
-        ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP`` imply the computation in the post-processing,
+        ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP`` imply the computation after the run,
         so a rule that looked only at ``COMPUTE_LIFECYCLE_COSTS`` would let such a run reach the bridge and fail there,
         after the whole simulation. ``PostProcessingOptions.requests_lifecycle_costs`` is the one list of them.
         """
@@ -376,7 +376,7 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
     def has_cost_facts_source(component_class: type) -> bool:
         """Return whether anything can produce ``ComponentCostFacts`` for a class: its own ``get_cost_facts``, or an adapter entry.
 
-        It applies the precedence ``adapter.extract_cost_facts`` applies in the post-processing, hook first, table
+        It applies the precedence ``adapter.extract_cost_facts`` applies in the cost engine, hook first, table
         second, so that this refusal and that one never disagree about which classes have a facts source. "Its own"
         means "not the one ``Component`` defines", so a class that inherits a working hook from a component base class
         of its own has one. For example, ``Battery`` implements ``get_cost_facts`` and has a source; a ``PRICED`` class

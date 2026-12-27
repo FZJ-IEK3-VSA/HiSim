@@ -140,9 +140,6 @@ def _step_heat_pump_with_unwired_release(
         MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: values.get(
             MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
         ),
-        MoreAdvancedHeatPumpHPLib.CoolingTargetTemperatureInCelsius: values.get(
-            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
-        ),
         MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
         **values,
     }

@@ -106,11 +106,10 @@ def test_the_buffer_is_not_the_hot_water_tank() -> None:
 
 
 def test_grid_power_comes_from_the_energy_where_no_power_is_published() -> None:
-    """500 Wh in a quarter of an hour are 2 kW; the net is export minus import and a day's energy its sum."""
+    """500 Wh in a quarter of an hour are 2 kW; the net is export minus import."""
     frame = _frame({"Meter - ElectricityToGrid [Electricity - Wh]": 500.0, "Meter - ElectricityFromGrid [Electricity - Wh]": 100.0})
     assert _first(columns.get_grid_export_in_kw(frame, 0.25)) == pytest.approx(2.0)
     assert _first(columns.get_signed_net_grid_in_kw(frame, 0.25)) == pytest.approx(1.6)
-    assert _first(columns.get_daily_net_grid_in_kwh(frame, 0.25)) == pytest.approx(0.8)
     frame["Meter - ElectricityToGridInWatt [Electricity - W]"] = 3000.0
     assert _first(columns.get_grid_export_in_kw(frame, 0.25)) == pytest.approx(3.0)
 

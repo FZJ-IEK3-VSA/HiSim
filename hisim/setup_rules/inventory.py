@@ -5,7 +5,7 @@ they are: a parse fault of the reader, a check the reader makes while it builds 
 guard, a call of the component API refused when it is made, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
 the check, its nature, when it runs, whether it refuses or logs, where it lives today and, for a check that moves,
-the module of ``hisim/setup_rules/`` it moves to and its stage. When a family moves, its
+the module of the rules packages (``hisim/setup_rules/``, ``hisim/energy_system/rules/``) it moves to and its stage. When a family moves, its
 pull request sets each moved record's ``lives`` to its place in the package and its ``codes`` to the codes it
 allocated; ``tests/rules/test_inventory.py`` holds the registry and the records in step.
 """
@@ -50,8 +50,8 @@ class RuleRecord:
     snake name is its rule's ``NAME`` with underscores (``energy_ports.room_heat_needs_receiver`` for
     ``room-heat-needs-receiver``); a check that stays is filed under ``reader``, ``run``, ``costs``,
     ``house`` or ``gate``. ``codes`` are the error codes the check carries today, empty where it has none yet.
-    ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; ``hisim/setup_rules/...``
-    once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
+    ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; a module of a rules
+    package once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
     ``target`` is the module of the rules package it moves to and ``stage`` the stage it runs at there; both are
     ``None`` for a check that stays. ``note`` holds what the inventory adds: a qualification of the nature, the
     scope a gate gets, or why a check stays.
@@ -837,17 +837,17 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="components.kind_in_evaluation_order", codes=("CB-11",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
-            when="build", enforcement="E", checks="every kind is in EVALUATION_ORDER_OF_KINDS", lives="hisim/setup_rules/components.py:KindInEvaluationOrder",
+            when="build", enforcement="E", checks="every kind is in EvaluationOrder.KINDS", lives="hisim/setup_rules/components.py:KindInEvaluationOrder",
         ),
         RuleRecord(
             rule_id="components.no_physics_cycle", codes=("CB-12",), nature=RuleNature.DOMAIN, target="components", stage=RuleStage.BUILD, when="build",
             enforcement="L", checks="the L1 device-before-store constraints form no cycle", lives="hisim/setup_rules/components.py:NoPhysicsCycle",
-            note="the cycles are found by hisim/evaluation_order.py:PhysicsOrder.ordered, through hisim/simulator.py:Simulator.evaluation_order_of",
+            note="the cycles are found by hisim/evaluation_order.py:PhysicsOrder.ordered, through hisim/evaluation_order.py:evaluation_order_of",
         ),
         RuleRecord(
             rule_id="components.no_l2_cycle", codes=("CB-13",), nature=RuleNature.DOMAIN, target="components", stage=RuleStage.BUILD, when="build",
             enforcement="L", checks="L2 controllers read one another in no cycle", lives="hisim/setup_rules/components.py:NoL2Cycle",
-            note="the cycles are found by hisim/evaluation_order.py:L2Order.ordered, through hisim/simulator.py:Simulator.evaluation_order_of",
+            note="the cycles are found by hisim/evaluation_order.py:L2Order.ordered, through hisim/evaluation_order.py:evaluation_order_of",
         ),
         RuleRecord(
             rule_id="components.not_empty", codes=("CB-14",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,

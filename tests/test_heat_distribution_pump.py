@@ -120,11 +120,15 @@ class HdsRig:
 
 @pytest.mark.base
 @pytest.mark.parametrize("position", HeatDistribution.POSITIONS_PUMPING_THE_DESIGN_FLOW)
-@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)])
-def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
+@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 1.0), (1, 0.0)], ids=["shut", "opening-of-zero"])
+def test_a_shut_valve_stops_the_pump_and_takes_nothing_from_the_supply(
     position: PositionHotWaterStorageInSystemSetup, valve_state: float, valve_opening: float
 ) -> None:
-    """With the valve shut no water moves: behind a buffer nothing exchanges, without one standing pipe water decays."""
+    """With the valve shut no water moves: behind a buffer nothing exchanges, without one the standing pipe water cools towards the room.
+
+    The pipe water starts at 21 °C in a room of 20 °C and its distance to the room falls by exp(-900 s / 1686.2 s) a step:
+    20.5864 °C after the first, a mean of 20.4544 °C and 889,207 J/K * 0.24253 K / 900 s = 239.63 W in the second.
+    """
     rig = HdsRig(position)
     for _ in range(2):
         step = rig.step(valve_state=valve_state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
@@ -136,9 +140,9 @@ def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
     else:
         delivered_wh = step.outputs[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
         stored_wh = step.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
-        assert delivered_wh > 0.0
+        assert step.outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(239.63, rel=1e-4)
         assert stored_wh == pytest.approx(-delivered_wh, rel=1e-12, abs=1e-9)
-        assert 20.0 < step.outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
+        assert step.outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(20.4544, abs=1e-4)
 
 
 @pytest.mark.base

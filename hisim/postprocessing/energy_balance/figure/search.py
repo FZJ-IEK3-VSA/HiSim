@@ -481,9 +481,9 @@ class Repair:
             connector: The failed connector.
             adjustments: The search's adjustments; ``sides`` holds the new side of both ends, ``turns`` counts their turns.
         """
-        ends = ((connector.source_flow, False), (connector.target_flow, True))
-        if any(adjustments.turns.get(flow_id, 0) >= Repair.MAXIMAL_TURNS for flow_id, _ in ends):
+        if not Repair.has_turn_left(connector, adjustments):
             return
+        ends = ((connector.source_flow, False), (connector.target_flow, True))
         faces = []
         for flow_id, is_input in ends:
             diagram = parameters.diagram(flow_id.split("|", 1)[0])
@@ -515,8 +515,12 @@ class Repair:
         roots = {tree[0] for tree in trees[1:] if any(flow_id.split("|", 1)[0] in tree for flow_id in flow_ids)}
         if not roots:
             return True
-        has_turn_left = all(adjustments.turns.get(flow_id, 0) < Repair.MAXIMAL_TURNS for flow_id in flow_ids)
-        return has_turn_left and any(root in adjustments.tree_shift for root in roots)
+        return Repair.has_turn_left(connector, adjustments) and any(root in adjustments.tree_shift for root in roots)
+
+    @staticmethod
+    def has_turn_left(connector: ConnectorParams, adjustments: Adjustments) -> bool:
+        """Return whether both ends of a connector were turned less often than ``MAXIMAL_TURNS``."""
+        return all(adjustments.turns.get(flow_id, 0) < Repair.MAXIMAL_TURNS for flow_id in (connector.source_flow, connector.target_flow))
 
     @staticmethod
     def apply(graph: DrawnGraph, parameters: Parameters, drawing: Drawing, findings: Sequence[Overlap], adjustments: Adjustments, constants: LayoutConstants) -> None:

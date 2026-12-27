@@ -11,11 +11,10 @@ from __future__ import annotations
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Final, Sequence, Tuple
-
-import pandas as pd
+from typing import Any, Callable, Dict, Final, Optional, Tuple
 
 from hisim import log
+from hisim.contracts.cost_overview import CostOverview
 from hisim.postprocessing.overview_charts import (
     butterfly_spf,
     calendar_heatmap,
@@ -36,7 +35,6 @@ from hisim.postprocessing.overview_charts.common import (
     OverviewChartResult,
     OverviewPackResult,
     design_supply_temp_in_celsius,
-    load_lifecycle_jsons,
     rated_heat_pump_power_in_kw,
 )
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -67,8 +65,8 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
 )
 
 
-#: The chart of the lifecycle costs. It is drawn on its own, because its data exist only after the post-processing.
-ECONOMICS_CHART: Final[ChartSpec] = ChartSpec(econ_waterfall.CHART_ID, econ_waterfall.CHART_STEM, econ_waterfall.render_econ_waterfall)
+#: The chart of the lifecycle costs. It is not in the registry, because the costs are calculated after the post-processing.
+COST_CHART: Final[ChartSpec] = ChartSpec(econ_waterfall.CHART_ID, econ_waterfall.CHART_STEM, econ_waterfall.render_econ_waterfall)
 
 
 def draw_chart(spec: ChartSpec, context: OverviewChartContext) -> OverviewChartResult:
@@ -95,7 +93,7 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
     """Draw the overview charts of a finished run into its result directory, in the figure format of the run.
 
     The chart of the costs is not among them: the cost engine runs after the post-processing, and
-    :func:`generate_economics_overview_from_directory` draws it then.
+    :func:`generate_cost_chart_from_ppdt` draws it then.
 
     Args:
         ppdt: The results, parameters and components of the run.
@@ -107,38 +105,48 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
         ValueError: If the results have no regular times. That is a fault of the run and not of a chart, so it is not
             only logged.
     """
+    return generate_overview_charts(context_of(ppdt))
+
+
+def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview]) -> OverviewChartResult:
+    """Draw the chart of the lifecycle costs beside the other overview charts of a run.
+
+    Args:
+        ppdt: The results, parameters and components of the run.
+        costs: The lifecycle costs, or None if the run has none.
+
+    Returns:
+        The chart with its files, or with the reason why it was left out, which is also in the log.
+
+    Raises:
+        ValueError: If the results have no regular times, as for the other charts.
+    """
+    return draw_chart(COST_CHART, context_of(ppdt, costs))
+
+
+def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] = None) -> OverviewChartContext:
+    """Return what the charts of a run are drawn from.
+
+    Args:
+        ppdt: The results, parameters and components of the run.
+        costs: The lifecycle costs, or None as long as there are none.
+
+    Returns:
+        The context, with the result directory and the figure format of the run.
+
+    Raises:
+        ValueError: If the results have no regular times.
+    """
     run_values = {
         "design_supply_temp_in_celsius": design_supply_temp_in_celsius(ppdt.run_record.components),
         "rated_heating_power_in_kw": rated_heat_pump_power_in_kw(ppdt.run_record.components),
     }
     metadata: Dict[str, Any] = {name: value for name, value in run_values.items() if value is not None}
-    context = OverviewChartContext(
+    return OverviewChartContext(
         results=ppdt.results,
         output_dir=Path(ppdt.simulation_parameters.result_directory) / OVERVIEW_SUBDIR,
         formats=(ppdt.simulation_parameters.figure_format.value.lstrip("."),),
         dpi=DEFAULT_DPI,
+        costs=costs,
         metadata=metadata,
     )
-    return generate_overview_charts(context)
-
-
-def generate_economics_overview_from_directory(results_dir: Path, *, formats: Sequence[str]) -> OverviewChartResult:
-    """Draw the chart of the lifecycle costs once the cost engine has written its files into a result directory.
-
-    Args:
-        results_dir: The run's result directory, with ``lifecycle_costs.json`` and ``component_costs.json``.
-        formats: The file formats without a dot, for example ``("png",)``.
-
-    Returns:
-        The written files, or the reason why there are none.
-    """
-    lifecycle_costs, component_costs = load_lifecycle_jsons(results_dir)
-    context = OverviewChartContext(
-        results=pd.DataFrame(),
-        output_dir=results_dir / OVERVIEW_SUBDIR,
-        formats=tuple(formats),
-        dpi=DEFAULT_DPI,
-        lifecycle_costs=lifecycle_costs,
-        component_costs=component_costs,
-    )
-    return draw_chart(ECONOMICS_CHART, context)

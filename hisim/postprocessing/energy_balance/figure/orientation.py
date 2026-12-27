@@ -121,7 +121,7 @@ class Orientation:
                     # by the tree connection's arrow, so it comes in from the north, where the collector sits.
                     where = "N"
             if feeds_down:
-                # The band to the meter below takes the south side; a loss beside it would point into the meter.
+                # The band to the node below takes the south side; a loss beside it would point into that node.
                 where = "S" if flow.flow_id == tree_flow else {"S": "N"}.get(where, where)
             result[flow.flow_id] = Orientation.to_side(where, axis)
         return result
@@ -214,13 +214,15 @@ class Orientation:
     def rule(graph: DrawnGraph, role: Role, flow: Flow, loss_rank: int) -> str:
         """Return the side of one flow by its role's row: "tail", "head" or a compass letter (relative to the nominal axis).
 
-        The few context rules come first (the solar cut, the electricity meter, the space-heating output of a
+        The few context rules come first (the solar cut, a source beside a held tail, the electricity meter, the space-heating output of a
         generator, losses ranked by value); everything else is a lookup of the role's row by the flow's direction and
         kind. Example: a buffer's standby loss goes north, its storage change south.
         """
         if flow.kind is FlowKind.CUT:
             return "tail"
-        if role is Role.ELECTRICITY_METER:
+        if Orientation.is_source_beside(graph, flow):
+            special: Optional[str] = "N"
+        elif role is Role.ELECTRICITY_METER:
             special = Orientation.meter_rule(graph, flow)
         elif role is Role.HOT_WATER_TANK:
             special = Orientation.tank_rule(graph, flow) or Orientation.context_rule(role, flow, loss_rank, graph)
@@ -326,9 +328,25 @@ class Orientation:
 
     @staticmethod
     def enters_from_above(graph: DrawnGraph, output: Flow) -> bool:
-        """Return whether a source's output enters an electricity meter from the north (:meth:`meter_rule`)."""
-        entry = Orientation.other_half(graph, output)
-        return graph.roles[entry.node] is Role.ELECTRICITY_METER and Orientation.meter_rule(graph, entry) == "N"
+        """Return whether a source's output enters the node it feeds from the north (:meth:`is_source_beside`)."""
+        return Orientation.is_source_beside(graph, Orientation.other_half(graph, output))
+
+    @staticmethod
+    def is_source_beside(graph: DrawnGraph, entry: Flow) -> bool:
+        """Return whether an input comes from a source that hangs upstream of its node while another band holds the node's tail.
+
+        Such a source stands above the node: at the tail its trunk would lie in the band that is there already, and no
+        longer connection clears it. Example: the household heats the building from the tail; the heat distribution,
+        which only gives the rooms the rest of heat in its pipes, stands above the building.
+
+        Args:
+            graph: The drawn graph.
+            entry: A flow of the node, as that node sees it.
+        """
+        if not entry.is_input or entry.kind is not FlowKind.LINK:
+            return False
+        hangs_upstream = any(edge.upstream and edge.placed == entry.other_end and edge.link_id == entry.link_id for tree in graph.trees for edge in tree.edges)
+        return hangs_upstream and Orientation.tail_source(graph, entry.node) != entry.other_end
 
     @staticmethod
     def meter_rule(graph: DrawnGraph, flow: Flow) -> Optional[str]:

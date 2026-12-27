@@ -56,6 +56,22 @@ def test_a_boiler_on_the_distribution_flow_heats_it_to_the_set_temperature(
     )
     assert output(boiler.total_fuel_input_power_channel) == pytest.approx(expected_fuel_in_watt, rel=1e-6)
     assert output(boiler.actual_control_signal_sh_channel) == pytest.approx(expected_signal, rel=1e-6)
+    # the part of the step the boiler reports it ran: the whole one it was asked for, or none where it did not burn
+    assert output(boiler.space_heating_part_load_command.actual_ratio_channel) == (1.0 if expected_fuel_in_watt > 0.0 else 0.0)
+
+
+@pytest.mark.base
+def test_a_boiler_on_a_standing_distribution_flow_reports_that_it_did_not_run() -> None:
+    """Catches a boiler that burns nothing, since no water flows, and still reports a whole step of running."""
+    boiler, output = BoilerStep.run(
+        space_heating_flow_in_kg_per_second=0.0,
+        control_signal=1.0,
+        operating_mode=HeatingMode.SPACE_HEATING.value,
+        space_heating_return=35.0,
+    )
+    assert output(boiler.total_fuel_input_power_channel) == 0.0
+    assert output(boiler.space_heating_part_load_command.actual_ratio_channel) == 0.0
+    assert output(boiler.actual_control_signal_sh_channel) == 0.0
 
 
 @pytest.mark.base

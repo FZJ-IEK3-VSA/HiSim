@@ -31,10 +31,11 @@ lists every resolved fluid loop's flow-weighted temperatures and the hours above
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
 ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
-pure ``COOLING`` filter, when the run has hydrogen or CHP devices the explicit multi-carrier
-``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, and when the run has mobility links the
-explicit multi-carrier ``mobility`` view of :meth:`~.sankey.SankeyDiagram.mobility_links`) and one plotly HTML per
-per-carrier or subsystem view with a flow to draw, which share one
+pure ``COOLING`` filter, and, when the run has hydrogen or CHP devices, the explicit multi-carrier
+``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, which keeps electricity, fuel, hydrogen
+storage, heat, losses and residuals of those devices while the ``hydrogen`` key stays the pure ``HYDROGEN`` filter,
+and, when the run has a car, the ``mobility`` view of :meth:`~.sankey.SankeyDiagram.mobility_links` with every flow of
+the car and its battery) and one plotly HTML per per-carrier or subsystem view with a flow to draw, which share one
 ``plotly.min.js``. The ``overall`` view is drawn as a matplotlib figure (``overall.png``, ``overall.pdf``,
 ``overall.svg``, ``overall.layout.json``) under ``PLOT_SANKEY`` (owner decision D13 of
 ``roadmap/sankey_matplotlib_layout_spec.md``), so no plotly ``overall.html`` is written; ``energy_sankey.json`` keeps

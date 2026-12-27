@@ -61,7 +61,7 @@ class ParameterOrigin(str, enum.Enum):
         """Return whether a record of this origin must state the evidence class and the author of its value.
 
         A data-file value (DATABASE_ENTRY) states them in the provenance block of its field, an engine default
-        (ENGINE_DEFAULT) in the engine's default table (`engine_defaults.EngineDefaults`); the other origins carry no
+        (ENGINE_DEFAULT) in the engine's default table (`hisim.economics.engine_defaults.EngineDefaults`); the other origins carry no
         rating. `ProvenanceLedger.record` enforces this.
         """
         return self in (ParameterOrigin.DATABASE_ENTRY, ParameterOrigin.ENGINE_DEFAULT)

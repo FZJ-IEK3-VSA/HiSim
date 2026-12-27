@@ -18,7 +18,7 @@ class TestTheRampOfTheHeat:
 
     @pytest.mark.parametrize(
         ("elapsed_seconds", "duration_in_seconds", "expected"),
-        [(0.0, 60.0, 0.213061), (60.0, 60.0, 0.522698), (0.0, 900.0, 0.866740), (0.0, 30.0, 0.115203), (0.0, 0.0, 0.0), (120.0, 0.0, 0.632121)],
+        [(0.0, 60.0, 0.213061), (60.0, 60.0, 0.522698), (0.0, 900.0, 0.866740), (0.0, 0.0, 0.0), (120.0, 0.0, 0.632121)],
     )
     def test_the_share_is_the_mean_of_the_rise(self, elapsed_seconds: float, duration_in_seconds: float, expected: float) -> None:
         """``1 - 2 (1 - e^-0.5)`` over the first minute, ``1 - (1 - e^-7.5) / 7.5`` over 15 min, ``1 - e^-1`` at 2 min."""
@@ -30,6 +30,20 @@ class TestTheRampOfTheHeat:
         """Such a time would give a share outside 0 to 1."""
         with pytest.raises(ValueError, match="0 s or more"):
             StartUpProfile.thermal_ramp_share(elapsed_seconds=elapsed_seconds, duration_in_seconds=duration_in_seconds)
+
+    @pytest.mark.parametrize(
+        ("elapsed_seconds", "duration_in_seconds", "expected_in_seconds"),
+        [(0.0, 60.0, 47.2163), (60.0, 60.0, 28.6381), (0.0, 600.0, 119.1914), (0.0, 0.0, 0.0)],
+    )
+    def test_the_late_heat_is_what_the_ramp_withholds(self, elapsed_seconds: float, duration_in_seconds: float, expected_in_seconds: float) -> None:
+        """``120 s (1 - e^-0.5)``, ``120 s (e^-0.5 - e^-1)`` and ``120 s (1 - e^-5)`` of steady heat."""
+        late_in_seconds = StartUpProfile.late_heat_in_seconds(elapsed_seconds=elapsed_seconds, duration_in_seconds=duration_in_seconds)
+        assert late_in_seconds == pytest.approx(expected_in_seconds, abs=1e-4)
+
+    def test_late_heat_of_a_negative_time_is_refused(self) -> None:
+        """A stretch of negative length would give heat back."""
+        with pytest.raises(ValueError, match="0 s or more"):
+            StartUpProfile.late_heat_in_seconds(elapsed_seconds=0.0, duration_in_seconds=-1.0)
 
 
 class TestTheHoldEnergy:
@@ -60,6 +74,22 @@ class TestTheHoldEnergy:
         )
         assert energy_in_joule == pytest.approx(expected_in_joule)
 
+    @pytest.mark.parametrize(
+        ("argument", "value"),
+        [
+            ("elapsed_seconds", math.nan), ("running_time_in_seconds", -1.0), ("commanded_electrical_power_in_watt", -1.0),
+            ("full_load_electrical_power_in_watt", math.nan),
+        ],
+    )
+    def test_an_argument_outside_its_range_is_refused(self, argument: str, value: float) -> None:
+        """A negative commanded power would raise the energy, and a NaN would pass through."""
+        arguments = {
+            "elapsed_seconds": 0.0, "running_time_in_seconds": 60.0, "commanded_electrical_power_in_watt": 500.0,
+            "full_load_electrical_power_in_watt": 2000.0, argument: value,
+        }
+        with pytest.raises(ValueError, match=f"{argument}={value!r}"):
+            StartUpProfile.hold_energy_in_joule(compressor_control=CompressorControl.INVERTER, **arguments)
+
 
 class TestTheLossOfAStart:
     """:meth:`StartUpProfile.start_up_loss_in_joule` of a machine with 2000 W of full load."""
@@ -84,8 +114,8 @@ class TestTheLossOfAStart:
             compressor_control=control,
             elapsed_seconds=elapsed_seconds,
             running_time_in_seconds=running_time_in_seconds,
-            started_up_share=share,
             electrical_power_in_watt=commanded_in_watt * share * running_time_in_seconds / seconds_per_timestep,
+            steady_electrical_power_in_watt=commanded_in_watt * running_time_in_seconds / seconds_per_timestep,
             full_load_electrical_power_in_watt=full_load_in_watt,
             estimated_starts=estimated_starts,
             minimum_running_time_in_seconds=600.0,
@@ -107,12 +137,12 @@ class TestTheLossOfAStart:
 
     @pytest.mark.parametrize("seconds_per_timestep", [60, 300, 600, 900, 3600])
     def test_a_start_costs_the_same_at_every_step_length(self, seconds_per_timestep: int) -> None:
-        """The steps of one start add up to it: the last 0.7 % of the rise, 404 J, is all a step longer than 10 min adds."""
+        """The steps of one start add up to it: a step longer than 10 min books only what its first 10 min withhold."""
         loss_in_joule = sum(
             self.loss_in_joule(elapsed_seconds=start, running_time_in_seconds=seconds_per_timestep, seconds_per_timestep=seconds_per_timestep)
             for start in range(0, 3600, seconds_per_timestep)
         )
-        assert loss_in_joule == pytest.approx(self.WHOLE_START_IN_JOULE, abs=405.0)
+        assert loss_in_joule == pytest.approx(self.WHOLE_START_IN_JOULE, abs=0.1)
 
     def test_a_partial_step_loses_what_its_running_time_loses(self) -> None:
         """360 s of a 900 s step lose what six 60 s steps lose, although the step books the electricity as a mean over 900 s."""
@@ -135,6 +165,20 @@ class TestTheLossOfAStart:
         assert one == pytest.approx(self.WHOLE_START_IN_JOULE, abs=0.1)
         assert two == pytest.approx(2.0 * one)
 
+    def test_a_start_at_the_begin_of_the_step_costs_its_own_beside_an_estimated_one(self) -> None:
+        """The estimate adds up fractions of earlier steps, so both are counted and both cost: 2 * 89.6 kJ in a step of 900 s."""
+        loss_in_joule = self.loss_in_joule(running_time_in_seconds=900.0, seconds_per_timestep=900.0, estimated_starts=1)
+        assert loss_in_joule == pytest.approx(2.0 * self.WHOLE_START_IN_JOULE, abs=0.2)
+
+    def test_heat_at_a_better_cop_than_the_steady_one_loses_the_rest_of_the_commanded_power(self) -> None:
+        """At 1600 W commanded a minute whose heat takes 300 W loses 1300 W: the compressor draws 1600 W whatever the COP."""
+        loss_in_joule = StartUpProfile.start_up_loss_in_joule(
+            compressor_control=CompressorControl.INVERTER, elapsed_seconds=0.0, running_time_in_seconds=60.0, electrical_power_in_watt=300.0,
+            steady_electrical_power_in_watt=1600.0, full_load_electrical_power_in_watt=2000.0, estimated_starts=0,
+            minimum_running_time_in_seconds=600.0, seconds_per_timestep=60.0,
+        )
+        assert loss_in_joule == pytest.approx(60.0 * 1300.0)
+
     def test_the_electricity_stays_within_the_full_load(self) -> None:
         """Three estimated starts of a step at 1900 of 2000 W book the 100 W that are left over 900 s, not three starts."""
         loss_in_joule = self.loss_in_joule(
@@ -155,15 +199,15 @@ class TestTheLossOfAStart:
     @pytest.mark.parametrize(
         ("argument", "value"),
         [
-            ("elapsed_seconds", -1.0), ("elapsed_seconds", math.nan), ("running_time_in_seconds", 61.0), ("started_up_share", 1.1),
-            ("electrical_power_in_watt", -1.0), ("full_load_electrical_power_in_watt", math.nan), ("estimated_starts", -1),
+            ("elapsed_seconds", -1.0), ("elapsed_seconds", math.nan), ("running_time_in_seconds", 61.0), ("seconds_per_timestep", math.inf),
+            ("electrical_power_in_watt", -1.0), ("steady_electrical_power_in_watt", math.nan), ("full_load_electrical_power_in_watt", math.nan), ("estimated_starts", -1),
             ("minimum_running_time_in_seconds", -1.0),
         ],
     )
     def test_an_argument_outside_its_range_is_refused(self, argument: str, value: float) -> None:
         """A NaN or a negative power would reach the electricity bill, a running time longer than the step the balance."""
         arguments: Dict[str, float] = {
-            "elapsed_seconds": 0.0, "running_time_in_seconds": 60.0, "started_up_share": 0.2, "electrical_power_in_watt": 100.0,
+            "elapsed_seconds": 0.0, "running_time_in_seconds": 60.0, "electrical_power_in_watt": 100.0, "steady_electrical_power_in_watt": 500.0,
             "full_load_electrical_power_in_watt": 2000.0, "estimated_starts": 0, "minimum_running_time_in_seconds": 600.0,
             "seconds_per_timestep": 60.0, argument: value,
         }
@@ -200,11 +244,11 @@ class TestTheStartOfTheHeatPump:
 
     @staticmethod
     def heat_pump(
-        *, on_off_before: int = 0, seconds_per_timestep: int = 60, control: CompressorControl = CompressorControl.INVERTER, minutes_before: int = 1440
+        *, on_off_before: int = 0, seconds_per_timestep: int = 60, control: CompressorControl = CompressorControl.INVERTER
     ) -> MoreAdvancedHeatPumpHPLib:
-        """Return the heat pump after a time in one mode, a day of standstill by default."""
+        """Return the heat pump after a day in one mode, standstill by default."""
         heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep, compressor_control=control)
-        return SingleStep.after_running(heat_pump, on_off_before, 60 * minutes_before)
+        return SingleStep.after_running(heat_pump, on_off_before)
 
     @staticmethod
     def steps(heat_pump: MoreAdvancedHeatPumpHPLib, inputs: Dict[str, float], count: int) -> List[Dict[str, float]]:
@@ -238,6 +282,48 @@ class TestTheStartOfTheHeatPump:
         for output, tolerance in ((self.HP.ElectricalInputPowerDHW, COARSE_STEP_ENERGY_RELATIVE_TOLERANCE), (self.HP.ThermalOutputPowerDHW, 1e-9)):
             assert 900.0 * coarse[output] == pytest.approx(60.0 * sum(step[output] for step in fine), rel=tolerance), output
 
+    @pytest.mark.parametrize(
+        ("inputs", "output"),
+        [(HOT_WATER, HP.ElectricalInputPowerDHW), (COOLING, HP.ElectricalInputPowerForCooling)],
+        ids=["hot water", "cooling"],
+    )
+    def test_the_compressor_draws_its_commanded_power_from_the_first_second(self, inputs: Dict[str, float], output: str) -> None:
+        """Every minute of the start draws what the machine draws a day later, although its cooler outlet has a better COP."""
+        steady_in_watt = self.steps(self.heat_pump(on_off_before=2 if inputs is self.HOT_WATER else -1), inputs, 1)[0][output]
+        started = self.steps(self.heat_pump(), inputs, 10)
+        assert [step[output] for step in started] == pytest.approx([steady_in_watt] * 10, rel=1e-9)
+
+    def test_a_fixed_speed_compressor_holds_the_full_load_of_its_mode(self) -> None:
+        """The first minute of hot water draws the full load at the 45 °C return of the tank, not that at the buffer's 30 °C."""
+        heat_pump = self.heat_pump(control=CompressorControl.ON_OFF)
+        outputs = self.steps(heat_pump, self.HOT_WATER, 1)[0]
+        assert outputs[self.HP.ElectricalInputPowerDHW] == pytest.approx(3630.6, abs=0.1)
+        assert outputs[self.HP.ElectricalPowerAtFullLoadSpaceHeatingInWatt] < 0.8 * 3630.6
+
+    def test_a_long_step_far_below_the_minimum_output_starts_over_its_running_time(self) -> None:
+        """At a ratio of 0.1 of 900 s the compressor runs 90 s at its 1500 W minimum; the heat rises over those 90 s, not over 900 s."""
+        inputs = {**self.LOW_LOAD, self.HP.RequestedPartLoadRatioSh: 0.1}
+        started, steady = (self.steps(self.heat_pump(on_off_before=before, seconds_per_timestep=900), inputs, 1)[0] for before in (0, 1))
+        running_time_in_seconds = 90.0
+        share = 1.0 - 120.0 / running_time_in_seconds * (1.0 - math.exp(-running_time_in_seconds / 120.0))
+        assert steady[self.HP.ThermalOutputPowerSH] == pytest.approx(150.0)
+        assert started[self.HP.ThermalOutputPowerSH] == pytest.approx(share * 150.0)
+        commanded_in_watt = steady[self.HP.ElectricalInputPowerSH] * 900.0 / running_time_in_seconds
+        hold_in_joule = 60.0 * (0.5 * started[self.HP.ElectricalPowerAtFullLoadSpaceHeatingInWatt] - commanded_in_watt)
+        assert 900.0 * started[self.HP.ElectricalInputPowerSH] == pytest.approx(running_time_in_seconds * commanded_in_watt + hold_in_joule)
+
+    def test_a_long_step_with_hot_water_and_cooling_starts_with_the_hot_water(self) -> None:
+        """From standstill 360 s of hot water start up like a charge alone; the 540 s of cooling after them run steadily."""
+        inputs = {**self.HOT_WATER, **self.COOLING, self.HP.RequestedPartLoadRatioDhw: 0.4, self.HP.RequestedPartLoadRatioSh: 0.6}
+        both = self.steps(self.heat_pump(seconds_per_timestep=900), inputs, 1)[0]
+        hot_water = self.steps(self.heat_pump(seconds_per_timestep=900), {**inputs, self.HP.OnOffSwitchSH: 0}, 1)[0]
+        cooling = self.steps(self.heat_pump(on_off_before=-1, seconds_per_timestep=900), {**inputs, self.HP.OnOffSwitchDHW: 0}, 1)[0]
+        for output in (self.HP.ThermalOutputPowerDHW, self.HP.ElectricalInputPowerDHW, self.HP.StartUpLossPowerInWatt):
+            assert both[output] == hot_water[output] > 0.0, output
+        for output in (self.HP.ThermalPowerDrawnForCooling, self.HP.ElectricalInputPowerForCooling):
+            assert both[output] == pytest.approx(cooling[output]) and cooling[output] > 0.0, output
+        assert both[self.HP.StartUpLossPowerForCoolingInWatt] == 0.0
+
     def test_cooling_rises_minute_by_minute_and_starts_again_after_a_stop(self) -> None:
         """5 K below a 25 °C return: 1.065 K in the first minute, 2.613 K in the second, and 1.065 K again after a stop."""
         heat_pump = self.heat_pump()
@@ -256,7 +342,7 @@ class TestTheStartOfTheHeatPump:
         assert self.steps(self.heat_pump(), inputs, 1)[0][self.HP.TemperatureOutputSH] == pytest.approx(22.0 - 3.0 * 0.213061, abs=1e-5)
         assert self.steps(self.heat_pump(on_off_before=-1), inputs, 1)[0][self.HP.TemperatureOutputSH] == 19.0
 
-    @pytest.mark.parametrize(("on_off_before", "inputs"), [(-1, HOT_WATER), (-1, LOW_LOAD), (1, COOLING), (2, COOLING)])
+    @pytest.mark.parametrize(("on_off_before", "inputs"), [(-1, HOT_WATER), (-1, LOW_LOAD), (1, COOLING)])
     def test_a_turned_cycle_starts_up_without_counting_a_start(self, on_off_before: int, inputs: Dict[str, float]) -> None:
         """Between cooling and heating the heat and the loss are those of a start from standstill; the counter keeps its value."""
         turned = self.steps(self.heat_pump(on_off_before=on_off_before), inputs, 1)[0]

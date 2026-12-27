@@ -40,8 +40,8 @@ class RuleRecord:
     snake name is its rule's ``NAME`` with underscores (``energy_ports.room_heat_needs_receiver`` for
     ``room-heat-needs-receiver``); a check that stays is filed under ``reader``, ``run``, ``costs``,
     ``house`` or ``gate``. ``codes`` are the error codes the check carries today, empty where it has none yet.
-    ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; ``hisim/setup_rules/...``
-    once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
+    ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; a module of a rules
+    package once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
     ``target`` is the module of the rules package it moves to and ``stage`` the stage it runs at there; both are
     ``None`` for a check that stays. ``note`` holds what the inventory adds: a qualification of the nature, the
     scope a gate gets, or why a check stays.

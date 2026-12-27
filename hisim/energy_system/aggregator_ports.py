@@ -18,7 +18,7 @@ The checks are classmethods over explicit arguments and reach into components on
 port lists every component has, so this module imports no component code. They raise nothing: a
 broken rule is appended to the caller's list of
 :class:`~hisim.energy_system.errors.WiringRefusal` records, every one of a batch, and the wiring
-rules of the setup rules refuse them (``hisim/setup_rules/wiring.py``: ``EF-25``, ``EF-32``,
+rules of the setup rules refuse them (``hisim/energy_system/rules/wiring.py``: ``EF-25``, ``EF-32``,
 ``EF-21`` and ``EF-22``).
 """
 

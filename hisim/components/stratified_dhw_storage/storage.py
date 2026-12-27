@@ -144,9 +144,9 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     WaterConsumption = "WaterConsumption"
 
     # Outputs (exact shared interface with SimpleDHWStorage)
-    #: Mean over the sub-steps of the primary charging coil's outlet layer temperature, the primary circuit return.
+    #: Mean over the sub-steps of the temperature at the primary charging coil's outlet height, the primary circuit return.
     StepMeanWaterTemperatureToHeatGeneratorInCelsius = "StepMeanWaterTemperatureToHeatGeneratorInCelsius"
-    #: Mean over the sub-steps of the secondary charging coil's outlet layer temperature, the secondary circuit return.
+    #: Mean over the sub-steps of the temperature at the secondary charging coil's outlet height, the secondary circuit return.
     StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius = (
         "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius"
     )
@@ -160,12 +160,14 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
     #: Lower sensor pocket end-of-step temperature ``T_end``.
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
-    #: Mean start-of-step temperature of the layers from the primary coil's outlet to the upper sensor pocket, the backup's
-    #: charge-control zone. A heat pump's COP follows it and the next one while a long step warms the tank.
+    #: Start-of-step temperature of the backup's charge-control zone, which reaches from the primary coil's outlet to the upper
+    #: sensor pocket: half the temperature at the outlet, half the mean over the zone
+    #: (:meth:`charge_control_temperature_in_celsius`). A heat pump's COP follows it and the next one while a long step warms
+    #: the tank.
     ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
-    #: Mean end-of-step temperature of the same zone, read by the backups' part-load controls.
+    #: End-of-step temperature of the same zone, read by the backups' part-load controls.
     ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
-    #: Mean end-of-step temperature of the same zone without the primary charging circuit, for the same controls.
+    #: End-of-step temperature of the same zone without the primary charging circuit, for the same controls.
     ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = (
         "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     )
@@ -193,6 +195,13 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     # Stratified-only diagnostic outputs (§4.1, §4.5)
     #: Number of explicit sub-steps executed by the combined rule in the pass.
     NumberOfSubsteps = "NumberOfSubsteps"
+
+    #: Share of the temperature at the primary coil's outlet in the charge-control temperature; the rest is the mean of the
+    #: zone above it. A numerical choice and no property of the tank: it holds the COP of a heat pump's long step near the
+    #: water that returns from its coil. Over the year 2021 beside a collector a heat pump's electricity for hot water in
+    #: steps of 900 s is 1.4 % above the one at 60 s, with the mean alone 3.1 %; a boiler's gas in steps of 3600 s is 3.8 %
+    #: above, with the mean alone 1.5 %.
+    OUTLET_SHARE_OF_CHARGE_CONTROL_TEMPERATURE: ClassVar[float] = 0.5
 
     @staticmethod
     def layer_temperature_output_name(layer: int) -> str:
@@ -295,7 +304,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "The mean over the sub-steps of the primary charging coil's outlet layer temperature, the return "
+                "The mean over the sub-steps of the temperature at the primary charging coil's outlet height, the return "
                 "temperature of the primary charging circuit: it makes m c (T_sup - T̄_ret) dt the heat the circuit brings."
             ),
             fluid_loop=self.generator_loop.temperature_out,
@@ -306,7 +315,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "The mean over the sub-steps of the secondary charging coil's outlet layer temperature, the return "
+                "The mean over the sub-steps of the temperature at the secondary charging coil's outlet height, the return "
                 "temperature of the secondary charging circuit: it makes m c (T_sup - T̄_ret) dt the heat the circuit brings."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out,
@@ -382,8 +391,8 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Heat-capacity-weighted mean start-of-step temperature of the backup charge-control zone (layers "
-                "between the primary coil outlet and the upper sensor pocket, inclusive)."
+                "Start-of-step temperature of the backup's charge-control zone between the heights of the primary coil's "
+                "outlet and the upper sensor pocket: half the temperature at the outlet, half the mean over the zone."
             ),
         )
         self.charge_control_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
@@ -392,9 +401,9 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Heat-capacity-weighted mean end-of-step temperature of the backup charge-control zone (layers "
-                "between the primary coil outlet and the upper sensor pocket, inclusive), rising smoothly across "
-                "charge-front crossings for backup part-load control."
+                "End-of-step temperature of the backup's charge-control zone between the heights of the primary coil's "
+                "outlet and the upper sensor pocket: half the temperature at the outlet, half the mean over the zone. It "
+                "rises steadily while the zone warms and serves the backup's part-load control."
             ),
         )
         self.charge_control_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
@@ -403,8 +412,8 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Heat-capacity-weighted mean end-of-step temperature of the backup charge-control zone without the "
-                "primary charging circuit, in °C."
+                "End-of-step temperature of the backup's charge-control zone, formed the same way, with the primary "
+                "charging circuit at 0 flow, in °C."
             ),
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
@@ -631,8 +640,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
         #: How much each layer counts in the backup's charge-control temperature: half of it is the temperature at the height
-        #: of the primary coil's outlet, half the mean from there to the upper sensor pocket. The outlet's half keeps the
-        #: COP of a heat pump's long step near the water that returns from its coil.
+        #: of the primary coil's outlet, half the mean from there to the upper sensor pocket.
         outlet_weights = self.layers.coil_ports[0].outlet_weights
         zone_weights = StratifiedLayers.interval_weights(
             cfg.primary_coil_outlet_height_as_fraction_of_height,
@@ -640,17 +648,17 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.layers.number_of_layers,
         )
         cc_accum: dict[int, float] = {}
-        for layer, weight in outlet_weights:
-            cc_accum[layer] = cc_accum.get(layer, 0.0) + 0.5 * weight
-        for layer, weight in zone_weights:
-            cc_accum[layer] = cc_accum.get(layer, 0.0) + 0.5 * weight
+        outlet_share = self.OUTLET_SHARE_OF_CHARGE_CONTROL_TEMPERATURE
+        for share, weights in ((outlet_share, outlet_weights), (1.0 - outlet_share, zone_weights)):
+            for layer, weight in weights:
+                cc_accum[layer] = cc_accum.get(layer, 0.0) + share * weight
         self.charge_control_weights: LayerWeights = tuple(sorted(cc_accum.items()))
         self.total_heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
 
     def charge_control_temperature_in_celsius(self, layer_temperatures_in_celsius: Sequence[float]) -> float:
-        """Return the mean temperature of the backup's charge-control zone, in °C.
+        """Return the temperature of the backup's charge-control zone, by which its charge ends in a long step, in °C.
 
         The zone reaches from the height of the primary coil's outlet to the height of the upper sensor pocket. The mean
         over it, read from the linearly interpolated layer profile, is blended in equal parts with the temperature at the

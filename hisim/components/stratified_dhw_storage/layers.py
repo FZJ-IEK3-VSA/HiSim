@@ -44,7 +44,7 @@ class InvertedCoilPortsError(StratifiedTankConfigError):
 
 
 class InvertedSensorPocketsError(StratifiedTankConfigError):
-    """A tank's upper sensor pocket lies below its lower one."""
+    """A tank's upper sensor pocket lies below its lower one, or below the outlet of the backup's coil."""
 
 
 class ConductionStabilityError(StratifiedTankConfigError):

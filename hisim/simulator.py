@@ -130,8 +130,7 @@ class Simulator:
         #: energy-system file's own ``name``, followed by the option each variant selected
         #: when the file has any. Left empty here, and only here: a run nobody named is
         #: named after its module file by :meth:`prepare_post_processing`. Nothing in
-        #: post-processing reads it since the pyam scenario-evaluation export retired
-        #: (``hisim-declarative-systems-b3b.14``); it is carried, not consumed.
+        #: post-processing reads it: it is carried, not consumed.
         self.scenario_name: str = ""
         #: One-line description of the run. The Python entry point takes it from the first
         #: line of the setup file — a docstring or a comment, triple quotes stripped — a

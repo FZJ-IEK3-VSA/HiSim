@@ -15,10 +15,8 @@ building's input, which the building books as received (PR 4 of the spec).
 The second January week at 900 s of the gas, heat-pump, gas-and-solar and heat-pump-and-solar households, each run
 once per module: the run finishing proves every declared balance closes in every step (the check fails the run
 otherwise); the tests read its report and its Sankey graph. The chains without a buffer are run too: district
-heating and ``gas_boiler_household``, whose distribution system publishes its heat one step late and, in the boiler
-house, runs a flow of its own beside the boiler's on the same loop. There it declares no ports yet (beads
-hisim-pnw7 and hisim-boiler-circuit-flow-gap-g2mx) and is drawn as undeclared; the tank of the district-heating
-house closes all the same.
+heating and ``gas_boiler_household``, whose distribution system books its pipe water as a store of its own and closes
+as well.
 """
 
 import json
@@ -65,7 +63,7 @@ class Expected:
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
     DISTRIBUTION_LOOP: ClassVar[str] = "loop HeatDistributionSystem.WaterMassFlowHDS"
 
-    #: The households without a buffer, whose distribution system declares no ports yet.
+    #: The households without a buffer, whose distribution system stores heat in its pipe water.
     WITHOUT_BUFFER: ClassVar[Tuple[str, ...]] = ("household_district_heating_building_sizer", "gas_boiler_household")
 
 
@@ -175,7 +173,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
 @pytest.mark.extendedbase2
 def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(twin: Tuple[str, Path]) -> None:
     """The week's distribution loop carries the floor heating's 35 °C limit and no other loop declares one."""
-    _, results = twin
+    setup, results = twin
     loops = report_of(results)["statistics"]["loops"]
     entry = loops[Expected.DISTRIBUTION_LOOP]
     assert (entry["supplier"], entry["receiver"], entry["carrier"]) == (
@@ -192,6 +190,9 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     assert 0.0 < entry["hours_with_flow"] <= 168.0
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     assert entry["supply_mean_flow_weighted_in_celsius"] <= entry["supply_p99_flow_weighted_in_celsius"]
+    # only the heat pump, which takes heat out of the buffer to defrost, has cooling steps
+    cooling_loops = {label for label, other in loops.items() if "cooling" in other}
+    assert cooling_loops == ({Expected.SPACE_HEATING_LOOP["heating-HeatPump"]} if "heatpump" in setup else set())
     limit_keys = {"design_supply_limit_in_celsius", "design_limit_source", "hours_above_design_supply"}
     assert all(not limit_keys & set(other) for label, other in loops.items() if label != Expected.DISTRIBUTION_LOOP)
 

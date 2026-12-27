@@ -255,7 +255,7 @@ Into `energy_sankeys/` of the result directory, beside the plotly files:
 |---|---|
 | `overall.png` | the figure at 30 px per canvas unit (§6.5), so its width follows the canvas: about 2,400 to 2,900 px for a full-year building-sizer system, 1,300 to 2,400 px for a week; white background |
 | `overall.pdf`, `overall.svg` | the same figure as vector graphics (the SVG keeps text as text); D18 |
-| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took. The determinism test compares this file (§9.3), and a person starts a pin file from it |
+| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took, the warnings of the box (§8.2). The determinism test compares this file (§9.3), and a person starts a pin file from it |
 | `overall.layout_error.json` | only when the layout has a fault (§6.12): `{"faults": [...], "overlaps": [...]}`, each fault a sentence starting with its kind (`overlap: 2 overlaps left`, `route: no clear route for link ...`, `layout: ...`, `error: the figure could not be drawn: ...`), each overlap left as `<kind> <first> <> <second>`; the layout as far as it got is in `overall.layout.json`. A clean redraw deletes a stale one. The golden check reads this file (§9.5) |
 
 Only the `overall` view is drawn in v1 (D17). The per-carrier views stay plotly HTML (D13); a per-carrier
@@ -336,18 +336,25 @@ One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed
 Definitions, each a static function of `LoopStatistics` in a new module
 `hisim/postprocessing/energy_balance/statistics.py`, each with direct tests on arrays of a few steps:
 
+- Heating and cooling steps are kept apart. A step cools when the supplier takes more heat out of the water than the
+  balance's noise, 1 W (`DeclaredPorts.cooling_steps_of`), the same steps the balance books as `COOLING`. "Flow" in
+  the step counts, the means and the percentile below is the ṁ of the steps that do not cool.
+- `cooling`: present when the loop has a cooling step, for example when a heat pump defrosts and takes heat out of its
+  buffer: `steps_with_flow`, `hours_with_flow`, the two flow-weighted means and `supply_p01_flow_weighted_in_celsius`,
+  the 1st percentile of the supply, all over the cooling steps.
 - `steps_with_flow`: the steps with ṁ > `FLOW_THRESHOLD_IN_KG_PER_SECOND` (1e-9); `hours_with_flow` =
   steps × seconds per step / 3600.
 - `supply_mean_flow_weighted_in_celsius`, `return_mean_flow_weighted_in_celsius`: Σ ṁ·T / Σ ṁ over the steps with
-  flow. A loop without a step with flow has `null` in every temperature field and 0 steps.
+  flow. A loop without a step with flow has `null` in every temperature field and 0 steps; one that only cools has 0
+  steps and `null` in these means and the percentile.
 - `supply_p99_flow_weighted_in_celsius`: the 99th percentile of the supply temperature over the steps with flow,
   each step weighted by its ṁ: sort the supply values, take the cumulative weight divided by the total weight,
   interpolate the temperature at 0.99 (`numpy.interp`, as the prototype's `weighted_percentile`).
 - `supply_mean_time_average_in_celsius`: the plain mean of the supply column over all steps, kept so a reader sees
   why the KPI "Mean flow temperature" differs.
 - `design_supply_limit_in_celsius`, `design_limit_source` and `hours_above_design_supply`: present when the
-  receiving end declares a design supply temperature; the hours with flow in which the supply exceeds it. The heat
-  distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
+  receiving end declares a design supply temperature; the hours with flow, in either direction, in which the supply
+  exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
   `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
   (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
   `EmitterDesign.at(heating_system, configured design supply, configured design return)`
@@ -370,14 +377,14 @@ module_area_in_square_metre=None)`:
 
 | `StatisticRole` | Declared on | Statistics written |
 |---|---|---|
-| `THERMAL_OUTPUT_POWER` | a heat generator's total thermal output in W, with `rated_in_watt` (the heat pump's `ThermalOutputPowerTotalHeatpump` with `set_thermal_output_power_in_watt`; the boilers', the substation's and the electric heater's output with their rated power) | `runtime_hours` (steps with P > 1 W), `full_load_hours` (Σ P·Δt / rated), `peak_in_watt`, `peak_on_coldest_day_in_watt`, `coldest_day` (date), `coldest_day_mean_outdoor_in_celsius` (needs `OUTDOOR_AIR_TEMPERATURE`) |
+| `THERMAL_OUTPUT_POWER` | a heat generator's total thermal output in W, with `rated_in_watt` (the heat pump's `ThermalOutputPowerTotalHeatpump` with `set_thermal_output_power_in_watt`; the boilers', the substation's and the electric heater's output with their rated power, a boiler's being its heat at full load and not its fuel input; a generator that publishes its heat per circuit tags each circuit, and the report adds them to one entry) | `runtime_hours` (steps with P > 1 W), `full_load_hours` (Σ P·Δt / rated), `peak_in_watt`, `peak_on_coldest_day_in_watt`, `coldest_day` (date), `coldest_day_mean_outdoor_in_celsius` (needs `OUTDOOR_AIR_TEMPERATURE`) |
 | `ELECTRIC_OUTPUT_POWER` | a generator's AC electricity in W with `rated_in_watt` (the PV's `ElectricityOutput` with `power_in_watt`) and, for a solar generator, `module_area_in_square_metre` (the array's module area the PV already computes for `SolarPowerOnModulesInWatt`: peak power over the module's peak power, times the module area) | `energy_in_kilowatt_hour`, `specific_yield_in_kilowatt_hour_per_kilowatt` (energy / rated in kW), `peak_in_watt`, and with a module area `irradiation_on_modules_in_kilowatt_hour_per_square_metre` (the component's `SOLAR` consumption over the run / module area) and `performance_ratio` (§7.1, D20) |
 | `START_COUNTER` | a cumulative start counter (`CounterOnOff` of the heat pump) | `starts` (the last value minus the first) |
 | `STORAGE_TEMPERATURE` | a storage's medium temperature in °C (`SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius`, `SimpleHotWaterStorage.WaterMeanTemperatureInStorage`) | `min_in_celsius`, `max_in_celsius`, `hours_below_40_celsius`, `hours_at_or_above_60_celsius` (the two thresholds are `StorageTemperatureThresholds` constants of the statistics module, named for the taps and DVGW W 551; the plausibility table owns their sources) |
 | `STATE_OF_CHARGE` | a battery's state of charge in [0, 1] with `capacity_in_kilowatt_hour` (`Battery.StateOfCharge`, `CarBattery`) | `mean_state_of_charge`, `equivalent_full_cycles` (Σ positive SOC increments: the charged energy of the cells over the capacity) |
 | `INDOOR_AIR_TEMPERATURE` | the building's `TemperatureIndoorAir` | `min_in_celsius`, `max_in_celsius` (the comfort K·h figures stay KPIs) |
 | `OUTDOOR_AIR_TEMPERATURE` | `Weather.TemperatureOutside` | `coldest_day`, `coldest_day_mean_in_celsius` (daily means over the run's calendar days) |
-| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean) |
+| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean), `maximum_occupants` (the most people at home at once: the size of the household in any run with a night) |
 
 Written as `statistics.states[<component>][<output>] = {"role": ..., "rated_in_watt": ..., ...}` and
 `statistics.site = {"coldest_day": ..., "coldest_day_mean_outdoor_in_celsius": ...}`. A tag on an output whose
@@ -668,8 +675,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
 4. **Repair**, one deterministic move per finding, applied in this order within a round, then back to step 2:
    - a label on a label or a band: the label's next candidate (§6.8), no rebuild needed;
    - a label on a connector: no move; the next round routes around the label, which is an obstacle (§6.7 rule 7);
-     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides): the
-     label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
+     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides, or still
+     blind after the further tree it belongs to has slid): the label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
      loss, `Repair.cornered`);
    - the label of a parallel connector squeezed between it and a band (two seconds into one child, the heat pump's
      heating-rod and hot-water electricity): the outer second, routed first because it is wider, gets a longer stub,
@@ -692,7 +699,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
      (0.5 u) along its quadrant's direction, the **source's** further tree first (the electricity meter's tree below
      the chain opens the corridor for the solar pump's electricity; sliding the collector up, the target's tree,
      made it worse; finding of the second try);
-   - a title wider than its trunk: the trunk length grows to fit (the title is wrapped to two lines first when it is
+   - a title wider than its trunk: the trunk length grows to fit, or, for a vertical trunk below a horizontal one, the
+     length of the horizontal one, along which the title runs (the title is wrapped to two lines first when it is
      wider than 2 × `MAX_TITLE_WIDTH`, 6 u).
    The flow order along a side is not a search move: it is fixed by §6.4 (the prototype's hand orderings all
    follow those rules). Siblings under the meter are staggered only when their bands overlap; the hand layouts
@@ -971,13 +979,13 @@ x, C(x) of its input x; "heat out" is the sum of the node's heat productions to 
 | ambient share (%) | the same | ambient heat in / heat out × 100 | with the SPF |
 | generator efficiency (%) | `GENERATOR` consuming a fuel or `DISTRICT_HEAT`, or `ELECTRICITY` without `AMBIENT_HEAT` | heat out / fuel (or district heat, or electricity) in × 100 | note block; left out when it is 100.0 % by construction (the electric heater) |
 | collector efficiency (%) | `SOLAR_COLLECTOR` | heat out / solar in × 100 | note block |
-| battery round trip, AC to AC (%) | `ELECTRIC_STORAGE` | discharge to the meter / (charge from the meter + stored energy released − energy stored) × 100: the storage change counts, since over a January week it is not small (without it the first try read 194 %) | note block |
+| battery round trip, AC to AC (%) | `ELECTRIC_STORAGE` | discharge to the meter / (charge from the meter − standby + stored energy released − energy stored) × 100, the standby from the KPI "Battery standby energy": the storage change counts, since over a January week it is not small (without it the first try read 194 %) | note block |
 | equivalent full cycles (1/a) | `ELECTRIC_STORAGE`, `VEHICLE_STORAGE` | `statistics.states[..].equivalent_full_cycles` (see the scaling rule below) | note block |
 | specific yield (kWh/kWp) | `PV` | `specific_yield_in_kilowatt_hour_per_kilowatt` of the `ELECTRIC_OUTPUT_POWER` tag | note block, with the kWp; a value, never judged (D20) |
 | PV performance ratio (–) | `PV` | specific AC yield (kWh/kWp) / irradiation on the module plane (kWh/m², the PV's `SOLAR` consumption over the run divided by `module_area_in_square_metre` of its tag, §5.2), the standard test irradiance of 1 kW/m² making the ratio dimensionless: PR = E_AC · 1 kW/m² · A / (P_rated · E_sun). Period-independent, location-independent (D20) | judged against the table (§7.3); in the note block only when it has a warning |
 | specific heat to the rooms (kWh/(m²a)) | `BUILDING` | heat received from the `DISTRIBUTION` or `GENERATOR` / KPI "Conditioned floor area" | note block |
 | internal gains (Wh/(m²d)) | `HOUSEHOLD` | (appliance heat + body heat to the building) / floor area / run days × 1,000 | note block |
-| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `mean_occupants` | note block |
+| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `maximum_occupants` | note block |
 | energy efficiency ratio (–) | `COOLER` | heat removed / electricity in | note block |
 | substation efficiency (%) | `GENERATOR` consuming `DISTRICT_HEAT` | as generator efficiency | note block |
 | loop temperatures (°C) | every link that is a loop | `supply_mean_flow_weighted` / `return_mean_flow_weighted` · "max" `supply_p99_flow_weighted`; a fourth line "n h above the d °C design supply" when the loop has a limit, red when n > 0 | on the band |
@@ -1071,7 +1079,7 @@ Errors (red), in this order within a component:
 2. the component's balance does not close (verdict `does_not_close` in the report);
 3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red stub arrow out
    of the tank's N side labelled "not delivered ⚠n" with its kWh (the prototype's `draw_unmet`), an obstacle and a
-   label like any other; a future unmet space-heating KPI joins the same rule;
+   label like any other (the arrow and its text are one box); a future unmet space-heating KPI joins the same rule;
 4. a loop ran above its design supply: `hours_above_design_supply` > 0.
 
 Plausibility warnings (orange): a metric of §7.1 outside its applicable range of §7.3. A metric without a range
@@ -1079,21 +1087,21 @@ gets no marker. The heat pump's peak thermal power against its rating is shown i
 
 ### 8.2 The warnings box (D6)
 
-Bottom right, 62 % of the figure width, two columns at 8.5 pt, a light orange background with an orange frame,
+Right of the data panel, as wide as its texts or the room that is left, up to two columns at 8.5 pt, a light orange background with an orange frame,
 headed "Warnings (n) — by component, errors (red) before plausibility warnings (orange)". Entries are numbered
 1…n in the order: components in the diagram's order (the chain root's tree in depth-first order by placement x,
 then the further trees by their anchor x), within a component errors first (§8.1's order) then plausibility
 warnings by metric order of §7.1. Each entry: a bold heading "⚠n  <component title> · <value> (<range>)" in the
 severity's colour, one or two sentences of context from a template per metric with the run's numbers filled in,
-and an italic "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
+and a grey "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
 The marker ⚠n is drawn after the value on the diagram (note block or band label). Entries are wrapped to the
 column width and distributed over the two columns by lines; the box's height is computed from the wrapped text,
-and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box and
-the data panel takes the full width.
+and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box.
+Where the panel and the box do not fit side by side, the figure gets wider.
 
 ### 8.3 The data panel (D7)
 
-Left of the box (38 % of the width, two columns of sections), rows "name … value", one section per present role,
+Left of the box, two columns of sections, each as wide as its widest row by measured text widths, rows "name … value", one section per present role,
 in this order with these rows:
 
 | Section | Rows (left out when the input is absent) |

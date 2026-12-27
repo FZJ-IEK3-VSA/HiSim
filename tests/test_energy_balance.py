@@ -152,7 +152,7 @@ def loop_report(
 
     The boiler publishes the flow and the supply, the tank the return. The tank's receiving end may declare the floor
     heating's design supply limit; the boiler's end never does. With ``receiver_books_ports`` false the tank declares
-    its end but books no ports in the balance, as a heat distribution system without a buffer does (hisim-pnw7).
+    its end but books no ports in the balance, as a component may that overrides ``port_sets_in_the_energy_balance``.
     """
     columns: List[Column] = [
         ("Boiler", "Flow", lt.Units.KG_PER_SEC, None, mass_flow_in_kg_per_second),
@@ -647,8 +647,8 @@ def test_a_port_that_is_not_finite_fails_the_run_naming_the_port_and_its_first_s
 
 
 @pytest.mark.base
-def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -> None:
-    """A component with no declared port is listed as undeclared; the run passes."""
+def test_a_component_without_ports_is_undeclared_and_a_demo_may_run_with_it(tmp_path: Path) -> None:
+    """A component with no declared port is listed as undeclared; a demo passes with it."""
     balance_report = report(
         [("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0]), *vessel(4000.0, 700.0, 200.0, 250.0)],
         extra_components=["Weather"],
@@ -665,10 +665,10 @@ def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -
 
 
 @pytest.mark.base
-def test_a_run_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
-    """No port anywhere: not an error; the report's verdict is nothing_declared."""
+def test_a_demo_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
+    """No port anywhere: no error in a demo; the report's verdict is nothing_declared."""
     balance_report = report([("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0])], extra_components=["Weather"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -914,7 +914,7 @@ def test_a_booking_only_the_sender_declares_fails_the_run_naming_both_the_carrie
 
 @pytest.mark.base
 def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: Path) -> None:
-    """The tank books heat from an undeclared boiler and to an undeclared building: no link, the run passes."""
+    """The tank books heat from an undeclared boiler and to an undeclared building: no link, a demo passes."""
     columns: List[Column] = [
         ("Tank", "HeatOut", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [0.7]),
         ("Boiler", "Flow", lt.Units.KWH, None, [0.7]),
@@ -924,7 +924,7 @@ def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: P
         "Building": [wired_input("HeatFromTank", "Tank", "HeatOut")],
     }
     balance_report = report(columns, inputs=inputs, extra_components=["Building"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -1423,9 +1423,9 @@ def test_a_meter_gap_within_the_tolerance_is_listed_but_not_drawn(tmp_path: Path
 def test_a_meter_that_publishes_other_than_it_reads_is_reported_while_a_component_is_undeclared(
     tmp_path: Path,
 ) -> None:
-    """With the occupancy undeclared, the meter may read flows no port declares: the gap is reported, not failed."""
+    """With the occupancy undeclared, the meter may read flows no port declares: a demo reports the gap and passes."""
     balance_report = house(metered_import_watt=(4000.0, 0.0, 0.0), extra_components=["Occupancy"])
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -1475,13 +1475,13 @@ def test_a_fuel_port_its_gas_meter_reads_comes_from_the_supply_through_the_meter
 
 @pytest.mark.base
 def test_a_bought_carrier_port_no_meter_reads_is_unmetered_reported_then_failing(tmp_path: Path) -> None:
-    """Without a meter the gas comes straight from its supply: reported while a component is undeclared, else fails.
+    """Without a meter the gas comes straight from its supply: a demo with an undeclared component reports it.
 
     A meter that declares no metered exchange counts nothing the balance can check: it is exempt, never a peer.
     """
     balance_report = boiler(metered=False, extra_components=["Occupancy"])
     assert flows(balance_report.sankeys()["overall"])[("natural gas supply", "Boiler")] == pytest.approx(1.0)
-    # only a demo may hold a component that declares no port
+    # only a demo may hold an undeclared component
     fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
@@ -1681,7 +1681,7 @@ def test_links_are_coloured_by_carrier_and_every_carrier_has_a_colour() -> None:
 
 
 @pytest.mark.base
-def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path) -> None:
+def test_the_report_pins_its_schema_and_every_loop_statistic_key(tmp_path: Path) -> None:
     """A hand-built loop reports all thirteen keys, the weighted numbers and the hours above its 35 °C limit.
 
     Two flowing steps lie above the limit and one below it, so a reversed comparison would report 0.25 h, not 0.5 h.
@@ -1796,7 +1796,7 @@ class LoopRecords:
             {cls.KEY: np.array([0.5, 0.0])},
             {cls.KEY: values},
             {cls.KEY: ends},
-            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {},
+            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {}, 0.0,
         )
 
 
@@ -1815,8 +1815,8 @@ def test_a_resolved_loop_record_names_both_ends_and_takes_the_limit_declared_at_
 ) -> None:
     """Catches a record that names an unbooked end "unlinked" although the wiring knows it, or loses its limit.
 
-    The supplier alone is the boiler house without a buffer: the distribution system books no ports, but the wiring
-    names it as the boiler's peer and its declared limit reaches the record. A supplier with no peer has no receiver.
+    The supplier alone stands for a receiver that books no ports: the wiring still names it as the boiler's peer and its
+    declared limit reaches the record. A supplier with no peer has no receiver.
     """
     ends: Dict[str, List[Tuple[str, cp.FluidLoopPortSet, Optional[str]]]] = {
         "both": [("Boiler", LoopRecords.boiler_end(), "Tank"), ("Tank", LoopRecords.tank_end(), "Boiler")],
@@ -1841,17 +1841,17 @@ def test_a_loop_whose_heat_was_refused_gets_no_record() -> None:
         {LoopRecords.KEY: None},
         {LoopRecords.KEY: (np.array([-0.1]), np.array([40.0]), np.array([30.0]))},
         {LoopRecords.KEY: [("Boiler", LoopRecords.boiler_end(), "Tank")]},
-        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT},
+        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT}, 0.0,
     )
     assert not records
 
 
 @pytest.mark.base
 def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_ports() -> None:
-    """Catches a limit read only from the booked ends: a distribution system without a buffer books none (hisim-pnw7).
+    """Catches a limit read only from the booked ends.
 
-    The tank stand-in declares its end through ``port_sets`` but books none in the balance, as the distribution system
-    without a buffer does; the boiler's end alone resolves the loop, and the tank's declared limit is still reported.
+    The tank stand-in declares its end through ``port_sets`` but books none in the balance; the boiler's end alone
+    resolves the loop, and the tank's declared limit is still reported.
     """
     balance_report = loop_report(
         [0.1, 0.1], [40.0, 30.0], [30.0, 25.0], design_supply_temperature_in_celsius=35.0, receiver_books_ports=False

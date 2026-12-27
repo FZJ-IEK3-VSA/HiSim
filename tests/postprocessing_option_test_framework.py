@@ -13,7 +13,6 @@ from typing import Iterable, Sequence
 from uuid import uuid4
 
 from hisim import component as cp, log
-from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.run_record import RunParameters
 from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
@@ -271,40 +270,25 @@ def _clone_simulation_parameters(
 def _clone_ppdt(
     case: PreparedPostProcessingCase,
     simulation_parameters: SimulationParameters,
-    wrapped_components: list[ComponentWrapper] | None = None,
 ) -> PostProcessingDataTransfer:
-    """Copy a prepared run's data transfer object, with other parameters or components.
+    """Copy a prepared run's data transfer object, with other parameters.
 
     Args:
         case: The prepared run whose results the copy carries.
         simulation_parameters: The parameters the copy is post-processed under.
-        wrapped_components: Components the copy reports on, for a test that needs a
-            component list the prepared run does not have; the prepared run's own
-            components when omitted.
 
     Returns:
         A data transfer object over the prepared run's results.
     """
-    if wrapped_components is None:
-        frozen_components = case.ppdt.run_record.components
-        resolved_wrapped = case.ppdt.wrapped_components
-    else:
-        resolved_wrapped = wrapped_components
-        frozen_components = tuple(wrapped.my_component.run_record() for wrapped in wrapped_components)
     run_record = replace(
         case.ppdt.run_record,
-        components=frozen_components,
         run_parameters=RunParameters.from_simulation_parameters(simulation_parameters),
-        results_monthly=case.ppdt.results_monthly,
-        results_hourly=case.ppdt.results_hourly,
-        results_cumulative=case.ppdt.results_cumulative,
-        results_daily=case.ppdt.results_daily,
     )
     cloned = PostProcessingDataTransfer(
         results=case.ppdt.results,
         all_outputs=case.ppdt.all_outputs,
         simulation_parameters=simulation_parameters,
-        wrapped_components=resolved_wrapped,
+        wrapped_components=case.ppdt.wrapped_components,
         mode=case.ppdt.mode,
         setup_function=case.ppdt.setup_function,
         module_filename=case.ppdt.module_filename,
@@ -320,8 +304,7 @@ def _clone_ppdt(
         run_record=run_record,
     )
     if (
-        wrapped_components is None
-        and PostProcessingOptions.COMPUTE_KPIS in simulation_parameters.post_processing_options
+        PostProcessingOptions.COMPUTE_KPIS in simulation_parameters.post_processing_options
         and any(component.kpi_entries is None for component in cloned.run_record.components)
     ):
         case.simulator.freeze_component_kpis(cloned)

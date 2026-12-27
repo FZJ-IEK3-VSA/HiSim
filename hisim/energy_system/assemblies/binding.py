@@ -40,7 +40,7 @@ Each names the owner and the port; the refusals that decide among candidates (``
 ``EF-7C``, ``EF-7E``, an absent ``bind:`` partner) also list the candidates and end in a paste-ready
 verb line. The binder records each refusal (:attr:`PortBinder.refusals`) and goes on with the next
 port, so a file shows every port it cannot bind at once; the assembly rules
-(``hisim/setup_rules/assemblies.py``) refuse them. A refusal ends the decision of its port: the helpers
+(``hisim/energy_system/rules/assemblies.py``) refuse them. A refusal ends the decision of its port: the helpers
 that decide one port raise :class:`PortRefused`, which :meth:`PortBinder.bind` records.
 """
 

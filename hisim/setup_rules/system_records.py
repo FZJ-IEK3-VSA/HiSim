@@ -119,17 +119,17 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="components.kind_in_evaluation_order", codes=("CB-11",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
-            when="build", enforcement="E", checks="every kind is in EVALUATION_ORDER_OF_KINDS", lives="hisim/setup_rules/components.py:KindInEvaluationOrder",
+            when="build", enforcement="E", checks="every kind is in EvaluationOrder.KINDS", lives="hisim/setup_rules/components.py:KindInEvaluationOrder",
         ),
         RuleRecord(
             rule_id="components.no_physics_cycle", codes=("CB-12",), nature=RuleNature.DOMAIN, target="components", stage=RuleStage.BUILD, when="build",
             enforcement="L", checks="the L1 device-before-store constraints form no cycle", lives="hisim/setup_rules/components.py:NoPhysicsCycle",
-            note="the cycles are found by hisim/evaluation_order.py:PhysicsOrder.ordered, through hisim/simulator.py:Simulator.evaluation_order_of",
+            note="the cycles are found by hisim/evaluation_order.py:PhysicsOrder.ordered, through hisim/evaluation_order.py:evaluation_order_of",
         ),
         RuleRecord(
             rule_id="components.no_l2_cycle", codes=("CB-13",), nature=RuleNature.DOMAIN, target="components", stage=RuleStage.BUILD, when="build",
             enforcement="L", checks="L2 controllers read one another in no cycle", lives="hisim/setup_rules/components.py:NoL2Cycle",
-            note="the cycles are found by hisim/evaluation_order.py:L2Order.ordered, through hisim/simulator.py:Simulator.evaluation_order_of",
+            note="the cycles are found by hisim/evaluation_order.py:L2Order.ordered, through hisim/evaluation_order.py:evaluation_order_of",
         ),
         RuleRecord(
             rule_id="components.not_empty", codes=("CB-14",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,

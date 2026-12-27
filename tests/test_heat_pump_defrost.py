@@ -16,7 +16,6 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import StartUpPhaseState
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
@@ -844,7 +843,7 @@ class TestTheMachine:
         """A reverse-cycle defrost is no start: even during an active start-up phase it books 0 excess and stays below full load."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.heat_pump.state.defrost = DefrostState(2.0, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
-        steady.heat_pump.state.start_up_phase = StartUpPhaseState(active=True, elapsed_seconds=60.0)
+        steady.heat_pump.state.time_on_heating = 60
         _, defrost_electricity_in_watt = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]

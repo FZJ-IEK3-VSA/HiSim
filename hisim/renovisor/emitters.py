@@ -93,6 +93,27 @@ class HouseDesignCondition(NamedTuple):
             room_set_temperature_in_celsius=room_set_temperature_in_celsius,
         )
 
+    def shortfall_note(self, output_in_watt: float, *, defrost_margin: float = 1.0) -> Optional[str]:
+        """Return the sentence for a generator's stated output that does not cover the house, or ``None`` where it does.
+
+        A boiler covers the house with the heating load. An air/water heat pump needs its defrost margin on top, which
+        HiSim's own sizing adds. For example, beside a load of 11439 W and a margin of 1.10, 12000 W cover the load but
+        not the defrosts, and 13000 W cover both.
+
+        Args:
+            output_in_watt: The stated rated output, in W.
+            defrost_margin: The output the machine needs over the heating load, dimensionless, 1 or more.
+
+        Returns:
+            The sentence, or ``None``.
+        """
+        load = f"the house's heating load of {self.heating_load_in_watt:.0f} W"
+        if output_in_watt < self.heating_load_in_watt:
+            return f"it is below {load}, so the rooms may fall short on the coldest days"
+        if output_in_watt < defrost_margin * self.heating_load_in_watt:
+            return f"it covers {load}, but not the {defrost_margin - 1.0:.0%} more that defrosting takes, so the rooms may fall short on the coldest days"
+        return None
+
 
 class EmitterOrigin(Enum):
     """Where the emitters of a translated house come from, which decides their rating Q_n (emitter spec D2, D3).

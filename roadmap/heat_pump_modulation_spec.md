@@ -138,6 +138,20 @@ reaches the unraised switch-on point or space heating stops, a hot-water charge 
 runs within that delay after a hot-water charge; a buffer still below the point after it gets the rod. When released,
 `BackupHeatingRod.heating` covers `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1 without ever covering a PV-surplus raise.
 
+*Justified exception to the 1 % of the modelling guide (owner, 2026-12-27):* the release is decided at the start of a step,
+so with a delay of 600 s the rod waits 900 s at 900 s steps and 3600 s at 3600 s steps. In a house whose heat pump is far
+too small (4 kW against 7.8 kW heating load, 9 kW rod, first January week) this gives:
+
+| Step | Heat delivered, kWh | Compressor and rod, kWh | Rod, kWh | Mean room temperature, °C |
+|---|---|---|---|---|
+| 60 s | 558.4 | 200.4 | 49.2 | 19.7 |
+| 900 s | 553.8 (−0.8 %) | 195.4 (−2.5 %) | 44.3 (−10 %) | 19.6 |
+| 3600 s | 517.1 (−7.4 %) | 201.3 (+0.4 %) | 69.6 | 18.6 |
+
+A heat pump of the right size uses its rod for 1 to 2.3 kWh a year, so there it does not matter. Without a rod the house
+already gets 4.6 % less heat at 3600 s; that part is not the rod's and has its own task
+(`hisim-undersized-heat-pump-hourly-heat-v7q2`).
+
 **D12 — The ratio keeps its name and meaning** (owner, 2026-11-26; the old Q6, moot under C). No question is open
 (§8).
 

@@ -609,10 +609,12 @@ static:
   SolarThermalSystemController:
     standard:
       - [SimpleDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
-      - [SimpleDHWStorage, LowerSensorWaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
+      - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, UpperStorageTemperatureAtStartOfStepInCelsius]
+      - [SimpleDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
       - [SimpleDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
       - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, StorageTemperatureAtStartOfStepInCelsius]
-      - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, UpperStorageTemperatureAtStartOfStepInCelsius]
+      - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepInCelsius, StorageTemperatureAtEndOfStepInCelsius]
       - [StratifiedDHWStorage, WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, StorageTemperatureAtEndOfStepWithoutCollectorInCelsius]
       - [SolarThermalSystem, CollectorSensorTemperatureAtStartOfStepInCelsius, CollectorSensorTemperatureAtStartOfStepInCelsius]
       - [SolarThermalSystem, ActualPartLoadRatio, ActualPartLoadRatio]

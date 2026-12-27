@@ -180,7 +180,7 @@ class _FactTerm(SizingLaw):
     drift apart.
     """
 
-    def __init__(self, field_name: str, label: str = "") -> None:
+    def __init__(self, field_name: str, label: str) -> None:
         """Stores the context field this term reads and its clean reader-facing label."""
         self.field_name = field_name
         self.label = label

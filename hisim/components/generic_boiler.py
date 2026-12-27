@@ -1517,7 +1517,9 @@ class GenericBoiler(PhysicsComponent):
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
             if not bufferless_setpoint_wired:
                 commanded_signals[circuit_name] = control_signal
-            elif firing.fuel_power_in_watt > 0.0:
+            elif firing.fuel_power_in_watt <= 0.0:
+                requested_ratios[circuit_name] = 0.0  # no flow, or a return at the set temperature: the burner does not run
+            else:
                 # the flow and the set temperature, not the control signal, set the power a modulating burner ran at
                 burnt_share = firing.fuel_power_in_watt / (requested_ratio * self.burner.maximal_power_in_watt)
                 commanded_signals[circuit_name] = min(1.0, burnt_share) if is_modulating else control_signal
@@ -1539,9 +1541,7 @@ class GenericBoiler(PhysicsComponent):
             )
             if remainder is not None:
                 firings["space_heating"], requested_ratios["space_heating"] = remainder
-                commanded_signals["space_heating"] = stsv.get_input_value(
-                    self.control_signal_for_space_heating_remainder_channel
-                )
+                commanded_signals["space_heating"] = stsv.get_input_value(self.control_signal_for_space_heating_remainder_channel)
         asked_to_burn = any(firing.fuel_power_in_watt > 0 for firing in firings.values())
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         burner_is_lit = self.burner_times.burner_is_lit(

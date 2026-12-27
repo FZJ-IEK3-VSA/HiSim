@@ -57,6 +57,7 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
+from scripts.chat_client import ChatClientError  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.candidates import candidate_pairs, cluster_candidates  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.context import ModuleGraphPolicy, OpenBeadIndex, build_architecture_context  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.extract import extract_purposes  # noqa: E402  # pylint: disable=wrong-import-position
@@ -73,7 +74,6 @@ from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable
     JsonValue,
     JudgeConfigurationError,
     JudgeEnvironment,
-    JudgeRequestError,
     JudgeSettings,
     Verdict,
     as_json_object,
@@ -87,7 +87,6 @@ __all__ = [
     "DuplicatePurposeError",
     "FunctionPurpose",
     "JudgeConfigurationError",
-    "JudgeRequestError",
     "JudgeSettings",
     "Verdict",
     "candidate_pairs",
@@ -382,6 +381,7 @@ def run_judge(args: argparse.Namespace) -> int:
 
     Raises:
         JudgeConfigurationError: If the endpoint or model environment variable is missing.
+        ChatClientError: If the endpoint gives no usable answer or the verdict cache cannot be read.
     """
     settings = JudgeSettings.from_environment(
         os.environ,
@@ -442,7 +442,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
     try:
         return handlers[args.command](args)
-    except DuplicatePurposeError as error:
+    except (DuplicatePurposeError, ChatClientError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

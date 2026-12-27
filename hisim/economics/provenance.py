@@ -278,7 +278,7 @@ class ProvenanceReport:
 
         Source objects use the key `"id"` here, while `input_audit` writes `"source_id"` for the same field.
         """
-        return ProvenanceCodecs.REPORT.to_json(self)
+        return ProvenanceCodecs.REPORT.as_json(self)
 
 
 class ProvenanceCodecs:

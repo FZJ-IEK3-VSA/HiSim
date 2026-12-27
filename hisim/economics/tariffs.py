@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type
 
-from pydantic import BaseModel, Field, StrictBool, create_model
+from pydantic import BaseModel, Field, StrictBool
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.tariffs import (
@@ -45,7 +45,7 @@ from hisim.contracts.tariffs import (
 )
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.codec import DataclassCodec, EconomicsCodecModel, FiniteFloat, StrictInt, UncertainField, enum_field, validated
+from hisim.economics.codec import DataclassCodec, FiniteFloat, StrictInt, UncertainField, enum_field, file_model, validated
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.sources import RowEvidence, SourceRegistry
 from hisim.economics.timeline import CostCategory
@@ -66,15 +66,14 @@ class _TariffCodecs:
 
     EXACT_ZERO: ClassVar[UncertainValue] = UncertainValue.exact(0.0)
 
-    FORMULA: ClassVar[Type[BaseModel]] = create_model(
-        "TariffFormulaCodec", __base__=EconomicsCodecModel, spot_factor=(FiniteFloat, 1.0), markup_in_euro_per_kwh=(UncertainField, EXACT_ZERO)
+    FORMULA: ClassVar[Type[BaseModel]] = file_model(
+        "TariffFormulaCodec", spot_factor=(FiniteFloat, 1.0), markup_in_euro_per_kwh=(UncertainField, EXACT_ZERO)
     )
-    JURISDICTION: ClassVar[Type[BaseModel]] = create_model(
-        "TariffJurisdictionCodec", __base__=EconomicsCodecModel, country=(str, "DE"), region=(Optional[str], None)
+    JURISDICTION: ClassVar[Type[BaseModel]] = file_model(
+        "TariffJurisdictionCodec", country=(str, "DE"), region=(Optional[str], None)
     )
-    SUPPLY: ClassVar[Type[BaseModel]] = create_model(
+    SUPPLY: ClassVar[Type[BaseModel]] = file_model(
         "TariffSupplyCodec",
-        __base__=EconomicsCodecModel,
         kind=(enum_field(SupplyKind), ...),
         working_price_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
         bands=(List[DataclassCodec(TimeOfUseBand).as_field()], []),
@@ -84,9 +83,8 @@ class _TariffCodecs:
         taxes_and_levies_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
         vat_rate=(FiniteFloat, 0.0),
     )
-    CONTRACT: ClassVar[Type[BaseModel]] = create_model(
+    CONTRACT: ClassVar[Type[BaseModel]] = file_model(
         "TariffContractCodec",
-        __base__=EconomicsCodecModel,
         id=(str, "<missing id>"),
         carrier=(enum_field(EnergyCarrier), ...),
         jurisdiction=(JURISDICTION, JURISDICTION()),

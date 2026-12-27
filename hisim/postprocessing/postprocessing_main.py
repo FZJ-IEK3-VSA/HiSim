@@ -49,6 +49,9 @@ Execution flow
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
+8. **System overview** -- ``PLOT_SYSTEM_OVERVIEW`` draws the overview charts into ``overview_charts/``
+   (:mod:`hisim.postprocessing.overview_charts`). A chart whose data is missing is left out and the log says why.
+9. **File explorer** -- ``OPEN_DIRECTORY_IN_EXPLORER`` opens the result directory.
 
 :meth:`PostProcessor.run` returns the run's energy balance. When lifecycle costs were requested,
 :class:`hisim.simulator.Simulator` takes the port energies from it, freezes
@@ -257,11 +260,6 @@ class PostProcessor:
                 "Making special single day plots for a single day calculation for testing took " + f"{duration:1.2f}s."
             )
 
-        # Open file explorer
-        if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
-            log.information("Opening the explorer.")
-            self.open_dir_in_file_explorer(ppdt)
-
         if self.writes_all_kpis(ppdt):
             log.information("Write all KPIs to json file.")
             self.write_kpis_to_json_file(ppdt)
@@ -273,6 +271,11 @@ class PostProcessor:
             from hisim.postprocessing.overview_charts.runner import generate_overview_charts_from_ppdt  # pylint: disable=import-outside-toplevel
 
             generate_overview_charts_from_ppdt(ppdt)
+
+        # Open the file explorer last, when every file is written
+        if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
+            log.information("Opening the explorer.")
+            self.open_dir_in_file_explorer(ppdt)
 
         log.information("Finished main post processing function.")
         return resolved_energy_balance

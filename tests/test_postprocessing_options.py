@@ -27,7 +27,7 @@ from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.setup_rules.hooks import RuleHooks
-from hisim.simulationparameters import SimulationParameters
+from hisim.simulationparameters import FigureFormat, SimulationParameters
 from hisim.simulator import Simulator
 from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case
 
@@ -498,11 +498,30 @@ def test_postprocessing_option_export_energy_balance(
 def test_postprocessing_option_plot_system_overview(
     postprocessing_option_framework: PostProcessingOptionTestFramework,
 ) -> None:
-    """Test that PostProcessingOptions.PLOT_SYSTEM_OVERVIEW runs cleanly even on a minimal baseline system."""
-    postprocessing_option_framework.run(
-        PostProcessingOptions.PLOT_SYSTEM_OVERVIEW,
-        expected_files=["hisim_simulation.log"],
+    """Test that PostProcessingOptions.PLOT_SYSTEM_OVERVIEW leaves the carpets of a system without a grid or a building out and says why in the log."""
+    postprocessing_option_framework.run(PostProcessingOptions.PLOT_SYSTEM_OVERVIEW, expected_files=["hisim_simulation.log"])
+    result_directory = postprocessing_option_framework.run_directory_of(PostProcessingOptions.PLOT_SYSTEM_OVERVIEW)
+    assert "Left out overview chart 'sync_carpets': No compatible grid" in (result_directory / "hisim_simulation.log").read_text(encoding="utf-8")
+    assert not (result_directory / "overview_charts").exists()
+
+
+def test_plot_system_overview_draws_the_charts_of_a_household() -> None:
+    """A run of four weeks with PLOT_SYSTEM_OVERVIEW writes the carpets in the run's figure format, and they exist before the explorer opens."""
+    case = _prepare_case(
+        setup_module_name="basic_household",
+        start_date=datetime.datetime(2021, 1, 1),
+        end_date=datetime.datetime(2021, 1, 29),
+        seconds_per_timestep=3600,
+        test_name_prefix="system_overview",
+        post_processing_options=[PostProcessingOptions.PLOT_SYSTEM_OVERVIEW, PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER],
     )
+    case.ppdt.simulation_parameters.figure_format = FigureFormat.JPG
+    chart = Path(case.ppdt.simulation_parameters.result_directory) / "overview_charts" / "overview_01_synchronized_carpets.jpg"
+    seen_by_the_explorer: list[bool] = []
+    post_processor = postprocessing_main.PostProcessor()
+    post_processor.open_dir_in_file_explorer = lambda ppdt: seen_by_the_explorer.append(chart.is_file())  # type: ignore[method-assign]
+    post_processor.run(ppdt=case.ppdt, energy_balance=RuleHooks.judge_results(case.ppdt))
+    assert seen_by_the_explorer == [True]
 
 
 def test_each_postprocessing_option_has_a_named_test() -> None:

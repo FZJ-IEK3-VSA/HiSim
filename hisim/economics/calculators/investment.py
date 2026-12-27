@@ -18,7 +18,7 @@ from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, escalate
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
+from hisim.economics.timeline import CashFlowEntry, CostCategory
 
 
 class InvestmentDating:
@@ -86,8 +86,8 @@ class InvestmentDating:
 class InvestmentSchedule:
     """One subject's dated capital expenditure and its contributions to the running totals.
 
-    The orchestrator decides when each part reaches the timeline, because the anyway credit (the avoided cost of a
-    replacement that was due anyway) goes between the year-0 entries and the rest. Entries are cost-positive except the
+    `timeline_calculators` books the parts at two places, because the anyway credit (the avoided cost of a replacement
+    that was due anyway) goes between the year-0 entries and the rest. Entries are cost-positive except the
     negative `residual_entry`. `reserve_flows` are nominal, escalated replacement amounts with their year, collected
     even when `replacement_entries` is empty (OPERATING_ONLY).
     """
@@ -106,16 +106,6 @@ class InvestmentSchedule:
     modernization_cost_addends: List[UncertainValue] = field(default_factory=list)
     #: Embodied CO2 masses to be added in this order (installation first, then replacements).
     embodied_co2_addends: List[float] = field(default_factory=list)
-
-    def add_to(self, timeline: CashFlowTimeline) -> None:
-        """Append the replacement and residual entries to the timeline.
-
-        The year-0 entries are added earlier by `evaluator.build_timeline`, before the anyway credit, because the
-        timeline keeps insertion order and every NPV and export sums in that order.
-        """
-        timeline.extend(self.replacement_entries)
-        if self.residual_entry is not None:
-            timeline.add(self.residual_entry)
 
 
 def build_investment_schedule(

@@ -70,9 +70,6 @@ class HeatPumpStepConditions:
     #: Start-of-step and end-of-step DHW tank temperatures, in °C, when wired (for coarse-step trajectory COP).
     hot_water_tank_start_temperature_in_celsius: Optional[float] = None
     hot_water_tank_end_temperature_in_celsius: Optional[float] = None
-    #: The buffer temperature passive cooling aims at, in °C: the space-heating controller's cooling target, or None
-    #: when the cooling-target channel is disconnected (passive cooling then falls back to the space-heating set point).
-    cooling_target_temperature_in_celsius: Optional[float] = None
     #: Whether the space-heating L1 controller released the backup heating rod to cover a sustained capacity shortfall.
     backup_rod_released: bool = False
     #: Optional emitter return temperature entering the space-heating buffer, in °C, when wired.

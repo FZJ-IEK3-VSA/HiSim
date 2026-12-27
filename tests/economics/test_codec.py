@@ -43,7 +43,8 @@ from hisim.economics.facts import BillingDeterminants
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, read_input_audit, write_input_audit
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
-from hisim.economics.results import EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import (
     SerializationFileNames,
     inputs_from_json,
@@ -86,18 +87,18 @@ class TestCodecPrimitives:
     @pytest.mark.parametrize("bad_payload", [[], "text", 123, None])
     def test_require_schema_version_refuses_non_mapping(self, bad_payload: Any) -> None:
         """Catches non-object JSON payloads bypassing the schema_version check."""
-        with pytest.raises(CostDataError, match="expected a JSON object"):
+        with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1"):
             require_schema_version(bad_payload, expected=1, source="test.json")
 
     def test_require_schema_version_refuses_missing_key(self) -> None:
         """Catches pre-versioned payloads without ``schema_version`` being silently accepted."""
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1"):
+        with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1"):
             require_schema_version({}, expected=1, source="test.json")
 
     @pytest.mark.parametrize("bad_version", [0, 2, "1", True, False, 1.0, None])
     def test_require_schema_version_refuses_unsupported_versions(self, bad_version: Any) -> None:
         """Catches wrong integer, boolean, string or null versions passing the version guard."""
-        with pytest.raises(CostDataError, match="unsupported schema_version"):
+        with pytest.raises(CostDataError, match="schema_version is .*this HiSim reads 1"):
             require_schema_version({"schema_version": bad_version}, expected=1, source="test.json")
 
     def test_uncertain_value_accepts_exact_band_and_staged_parameters_band(self) -> None:
@@ -276,13 +277,13 @@ class TestVersionedFilesAndModuleCodecs:
         path.write_text(json.dumps(raw), encoding="utf-8")
 
         for reader in (read_inputs, read_stored_country, read_stored_price_basis_year):
-            with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1"):
+            with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1"):
                 reader(str(tmp_path))
 
         for bad_version in (0, 2, "1", True, None):
             raw[SchemaVersions.KEY] = bad_version
             path.write_text(json.dumps(raw), encoding="utf-8")
-            with pytest.raises(CostDataError, match="unsupported schema_version"):
+            with pytest.raises(CostDataError, match="schema_version is .*this HiSim reads 1"):
                 read_inputs(str(tmp_path))
 
     def test_lifecycle_costs_and_audit_and_provenance_round_trip(self, tmp_path: Path) -> None:
@@ -333,7 +334,7 @@ class TestVersionedFilesAndModuleCodecs:
         lc_raw = json.loads(lc_path.read_text(encoding="utf-8"))
         lc_raw[SchemaVersions.KEY] = 99
         lc_path.write_text(json.dumps(lc_raw), encoding="utf-8")
-        with pytest.raises(CostDataError, match="unsupported schema_version 99"):
+        with pytest.raises(CostDataError, match="schema_version is 99, this HiSim reads 1"):
             read_results(str(tmp_path))
 
         source = ResolvedSource(

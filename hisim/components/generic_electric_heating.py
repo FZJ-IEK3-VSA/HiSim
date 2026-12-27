@@ -505,16 +505,14 @@ class ElectricHeating(PhysicsComponent):
         mode it caps that power at the headroom left by the hot-water charge; otherwise it delivers nothing.
 
         Raises:
-            ValueError: If ``SpaceHeatingPowerShare`` is outside ``[0, 1]`` or non-finite, or the hot water takes
+            ValueError: If ``SpaceHeatingPowerShare`` is outside ``[0, 1]`` or not a number, or the hot water takes
                 the whole maximal power in parallel mode.
         """
         if heating_mode not in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL):
             return SpaceHeatingDelivery(power_in_watt=0.0, energy_in_watt_hour=0.0)
         power_share = stsv.get_input_value(self.space_heating_power_share_channel)
-        if not math.isfinite(power_share) or not 0.0 <= power_share <= 1.0:
-            raise ValueError(
-                f"SpaceHeatingPowerShare must be finite and in [0, 1], got {power_share!r}."
-            )
+        if not 0.0 <= power_share <= 1.0:
+            raise ValueError(f"SpaceHeatingPowerShare must be in [0, 1], got {power_share!r}.")
         maximum_electric_power_in_watt = concrete(self.config.maximum_electric_power_w)
         available_electric_load_in_watt = maximum_electric_power_in_watt
         if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
@@ -677,8 +675,9 @@ class ElectricHeating(PhysicsComponent):
 class ElectricHeatingControllerConfig(ConfigBase):
     """Configuration of the direct electric heating appliance's controller.
 
-    The switch in front of the appliance: each time step it decides whether the heat goes to
-    space heating, to domestic hot water, to both at once or nowhere. Space heating runs only in
+    The switch and the room control in front of the appliance: each time step it decides whether the heat goes to
+    space heating, to domestic hot water, to both at once or nowhere, and which share of the
+    maximal power holds the rooms at the room thermostat's set point. Space heating runs only in
     the heating season, which the heating curve (:class:`~hisim.components.heating_curve.HeatingCurveController`)
     publishes at the configured heating limit (default 15 °C for every building); the controller reads it from there
     instead of keeping a threshold of its own, so an electrically heated house switches off on the same day a

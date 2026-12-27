@@ -4,12 +4,12 @@
 # A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
-- {file: "hisim/components/building/building.py", count: 1361, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/building/building.py", count: 1359, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1153, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_boiler.py", count: 1849, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_boiler.py", count: 1847, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 766, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1184, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2547, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2532, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 1622, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 809, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_plots.py", count: 1183, bead: "hisim-repo-cleanup-o6a"}
@@ -23,7 +23,7 @@ files:
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 792, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/apply.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/capabilities.py", count: 1610, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/economics.py", count: 976, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/economics.py", count: 969, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/request.py", count: 1971, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/translate.py", count: 1488, bead: "hisim-repo-cleanup-o6a"}
 - {file: "scripts/ci_usage_report.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
@@ -36,7 +36,7 @@ files:
 - {file: "tests/renovisor/test_request.py", count: 1539, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1408, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_controller_l2_energy_management_system.py", count: 1530, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_economics_data_serialization.py", count: 928, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_economics_data_serialization.py", count: 909, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 783, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_energy_balance.py", count: 1373, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_generic_boiler.py", count: 1437, bead: "hisim-repo-cleanup-o6a"}

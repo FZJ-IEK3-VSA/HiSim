@@ -17,12 +17,7 @@ import pytest
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building, electricity_meter, lpg_household, weather
-from hisim.components.idealized_electric_heater import (
-    IdealizedElectricHeater,
-    IdealizedElectricHeaterController,
-    IdealizedHeaterConfig,
-    IdealizedHeaterControllerConfig,
-)
+from hisim.components.idealized_electric_heater import IdealizedElectricHeater, IdealizedElectricHeaterController, IdealizedHeaterConfig, IdealizedHeaterControllerConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
@@ -32,6 +27,35 @@ from tests.idealized_heater_rig import controller_between, heat_into
 from tests.part_load_rigs import AllInputsRig
 
 pytestmark = pytest.mark.base
+
+
+def _controller_config(heating_load_in_watt: float = 8000.0) -> IdealizedHeaterControllerConfig:
+    """Return the standard controller configuration, sized for a building of the given heating load."""
+    return IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController").resolve(
+        SizingContext(heating_load_in_watt=heating_load_in_watt)
+    )
+
+
+@pytest.mark.parametrize("heating_load_in_watt", [2550.0, 7727.0, 159_386.0])
+def test_the_maximum_power_follows_the_heating_load_of_the_building(heating_load_in_watt: float) -> None:
+    """Catches a fixed maximum: 50 kW held a building with 159 kW heating load up to 11 K below its set point.
+
+    A room far below its set point is heated with six times the heating load, however large the building is.
+    """
+    controller = IdealizedElectricHeaterController(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
+        config=_controller_config(heating_load_in_watt),
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    inputs = {
+        IdealizedElectricHeaterController.TemperatureIndoorAir: 15.0,
+        IdealizedElectricHeaterController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+        IdealizedElectricHeaterController.EffectiveSetCoolingTemperatureInCelsius: 25.0,
+        IdealizedElectricHeaterController.HeatingSeason: 1.0,
+    }
+    for _ in range(10):
+        outputs = AllInputsRig.step(controller, stsv, fakes, inputs, timestep=0)
+    assert outputs[IdealizedElectricHeaterController.ThermalPowerSetInWatt] == pytest.approx(6.0 * heating_load_in_watt)
 
 
 @pytest.mark.parametrize("invalid_power", [0.0, -5000.0, float("nan"), float("inf")])
@@ -49,7 +73,7 @@ def test_controller_has_no_theoretical_demand_input() -> None:
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     controller = IdealizedElectricHeaterController(
         my_simulation_parameters=params,
-        config=IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=_controller_config(),
     )
     input_names = {channel.field_name for channel in controller.inputs}
     assert "TheoreticalThermalBuildingDemand" not in input_names
@@ -66,7 +90,7 @@ def test_controller_heats_in_season_cools_out_of_season_and_obeys_cooling_enable
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     controller = IdealizedElectricHeaterController(
         my_simulation_parameters=params,
-        config=IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=_controller_config(),
     )
     heating_out = AllInputsRig.step_once(
         controller,
@@ -81,7 +105,7 @@ def test_controller_heats_in_season_cools_out_of_season_and_obeys_cooling_enable
 
     cooling_controller = IdealizedElectricHeaterController(
         my_simulation_parameters=params,
-        config=IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=_controller_config(),
     )
     cooling_out = AllInputsRig.step_once(
         cooling_controller,
@@ -94,7 +118,7 @@ def test_controller_heats_in_season_cools_out_of_season_and_obeys_cooling_enable
     )
     assert cooling_out[IdealizedElectricHeaterController.ThermalPowerSetInWatt] < 0.0
 
-    no_cooling_config = IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController")
+    no_cooling_config = _controller_config()
     no_cooling_config.cooling_enabled = False
     no_cooling_controller = IdealizedElectricHeaterController(
         my_simulation_parameters=params, config=no_cooling_config
@@ -116,7 +140,7 @@ def test_controller_holds_decision_and_state_on_forced_pass() -> None:
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     controller = IdealizedElectricHeaterController(
         my_simulation_parameters=params,
-        config=IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=_controller_config(),
     )
     stsv, fakes = AllInputsRig.build(controller)
     cold_inputs = {

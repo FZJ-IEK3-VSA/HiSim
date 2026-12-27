@@ -383,9 +383,6 @@ class SingleStep:
             MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: values.get(
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
             ),
-            MoreAdvancedHeatPumpHPLib.CoolingTargetTemperatureInCelsius: values.get(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
-            ),
             MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: values.get(
                 MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius,
                 SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,

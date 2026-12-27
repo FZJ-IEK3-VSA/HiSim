@@ -26,7 +26,8 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures

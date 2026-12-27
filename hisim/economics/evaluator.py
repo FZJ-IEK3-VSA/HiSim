@@ -27,18 +27,8 @@ from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.escalation import EscalationRecords, resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
 from hisim.economics.calculators.heat_cost import HeatCostBasis
-from hisim.economics.calculators.subsidy_application import (
-    DwellingPresolveInput,
-    SubsidyRunContext,
-    presolve_dwelling_subsidies,
-    stage_purchases_of,
-)
-from hisim.economics.calculators.timeline_calculators import ModernizationLevyBasis as ModernizationLevyBasis  # noqa: F401  # re-exported for callers
-from hisim.economics.calculators.timeline_calculators import (
-    TimelineBuildResult as TimelineBuildResult,
-    TimelineEvaluationContext,
-    TimelinePipeline,
-)
+from hisim.economics.calculators.subsidy_application import DwellingPresolveInput, SubsidyRunContext, presolve_dwelling_subsidies, stage_purchases_of
+from hisim.economics.calculators.timeline_calculators import TimelineBuildResult, TimelineEvaluationContext, TimelinePipeline
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.codec import SchemaVersions
@@ -46,8 +36,9 @@ from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyModeKind
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
+from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     EconomicAssumptions,
     EvaluationMatrix,
@@ -56,10 +47,9 @@ from hisim.economics.results import (
     RateOrigin,
     ReferenceAreas,
     ResolvedRate,
-    SubjectMetadata,
     TariffAssumption,
 )
-from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
+from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyPackageContext
 from hisim.loadtypes import ComponentType
 from hisim.write_guard import WriteGuard
 
@@ -499,17 +489,8 @@ class EconomicEvaluator:
     ) -> TimelineBuildResult:
         """Build the canonical timeline for one perspective, plus its non-cash outputs.
 
-        Orchestrates the ordered calculators of `TimelinePipeline` into one `TimelineBuildResult` build record: per
-        subject (`InvestmentYearZeroCalculator`, `ReplacedAssetCalculator`, `InvestmentRenewalCalculator`,
-        `MaintenanceCalculator`, `SubsidyCalculator`), then across the whole system (`QuotedPurchaseCalculator`,
-        `EnergyCalculator`, `YearZeroPriceLevelShift`, `ReplacementReserveCalculator`, `Co2DamageCalculator`,
-        `FinancingCalculator`), followed by `TimelineBuildResult.finalize`. The ordering constraints:
-
-        - Subsidies before financing: the loan principal is the year-0 investment net of upfront grants.
-        - The anyway credit is emitted between the schedule's year-0 entries and its replacement and residual entries.
-        - The replacement reserve needs every subject's replacement flows, so it runs after the subject loop.
-        - CO2 damage prices the operational emissions of the energy bills, so it runs after them.
-        - The levy basis is read off the finished timeline, so a loan's repayment grant counts as support.
+        Settles what every calculator reads (the price basis year, the shift into year-0 money, the grants a dwelling
+        gets only once) and hands it to `TimelinePipeline`, which holds the calculators, their order and its reasons.
 
         Args:
             inputs: The variant's extract; never modified.
@@ -526,8 +507,8 @@ class EconomicEvaluator:
             replacement_year: Plan year in which this stage's replacements take place, relative to year 0; 0 outside a
                 later stage of a staged plan. Used to age replaced assets (including renewals in between) to the year
                 they actually leave the house.
-            already_awarded_schemes: Mapping of ``scheme_id -> winning subject`` already awarded in earlier stages of
-                a staged plan, used to prevent ``once_per_dwelling`` grants from paying twice across stages.
+            already_awarded_schemes: Id of each once-per-dwelling grant an earlier stage received -> the purchase that
+                received it; those grants are not awarded again. None outside a staged plan.
 
         Returns:
             A `TimelineBuildResult`: the timeline in nominal, undiscounted euro bands, plus the subsidy decisions, the
@@ -539,12 +520,8 @@ class EconomicEvaluator:
         # The horizon, the rates and the thresholds this run assumes, each recorded once.
         EngineDefaults.record_evaluation_defaults(ledger, params)
         rates = EscalationRecords(ledger, params, self.database)
-        context_kind = perspective.installation_context
-        include_investment = context_kind != InstallationContext.OPERATING_ONLY
-        macro = perspective.accounting == Accounting.MACROECONOMIC
-        financed_share = perspective.financing.financed_share if perspective.financing is not None else 1.0
-        subsidy_context = self._with_package(inputs, context_kind)
-        purchases = stage_purchases_of(inputs.cost_facts, context_kind, inputs.existing_assets)
+        subsidy_context = self._with_package(inputs, perspective.installation_context)
+        purchases = stage_purchases_of(inputs.cost_facts, perspective.installation_context, inputs.existing_assets)
         # Year 0 in the money of its own calendar year: every amount below is computed at the
         # price basis year, the side figures are shifted as they are summed, and the entries are
         # shifted once, after the energy bills. Zero years shifts nothing.
@@ -555,38 +532,7 @@ class EconomicEvaluator:
             price_basis_year=price_basis_year,
             ledger=ledger,
         )
-        # Pre-solve once-per-dwelling schemes across all measures on a scratch ledger so each
-        # subject still books its subsidies in its original ledger and timeline position.
-        dwelling_decisions: Dict[int, SubsidyDecision] = (
-            presolve_dwelling_subsidies(
-                DwellingPresolveInput(
-                    cost_facts=inputs.cost_facts,
-                    installation_context=context_kind,
-                    existing_assets=inputs.existing_assets,
-                    database=self.database,
-                    ageing_reference_year=ageing_reference_year,
-                    booked_price_levels=booked_price_levels,
-                    level=level,
-                    run=SubsidyRunContext(
-                        subsidy_catalog=self.subsidy_catalog,
-                        subsidy_context=subsidy_context,
-                        subsidy_mode=perspective.subsidy_mode,
-                        billing=inputs.billing,
-                        simulated_period_fraction=inputs.simulated_period_fraction,
-                        ledger=ledger,
-                        parameters=params,
-                        price_basis_year=price_basis_year,
-                        financed_share=financed_share,
-                        financing=perspective.financing,
-                        stage_purchases=purchases,
-                        already_awarded=already_awarded_schemes,
-                    ),
-                )
-            )
-            if include_investment and not macro and perspective.subsidy_mode.kind != SubsidyModeKind.NONE
-            else {}
-        )
-        evaluation_context = TimelineEvaluationContext(
+        context = TimelineEvaluationContext(
             database=self.database,
             parameters=params,
             subsidy_catalog=self.subsidy_catalog,
@@ -602,13 +548,41 @@ class EconomicEvaluator:
             simulated_period_fraction=inputs.simulated_period_fraction,
             subsidy_context=subsidy_context,
             stage_purchases=purchases,
-            dwelling_decisions=dwelling_decisions,
             quoted_purchases=quoted_purchases,
             booked_price_levels=booked_price_levels,
             replacement_year=replacement_year,
             book_anyway_credit=self.book_anyway_credit,
         )
-        return TimelinePipeline.run(inputs.cost_facts, evaluation_context)
+        if context.books_subsidies:
+            # Pre-solve once-per-dwelling schemes across all measures on a scratch ledger so each
+            # subject still books its subsidies in its original ledger and timeline position.
+            dwelling_decisions = presolve_dwelling_subsidies(
+                DwellingPresolveInput(
+                    cost_facts=inputs.cost_facts,
+                    installation_context=context.installation_context,
+                    existing_assets=inputs.existing_assets,
+                    database=self.database,
+                    ageing_reference_year=ageing_reference_year,
+                    booked_price_levels=booked_price_levels,
+                    level=level,
+                    run=SubsidyRunContext(
+                        subsidy_catalog=self.subsidy_catalog,
+                        subsidy_context=subsidy_context,
+                        subsidy_mode=perspective.subsidy_mode,
+                        billing=inputs.billing,
+                        simulated_period_fraction=inputs.simulated_period_fraction,
+                        ledger=ledger,
+                        parameters=params,
+                        price_basis_year=price_basis_year,
+                        financed_share=context.financed_share,
+                        financing=perspective.financing,
+                        stage_purchases=purchases,
+                        already_awarded=already_awarded_schemes,
+                    ),
+                )
+            )
+            context = replace(context, dwelling_decisions=dwelling_decisions)
+        return TimelinePipeline.run(inputs.cost_facts, context)
 
     # ------------------------------------------------------------------ evaluation (§3.7)
 
@@ -659,10 +633,10 @@ class EconomicEvaluator:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
         The engine's main entry point. When the perspective is actor-scoped, the country's allocation ruleset assigns a
-        payer to every entry; the modernization levy may add a tenant/landlord transfer pair.
-        `calculators/aggregation.aggregate_timeline` then derives NPV, equivalent annual cost, pivots, per-subject
-        breakdowns, the nominal liquidity series and the levelized cost of heat. The result's `timeline` holds every
-        payer, so the zero-sum check stays possible; the perspective's own flows are `scoped_timeline()`.
+        payer to every entry; the modernization levy may add a tenant/landlord transfer pair. The result derives NPV,
+        equivalent annual cost, pivots, per-subject breakdowns, the nominal liquidity series and the levelized cost of
+        heat from that timeline. Its `timeline` holds every payer, so the zero-sum check stays possible; the
+        perspective's own flows are `scoped_timeline()`.
 
         Args:
             inputs: The variant's extract; never modified.
@@ -671,6 +645,7 @@ class EconomicEvaluator:
             quoted_purchases: Purchases priced by a stated amount; see `build_timeline`.
             booked_price_levels: Subject -> the price level its year-0 purchase is booked at; see `build_timeline`.
             replacement_year: Plan year in which this stage's replacements take place; see `build_timeline`.
+            already_awarded_schemes: The once-per-dwelling grants earlier stages received; see `build_timeline`.
 
         Returns:
             The `LifecycleCostResult`; every money field is a LOW/BEST_ESTIMATE/HIGH band and `parameters`

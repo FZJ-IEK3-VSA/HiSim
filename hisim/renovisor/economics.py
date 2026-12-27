@@ -50,14 +50,7 @@ from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.staged_record import (
-    EconomicsStageRecord,
-    MainSubjectRule,
-    MainSubjectRuleKind,
-    StageCatalogue,
-    StageDevice,
-    StageDevices,
-)
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue, StageDevice, StageDevices
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
@@ -77,7 +70,7 @@ from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
-from hisim.renovisor.stage_devices import ReplacedSubjects as ReplacedSubjects, StageDeviceRecords
+from hisim.renovisor.stage_devices import ReplacedSubjects, StageDeviceRecords
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 

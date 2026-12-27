@@ -26,12 +26,7 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 
 # The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
 # the names stay here until a change that moves the keys anyway.
-from hisim.components.generic_pv_system.preparation import (  # noqa: F401  # pylint: disable=unused-import
-    PvPowerRatioSeries,
-    PvSeriesStep,
-    read_pv_series,
-    write_pv_series,
-)
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
 from hisim.config import DisplayConfig, concrete
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass

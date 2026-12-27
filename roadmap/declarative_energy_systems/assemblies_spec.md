@@ -1000,7 +1000,7 @@ the binding lowers to the members' default connections for them (§3.2). The `Hy
 wiring (spec §3.5, "the two ends come from the wiring, never from a declared peer"), so an assembly needs nothing beyond
 the wires its port produced. A circuit port binds exactly one partner; a split is a valve assembly with one circuit per
 branch. The dual-circuit generators (spec §3.3, circuits `SpaceHeating` and `Dhw`) make a heating assembly possible: `space_heating` binds
-the site's distribution side (D12), `dhw` binds `dhw/indirect_cylinder` or is declined. **Dependency:** the heating
+the site's distribution side (D12), `dhw` binds `dhw/indirect_cylinder`, or `dhw/stratified_cylinder` in a house with a solar collector, or is declined. **Dependency:** the heating
 assemblies were to require hydronic stages C (DHW chain) and D (SH chain) of spec §9.5, since before them generator,
 buffer and HDS are coupled through default connections (spec §9.2). Lean v1 cuts them at a circuit all the same: a
 circuit port lowers to bare names over those default connections (§3.2, §13 step 4), so the heating assemblies with a

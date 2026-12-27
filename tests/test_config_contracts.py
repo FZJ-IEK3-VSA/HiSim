@@ -854,7 +854,7 @@ def test_every_size_term_and_sizing_law_renders_a_clean_readable_sentence(scan) 
     assert size_terms, "expected at least one Size.* term"
     for name, term in sorted(size_terms.items()):
         assert term.label and term.label.strip(), f"Size.{name} has no clean label"
-        assert term.label != name, f"Size.{name} label must not be its raw enum name"
+        assert term.label not in (name, term.field_name), f"Size.{name} label must not be its raw name"
         formatted = SizingLawFormatter.format(term)
         assert formatted == term.label
         for token in forbidden_tokens:

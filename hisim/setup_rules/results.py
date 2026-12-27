@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, List, Sequence
+from typing import TYPE_CHECKING, List, Sequence, Union
 
 import numpy as np
 
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from hisim.component import ComponentOutput
+    from hisim.contracts.run_record import ComponentOutputRecord
     from hisim.postprocessing.energy_balance.check import ComponentBalance
 
 
@@ -68,7 +69,7 @@ class NonFiniteColumn:
     """
 
     #: The output whose column it is.
-    output: ComponentOutput
+    output: Union[ComponentOutput, ComponentOutputRecord]
     #: The index of the first step whose value is NaN or infinite.
     first_step: int
     #: The time of that step, as the result table's index names it.
@@ -135,7 +136,9 @@ class Finite(SetupRule[RunResults]):
         ]
 
     @staticmethod
-    def non_finite_columns(results: pd.DataFrame, all_outputs: Sequence[ComponentOutput]) -> List[NonFiniteColumn]:
+    def non_finite_columns(
+        results: pd.DataFrame, all_outputs: Sequence[Union[ComponentOutput, ComponentOutputRecord]]
+    ) -> List[NonFiniteColumn]:
         """Return every column that holds a NaN or an infinity, in the order of the outputs.
 
         A column whose output declares ``may_be_non_finite`` is skipped. The columns are found in two stages: the sum

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from dataclasses import FrozenInstanceError, dataclass
+from pathlib import Path
 from typing import ClassVar, List, Tuple
 
 import pandas as pd
@@ -283,3 +287,38 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     updated = pp_input.with_component_kpis({"LoopDevice": ()})
     assert updated.components[0].kpi_entries == ()
     assert pp_input.components[0].kpi_entries is not None
+
+
+def test_importing_postprocessing_loads_no_component_model_or_simulator() -> None:
+    """Importing every post-processing module in a fresh interpreter loads no live component or simulator layer."""
+    forbidden_prefixes = (
+        "hisim.component",
+        "hisim.component_wrapper",
+        "hisim.energy_port",
+        "hisim.components",
+        "hisim.config.channels",
+        "hisim.simulator",
+    )
+    script = (
+        "import importlib, json, pkgutil, sys\n"
+        "import hisim.postprocessing as package\n"
+        "for info in pkgutil.walk_packages(package.__path__, package.__name__ + '.'):\n"
+        "    importlib.import_module(info.name)\n"
+        "print(json.dumps(sorted(sys.modules)))\n"
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded = json.loads(result.stdout)
+    assert "hisim.postprocessing.kpi_computation.compute_kpis" in loaded, "the scan found no post-processing modules"
+    offending = [
+        mod
+        for mod in loaded
+        if any(mod == prefix or mod.startswith(prefix + ".") for prefix in forbidden_prefixes)
+    ]
+    assert not offending, "Importing hisim.postprocessing loaded forbidden module(s): " + ", ".join(offending)

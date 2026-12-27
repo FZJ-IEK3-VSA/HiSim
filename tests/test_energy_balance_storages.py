@@ -173,7 +173,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
 @pytest.mark.extendedbase2
 def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(twin: Tuple[str, Path]) -> None:
     """The week's distribution loop carries the floor heating's 35 °C limit and no other loop declares one."""
-    _, results = twin
+    setup, results = twin
     loops = report_of(results)["statistics"]["loops"]
     entry = loops[Expected.DISTRIBUTION_LOOP]
     assert (entry["supplier"], entry["receiver"], entry["carrier"]) == (
@@ -190,6 +190,9 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     assert 0.0 < entry["hours_with_flow"] <= 168.0
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     assert entry["supply_mean_flow_weighted_in_celsius"] <= entry["supply_p99_flow_weighted_in_celsius"]
+    # only the heat pump, which takes heat out of the buffer to defrost, has cooling steps
+    cooling_loops = {label for label, other in loops.items() if "cooling" in other}
+    assert cooling_loops == ({Expected.SPACE_HEATING_LOOP["heating-HeatPump"]} if "heatpump" in setup else set())
     limit_keys = {"design_supply_limit_in_celsius", "design_limit_source", "hours_above_design_supply"}
     assert all(not limit_keys & set(other) for label, other in loops.items() if label != Expected.DISTRIBUTION_LOOP)
 

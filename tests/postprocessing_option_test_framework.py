@@ -283,10 +283,6 @@ def _clone_ppdt(
     run_record = replace(
         case.ppdt.run_record,
         run_parameters=RunParameters.from_simulation_parameters(simulation_parameters),
-        results_monthly=case.ppdt.results_monthly,
-        results_hourly=case.ppdt.results_hourly,
-        results_cumulative=case.ppdt.results_cumulative,
-        results_daily=case.ppdt.results_daily,
     )
     cloned = PostProcessingDataTransfer(
         results=case.ppdt.results,

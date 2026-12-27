@@ -47,10 +47,10 @@ def _create_mock_results(base_dir: Path) -> Path:
             {
                 "BUI1": {
                     "GENERAL": {
-                        "Max power from grid": {"name": "Max power from grid", "value": 8.41, "unit": "kW"},
-                        "Max power to grid": {"name": "Max power to grid", "value": 17.72, "unit": "kW"},
-                        "Total energy from grid": {"name": "Total energy from grid", "value": 1496.9, "unit": "kWh"},
-                        "PV production": {"name": "PV production", "value": 22381.7, "unit": "kWh"},
+                        "Max power from grid": {"name": "Max power from grid", "value": 8.41, "unit": "kW", "tag": "GENERAL"},
+                        "Max power to grid": {"name": "Max power to grid", "value": 17.72, "unit": "kW", "tag": "GENERAL"},
+                        "Total energy from grid": {"name": "Total energy from grid", "value": 1496.9, "unit": "kWh", "tag": "GENERAL"},
+                        "PV production": {"name": "PV production", "value": 22381.7, "unit": "kWh", "tag": "GENERAL"},
                     }
                 }
             }

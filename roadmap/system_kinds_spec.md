@@ -373,7 +373,9 @@ checks that import no component today (`hisim/energy_system/validation.py` keeps
 
 **The registry.** `SetupRuleRegistry.collect()` walks the package's modules (`pkgutil.iter_modules` over `hisim.setup_rules`)
 and gathers every `SetupRule` subclass that declares a `CODE`; it returns a registry object the caller keeps for the
-calculation. Nothing is cached at module level (`coding_style.md` §4: no mutable module state); the simulator
+calculation. The rules of an energy-system file are in `hisim/energy_system/rules/`; a hook that reads such a file
+builds its registry from `ALL_RULES`, which holds the rules of both packages.
+Nothing is cached at module level (`coding_style.md` §4: no mutable module state); the simulator
 holds the registry it built, as it holds its components. `registry.run(stage, subject, kind)` refuses a subject
 whose kind is not declared (D7), picks the rules of the stage, drops those whose `WAIVED_FOR` names the kind,
 runs each, and raises one `SetupRuleViolation` listing every fault of the enforced rules and every skip, logging
@@ -444,7 +446,8 @@ prints one rule's docstring (the four headings of D13) and declarations; `hisim 
 without simulating (building it as `hisim energy-system facts` does) and prints the faults and skips, as text or
 as the JSON of D15, exiting non-zero on an enforced fault.
 The commands live beside `hisim energy-system describe` (`hisim/cli.py`, `hisim/cli_render.py`) and read nothing
-but `SetupRuleRegistry.collect()`, so they cannot disagree with the code. No overview page is committed: a committed
+but the registry of every rule (`ALL_RULES`, `hisim/energy_system/rules/`), so they cannot disagree with the code.
+No overview page is committed: a committed
 page would be the central table under another name, and the inventory of §6 is a design record of this spec's
 date, not a page the code keeps in step. The test of §9 runs `hisim setup-rules list` on the registry and checks that
 every rule and every waiver appears once with its reason, which is the same check a committed page would need,
@@ -761,7 +764,7 @@ by the declaration; it is noted for the commercial use, not scoped.
 | `meters.metered_port_has_a_meter` | a metered port's peer is a meter or a component; enforced only while nothing is undeclared | `eb/ports.py:DeclaredPorts.unmetered`; `eb/meters.py:MeterCheck.failing_unmetered` | after the run | E (conditional) | **D**, waived for `demo` | `meters.py` |
 | `results.port_linked` | a non-idle port has a peer | `eb/ports.py:DeclaredPorts.unlinked` | after the run | E | D, waived for `demo` | `results.py` |
 | `results.component_declared` | a component declares ports or is exempt with a reason | `eb/ports.py:DeclaredPorts.collect` | after the run | E | L, waived for `demo` | `results.py` |
-| `costs.lifecycle_engine` | the cost engine finished; `CostDataError` always propagates, other errors fail only with `require_lifecycle_costs` | `hisim/postprocessing/postprocessing_main.py:PostProcessor.compute_lifecycle_costs` | post-processing | E / L | L | stays (the engine's own policy) |
+| `costs.lifecycle_engine` | the cost engine finished; `CostDataError` always propagates, other errors fail only with `require_lifecycle_costs` | `hisim/simulator.py:Simulator.compute_lifecycle_costs` | post-processing | E / L | L | stays (the engine's own policy) |
 | write guard | no write outside the calculation's directories; one result directory per calculation; not under `hisim/inputs` | `hisim/write_guard.py:WriteGuard._hook`, `CalculationDirectories` | every write | E | L | stays (not a rule on a system) |
 | simulation window | the step divides a day, the span is whole days in one year, the start is midnight; `weather_year`, `part_load_above_seconds`, `cache_directories` valid | `hisim/simulationparameters.py:SimulationParameters.validated_window` and siblings | load | E | L | stays (parameters, not the system) |
 | convergence | a step converges within max(100, 100·s/60) passes; after 10 it is forced | `Simulator.process_one_timestep` | per step | E | L | stays (the loop) |

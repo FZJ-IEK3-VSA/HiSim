@@ -104,7 +104,7 @@ registries:
     reason: the class loader binds the component class an energy-system file names by its dotted path
   hisim.setup_rules.registry:
     may_load: []
-    reason: the rules registry discovers the rule modules of its own package by name
+    reason: the rules registry discovers the modules of a rules package by name, its own unless the caller hands it another
   hisim.cli:
     may_load: [components]
     reason: "`hisim energy-system describe <class>` and `hisim component-record` import the class they are asked about"

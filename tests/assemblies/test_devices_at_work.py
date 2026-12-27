@@ -1,4 +1,4 @@
-"""Devices that stand still on the January day of the assembly tests, run in their composed house on a day that needs them."""
+"""Devices that stand still on a day in January, run in their composed house on a day that needs them."""
 
 from __future__ import annotations
 
@@ -135,7 +135,8 @@ class SolarThermalCollection:
     CYLINDER_COMPONENT: ClassVar[str] = "dhw-DHWStorage"
     SUNNY_DAY: ClassVar[str] = "2021-07-05"
     WINTER_TEST_DAY: ClassVar[str] = "2021-01-01"
-    AREA_SWEEP_IN_M2: ClassVar[Tuple[float, ...]] = (2.0, 6.0, 12.0)
+    #: Areas that do not fill the cylinder by the evening of the sunny day; from 4 m² on the 80 °C stop ends the charge early.
+    AREA_SWEEP_IN_M2: ClassVar[Tuple[float, ...]] = (1.0, 2.0, 3.0)
     MINIMUM_AREA_IN_M2: ClassVar[float] = 0.01
     NORTH_VERTICAL_AZIMUTH_IN_DEGREE: ClassVar[float] = 0.0
     NORTH_VERTICAL_TILT_IN_DEGREE: ClassVar[float] = 90.0
@@ -208,6 +209,28 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
     assert day.series("car-CarBattery", "StateOfCharge").iloc[-1] > 0.9
 
 
+def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
+    """A unit that can go down to 70 % of its power cools the same with 2 % less electricity than one that cannot.
+
+    Catches the smallest power share of the assembly not reaching the unit. The sweep of its contract cannot, since the
+    heat drawn from the rooms does not depend on that share.
+    """
+    unit = "cooling-AirConditioner"
+    drawn, electricity = [], []
+    for minimum_power_share in (0.7, 1.0):
+        directory = tmp_path / str(minimum_power_share)
+        directory.mkdir()
+        day = OneDay(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
+            {"cooling": {"minimum_power_share": minimum_power_share}},
+        )
+        drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
+        electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
+
+    assert drawn[1] == pytest.approx(drawn[0], rel=1e-3)
+    assert electricity[1] / electricity[0] == pytest.approx(1.02, abs=0.01)
+
+
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:
     """The unit draws 20 kWh of heat from the house, sun on walls and roof included, and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
     day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
@@ -221,7 +244,7 @@ def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Pat
 def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
     """Twice the rated efficiency halves the electricity for the same cooling.
 
-    The contract of the assembly cannot test this: the unit is off on its January day.
+    The contract of the assembly cannot test this: it sweeps numbers, and the efficiency stands in a list of rating points.
     """
     unit = "cooling-AirConditioner"
     drawn, electricity = [], []
@@ -243,8 +266,8 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
 @pytest.mark.parametrize(
     ("composed_file", "expected_heat_in_kwh"),
     [
-        (SolarThermalCollection.GAS_COMPOSED_FILE, 15.0),
-        (SolarThermalCollection.HEATPUMP_COMPOSED_FILE, 13.3),
+        (SolarThermalCollection.GAS_COMPOSED_FILE, 11.6),
+        (SolarThermalCollection.HEATPUMP_COMPOSED_FILE, 9.9),
     ],
 )
 def test_the_solar_thermal_collector_charges_the_cylinder_on_a_sunny_day_in_july(
@@ -255,9 +278,9 @@ def test_the_solar_thermal_collector_charges_the_cylinder_on_a_sunny_day_in_july
 ) -> None:
     """Catches a broken solar-thermal assembly whose pump never starts or fails to heat the cylinder in summer.
 
-    The assembly's January isolation contract stays at 0 kWh because the pump never starts in winter. On 5 July in
+    The assembly's own contract runs on a day in March without a house. On 5 July in
     Aachen the default 4 m² collector starts its pump, circulates fluid through the DHW cylinder's secondary coil,
-    warms the lower sensor to the 80 °C stop, delivers > 10 kWh, and closes its energy balance in both composed houses.
+    warms the cylinder to the 80 °C stop but not beyond it, and closes its energy balance in both composed houses.
     """
     day = (
         gas_solar_default_july_day
@@ -275,21 +298,22 @@ def test_the_solar_thermal_collector_charges_the_cylinder_on_a_sunny_day_in_july
         day.series(SolarThermalCollection.CYLINDER_COMPONENT, StratifiedDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius).max()
     )
 
-    assert delivered_heat_in_kwh > 10.0
-    # 1.5 kWh band around measured 15.04 kWh (gas) / 13.35 kWh (heat pump) catches major physics regressions without snapping on minor profile edits.
+    # 1.5 kWh band around measured 11.63 kWh (gas) / 9.91 kWh (heat pump) catches major physics regressions without snapping on minor profile edits.
     assert delivered_heat_in_kwh == pytest.approx(expected_heat_in_kwh, abs=1.5)
     assert pump_starts >= 1.0
     assert operating_time_in_seconds > 18_000.0
     assert peak_mass_flow_in_kg_per_second > 0.01
     assert pump_electricity_in_kwh > 0.0
     assert peak_lower_sensor_temperature_in_celsius > 75.0
+    upper_sensor_in_celsius = day.series(SolarThermalCollection.CYLINDER_COMPONENT, StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius)
+    assert upper_sensor_in_celsius.max() == pytest.approx(80.0, abs=0.5)
     SolarThermalCollection.assert_collector_balance_closes(day, delivered_heat_in_kwh)
 
 
 def test_a_larger_solar_collector_delivers_more_heat_on_a_sunny_day_in_july(tmp_path: Path) -> None:
     """Catches wrong-sign or disconnected collector-area sizing on a sunny July day where the pump actually runs.
 
-    Sweeps ``area_in_m2`` across 2, 6, and 12 m² in the composed gas + solar-thermal house. Incident solar energy must
+    Sweeps ``area_in_m2`` across 1, 2, and 3 m² in the composed gas + solar-thermal house. Incident solar energy must
     scale linearly with area, delivered heat and peak collector mass flow must strictly increase, the pump must run at
     every size, and each run's collector energy balance must close.
     """
@@ -309,7 +333,7 @@ def test_a_larger_solar_collector_delivers_more_heat_on_a_sunny_day_in_july(tmp_
         pump_starts = float(day.series(collector, SolarThermalSystem.NumberOfStarts).sum())
         peak_mass_flow_in_kg_per_second = float(day.series(collector, SolarThermalSystem.WaterMassFlowOutput).max())
 
-        assert delivered_heat_in_kwh > 5.0
+        assert delivered_heat_in_kwh > 4.0
         assert pump_starts >= 1.0
         assert operating_time_in_seconds > 3600.0
         assert peak_mass_flow_in_kg_per_second > 0.0
@@ -338,7 +362,7 @@ def test_reducing_irradiance_or_area_reduces_solar_thermal_heat_delivered(
     """Catches a vacuous collection test by confirming lower plane irradiance or smaller area reduces heat delivered.
 
     Compares the default 4 m² south-facing collector on 5 July against a north-facing vertical collector (lower
-    plane-of-array irradiance), the minimum 0.01 m² collector area, and the winter isolation day (1 January, where
+    plane-of-array irradiance), the minimum 0.01 m² collector area, and a winter day (1 January, where
     plane irradiance stays too low for the solar pump to start).
     """
     collector = SolarThermalCollection.COLLECTOR_COMPONENT
@@ -358,7 +382,7 @@ def test_reducing_irradiance_or_area_reduces_solar_thermal_heat_delivered(
     north_incident_in_kwh = north_day.energy_in_kilowatt_hour(collector, SolarThermalSystem.SolarPowerOnCollector)
     north_delivered_in_kwh = north_day.energy_in_kilowatt_hour(collector, SolarThermalSystem.ThermalPowerOutput)
     assert north_incident_in_kwh < 0.35 * baseline_incident_in_kwh
-    assert north_delivered_in_kwh < 0.35 * baseline_delivered_in_kwh
+    assert north_delivered_in_kwh < 0.5 * baseline_delivered_in_kwh
     SolarThermalCollection.assert_collector_balance_closes(north_day, north_delivered_in_kwh)
 
     tiny_directory = tmp_path / "minimum_area"

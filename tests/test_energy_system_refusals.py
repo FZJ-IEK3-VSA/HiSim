@@ -1,4 +1,4 @@
-"""Every refusal of an energy-system file by the setup rules is an ``EnergySystemError``.
+"""Every refusal by the setup rules that read an energy-system file is an ``EnergySystemError``.
 
 The setup rules read a file at several moments of its build: as read, with its imports expanded, bound to its classes,
 configured and built. Whatever they refuse there reaches the caller as one exception family, so that RenoVisor, for

@@ -98,7 +98,7 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.compressor_thermal_power_in_watt == pytest.approx(8360.0)
         assert heating.compressor_electrical_power_in_watt == pytest.approx(8360.0 / 2.5)
         assert heating.outlet_temperature_in_celsius == 65.0
-        assert heating.compressor_running_share == pytest.approx(1.0)
+        assert heating.compressor_share_of_full_output == pytest.approx(1.0)
 
     def test_a_request_above_the_capacity_below_the_maximal_outlet_runs_no_rod(self) -> None:
         """8360 W asked of a 6 kW compressor that reaches 75 °C: the rod stays off and the outlet falls short.
@@ -127,9 +127,20 @@ class TestTheShareBetweenCompressorAndRod:
         heating = RodCase.heating(maximal_outlet_in_celsius=58.0)
         assert heating.compressor_thermal_power_in_watt == 0.0
         assert heating.compressor_electrical_power_in_watt == 0.0
-        assert heating.compressor_running_share == 0.0
+        assert heating.compressor_share_of_full_output == 0.0
         assert heating.heating_rod_electrical_power_in_watt == pytest.approx(8360.0)
         assert heating.cop == pytest.approx(1.0)
+
+    def test_a_rod_only_step_leaves_no_rounding_rest_to_the_compressor(self) -> None:
+        """At a limit of 58 °C a 60.1 to 62 °C lift is the rod's alone; a rest of 1e-13 W would count as a compressor start."""
+        rod_only = [
+            RodCase.heating(
+                part_load_ratio=ratio / 100.0, maximal_outlet_in_celsius=58.0,
+                required_outlet_in_celsius=outlet, required_outlet_without_raise_in_celsius=outlet,
+            )
+            for ratio in range(1, 101) for outlet in (60.1, 61.3, 62.0)
+        ]
+        assert {heating.compressor_thermal_power_in_watt for heating in rod_only} == {0.0}
 
     def test_what_the_rod_cannot_cover_is_not_delivered(self) -> None:
         """A 2 kW rod beside a compressor that stops at 62 °C delivers 5344 W of the 8360 W, at an outlet of 63.20 °C."""
@@ -194,7 +205,7 @@ class TestTheShareBetweenCompressorAndRod:
         runs for 0.4 of the step.
         """
         heating = RodCase.heating(part_load_ratio=0.4, maximal_outlet_in_celsius=62.0)
-        assert heating.compressor_running_share == pytest.approx(0.4)
+        assert heating.compressor_share_of_full_output == pytest.approx(0.4)
 
     def test_a_rod_rated_above_the_shortfall_adds_no_more_than_the_shortfall(self) -> None:
         """The rod is capped by the lift beyond the maximal outlet, not run at its rating: 9 kW rated, 5016 W drawn."""
@@ -824,7 +835,7 @@ def test_the_cop_with_the_rod_is_heat_over_all_electricity() -> None:
         compressor_thermal_power_in_watt=3344.0,
         compressor_electrical_power_in_watt=3344.0 / 2.5,
         heating_rod_electrical_power_in_watt=5016.0,
-        compressor_running_share=1.0,
+        compressor_share_of_full_output=1.0,
         mass_flow_in_kg_per_second=0.4,
         outlet_temperature_in_celsius=65.0,
     )

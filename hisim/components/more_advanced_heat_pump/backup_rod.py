@@ -54,8 +54,9 @@ class RodAssistedHeating:
     compressor_electrical_power_in_watt: float
     #: The electricity the backup heating rod draws, in W; it is also the rod's heat (COP 1).
     heating_rod_electrical_power_in_watt: float
-    #: The fraction of the step the compressor runs at its full output, from 0 to 1: the brine pump runs with it.
-    compressor_running_share: float
+    #: The compressor's heat over the most it could deliver to this circuit in the whole step, from 0 to 1. A compressor
+    #: that always runs at its full output runs this fraction of the step.
+    compressor_share_of_full_output: float
     #: The circuit's averaged mass flow, in kg/s.
     mass_flow_in_kg_per_second: float
     #: The circuit's outlet temperature, in °C.
@@ -225,7 +226,7 @@ class BackupHeatingRod(Subcomponent):
                 compressor_thermal_power_in_watt=0.0,
                 compressor_electrical_power_in_watt=0.0,
                 heating_rod_electrical_power_in_watt=0.0,
-                compressor_running_share=0.0,
+                compressor_share_of_full_output=0.0,
                 mass_flow_in_kg_per_second=mass_flow_averaged_in_kg_per_second,
                 outlet_temperature_in_celsius=circuit.return_temperature_in_celsius,
             )
@@ -269,7 +270,10 @@ class BackupHeatingRod(Subcomponent):
             t_supply_c=outlet_in_celsius,
             t_return_c=circuit.return_temperature_in_celsius,
         )
-        compressor_heat_in_watt = max(carried_heat_in_watt - rod_heat_in_watt, 0.0)
+        # A compressor that cannot heat this circuit delivers exactly 0 W, not the rounding rest of the subtraction.
+        compressor_heat_in_watt = (
+            max(carried_heat_in_watt - rod_heat_in_watt, 0.0) if compressor_full_output_heat_in_watt > 0.0 else 0.0
+        )
         if compressor_heat_in_watt > 0.0 and not compressor_cop > 0.0:
             raise ValueError(
                 f"A running compressor needs a coefficient of performance above 0 to book its electricity, got "
@@ -279,7 +283,7 @@ class BackupHeatingRod(Subcomponent):
             compressor_thermal_power_in_watt=compressor_heat_in_watt,
             compressor_electrical_power_in_watt=compressor_heat_in_watt / compressor_cop if compressor_heat_in_watt else 0.0,
             heating_rod_electrical_power_in_watt=rod_heat_in_watt,
-            compressor_running_share=(
+            compressor_share_of_full_output=(
                 min(compressor_heat_in_watt / compressor_full_output_heat_in_watt, 1.0)
                 if compressor_full_output_heat_in_watt > 0.0
                 else 0.0

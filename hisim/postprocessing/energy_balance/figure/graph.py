@@ -421,9 +421,10 @@ class Chains:
     def deciding_inputs(inputs: Sequence[Flow]) -> List[Flow]:
         """Return the input links of a node that are not negligible against the largest of them, in their order.
 
-        The carrier ranks space heating before room heat, whatever the two carry; without this rule a trace of heat would
-        choose the figure's main row. Example: in a July week the cooling water in the pipes gives the rooms 0.1 kWh
-        and the household gives them 58 kWh; the row then leads from the electricity meter over the household to the building.
+        A link below ``NEGLIGIBLE_SHARE`` of the largest is left out. Among the others the carrier decides first, space heating
+        before room heat, whatever the two carry; without the share a trace of space heating would choose the figure's main
+        row. Example: in a July week the cooling water in the pipes gives the rooms 0.1 kWh and the household gives them
+        58 kWh; the row then leads from the electricity meter over the household to the building.
         """
         largest_kwh = max((f.magnitude_kwh for f in inputs), default=0.0)
         return [f for f in inputs if f.magnitude_kwh >= Chains.NEGLIGIBLE_SHARE * largest_kwh]

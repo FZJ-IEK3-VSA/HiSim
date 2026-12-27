@@ -256,7 +256,7 @@ def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
 def test_behind_a_buffer_the_circuit_runs_the_commanded_fraction_of_its_flow_and_heat() -> None:
     """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, its emitters give 0.4 of a whole step's heat, and it reports 0.4.
 
-    For the rest of the step the water stands in the pipes and gives heat to the room as well.
+    For the rest of the step, 540 s, the water stands in the pipes and gives the room heat as well, about 0.3 of the emitters'.
     The heat the buffer books, the flow times ``c`` times the drop, is the delivered heat and what the pipe water stores.
     """
     whole = HdsRig().step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
@@ -264,7 +264,7 @@ def test_behind_a_buffer_the_circuit_runs_the_commanded_fraction_of_its_flow_and
     design_flow_in_kg_per_second = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert part.outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(0.4 * design_flow_in_kg_per_second)
     emitters_in_watt = 0.4 * whole.outputs[HeatDistribution.ThermalPowerDelivered]
-    assert emitters_in_watt < part.outputs[HeatDistribution.ThermalPowerDelivered] < 1.2 * emitters_in_watt
+    assert emitters_in_watt < part.outputs[HeatDistribution.ThermalPowerDelivered] < 1.4 * emitters_in_watt
     drop_in_kelvin = 35.0 - part.outputs[HeatDistribution.WaterTemperatureOutput]
     booked_in_watt = part.outputs[HeatDistribution.WaterMassFlowHDS] * Water.SPECIFIC_HEAT_J_PER_KG_K * drop_in_kelvin
     stored_in_watt = part.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0

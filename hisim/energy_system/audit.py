@@ -16,12 +16,15 @@ feed, with the weight, the tags and the port names resolution derived rather tha
 The switches are two, so that section answers for both: which groups were off, and which option
 each variant selected together with the components that selection brought into the system.
 
+Where a law read a number that another component computed from its own configuration, such as the
+building's heating load, ``computed_facts`` says from which fields and values it was computed.
+
 A third artifact travels with the two: the flat wire log, one entry per connection in the same
 ``From``/``To`` shape the older machinery appends when connection logging is switched on. It is
 written here in one deterministic pass instead of wire by wire, so that downstream tooling reads
 one format regardless of which executor produced the run.
 
-What an audit *is* — the shapes of its four answers — lives next door in
+What an audit *is* — the shapes of its answers — lives next door in
 :mod:`hisim.energy_system.audit_records`, because the comment renderer of a record reads the same
 shapes and must not have to reach through the collector to get at them. This module is the
 collecting and the writing: nothing here is recomputed and no stage is run twice, which is what
@@ -30,17 +33,15 @@ makes the audit a description of the run rather than a second opinion about it.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Set, Tuple
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Tuple
 
 import yaml
 
 from hisim import log
 from hisim.config.introspection import SizableFieldKind
 from hisim.config.laws import SizingLaw
-from hisim.config.report import ContributionRecord
 from hisim.config.sizing import AUTO, encode_sizable
 from hisim.energy_system.audit_records import AuditRecord, BuiltFrom, ComponentAudit, FeedAudit, OverriddenField, SizedField
 from hisim.energy_system.record import ConfigBlockWriter, SizingSourceWriter
@@ -87,9 +88,7 @@ class AuditBuilder:
             feeds.
         """
         expansion = self.built.expansion
-        components = tuple(
-            self.component(name) for name in self.built.model.all_components()
-        )
+        components = tuple(self.component(name) for name in self.built.model.all_components())
         return AuditRecord(
             system=self.built.model.name,
             components=components,
@@ -133,70 +132,34 @@ class AuditBuilder:
     def computed_facts(
         self, components: Tuple[ComponentAudit, ...]
     ) -> Tuple[Tuple[str, Tuple[Tuple[str, Any], ...]], ...]:
-        """Collects one-step provenance for every computed fact read by a sized field.
+        """Collects what every contributed fact that a sized field read was computed from.
 
-        A contributed fact whose sole provenance input is an identically named dataclass field
-        on the same provider (a verbatim pass-through such as
-        ``Weather.heating_reference_temperature_in_celsius``) is already a direct config field
-        and is omitted so readers never encounter a self-referential ``X -> X`` loop. Every
-        other contributed fact that at least one ``sized_fields`` entry read is included, with
-        its input values reduced through :meth:`ConfigBlockWriter.plain`.
+        Example: a heat pump sized from ``Building.heating_load_in_watt`` gives the entry of that name with
+        ``Building.building_code``, the U-values, the areas and the design temperature. ``None`` says that nobody stated
+        that field: the TABULA row gave its value, or, for the building's maximum demand, the load was computed. An
+        input whose component is the fact's own is a field of that component's configuration, also where a fact has
+        the same name (``Building.roof_area_in_m2``).
+
+        A fact that is the field of the same name, unchanged, has no entry: the input of the sized field already names
+        the field.
 
         Args:
             components: The per-component audits already built for this run.
 
         Returns:
-            Ordered ``(qualified_fact, ((source, plain_value), ...))`` pairs.
+            ``(fact, ((source, plain value), ...))`` pairs in the order the facts were contributed.
         """
-        contributions: Dict[str, ContributionRecord] = {
-            f"{record.producer}.{record.fact}": record
-            for sweep in self.built.configured.report.sweeps
-            for record in sweep.contributed
-        }
-        referenced: Set[str] = {
-            source
-            for component in components
-            for sized in component.sized_fields
-            for source, _value in sized.inputs
-        }
-        # Follow any contribution-to-contribution reads as well so multi-hop computed facts stay complete.
-        frontier = set(referenced)
-        while frontier:
-            next_frontier: Set[str] = set()
-            for qualified in frontier:
-                record = contributions.get(qualified)
-                if record is None or record.inputs is None or self._is_direct_config_field(record):
+        read = {source for component in components for sized in component.sized_fields for source, _value in sized.inputs}
+        facts: List[Tuple[str, Tuple[Tuple[str, Any], ...]]] = []
+        for sweep in self.built.configured.report.sweeps:
+            for record in sweep.contributed:
+                name = f"{record.producer}.{record.fact}"
+                if name not in read or record.inputs is None or record.inputs == ((name, record.value),):
                     continue
-                for source, _value in record.inputs:
-                    if source not in referenced and source in contributions:
-                        referenced.add(source)
-                        next_frontier.add(source)
-            frontier = next_frontier
-        return tuple(
-            (
-                qualified,
-                tuple(
-                    (source, ConfigBlockWriter.plain(value, record.producer, record.fact))
-                    for source, value in record.inputs
-                ),
-            )
-            for qualified, record in contributions.items()
-            if qualified in referenced
-            and record.inputs is not None
-            and not self._is_direct_config_field(record)
-        )
-
-    def _is_direct_config_field(self, record: ContributionRecord) -> bool:
-        """Returns whether a contribution is a verbatim pass-through of an identically named config field."""
-        if record.inputs is None or len(record.inputs) != 1:
-            return False
-        (source, _value) = record.inputs[0]
-        if source != f"{record.producer}.{record.fact}":
-            return False
-        config = self.built.configured.config_of(record.producer)
-        if not dataclasses.is_dataclass(config):
-            return False
-        return any(field.name == record.fact for field in dataclasses.fields(config))
+                facts.append(
+                    (name, tuple((source, ConfigBlockWriter.plain(value, record.producer, record.fact)) for source, value in record.inputs))
+                )
+        return tuple(facts)
 
     def component(self, name: str) -> ComponentAudit:
         """Builds the audit of one component.

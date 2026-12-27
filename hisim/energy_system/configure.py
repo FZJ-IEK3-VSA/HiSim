@@ -679,7 +679,8 @@ def configure_energy_system(
             ``EF-4J`` for a group of fields sized together stated only in part and ``EF-4X`` for a
             failure that matches none, keeping the kernel's own message and naming the file
             location that caused it; raised from the kernel's exception.
-        EnergySystemRuleError: Listing the faults when they belong to more than one of these families.
+        EnergySystemRuleError: Listing the faults when they belong to more than one family of rules, or to a rule that
+            names no error of its own.
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()

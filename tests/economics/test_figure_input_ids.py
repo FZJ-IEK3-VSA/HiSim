@@ -12,6 +12,7 @@ from typing import List, Set
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.contracts.uncertainty import UncertainValue
@@ -26,7 +27,8 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
@@ -112,11 +114,12 @@ class TestSunkCost:
         assert any("installation_year" in parameter for parameter in parameters)
 
     def test_the_ids_survive_the_json_round_trip(self, result):
-        """Written beside `sunk_cost_written_off_in_euro`; an older file loads with an empty map."""
+        """Written beside `sunk_cost_written_off_in_euro`; a file without them is refused."""
         raw = result.to_json()
         assert result_from_json(raw, result.timeline, result.ledger).sunk_cost_provenance_ids_by_subject == result.sunk_cost_provenance_ids_by_subject
         del raw["sunk_cost_provenance_ids_by_subject"]
-        assert result_from_json(raw, result.timeline, None).sunk_cost_provenance_ids_by_subject == {}
+        with pytest.raises(CostDataError, match="'sunk_cost_provenance_ids_by_subject' is missing"):
+            result_from_json(raw, result.timeline, None)
 
 
 class TestDeliveredHeat:

@@ -888,7 +888,6 @@ class TestSchemeDisplayNames:
 
     def test_the_award_carries_the_name_and_survives_serialization(self):
         """The name travels on the award, so a report built from JSON still shows it."""
-        from hisim.economics.serialization import _decision_from_json
         from hisim.economics.subsidies import SubsidyAward, SubsidyDecision
 
         award = SubsidyAward(
@@ -897,13 +896,13 @@ class TestSchemeDisplayNames:
             upfront_amount=UncertainValue.exact(3000.0),
             display_name="BEG EM heat pump — speed bonus (20 %)",
         )
-        restored = _decision_from_json(SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json())
+        restored = SubsidyDecision.from_json(SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json())
         assert restored.applied[0].label == "BEG EM heat pump — speed bonus (20 %)"
         assert restored.applied[0].scheme_id == "DE_BEG_EM_HP_SPEED_2024"
         # An award written before Q20 keeps working, with the id as its label.
         legacy = dict(restored.to_json()["applied"][0])
         legacy.pop("display_name")
-        older = _decision_from_json({"measure_subject": "HeatPump", "applied": [legacy]})
+        older = SubsidyDecision.from_json({"measure_subject": "HeatPump", "applied": [legacy]})
         assert older.applied[0].label == "DE_BEG_EM_HP_SPEED_2024"
 
 

@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, create_model
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.tariffs import (
@@ -44,16 +44,8 @@ from hisim.contracts.tariffs import (
     time_of_use_band_for,
 )
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.codec import (
-    DataclassCodec,
-    EconomicsCodecModel,
-    EnergyCarrierByValue,
-    FiniteFloat,
-    StrictInt,
-    UncertainField,
-    create_codec_model,
-    enum_annotated,
-)
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import DataclassCodec, EconomicsCodecModel, FiniteFloat, StrictInt, UncertainField, enum_field, validated
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.sources import RowEvidence, SourceRegistry
 from hisim.economics.timeline import CostCategory
@@ -69,66 +61,43 @@ DEFAULT_TARIFFS_PATH: str = os.path.join(
 # `hisim/contracts/tariffs.py`.
 
 
-class _SupplyFormulaCodec(EconomicsCodecModel):
-    """Declarative Pydantic v2 codec for the ``supply.formula`` block."""
-
-    spot_factor: FiniteFloat = 1.0
-    markup_in_euro_per_kwh: UncertainField = Field(default_factory=lambda: UncertainValue.exact(0.0))
-
-
-class _JurisdictionCodec(EconomicsCodecModel):
-    """Declarative Pydantic v2 codec for the ``jurisdiction`` block."""
-
-    country: str = "DE"
-    region: Optional[str] = None
-
-
 class _TariffCodecs:
-    """Declarative Pydantic v2 codecs for the tariff contract catalog schema."""
+    """How a tariff contract stands in a catalog file: its place and the spot formula are objects of their own there."""
 
-    TIME_OF_USE_BAND: ClassVar[DataclassCodec[TimeOfUseBand]] = DataclassCodec.for_dataclass(TimeOfUseBand)
-    CAPACITY_CHARGE: ClassVar[DataclassCodec[CapacityCharge]] = DataclassCodec.for_dataclass(CapacityCharge)
-    FEED_IN: ClassVar[DataclassCodec[FeedIn]] = DataclassCodec.for_dataclass(FeedIn)
-    CONTROLLABILITY_DISCOUNT: ClassVar[DataclassCodec[ControllabilityDiscount]] = DataclassCodec.for_dataclass(
-        ControllabilityDiscount
+    EXACT_ZERO: ClassVar[UncertainValue] = UncertainValue.exact(0.0)
+
+    FORMULA: ClassVar[Type[BaseModel]] = create_model(
+        "TariffFormulaCodec", __base__=EconomicsCodecModel, spot_factor=(FiniteFloat, 1.0), markup_in_euro_per_kwh=(UncertainField, EXACT_ZERO)
     )
-    SUPPLY: ClassVar[Type[BaseModel]] = create_codec_model(
+    JURISDICTION: ClassVar[Type[BaseModel]] = create_model(
+        "TariffJurisdictionCodec", __base__=EconomicsCodecModel, country=(str, "DE"), region=(Optional[str], None)
+    )
+    SUPPLY: ClassVar[Type[BaseModel]] = create_model(
         "TariffSupplyCodec",
-        {
-            "kind": (enum_annotated(SupplyKind), ...),
-            "working_price_in_euro_per_kwh": (UncertainField, Field(default_factory=lambda: UncertainValue.exact(0.0))),
-            "bands": (List[TIME_OF_USE_BAND.as_field()], Field(default_factory=list)),
-            "spot_series": (Optional[str], None),
-            "formula": (_SupplyFormulaCodec, Field(default_factory=_SupplyFormulaCodec)),
-            "grid_fee_in_euro_per_kwh": (UncertainField, Field(default_factory=lambda: UncertainValue.exact(0.0))),
-            "taxes_and_levies_in_euro_per_kwh": (
-                UncertainField,
-                Field(default_factory=lambda: UncertainValue.exact(0.0)),
-            ),
-            "vat_rate": (FiniteFloat, 0.0),
-        },
+        __base__=EconomicsCodecModel,
+        kind=(enum_field(SupplyKind), ...),
+        working_price_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
+        bands=(List[DataclassCodec(TimeOfUseBand).as_field()], []),
+        spot_series=(Optional[str], None),
+        formula=(FORMULA, FORMULA()),
+        grid_fee_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
+        taxes_and_levies_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
+        vat_rate=(FiniteFloat, 0.0),
     )
-    CONTRACT: ClassVar[Type[BaseModel]] = create_codec_model(
+    CONTRACT: ClassVar[Type[BaseModel]] = create_model(
         "TariffContractCodec",
-        {
-            "id": (str, "<missing id>"),
-            "carrier": (EnergyCarrierByValue, ...),
-            "jurisdiction": (_JurisdictionCodec, Field(default_factory=_JurisdictionCodec)),
-            "valid_from_year": (StrictInt, 0),
-            "supply": (SUPPLY, ...),
-            "standing_charge_in_euro_per_year": (
-                UncertainField,
-                Field(default_factory=lambda: UncertainValue.exact(0.0)),
-            ),
-            "capacity_charge": (CAPACITY_CHARGE.as_field(), Field(default_factory=CapacityCharge)),
-            "feed_in": (FEED_IN.as_field(), Field(default_factory=FeedIn)),
-            "controllability_discount": (
-                CONTROLLABILITY_DISCOUNT.as_field(),
-                Field(default_factory=ControllabilityDiscount),
-            ),
-            "source_ids": (List[str], Field(default_factory=list)),
-            "is_default_contract": (bool, False),
-        },
+        __base__=EconomicsCodecModel,
+        id=(str, "<missing id>"),
+        carrier=(enum_field(EnergyCarrier), ...),
+        jurisdiction=(JURISDICTION, JURISDICTION()),
+        valid_from_year=(StrictInt, 0),
+        supply=(SUPPLY, ...),
+        standing_charge_in_euro_per_year=(UncertainField, EXACT_ZERO),
+        capacity_charge=(DataclassCodec(CapacityCharge).as_field(), Field(default_factory=CapacityCharge)),
+        feed_in=(DataclassCodec(FeedIn).as_field(), Field(default_factory=FeedIn)),
+        controllability_discount=(DataclassCodec(ControllabilityDiscount).as_field(), Field(default_factory=ControllabilityDiscount)),
+        source_ids=(List[str], []),
+        is_default_contract=(StrictBool, False),
     )
 
 
@@ -159,7 +128,7 @@ def contract_from_json(raw: dict, registry: Optional[SourceRegistry] = None) -> 
         raise CostDataError(f"Tariff {contract_id}: source_ids are mandatory (§3.10).")
     if registry is not None:
         registry.resolve(source_ids, f"tariff {contract_id}")
-    parsed: Any = _TariffCodecs.CONTRACT.model_validate(raw)
+    parsed: Any = validated(_TariffCodecs.CONTRACT, raw, f"tariff {contract_id}")
     supply_model = parsed.supply
     supply = TariffSupply(
         kind=supply_model.kind,
@@ -201,19 +170,15 @@ def contract_to_json(contract: TariffContract) -> dict:
     The output is a ``cost_database/tariffs/*.json`` file; its evidence statement (`evidence_class`, `author`,
     `band_basis`) is written when the contract carries one, so a re-priced result records the terms as the run did.
     """
-    raw = _TariffCodecs.CONTRACT.model_validate(
-        {
-            **vars(contract),
-            "jurisdiction": {"country": contract.country, "region": contract.region},
-            "supply": {
-                **vars(contract.supply),
-                "formula": {
-                    "spot_factor": contract.supply.spot_factor,
-                    "markup_in_euro_per_kwh": contract.supply.markup_in_euro_per_kwh,
-                },
-            },
-        }
-    ).model_dump(mode="json")
+    supply = contract.supply
+    formula = {"spot_factor": supply.spot_factor, "markup_in_euro_per_kwh": supply.markup_in_euro_per_kwh}
+    values = {
+        **vars(contract),
+        "source_ids": list(contract.source_ids),
+        "jurisdiction": {"country": contract.country, "region": contract.region},
+        "supply": {**vars(supply), "formula": formula},
+    }
+    raw = validated(_TariffCodecs.CONTRACT, values, f"tariff {contract.id}").model_dump(mode="json")
     if not contract.is_default_contract:
         raw.pop("is_default_contract", None)
     if contract.evidence is not None:

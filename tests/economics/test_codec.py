@@ -1,69 +1,84 @@
-"""Unit tests for the shared Pydantic v2 economics codec and versioned JSON round-trips.
-
-Covers :mod:`hisim.economics.codec` primitives (``require_schema_version``, ``UncertainField`` and
-``staged_parameters.Band`` interoperability, enum and enum-keyed dict codecs, ``PerSlot`` codecs, strict scalar
-validators, ``DataclassCodec`` and ``ContractCodecs``), plus ``schema_version: 1`` round-trips and refusals on
-``economic_inputs.json``, ``lifecycle_costs.json``, ``cost_provenance.json``, ``cost_audit.json``,
-``EconomicParameters`` and ``TariffContract``.
-"""
+"""The codec of the economics' JSON files: single field types, one dataclass, and the versioned files built from them."""
 
 from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
+from pydantic import create_model
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
-from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
-from hisim.contracts.provenance import Derivation, ParameterOrigin, ParameterProvenance, StatedDataEntry, StatedProvenance
-from hisim.contracts.uncertainty import PerSlot, UncertainValue
+from hisim.contracts.port_energies import LoopTag
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import SYNTHETIC_TEST_CONTRACT_ID, synthetic_test_tariff_contract
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.economics.__main__ import main
 from hisim.economics.codec import (
-    ContractCodecs,
     DataclassCodec,
+    EconomicsCodecModel,
+    EnumSpelling,
+    FiniteFloat,
     PerSlotSpec,
     SchemaVersions,
+    StrictInt,
+    UncertainField,
+    contract_field,
+    parse_enum,
     require_schema_version,
-    validate_finite_float,
-    validate_strict_bool,
-    validate_strict_int,
-    validate_uncertain_value,
+    validated,
 )
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import ExportFileNames, write_cash_flow_timeline, write_lifecycle_costs_json
-from hisim.economics.facts import BillingDeterminants
+from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.input_audit import InputAuditReport, OriginKind, ResolvedInputRow, read_input_audit, write_input_audit
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
-from hisim.economics.results import EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import (
     SerializationFileNames,
+    asset_to_json,
+    facts_to_json,
     inputs_from_json,
     inputs_to_json,
     read_inputs,
     read_results,
     read_stored_country,
     read_stored_price_basis_year,
+    result_from_json,
     write_inputs,
 )
-from hisim.economics.staged_parameters import Band
+from hisim.economics.staged_cli import StagedCli
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, Units
+
+# `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
+from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
 
 pytestmark = pytest.mark.base
 
 
 @dataclass(frozen=True)
+class _Item:
+    """A nested record with a check of its own."""
+
+    size: float
+
+    def __post_init__(self) -> None:
+        """Refuse a negative size."""
+        if self.size < 0:
+            raise ValueError("size must not be negative.")
+
+
+@dataclass(frozen=True)
 class _SampleRecord:
-    """Small test dataclass exercising UncertainValue, enum-keyed dict, PerSlot, Optional and strict scalars."""
+    """One field per kind of type hint the codec turns into JSON."""
 
     name: str
     count: int
@@ -72,177 +87,168 @@ class _SampleRecord:
     asset_class: ComponentType = ComponentType.HEAT_PUMP
     rates_by_carrier: Dict[EnergyCarrier, float] = field(default_factory=dict)
     verdicts: PerSlot[Optional[str]] = field(default_factory=lambda: PerSlot(None, None, None))
+    neutral: Optional[PerSlot[bool]] = None
+    weights: Tuple[Mapping[str, float], ...] = ()
+    items: List[_Item] = field(default_factory=list)
     flag: bool = False
+    note: Optional[str] = None
     ignored_in_memory: List[int] = field(default_factory=list)
 
 
-class TestCodecPrimitives:
-    """Low-level codec validators: schema_version guard, strict scalars, UncertainValue and Band interop."""
+CODEC = DataclassCodec(
+    _SampleRecord,
+    exclude_fields=("ignored_in_memory",),
+    omit_empty_fields=("note",),
+    enum_spellings={"asset_class": EnumSpelling.NAME, "rates_by_carrier": EnumSpelling.VALUE_OR_NAME},
+    per_slot_fields={"verdicts": PerSlotSpec(omit_none=True, exclude=(Slot.LOW,), missing_as_none=True), "neutral": PerSlotSpec(none_as_empty=True)},
+    nested={_Item: DataclassCodec(_Item).as_field()},
+    json_names={"name": "label"},
+)
 
-    def test_require_schema_version_accepts_expected_int(self) -> None:
-        """Catches the version guard rejecting a valid ``schema_version: 1`` object."""
+
+class TestSchemaVersion:
+    """The version check in front of every versioned file."""
+
+    def test_the_expected_version_passes(self) -> None:
+        """The integer 1 is version 1."""
         require_schema_version({"schema_version": 1}, expected=1, source="test.json")
 
-    @pytest.mark.parametrize("bad_payload", [[], "text", 123, None])
-    def test_require_schema_version_refuses_non_mapping(self, bad_payload: Any) -> None:
-        """Catches non-object JSON payloads bypassing the schema_version check."""
-        with pytest.raises(CostDataError, match="expected a JSON object"):
-            require_schema_version(bad_payload, expected=1, source="test.json")
-
-    def test_require_schema_version_refuses_missing_key(self) -> None:
-        """Catches pre-versioned payloads without ``schema_version`` being silently accepted."""
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1"):
-            require_schema_version({}, expected=1, source="test.json")
-
-    @pytest.mark.parametrize("bad_version", [0, 2, "1", True, False, 1.0, None])
-    def test_require_schema_version_refuses_unsupported_versions(self, bad_version: Any) -> None:
-        """Catches wrong integer, boolean, string or null versions passing the version guard."""
-        with pytest.raises(CostDataError, match="unsupported schema_version"):
-            require_schema_version({"schema_version": bad_version}, expected=1, source="test.json")
-
-    def test_uncertain_value_accepts_exact_band_and_staged_parameters_band(self) -> None:
-        """Catches broken exact/band parsing or broken interoperability with ``staged_parameters.Band``."""
-        assert validate_uncertain_value(12.5) == UncertainValue.exact(12.5)
-        band_json = {"min": 10.0, "best_estimate": 12.0, "max": 15.0}
-        assert validate_uncertain_value(band_json) == UncertainValue(best_estimate=12.0, minimum=10.0, maximum=15.0)
-        staged_band = Band.model_validate({"min": 0.25, "best": 0.30, "max": 0.36})
-        assert validate_uncertain_value(staged_band) == UncertainValue(best_estimate=0.30, minimum=0.25, maximum=0.36)
-
-    @pytest.mark.parametrize("bad_value", [True, "10", {"min": 10.0, "best_estimate": 5.0, "max": 15.0}, {"min": 1.0}])
-    def test_uncertain_value_refuses_invalid_inputs(self, bad_value: Any) -> None:
-        """Catches booleans, malformed band dicts or inverted bands slipping through validation."""
-        with pytest.raises(ValueError):
-            validate_uncertain_value(bad_value)
-
-    def test_strict_scalar_validators_reject_wrong_types_and_non_finite_floats(self) -> None:
-        """Catches Python's bool-is-int / non-finite-float coercions sneaking into stored records."""
-        assert validate_strict_int(7) == 7
-        assert validate_strict_bool(True) is True
-        assert validate_finite_float(3) == 3.0
-        for bad_int in (True, False, 1.5, "7"):
-            with pytest.raises(ValueError):
-                validate_strict_int(bad_int)
-        for bad_bool in (0, 1, "true"):
-            with pytest.raises(ValueError):
-                validate_strict_bool(bad_bool)
-        for bad_float in (True, math.nan, math.inf, -math.inf, "3.0"):
-            with pytest.raises(ValueError):
-                validate_finite_float(bad_float)
+    @pytest.mark.parametrize("raw", [[], "text", None, {}, *({"schema_version": version} for version in (0, 2, "1", True, 1.0, None))])
+    def test_everything_else_is_refused_with_the_file_and_both_versions(self, raw: Any) -> None:
+        """A file that is no object, states no version, another one, or no integer."""
+        with pytest.raises(CostDataError, match="test.json: schema_version is .*, this HiSim reads 1"):
+            require_schema_version(raw, expected=1, source="test.json")
 
 
-class TestDataclassCodecAndContracts:
-    """Generic ``DataclassCodec`` and ``ContractCodecs`` round-trips and validation errors."""
+class TestFieldTypes:
+    """The types a single field is read and written with."""
 
-    def test_dataclass_codec_round_trips_all_shared_types(self) -> None:
-        """Catches ``DataclassCodec`` dropping or mis-spelling UncertainValue, enums, PerSlot or aliases."""
-        codec = DataclassCodec.for_dataclass(
-            _SampleRecord,
-            exclude_fields=("ignored_in_memory",),
-            enum_by_name_fields=("asset_class",),
-            enum_by_value_or_name_fields=("rates_by_carrier",),
-            per_slot_fields={"verdicts": PerSlotSpec(context="_SampleRecord.verdicts", omit_none=True, default=None)},
-            strict_bool_fields=("flag",),
-            json_aliases={"name": "label"},
-            forbid_extra=True,
-        )
-        record = _SampleRecord(
-            name="hp",
-            count=2,
-            amount=UncertainValue(best_estimate=100.0, minimum=80.0, maximum=120.0),
-            optional_amount=UncertainValue.exact(50.0),
-            asset_class=ComponentType.HEAT_PUMP,
-            rates_by_carrier={EnergyCarrier.ELECTRICITY: 0.03},
-            verdicts=PerSlot(low=None, best_estimate="capped", high=None),
-            flag=True,
-            ignored_in_memory=[1, 2, 3],
-        )
-        dumped = codec.to_json(record)
-        assert dumped == {
-            "label": "hp",
-            "count": 2,
-            "amount": {"min": 80.0, "best_estimate": 100.0, "max": 120.0},
-            "optional_amount": 50.0,
-            "asset_class": "HEAT_PUMP",
-            "rates_by_carrier": {"ELECTRICITY": 0.03},
-            "verdicts": {"best_estimate": "capped"},
-            "flag": True,
-        }
-        restored = codec.from_json(dumped)
-        assert restored == _SampleRecord(
-            name="hp",
-            count=2,
-            amount=record.amount,
-            optional_amount=record.optional_amount,
-            asset_class=ComponentType.HEAT_PUMP,
-            rates_by_carrier={EnergyCarrier.ELECTRICITY: 0.03},
-            verdicts=record.verdicts,
-            flag=True,
-        )
-        with pytest.raises(ValueError, match="extra_key"):
-            codec.from_json({**dumped, "extra_key": 1})
+    MODEL = create_model("Sample", __base__=EconomicsCodecModel, number=(FiniteFloat, 0.0), whole=(StrictInt, 0), amount=(UncertainField, UncertainValue.exact(0.0)))
 
-    def test_contract_codecs_round_trip_facts_ports_and_provenance(self) -> None:
-        """Catches loss of fields across ``ComponentCostFacts``, ``PortEnergies`` and ``ParameterProvenance``."""
-        check = HumanCheck(checked_by="reviewer", checked_on=date(2026, 12, 26), what_was_checked="excerpt vs PDF")
-        data_entry = StatedDataEntry(
-            data_file="overlay.yaml#IE.wall",
-            source_ids=("src_1",),
-            evidence_class=EvidenceClass.JUDGEMENT,
-            author=EvidenceAuthor.AI_CHECKED_BY_HUMAN,
-            band_basis=BandBasis.JUDGEMENT,
-            checked=check,
-            price_scope=PriceScope.INSTALLED,
-        )
-        stated = StatedProvenance(origin=ParameterOrigin.DATABASE_ENTRY, detail="overlay", data_entry=data_entry)
-        facts = ComponentCostFacts(
-            asset_class=ComponentType.HEAT_PUMP,
-            size=10.0,
-            size_unit=Units.KILOWATT,
-            kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING,
-            investment_cost_override_in_euro=UncertainValue(15000.0, 12000.0, 18000.0),
-            override_source="quote",
-            stated_provenance={"investment_cost_override_in_euro": stated},
-        )
-        assert ContractCodecs.COMPONENT_COST_FACTS.from_json(ContractCodecs.COMPONENT_COST_FACTS.to_json(facts)) == facts
+    @pytest.mark.parametrize(
+        "raw, message",
+        [
+            ({"number": True}, "sample: number: True is not a number."),
+            ({"number": "3.0"}, "sample: number: '3.0' is not a number."),
+            ({"number": math.nan}, "sample: number: nan is not a finite number."),
+            ({"number": math.inf}, "sample: number: inf is not a finite number."),
+            ({"number": 10**400}, "sample: number: 10.* is not a number."),
+            ({"whole": 1.5}, "sample: whole: 1.5 is not a whole number."),
+            ({"whole": True}, "sample: whole: True is not a whole number."),
+            ({"amount": "10"}, "sample: amount: Cannot parse uncertainty value '10'"),
+            ({"amount": True}, "sample: amount: Cannot parse uncertainty value True"),
+            ({"amount": 10**400}, "sample: amount: 10.* is too large a number."),
+            ({"amount": {"min": 1.0}}, "sample: amount: Uncertainty band .* must have"),
+            ({"amount": {"min": 10.0, "best_estimate": 5.0, "max": 15.0}}, "sample: amount: "),
+            ([], "sample: \\[\\] is not an object."),
+        ],
+    )
+    def test_a_wrong_value_is_refused_with_its_path(self, raw: Any, message: str) -> None:
+        """Nothing is converted, nothing ends in another exception, and no text of Pydantic reaches the reader."""
+        with pytest.raises(CostDataError, match=message) as caught:
+            validated(self.MODEL, raw, "sample")
+        assert "pydantic" not in str(caught.value).lower()
 
-        ports = PortEnergies(
-            ports=(
-                PortEnergy(
-                    "HeatPump",
-                    "Elec",
-                    EnergyRole.CONSUMPTION,
-                    EnergyBalanceCarrier.ELECTRICITY,
-                    None,
-                    "ElectricityMeter",
-                    PeerKind.METER,
-                    3000.0,
-                    heat_energy_of_simulated_period_in_kwh=2800.0,
-                ),
-            ),
-            loop_tags=(LoopTag("HeatPump", "sh", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True),),
-            meters=(MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "In", "Out", 3000.0, 0.0, True),),
-        )
-        dumped_ports = ContractCodecs.PORT_ENERGIES.to_json(ports)
-        assert dumped_ports["ports"][0]["heat_energy_of_simulated_period_in_kwh"] == 2800.0
-        assert ContractCodecs.PORT_ENERGIES.from_json(dumped_ports) == ports
+    def test_all_faults_are_named_at_once(self) -> None:
+        """A reader corrects a file in one go."""
+        with pytest.raises(CostDataError, match="sample: number: 'a' is not a number.; whole: 'b' is not a whole number."):
+            validated(self.MODEL, {"number": "a", "whole": "b"}, "sample")
 
-        record = ParameterProvenance(
-            parameter="devices_DE.HEAT_PUMP@2024.specific_investment",
-            value=UncertainValue(1600.0, 1300.0, 1900.0),
-            origin=ParameterOrigin.DATABASE_ENTRY,
-            data_file="devices_DE.json",
-            source_ids=("src_1",),
-            unit="EUR/kW",
-            evidence_class=EvidenceClass.PUBLISHED,
-            author=EvidenceAuthor.AI_CHECKED_BY_HUMAN,
-            band_basis=BandBasis.SOURCE_RANGE,
-            derivation=Derivation.from_mapping({"expression": "a * b", "operands": {"a": 1.0, "b": 1600.0}}),
-            price_scope=PriceScope.INSTALLED,
-            checked=check,
-        )
-        dumped_record = ContractCodecs.PARAMETER_PROVENANCE.to_json(record)
-        assert dumped_record["checked"] == {"by": "reviewer", "on": "2026-12-26", "what": "excerpt vs PDF"}
-        assert ContractCodecs.PARAMETER_PROVENANCE.from_json(dumped_record) == record
+    def test_an_enum_is_read_by_the_spelling_of_its_file(self) -> None:
+        """By value, by name or by either; a member stays what it is."""
+        pump = ComponentType.HEAT_PUMP
+        assert parse_enum(ComponentType, EnumSpelling.VALUE, pump.value) is pump
+        assert parse_enum(ComponentType, EnumSpelling.NAME, "HEAT_PUMP") is pump
+        assert [parse_enum(ComponentType, EnumSpelling.VALUE_OR_NAME, text) for text in (pump.value, "HEAT_PUMP", pump)] == [pump] * 3
+        for spelling, text in ((EnumSpelling.VALUE, "HEAT_PUMP"), (EnumSpelling.NAME, pump.value), (EnumSpelling.VALUE_OR_NAME, "Oven")):
+            with pytest.raises(ValueError, match=f"'{text}' is no ComponentType {spelling.value.replace('_', ' ')}; expected one of"):
+                parse_enum(ComponentType, spelling, text)
+
+    @pytest.mark.parametrize(
+        "raw, message",
+        [
+            ({"subject": "Boiler", "loop": "sh", "supplies": True}, "tag: 'carrier' is missing in the LoopTag."),
+            ("Boiler", "tag: 'Boiler' is not an object."),
+            ({"subject": "Boiler", "loop": "sh", "carrier": "SPACE_HEATING_HEAT", "supplies": 1}, "tag: The loop tag Boiler.sh states supplies=1"),
+        ],
+    )
+    def test_a_contract_record_names_its_fault_with_a_path(self, raw: Any, message: str) -> None:
+        """Its own reader raises a bare KeyError for a missing key."""
+        model = create_model("Holder", __base__=EconomicsCodecModel, tag=(contract_field(LoopTag), ...))
+        tag = LoopTag("Boiler", "sh", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True)
+        assert validated(model, {"tag": tag.to_json()}, "holder").model_dump(mode="json") == {"tag": tag.to_json()}
+        with pytest.raises(CostDataError, match=f"holder: {message}"):
+            validated(model, {"tag": raw}, "holder")
+
+
+class TestDataclassCodec:
+    """One dataclass as a JSON object."""
+
+    RECORD = _SampleRecord(
+        name="hp",
+        count=2,
+        amount=UncertainValue(best_estimate=100.0, minimum=80.0, maximum=120.0),
+        optional_amount=UncertainValue.exact(50.0),
+        rates_by_carrier={EnergyCarrier.ELECTRICITY: 0.03},
+        verdicts=PerSlot(low=None, best_estimate="capped", high=None),
+        neutral=PerSlot(True, True, False),
+        weights=({"HeatPump": 1.0},),
+        items=[_Item(3.0)],
+        flag=True,
+    )
+    WRITTEN: ClassVar[Dict[str, Any]] = {
+        "label": "hp",
+        "count": 2,
+        "amount": {"min": 80.0, "best_estimate": 100.0, "max": 120.0},
+        "optional_amount": 50.0,
+        "asset_class": "HEAT_PUMP",
+        "rates_by_carrier": {"ELECTRICITY": 0.03},
+        "verdicts": {"best_estimate": "capped"},
+        "neutral": {"low": True, "best_estimate": True, "high": False},
+        "weights": [{"HeatPump": 1.0}],
+        "items": [{"size": 3.0}],
+        "flag": True,
+    }
+
+    def test_every_kind_of_field_is_written_and_read_back(self) -> None:
+        """In the order of the fields, without the ones left out."""
+        written = CODEC.to_json(replace(self.RECORD, ignored_in_memory=[1, 2, 3]))
+        assert json.dumps(written) == json.dumps(self.WRITTEN)
+        assert CODEC.from_json(json.loads(json.dumps(written))) == self.RECORD
+
+    def test_a_field_without_a_value_is_an_empty_object_or_left_out_as_stated(self) -> None:
+        """`none_as_empty` and `omit_empty_fields`; a value brings the key back."""
+        written = CODEC.to_json(replace(self.RECORD, neutral=None))
+        assert written["neutral"] == {} and "note" not in written
+        assert CODEC.from_json(written).neutral is None
+        assert CODEC.to_json(replace(self.RECORD, note="n"))["note"] == "n"
+
+    def test_a_slot_the_file_never_holds_is_not_written(self) -> None:
+        """`exclude` drops the slot even where it has a value; `omit_none` one without."""
+        assert CODEC.to_json(replace(self.RECORD, verdicts=PerSlot("a", "b", None)))["verdicts"] == {"best_estimate": "b"}
+
+    @pytest.mark.parametrize(
+        "change, message",
+        [
+            ({"extra_key": 1}, "sample.json: 'extra_key' is not an accepted key here."),
+            ({"items": [{"size": 3.0}, {}]}, "sample.json: items.1: 'size' is missing."),
+            ({"items": [{"size": 3.0, "colour": "red"}]}, "sample.json: items.0: 'colour' is not an accepted key here."),
+            ({"items": [{"size": -1.0}]}, "sample.json: items.0: size must not be negative."),
+            ({"weights": [{"HeatPump": "1"}]}, "sample.json: weights.0.HeatPump: '1' is not a number."),
+            ({"flag": 1}, "sample.json: flag: 1 is not true or false."),
+            ({"neutral": {"low": True, "high": True}}, "sample.json: neutral: _SampleRecord.neutral .* best_estimate is missing"),
+            ({"asset_class": "HeatPump"}, "sample.json: asset_class: 'HeatPump' is no ComponentType name"),
+        ],
+    )
+    def test_a_fault_is_named_with_its_whole_path(self, change: Dict[str, Any], message: str) -> None:
+        """Also inside nested records, whose own checks run too."""
+        with pytest.raises(CostDataError, match=message):
+            CODEC.from_json({**self.WRITTEN, **change}, "sample.json")
+
+    def test_a_value_the_file_could_not_be_read_with_is_not_written(self) -> None:
+        """NaN is no number of JSON."""
+        with pytest.raises(CostDataError, match="_SampleRecord: rates_by_carrier.ELECTRICITY: nan is not a finite number."):
+            CODEC.to_json(replace(self.RECORD, rates_by_carrier={EnergyCarrier.ELECTRICITY: math.nan}))
 
 
 class TestVersionedFilesAndModuleCodecs:
@@ -276,13 +282,13 @@ class TestVersionedFilesAndModuleCodecs:
         path.write_text(json.dumps(raw), encoding="utf-8")
 
         for reader in (read_inputs, read_stored_country, read_stored_price_basis_year):
-            with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1"):
+            with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1"):
                 reader(str(tmp_path))
 
         for bad_version in (0, 2, "1", True, None):
             raw[SchemaVersions.KEY] = bad_version
             path.write_text(json.dumps(raw), encoding="utf-8")
-            with pytest.raises(CostDataError, match="unsupported schema_version"):
+            with pytest.raises(CostDataError, match="schema_version is .*this HiSim reads 1"):
                 read_inputs(str(tmp_path))
 
     def test_lifecycle_costs_and_audit_and_provenance_round_trip(self, tmp_path: Path) -> None:
@@ -333,7 +339,7 @@ class TestVersionedFilesAndModuleCodecs:
         lc_raw = json.loads(lc_path.read_text(encoding="utf-8"))
         lc_raw[SchemaVersions.KEY] = 99
         lc_path.write_text(json.dumps(lc_raw), encoding="utf-8")
-        with pytest.raises(CostDataError, match="unsupported schema_version 99"):
+        with pytest.raises(CostDataError, match="schema_version is 99, this HiSim reads 1"):
             read_results(str(tmp_path))
 
         source = ResolvedSource(
@@ -394,3 +400,43 @@ class TestVersionedFilesAndModuleCodecs:
         report_json = report.to_json()
         assert report_json["sources"][0]["id"] == "src_1"
         assert "source_id" not in report_json["sources"][0]
+
+    @pytest.mark.parametrize("file_name", ["economic_inputs.json", "lifecycle_costs.json"])
+    def test_a_stage_of_an_older_hisim_is_refused_with_the_remedy(self, workspace: Path, file_name: str) -> None:
+        """Its files state no schema version: exit 2 and a problems file with the path and what to do, no traceback."""
+        path = workspace / "envelope" / file_name
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        del raw[SchemaVersions.KEY]
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        out = workspace / "economics_result.json"
+        assert main(_arguments(workspace, out)) == StagedCli.PLAN_REFUSED
+        message = json.loads((workspace / StagedCli.PROBLEMS_FILE_NAME).read_text(encoding="utf-8"))["problems"][0]["message"]
+        assert f"{path}: schema_version is None, this HiSim reads 1" in message and "Run the simulation again" in message
+
+    def test_a_fault_in_an_embedded_contract_names_the_contract_and_the_path(self) -> None:
+        """A run may hold one contract per carrier, so the path alone would not say which."""
+        inputs = EvaluationInputs(2026, 1.0, tariff_contracts={EnergyCarrier.ELECTRICITY: synthetic_test_tariff_contract()})
+        raw = inputs_to_json(inputs)
+        assert inputs_from_json(raw).tariff_contracts == inputs.tariff_contracts
+        raw["tariff_contracts"]["ELECTRICITY"]["supply"]["vat_rate"] = "19 %"
+        with pytest.raises(CostDataError, match=f"tariff_contracts: tariff {SYNTHETIC_TEST_CONTRACT_ID}: supply.vat_rate: '19 %' is not a number."):
+            inputs_from_json(raw)
+
+    def test_asset_classes_and_units_are_stored_by_member_name(self) -> None:
+        """The carrier stands by its value, as in every economics file."""
+        asset = ExistingAsset(
+            ComponentType.GAS_HEATER, 10.0, Units.KILOWATT, 2005,
+            energy_carrier=EnergyCarrier.NATURAL_GAS, replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
+        )
+        written = asset_to_json(asset)
+        assert (written["asset_class"], written["size_unit"], written["replaced_by_asset_classes"]) == ("GAS_HEATER", "KILOWATT", ["HEAT_PUMP"])
+        assert written["energy_carrier"] == EnergyCarrier.NATURAL_GAS.value
+        facts = ComponentCostFacts(ComponentType.HEAT_PUMP, 8.0, Units.KILOWATT, lifetime_of_asset_class=ComponentType.BATTERY)
+        assert facts_to_json(facts)["lifetime_of_asset_class"] == "BATTERY"
+
+    def test_an_unknown_key_of_a_stored_perspective_is_refused(self) -> None:
+        """A key this HiSim does not read would otherwise be lost without a word."""
+        result = LifecycleCostResult("gross", EconomicParameters(), CashFlowTimeline(), LifecycleCo2Result())
+        assert result_from_json(result.to_json(), CashFlowTimeline()).to_json() == result.to_json()
+        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'gross': 'other' is not an accepted key here."):
+            result_from_json({**result.to_json(), "other": 1}, CashFlowTimeline())

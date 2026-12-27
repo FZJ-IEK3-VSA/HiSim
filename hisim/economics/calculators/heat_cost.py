@@ -98,14 +98,12 @@ class HeatCostBasis:
 
     def to_json(self) -> Dict[str, Any]:
         """Serialize the heat-cost basis for ``lifecycle_costs.json`` so LCOH recomputes identically on reload."""
-        return _HeatCostCodecs.BASIS.to_json(self)
+        return HeatCostCodecs.BASIS.to_json(self)
 
     @classmethod
-    def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "HeatCostBasis":
-        """Rebuild a `HeatCostBasis` from its stored JSON form; None yields an unknown basis."""
-        if raw is None:
-            return cls.unknown()
-        return _HeatCostCodecs.BASIS.from_json(raw)
+    def from_json(cls, raw: Mapping[str, Any]) -> "HeatCostBasis":
+        """Rebuild a basis from what `to_json` returned."""
+        return HeatCostCodecs.BASIS.from_json(raw)
 
     @classmethod
     def for_single_stage(
@@ -184,18 +182,10 @@ class HeatCostBasis:
         )
 
 
-class _HeatCostCodecs:
-    """Declarative Pydantic v2 codec for :class:`HeatCostBasis`."""
+class HeatCostCodecs:
+    """How :class:`HeatCostBasis` stands in ``lifecycle_costs.json``."""
 
-    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec.for_dataclass(
-        HeatCostBasis,
-        json_defaults={
-            "annual_heat_demand_in_kwh": None,
-            "subject_weights_by_year": None,
-            "carrier_shares_by_year": None,
-        },
-        null_as_default_fields=("fallback_subject_weights",),
-    )
+    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec(HeatCostBasis)
 
 
 @dataclass(frozen=True)

@@ -296,7 +296,7 @@ H_tr,em, is the same loss on the other side of the element; D1 does not take it.
 ### 4.2 Which surfaces count, with which geometry
 
 For a TABULA row, after the floor-area scaling the transmission uses
-(`TabulaBuildingDerivation.get_building_area_parameters`):
+(`TabulaBuildingDerivation.derive_areas`):
 
 | Surface | Counts when | Area, U-value | Tilt β, azimuth | F_r | F_sh | α_k |
 |---|---|---|---|---|---|---|
@@ -345,7 +345,7 @@ that size a cooling device count the terms as well, so that the device fits the 
 
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
-| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `TabulaBuildingDerivation.description`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (decided by the author of the spec, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
+| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.derive_sky_facing_surfaces`, reached through `TabulaBuildingDerivation.description`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (decided by the author of the spec, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k v_k · F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function of the description's surfaces, solar windows, window and door; called by `BuildingModelParameters.set_constants`, for a TABULA and an explicit building alike | with the building | – |
 | I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py` with `window.Window.irradiance_on_plane_in_watt_per_m2`, which replaces the window's own `calc_solar_heat_gains`: computed once per plane, for the whole run at a time, and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | in the preparation phase, before the devices are sized | yes |

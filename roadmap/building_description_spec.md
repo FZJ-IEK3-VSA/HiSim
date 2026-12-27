@@ -218,6 +218,10 @@ door estimate, windows per direction, class table                │
   derivation. The constructor signature `BuildingModelParameters(config)` stays, so the five constructions in the package
   (`building.py`, `config.py` `sizing_facts`, `config/context.py`, `renovisor/layers.py`, `renovisor/tabula.py`) and the
   tests are untouched.
+
+  *Amendment (hisim-building-description-eylt.8):* the switch is now in `BuildingConfig.model_parameters()`, which hands
+  `BuildingModelParameters` a description, the design temperature, the maximum-demand override, the radiation parameters and,
+  for a TABULA building, its `TabulaBuildingFacts`; the class reads no configuration and no TABULA row.
 - `BuildingModelParameters.description` is a public attribute, the one object the verification suite reads.
 
 ### 4.2 The description
@@ -328,6 +332,7 @@ Exactly today's expressions in today's order of operations, for both specificati
 
 What only a TABULA building has stays set by the TABULA building derivation: `buildingdata_ref`, `windows_directions`,
 `scaled_window_areas_in_m2`, `window_scaling_factor`, `tabula_ref_*`; an explicit building has none of them.
+They are the fields of `TabulaBuildingFacts`, the attribute `tabula_facts` of the model parameters.
 
 ### 4.5 Configuration
 

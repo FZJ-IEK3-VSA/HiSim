@@ -14,9 +14,9 @@ import pytest
 import yaml
 
 from hisim import loadtypes as lt
-from hisim.components.building import Building, BuildingConfig
+from hisim.components.building import Building, BuildingConfig, UnclearRoofError
 from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system

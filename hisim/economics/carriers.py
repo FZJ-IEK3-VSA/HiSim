@@ -13,7 +13,6 @@ from typing import Dict, FrozenSet
 # replaces EnergyCarrier with hisim.loadtypes.EnergyBalanceCarrier and deletes this module's re-export.
 from hisim.contracts.carriers import EnergyCarrier
 
-
 #: The carriers whose sold kilowatt hours are booked under a subject other than their own: the
 #: electricity fed into the grid is priced by the ``ELECTRICITY_FEED_IN`` row and booked under that
 #: subject. Every other carrier books a feed-in credit, if its contract grants one, under itself.

@@ -433,6 +433,10 @@ class SingleTimeStepValues:
             return 0.0
         return self.values[component_input.source_output.global_index]
 
+    def get_output_value(self, output: ComponentOutput) -> float:
+        """Return what an output holds: the value of the previous pass until its component sets it in this pass."""
+        return self.values[output.global_index]
+
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
         """Set an output's value in this pass, as a float (``float(value)``; the class docstring says why)."""
         self.values[output.global_index] = float(value)

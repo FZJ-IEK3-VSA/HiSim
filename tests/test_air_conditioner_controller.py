@@ -322,7 +322,6 @@ class SolvedStep:
         room_in_celsius: float,
         *,
         is_heating_season: bool = False,
-        windows_are_open: bool = False,
         heating_power_in_watt: float = 2500.0,
     ) -> None:
         """Wire the three components at 900 s.
@@ -331,14 +330,12 @@ class SolvedStep:
             state: The controller's state at the start of the step.
             room_in_celsius: The room air and the thermal mass at the start of the step, in °C.
             is_heating_season: Whether the step lies in the heating season.
-            windows_are_open: Whether the occupants open the windows, and left them open in the step before.
             heating_power_in_watt: The unit's greatest heating power; it cools with 2000 W.
         """
         aired = AiredBuilding(
-            AiredBuilding.config(enable_opening_windows=windows_are_open),
+            AiredBuilding.config(enable_opening_windows=False),
             room_in_celsius,
             room_in_celsius,
-            windows_are_open=windows_are_open,
         )
         self.building = aired.building
         unit_config = AirConditionerConfig(

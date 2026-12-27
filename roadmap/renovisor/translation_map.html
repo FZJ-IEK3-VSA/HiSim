@@ -223,6 +223,7 @@ components:
       - HeatDistributionSystem
       - Household
       - HeatingCurveController
+      - WindowController
     order: 1
     observes:
       - flow:
@@ -241,6 +242,15 @@ components:
       temperature_modifier:
         partner: L2GenericEnergyManagementSystem
         optional: true
+  WindowController:
+    class: hisim.components.window_controller.WindowController
+    preset: standard
+    inputs:
+      - Weather
+      - RoomThermostat
+      - HeatingCurveController
+      - Building
+    order: 14
   Household:
     class: hisim.components.lpg_household.LpgHousehold
     constructor:

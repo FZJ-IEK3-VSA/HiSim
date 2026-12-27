@@ -44,7 +44,7 @@ def test_the_ids_are_unique_and_the_moving_records_name_a_family_and_a_stage() -
 
 
 def test_the_inventory_holds_every_row_of_its_design_record() -> None:
-    """Catches records lost or duplicated when a family pull request edits the list: 188 checks, 117 of which move.
+    """Catches records lost or duplicated when a family pull request edits the list: 189 checks, 117 of which move.
 
     The design record listed 199 and 128. PR 5 split the cost declarations into two rules with two errors
     (``components.cost_relevance_declared`` and ``components.priced_has_cost_facts``), kept five checks of the
@@ -63,9 +63,9 @@ def test_the_inventory_holds_every_row_of_its_design_record() -> None:
     ``gate.twin_freshness`` and the ten ``recorder`` checks went with the recorder of Python setups, ``run.building_sizer_kpi_json`` with
     the file it checked, and ``run.scenario_kpis_read_bui1`` with ``PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION`` and
     ``PostProcessor.write_kpis_in_dict``. ``components.dynamic_feed_fits_channel`` came with the check of the feeds a
-    Python setup wires.
+    Python setup wires, and ``house.opening_windows_need_window_controller`` with the window controller.
     """
-    assert len(Inventory.RECORDS) == 188
+    assert len(Inventory.RECORDS) == 189
     assert sum(record.moves for record in Inventory.RECORDS) == 117
 
 

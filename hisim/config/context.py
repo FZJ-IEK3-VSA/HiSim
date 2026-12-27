@@ -149,7 +149,7 @@ class SizingContext:
     def for_building(cls, building_config: "BuildingConfig") -> "SizingContext":
         """Derives the building-scope facts from a building configuration.
 
-        Runs the TABULA/EPISCOPE lookup (``BuildingInformation``) exactly once and
+        Runs the TABULA/EPISCOPE lookup (``BuildingModelParameters``) exactly once and
         snapshots the derived quantities, so no sizing law ever triggers hidden file I/O
         and no setup recomputes the heating load per component. The import is local
         because this module must not import components at module level (see the module
@@ -167,9 +167,9 @@ class SizingContext:
         Returns:
             A context with the building-derived facts filled in.
         """
-        from hisim.components.building.information import BuildingInformation  # pylint: disable=import-outside-toplevel
+        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
-        information = BuildingInformation(config=building_config)
+        information = BuildingModelParameters(config=building_config)
         return cls(
             heating_load_in_watt=information.max_thermal_building_demand_in_watt,
             number_of_apartments=information.number_of_apartments,

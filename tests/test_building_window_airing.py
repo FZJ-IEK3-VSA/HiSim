@@ -18,7 +18,7 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.building import Building, BuildingConfig, BuildingInformation
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.state import BuildingState
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
@@ -141,7 +141,7 @@ def test_the_airing_conductance_is_the_air_change_rate_times_the_air_volume() ->
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    information = building.my_building_information
+    information = building.model_parameters
     row = information.buildingdata_ref
     air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
     assert information.ventilation_conductance_in_watt_per_kelvin(1.0) == pytest.approx(0.34 * air_volume_in_m3)
@@ -194,12 +194,12 @@ def test_a_non_finite_window_closing_temperature_is_refused_at_config_constructi
 def test_the_initial_temperature_no_longer_sizes_the_building_heating_load() -> None:
     """Changing the startup temperature for a mid-year run leaves the design heating load unchanged."""
     config = OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
-    information = BuildingInformation(config=config)
+    information = BuildingModelParameters(config=config)
     baseline = information.max_thermal_building_demand_in_watt
-    midyear = BuildingInformation(
+    midyear = BuildingModelParameters(
         config=dataclasses.replace(config, initial_internal_temperature_in_celsius=19.0)
     ).max_thermal_building_demand_in_watt
-    assert BuildingInformation.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS == 22.0
+    assert BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS == 22.0
     assert midyear == pytest.approx(baseline)
     assert baseline == pytest.approx(
         (
@@ -207,7 +207,7 @@ def test_the_initial_temperature_no_longer_sizes_the_building_heating_load() -> 
             + information.total_heat_conductance_ventilation
         )
         * (
-            BuildingInformation.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
+            BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
             - information.heating_reference_temperature_in_celsius
         )
     )

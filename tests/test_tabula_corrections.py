@@ -7,8 +7,9 @@ import pandas as pd
 import pytest
 
 from hisim import utils
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.components.building.tabula_corrections import TabulaCorrectionError, TabulaCorrections
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
 
 def published_table() -> pd.DataFrame:
@@ -16,13 +17,13 @@ def published_table() -> pd.DataFrame:
     return pd.read_csv(utils.HISIMPATH["housing"], decimal=",", sep=";", encoding="cp1252", low_memory=False)
 
 
-def building_of(building_code: str) -> BuildingInformation:
+def building_of(building_code: str) -> BuildingModelParameters:
     """Return what the building model derives for one row in its reference size, on a design day of 1.2 °C."""
     config = BuildingConfig.for_tabula_code(
         name="Building", building_code=building_code, number_of_apartments=1, absolute_conditioned_floor_area_in_m2=120.0
     )
     config.heating_reference_temperature_in_celsius = 1.2
-    return BuildingInformation(config)
+    return BuildingModelParameters(config)
 
 
 def spanish_code(band: str, variant: str) -> str:
@@ -176,13 +177,13 @@ class TestTheShippedCorrections:
         others = ~published["Code_BuildingVariant"].astype(str).str.startswith("ES.ME.")
 
         pd.testing.assert_frame_equal(
-            BuildingInformation.read_housing_reference_dataframe()[others], published[others], check_exact=True
+            TabulaBuildingDerivation.read_housing_reference_dataframe()[others], published[others], check_exact=True
         )
 
     def test_a_spanish_row_differs_in_the_corrected_cells_only(self) -> None:
         """The cells that differ are the file's cells whose two values differ."""
         published = published_table().set_index("Code_BuildingVariant")
-        corrected = BuildingInformation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
+        corrected = TabulaBuildingDerivation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
         differs = (published != corrected) & ~(published.isna() & corrected.isna())
 
         found = {(code, column) for column in differs.columns for code in differs.index[differs[column]]}
@@ -192,7 +193,7 @@ class TestTheShippedCorrections:
 
     def test_the_named_insulation_covers_the_whole_roof(self) -> None:
         """Every row that names insulation for the main roof has the roof with that insulation, U_Measure_Roof_1."""
-        frame = BuildingInformation.read_housing_reference_dataframe()
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         insulated = frame[frame["Code_BuildingVariant"].astype(str).str.startswith("ES.ME.") & (frame["Code_Measure_Roof_1"].astype(str) != "0")]
 
         assert len(insulated) == 40
@@ -200,7 +201,7 @@ class TestTheShippedCorrections:
 
     def test_no_floor_is_insulated_with_a_window(self) -> None:
         """A row whose floor measure is a window measure in the table has none, and the floor of the existing state."""
-        frame = BuildingInformation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
         published = published_table().set_index("Code_BuildingVariant")
         rows = published[published["Code_Measure_Floor_1"].astype(str).str.contains("Window")]
 
@@ -236,7 +237,7 @@ class TestTheShippedCorrections:
 
     def test_the_advanced_window_is_the_usual_one_with_its_measure(self) -> None:
         """Measure code, added resistance and solar transmittance of the window follow its U-value, in all 19 rows."""
-        frame = BuildingInformation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
         (rows,) = [entry.building_codes for entry in TabulaCorrections.shipped().notes if entry.identifier == "advanced_window_not_worse_than_the_usual_one"]
 
         assert len(rows) == 19
@@ -246,7 +247,7 @@ class TestTheShippedCorrections:
 
     def test_the_thickest_outside_insulation_has_the_conductivity_of_the_others(self) -> None:
         """100 mm get 3.23 m2 K/W at the 0.031 W/(m K) of codes ``.01`` and ``.03``, and the wall's U-value follows."""
-        frame = BuildingInformation.read_housing_reference_dataframe()
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         by_code = {number: frame[frame["Code_Measure_Wall_1"] == f"ES.Wall.ExteriorInsulation.{number}"] for number in ("01", "03", "06")}
         thickest = by_code["06"]
 

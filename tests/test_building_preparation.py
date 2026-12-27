@@ -10,7 +10,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.caching.keys import CanonicalJson
-from hisim.components.building import Building, BuildingConfig, BuildingInformation, solar_gains
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
 from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
@@ -106,7 +106,7 @@ def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
 
     assert len({Given.key(config) for config in [unsized, *sized]}) == 1
     with pytest.raises(PreparationReadsSizedFieldError, match="heating_reference_temperature_in_celsius"):
-        BuildingInformation(UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))  # type: ignore[arg-type]  # a view of one
+        BuildingModelParameters(UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))  # type: ignore[arg-type]  # a view of one
 
 
 @pytest.mark.parametrize(
@@ -124,9 +124,9 @@ def test_the_windows_before_the_sizing_are_the_windows_after_it(fields: Mapping[
     """Catches the two ways to the windows drifting apart: the phase's short one and the building's whole pipeline."""
     config = Given.house(**fields)
 
-    windows = BuildingInformation.window_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
+    windows = BuildingModelParameters.window_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
 
-    information = BuildingInformation(config)
+    information = BuildingModelParameters(config)
     assert windows == information.window_geometries()
     assert [window.area_in_m2 for window in windows] == information.scaled_window_areas_in_m2
     assert [(window.tilt_angle_in_degrees, window.azimuth_angle_in_degrees) for window in windows] == [

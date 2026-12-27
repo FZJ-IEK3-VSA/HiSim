@@ -187,7 +187,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- components -------------------------------------------------------------------------------
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._housing_reference_dataframe",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._housing_reference_dataframe",
         "the parsed TABULA housing CSV with its corrections",
         "nothing, two bundled read-only files",
         StateKind.PURE,
@@ -199,7 +199,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._national_mean_door_u_values",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._national_mean_door_u_values",
         "mean door U-values per country and variant",
         "the (country, variant) pair",
         StateKind.PURE,

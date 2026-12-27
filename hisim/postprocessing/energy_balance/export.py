@@ -15,7 +15,7 @@ without undeclared components, when a meter publishes other than it reads or a m
 
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
 files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the
-refusal propagates (:meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.judge_the_results`).
+refusal propagates (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`).
 ``balance_report.json`` (schema ``hisim.energy_balance/7``) lists, per
 declared component, the run's consumption / production / loss / storage change in kWh (in total and per carrier), the residual in kWh
 and in percent of the throughput, the worst step and the verdict; then every link between declared components (a

@@ -10,7 +10,8 @@ match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts
 of a loop that may not cool removes heat from its water beyond the noise
 (:attr:`~.ports.DeclaredPorts.cooling_on_heating_only_loops`), or, in a run
 without undeclared components, when a meter publishes other than it reads or a metered port passes no meter
-(:mod:`.meters`); the violation names every one of them. A run in which no component declares a port passes.
+(:mod:`.meters`); the violation names every one of them. Every run but a demo's also fails on an undeclared component
+(``AR-10``) and on an unlinked port (``AR-09``).
 
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
 files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the

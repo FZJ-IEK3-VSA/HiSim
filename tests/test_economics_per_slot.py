@@ -100,12 +100,12 @@ class TestNoStringKeyedSlotDictionaries:
 
     #: Whole files allowed to spell the stored keys, with the reason. Only the codec itself.
     CODEC_ALLOW_LIST: ClassVar = {
-        "uncertainty.py": "defines Slot and PerSlot; the one place the slot key spelling lives",
+        "contracts/uncertainty.py": "defines Slot and PerSlot; the one place the slot key spelling lives",
     }
     #: Qualified functions allowed to parse document band keys, keyed by path.
     BAND_PARSER_ALLOW_LIST: ClassVar = {
-        "views.py": {"_value_band"},
-        "provenance.py": {"ParameterProvenance.from_json"},
+        "economics/views.py": {"_value_band"},
+        "contracts/provenance.py": {"ParameterProvenance.from_json"},
     }
     FORBIDDEN_HELPER_NAMES: ClassVar = {
         "SLOT_NAMES",
@@ -249,12 +249,12 @@ class TestNoStringKeyedSlotDictionaries:
         return found
 
     def test_slot_logic_lives_in_the_codec_only(self):
-        """The economics package spells slot keys and formats bands only in the allow-listed codecs."""
-        economics = Path(__file__).resolve().parents[1] / "hisim" / "economics"
+        """The economics package and the contracts spell slot keys and format bands only in the allow-listed codecs."""
+        hisim = Path(__file__).resolve().parents[1] / "hisim"
         checked = 0
         violations: list[str] = []
-        for path in sorted(economics.rglob("*.py")):
-            relative = path.relative_to(economics).as_posix()
+        for path in sorted([*(hisim / "economics").rglob("*.py"), *(hisim / "contracts").rglob("*.py")]):
+            relative = path.relative_to(hisim).as_posix()
             if relative in self.CODEC_ALLOW_LIST:
                 continue
             checked += 1
@@ -273,7 +273,7 @@ class TestNoStringKeyedSlotDictionaries:
             "    return {'low': 1, 'best_estimate': 2, 'high': 3}\n",
             encoding="utf-8",
         )
-        found = self.violations(path, "views.py")
+        found = self.violations(path, "economics/views.py")
         lines = {int(item.split(":")[1]) for item in found}
         assert 5 in lines
         assert 2 not in lines

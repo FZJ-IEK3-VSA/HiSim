@@ -11,7 +11,6 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.components.configuration import PhysicsConfig
 
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
@@ -22,6 +21,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import UnitConversion, Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory

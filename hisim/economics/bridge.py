@@ -552,9 +552,9 @@ def _peaks_from_power_series(
 def _capacity_billing_intervals(wrapped_components: Sequence[Any]) -> Dict[EnergyCarrier, int]:
     """Return the metering interval of each carrier's capacity charge, read from the run's tariff providers.
 
-    The interval belongs to the contract. A `TariffProvider` holds the `TariffContract` the billing engine bills
-    with, read duck-typed (`contract.capacity_charge.billing_interval_in_minutes`) so the bridge imports no component
-    class.
+    The interval belongs to the contract. A `TariffProvider` holds a `TariffContract`, read duck-typed
+    (`contract.capacity_charge.billing_interval_in_minutes`) so the bridge imports no component class. Nothing else of
+    that contract reaches the bill.
 
     Args:
         wrapped_components: The frozen records of the components, in registration order, or wrapped components.

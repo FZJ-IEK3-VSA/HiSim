@@ -33,7 +33,7 @@ need is bound to a controller is ranked by that one (``EF-7U``).
 
 The plan records each refusal as a :class:`~hisim.energy_system.errors.WiringRefusal` and goes on with the
 next observer, so that a build shows every observer it cannot select for; the wiring hands the refusals
-to the assembly rules (``hisim/setup_rules/assemblies.py``), which refuse them with the wiring's.
+to the assembly rules (``hisim/energy_system/rules/assemblies.py``), which refuse them with the wiring's.
 """
 
 from __future__ import annotations

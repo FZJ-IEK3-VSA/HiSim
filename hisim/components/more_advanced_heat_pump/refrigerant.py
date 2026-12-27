@@ -1,9 +1,9 @@
 """Refrigerant-dependent compressor space-heating supply temperature limits for residential heat pumps.
 
 :class:`HeatPumpRefrigerant` enumerates the vapour-compression refrigerants encountered in European residential
-air/water and brine/water heat pumps, each mapped to a sourced datasheet maximum compressor space-heating flow
-temperature (:attr:`SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS`), and maps an installation year to the dominant
-market refrigerant of that vintage (:meth:`HeatPumpRefrigerant.for_installation_year`).
+air/water and brine/water heat pumps, each mapped to the highest space-heating flow temperature its compressors reach
+(:attr:`SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS`), and maps an installation year to the typical refrigerant
+of that vintage (:meth:`HeatPumpRefrigerant.for_installation_year`).
 """
 
 import math
@@ -24,7 +24,7 @@ class RefrigerantTransitionYear:
 
 @unique
 class HeatPumpRefrigerant(str, Enum):
-    """Working fluid of a heat pump's vapour-compression cycle, naming its sourced compressor supply limit.
+    """Working fluid of a heat pump's vapour-compression cycle, which sets the compressor's default supply limit.
 
     Every member carries its ASHRAE refrigerant designation as its value so that a serialized energy-system
     configuration spells it out verbatim (e.g. ``"R290"``, ``"R32"``, ``"R410A"``).
@@ -45,36 +45,37 @@ class HeatPumpRefrigerant(str, Enum):
     def default_maximal_space_heating_supply_temperature_in_celsius(
         cls, refrigerant: Optional[Union["HeatPumpRefrigerant", str]]
     ) -> float:
-        """Return the sourced compressor space-heating supply limit for ``refrigerant``, or 75 °C when unset.
+        """Return the compressor's space-heating supply limit for ``refrigerant``, or 75 °C when unset.
+
+        For example, ``R32`` gives 60 °C.
 
         Args:
             refrigerant: A :class:`HeatPumpRefrigerant`, its string code (e.g. ``"R32"``), or ``None``.
 
         Returns:
-            The sourced compressor maximal space-heating supply temperature, in °C.
+            The compressor's maximal space-heating supply temperature, in °C.
 
         Raises:
             ValueError: If a non-``None`` value is not a known :class:`HeatPumpRefrigerant`.
         """
         if refrigerant is None:
             return SpaceHeatingSupplyLimit.OF_AN_UNSTATED_REFRIGERANT_IN_CELSIUS
-        member = refrigerant if isinstance(refrigerant, cls) else cls(refrigerant)
-        return SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS[member]
+        return SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS[cls(refrigerant)]
 
     @classmethod
-    def for_installation_year(cls, installation_year: Optional[int]) -> "HeatPumpRefrigerant":
+    def for_installation_year(cls, installation_year: int) -> "HeatPumpRefrigerant":
         """Return the typical European residential heat pump refrigerant for an installation year.
 
-        Unstated year or 2023 onward maps to ``R290`` (75 °C), 2019–2022 to ``R32`` (60 °C), and before 2019 to
-        ``R410A`` (55 °C).
+        From 2023 on it is ``R290`` (75 °C), from 2019 to 2022 ``R32`` (60 °C), and before 2019 ``R410A`` (55 °C). It
+        is an estimate for a unit of which only the year is known: a single unit may hold another refrigerant.
 
         Args:
-            installation_year: Calendar year the unit was installed, or ``None`` for a new / unstated unit.
+            installation_year: Calendar year the unit was installed.
 
         Returns:
-            The inferred :class:`HeatPumpRefrigerant`.
+            The typical :class:`HeatPumpRefrigerant` of that year.
         """
-        if installation_year is None or installation_year >= RefrigerantTransitionYear.R290:
+        if installation_year >= RefrigerantTransitionYear.R290:
             return cls.R290
         if installation_year >= RefrigerantTransitionYear.R32:
             return cls.R32
@@ -94,9 +95,11 @@ class SpaceHeatingSupplyLimit:
     #: of residential propane (R290) air/water datasheets, preserving existing shipped twins unchanged.
     OF_AN_UNSTATED_REFRIGERANT_IN_CELSIUS: ClassVar[float] = 75.0
 
-    #: Sourced manufacturer datasheet compressor space-heating flow temperature limits by refrigerant, in °C.
+    #: The highest space-heating flow temperature of a compressor by refrigerant, in °C: one typical value for each, from
+    #: which a single product may differ by some kelvin. A unit whose datasheet is known states its own limit in the
+    #: heat pump's configuration, which takes precedence.
     #:
-    #: Sources:
+    #: Datasheets behind the values:
     #: - R290 (75.0 °C): Vaillant aroTHERM plus VWL 35/6–125/6 A datasheet (75 °C max compressor heating flow);
     #:   Bosch Compress 5800i AW / Buderus Logatherm WLW186i AR datasheet (75 °C); Panasonic Aquarea L Generation
     #:   datasheet (75 °C); Viessmann Vitocal 250-A datasheet (70 °C down to -10 °C).
@@ -106,10 +109,10 @@ class SpaceHeatingSupplyLimit:
     #: - R410A (55.0 °C): Vaillant aroTHERM Split VWL ..5/5 AS (R410A) ErP/technical datasheet (55 °C pure heat-pump
     #:   heating flow); Daikin Altherma LT R410A (ERLQ/EKHBH) datasheet (55 °C without backup heater); legacy early
     #:   Viessmann Vitocal 200-S R410A (55 °C).
-    #: - R407C (55.0 °C): subcritical HFC zeotropic blend (critical temperature 86.7 °C); legacy residential R407C
-    #:   heat pump datasheets cap continuous compressor flow at 55 °C.
-    #: - R744 (85.0 °C): transcritical CO2 gas-cooler cycle; residential/commercial R744 heat pump datasheets deliver
-    #:   80–90 °C space-heating/DHW flow temperatures.
+    #:
+    #: Estimates without a named datasheet, which no preset and no translation uses:
+    #: - R407C (55.0 °C): as R410A, a subcritical HFC blend (critical temperature 86.7 °C) of early residential units.
+    #: - R744 (85.0 °C): transcritical CO2 cycle with a gas cooler, the middle of the 80–90 °C such units are built for.
     BY_REFRIGERANT_IN_CELSIUS: ClassVar[Mapping[HeatPumpRefrigerant, float]] = MappingProxyType(
         {
             HeatPumpRefrigerant.R290: 75.0,
@@ -119,6 +122,12 @@ class SpaceHeatingSupplyLimit:
             HeatPumpRefrigerant.R744: 85.0,
         }
     )
+
+    @classmethod
+    def description(cls) -> str:
+        """Return the limits in one phrase for the field's description, such as ``"... (R290 75 °C, R32 60 °C, ...)"``."""
+        limits = ", ".join(f"{member.value} {limit:g} °C" for member, limit in cls.BY_REFRIGERANT_IN_CELSIUS.items())
+        return f"compressor space-heating supply limit of the refrigerant ({limits}; {cls.OF_AN_UNSTATED_REFRIGERANT_IN_CELSIUS:g} °C when unset)"
 
     @staticmethod
     def require_valid(maximal_space_heating_supply_temperature_in_celsius: float) -> float:

@@ -102,7 +102,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.289 EUR/l (published as 128.9 ct/l) and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.289 EUR/l (published as 128.9 ct/l) and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -289,7 +289,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.267 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.267 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -476,7 +476,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.124 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.124 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -663,7 +663,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.399 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.399 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -850,7 +850,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.96 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.96 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -1037,7 +1037,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.73 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.73 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -1224,7 +1224,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.6649 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.6649 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",
@@ -1411,7 +1411,7 @@
         "co2_price_exposure": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]},
         "tax_and_levy_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_opex_3", "src_expert_migration"]}
       },
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.3298 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.3298 EUR/l and 2 kg CO2/l using 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",

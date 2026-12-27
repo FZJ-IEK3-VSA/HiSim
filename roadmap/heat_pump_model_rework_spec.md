@@ -226,7 +226,8 @@ point; the result cache stays.
   `minimum_thermal_output_power_in_watt` for an inverter and the full output for an on/off unit.
 * A configuration field `compressor_control` (enum `INVERTER` / `ON_OFF`); default by source type: air/water
   inverter, brine/water on/off. RenoVisor states nothing about it and takes the default.
-* A start-up loss per start: each start books an extra electrical energy `E_start = P_el,nominal · t_start_loss`
+* A start-up loss per start (*since 2026-12-26 the start-up profile at the end of this section; the rule here and the
+  two notes on its 60 s and its cap are the history*): each start books an extra electrical energy `E_start = P_el,nominal · t_start_loss`
   (an equivalent time of full-power electricity for the pressure build-up and the cold heat exchanger), taken in
   the first step of a run so the energy balance closes. `t_start_loss` is derived from the EN 14825 Cdh test cycles
   (decision 15); the derivation is in the step's PR.
@@ -291,22 +292,32 @@ point; the result cache stays.
     hot-water heat over electricity from 2.872 to 2.848 (−0.84 %). Because the energy manager now sees the loss,
     its dispatch moves slightly: the starts go from 584 to 581 at 60 s and from 529 to 530 at 900 s, and 0.36 kWh
     (2.2 %) of the 16.26 kWh owed at 60 s is dropped, 0.85 kWh (5.8 %) of 14.75 kWh at 900 s.
-  * **Replaced by physical start-up power profile and thermal ramp (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding hisim-compressor-warm-up-source-8c3e).**
-    The provisional 60 s equivalent loss time (`En14825Cycling.START_UP_LOSS_TIME_IN_SECONDS`) and the capped
-    carry-over queue (`StartUpLossLedger`) with its dropped remainder are removed and replaced by
-    `StartUpProfile` and `StartUpPhaseState` in `hisim/components/more_advanced_heat_pump/cycling.py`:
-    * During the initial hold phase (`t < t_hold = 60 s` for both `INVERTER` and `ON_OFF`), the compressor draws
-      `P_el(t) = min(P_full, max(f_hold · P_full, P_cmd))` with `f_hold = 0.50` for `INVERTER` (IEA HPT Annex 57
-      Task 3 report §2.5.4 fixed higher-frequency start-up phase, e.g. 40 Hz; Panasonic inverter compressor manual
-      50–70 rps for ~1 min for oil return; Danfoss VZH / CDS303 ~50 rps initial speed) and `f_hold = 1.0` for
-      `ON_OFF` (Uhlmann & Bertsch 2012, *Int. J. Refrig.* 35(8):2138–2149; O'Neal & Katipamula 1991; Henderson &
-      Rengarajan 1996). After `t_hold` it draws `P_cmd`.
-    * Simultaneously, delivered heat rises along `1 - exp(-t / tau_th)` with `tau_th = 120 s` (Garde et al. 1997,
-      CLIMA 2000, arXiv:1212.5665; O'Neal & Katipamula 1991; Uhlmann & Bertsch 2012; Qiao & Laughman 2023, MERL
-      TR2023-127, rise time 168–723 s) over the 600 s (`5 · tau_th`) start-up window.
-    * The start-up excess electricity `P_el(t) - P_cmd · (1 - exp(-t / tau_th))` never raises compressor draw above
-      `P_full`, telescopes analytically between 60 s and 900 s / 3600 s, closes the energy balance via
-      `StartUpLossPowerInWatt`, and resets immediately on a stop with zero carry-over and zero dropped remainder.
+  * **Replaced by a start-up profile (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding
+    hisim-compressor-warm-up-source-8c3e).** The 60 s of equivalent loss time and the queue of pending energy, and with
+    them the remainder a stop dropped, are gone. `StartUpProfile` in
+    `hisim/components/more_advanced_heat_pump/cycling.py` gives the heat and the electricity of a start:
+    * **Electricity.** For the first 60 s the compressor draws `P_el(t) = min(P_full, max(f_hold · P_full, P_cmd))`,
+      then `P_cmd`. `f_hold = 0.50` for `INVERTER` (IEA HPT Annex 57 Task 3 report §2.5.4 fixed higher-frequency
+      start-up phase, e.g. 40 Hz; Panasonic inverter compressor manual 50–70 rps for ~1 min for oil return; Danfoss
+      VZH / CDS303 ~50 rps initial speed; the sources give speeds, and taking the share of the speed for the share of
+      the power is an assumption) and `f_hold = 1.0` for `ON_OFF` (Uhlmann & Bertsch 2012, *Int. J. Refrig.*
+      35(8):2138–2149; O'Neal & Katipamula 1991; Henderson & Rengarajan 1996). The 60 s have no source of their own for
+      `ON_OFF`, which runs at full load anyway.
+    * **Heat.** It rises along `1 - exp(-t / tau_th)` with `tau_th = 120 s` (Garde et al. 1997, CLIMA 2000,
+      arXiv:1212.5665; O'Neal & Katipamula 1991; Uhlmann & Bertsch 2012; Qiao & Laughman 2023, MERL TR2023-127, rise
+      time 168–723 s), in heating, hot water and active cooling. A step takes the mean of that curve over the time its
+      compressor runs, and its COP at the outlet the reduced heat gives. The values were measured on air-source units and
+      are used for every source type.
+    * **Loss.** The electricity beyond that of the heat is booked for the first 600 s (`5 · tau_th`) in the mode of the
+      step that draws it, never above `P_full`, and leaves through `StartUpLossPowerInWatt`. Nothing is carried over a stop.
+      Where the capacity or the condensation floor caps the outlet, the machine withholds less heat and loses less.
+    * **When a start-up begins.** At a start from standstill, and where the cycle turns round between heating and
+      cooling: then the other heat exchanger is cold. The elapsed time is the control track's running time, so there is
+      no second clock. `CounterOnOff` counts starts from standstill only.
+    * **Above the part-load threshold.** The starts the controller estimates inside a step cost the loss of a whole run
+      each, at least the minimum running time, and do not reduce the step's heat: the real machine runs a little longer
+      for it. No starts are estimated inside a cooling step. In a step that charges hot water and cools, the hot water
+      carries the start-up, and the cooling step that follows has its own.
 * Verified against the certified A12 points (§5).
 
 ### 3.3 Step (c): humidity and defrost (children .6 and .3)
@@ -600,7 +611,7 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
   hisim-compressor-warm-up-source-8c3e).
   *Replaced (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding hisim-compressor-warm-up-source-8c3e):*
   the provisional 60 s `t_start_loss` and `StartUpLossLedger` carry-over queue are removed and replaced by
-  `StartUpProfile` / `StartUpPhaseState` (§3.2): during the first 60 s the compressor draws
+  `StartUpProfile` (§3.2): during the first 60 s the compressor draws
   `min(P_full, max(f_hold · P_full, P_cmd))` (`f_hold = 0.50` inverter, `1.0` on/off) while heat rises with
   `tau_th = 120 s` over the 600 s window; fine and coarse steps integrate the same analytical profile with zero
   carry-over across stops.

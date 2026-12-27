@@ -255,7 +255,7 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     following = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     heat_capacity_flow_in_watt_per_kelvin = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K
     equilibrium_in_celsius = 35.0 - HdsRig.EMITTER_DESIGN_LOAD_IN_WATT / heat_capacity_flow_in_watt_per_kelvin
-    end_in_celsius = equilibrium_in_celsius + (20.5864 - equilibrium_in_celsius) * math.exp(-heat_capacity_flow_in_watt_per_kelvin * 900.0 / 889_210.0)
+    end_in_celsius = equilibrium_in_celsius + (20.5864 - equilibrium_in_celsius) * math.exp(-heat_capacity_flow_in_watt_per_kelvin * 900.0 / 889_207.0)
     assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(end_in_celsius, abs=1e-3)
 
 

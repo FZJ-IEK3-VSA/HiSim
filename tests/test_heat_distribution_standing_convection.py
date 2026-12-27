@@ -41,7 +41,7 @@ def test_standing_conductance_and_time_constant_of_a_reference_house() -> None:
     """
     node = PipeWaterNode.for_floor_area(121.2)
     assert node.standing_conductance_w_per_k == pytest.approx(527.3, rel=1e-4)
-    assert node.heat_capacity_j_per_k == pytest.approx(889_214.0, rel=1e-4)
+    assert node.heat_capacity_j_per_k == pytest.approx(889_207.0, rel=1e-6)
     small = PipeWaterNode.for_floor_area(80.0)
     assert small.heat_capacity_j_per_k / small.standing_conductance_w_per_k == pytest.approx(1686.2, rel=1e-4)
 
@@ -111,7 +111,7 @@ def test_standing_step_respects_allow_cooling() -> None:
 @pytest.mark.parametrize("allow_cooling", [True, False])
 def test_standing_water_without_an_exchange_keeps_its_temperature(conductance_w_per_k: float, room_temperature_c: float, allow_cooling: bool) -> None:
     """Catches standing water that changes although nothing carries its heat away: 26.5 °C stay 26.5 °C and no heat is booked."""
-    node = PipeWaterNode(heat_capacity_j_per_k=889_214.0, standing_conductance_w_per_k=conductance_w_per_k)
+    node = PipeWaterNode(heat_capacity_j_per_k=889_207.0, standing_conductance_w_per_k=conductance_w_per_k)
     step = node.standing_step(t0_c=26.5, room_temperature_c=room_temperature_c, dt_s=900.0, allow_cooling=allow_cooling)
     assert step == PipeWaterStep(t_mean_c=26.5, t_end_c=26.5, stored_change_j=0.0, heat_in_j=0.0, heat_delivered_w=0.0)
 

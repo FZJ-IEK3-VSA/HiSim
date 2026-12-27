@@ -25,7 +25,7 @@ def test_pipe_water_heat_capacity_matches_16mm_pipe_geometry() -> None:
     """
     heat_capacity = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     assert heat_capacity / (Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K) == pytest.approx(0.21444, rel=1e-4)
-    assert heat_capacity == pytest.approx(889_214.0, rel=1e-4)
+    assert heat_capacity == pytest.approx(889_207.0, rel=1e-6)
 
 
 @pytest.mark.base

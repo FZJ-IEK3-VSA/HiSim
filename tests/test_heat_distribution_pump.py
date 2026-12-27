@@ -127,7 +127,7 @@ def test_a_shut_valve_stops_the_pump_and_takes_nothing_from_the_supply(
     """With the valve shut no water moves: behind a buffer nothing exchanges, without one the standing pipe water cools towards the room.
 
     The pipe water starts at 21 °C in a room of 20 °C and its distance to the room falls by exp(-900 s / 1686.2 s) a step:
-    20.5864 °C after the first, a mean of 20.4544 °C and 889,214 J/K * 0.24253 K / 900 s = 239.63 W in the second.
+    20.5864 °C after the first, a mean of 20.4544 °C and 889,207 J/K * 0.24253 K / 900 s = 239.63 W in the second.
     """
     rig = HdsRig(position)
     for _ in range(2):

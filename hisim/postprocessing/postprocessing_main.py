@@ -29,10 +29,11 @@ Execution flow
 --------------
 :meth:`PostProcessor.run` executes the enabled steps in a fixed order:
 
-0. **The setup rules after the run** -- in every run, before anything reads the result table
-   (:meth:`PostProcessor.judge_the_results`): every column must hold only finite values unless its output declares
-   ``may_be_non_finite`` (:class:`~hisim.setup_rules.results.NonFiniteResultsError` names every column that does
-   not), and every component that declares energy ports must close its balance, with its links, loops and
+0. **The setup rules after the run** -- the simulator runs them through its hooks before it calls the post-processing,
+   and hands over the energy balance they judged
+   (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`): every column must hold only finite values unless its
+   output declares ``may_be_non_finite`` (:class:`~hisim.setup_rules.results.NonFiniteResultsError` names every column
+   that does not), and every component that declares energy ports must close its balance, with its links, loops and
    meters (:class:`~hisim.setup_rules.results.EnergyBalanceError`; ``hisim/setup_rules/results.py``,
    ``hisim/setup_rules/meters.py``). A run whose balance fails writes the balance report first when
    ``EXPORT_ENERGY_BALANCE`` or ``PLOT_SANKEY`` asks for it, and draws its Sankey figure for ``PLOT_SANKEY``.
@@ -196,23 +197,14 @@ class PostProcessor:
                 the :class:`~hisim.simulationparameters.SimulationParameters` (notably
                 ``result_directory`` and ``duration``), and the ``post_processing_options``
                 list that selects which steps run.
-            energy_balance: The run's energy balance when the caller has worked it out; ``None`` works it out here.
+            energy_balance: The run's energy balance, as the setup rules after the run judged it. With ``None`` it is
+                worked out here and no rule judges the results: this method runs no setup rule itself.
 
         Returns:
             The frozen :class:`~hisim.contracts.port_energies.PortEnergies` computed from the
             run's energy balance, handed back to :class:`~hisim.simulator.Simulator` so it can
             freeze :class:`~hisim.contracts.economics_input.EconomicsInput` for the lifecycle
             cost engine.
-
-        Raises:
-            UndeclaredSetupKindError: If the run carries no setup kind.
-            SetupRuleViolation: Listing every fault of the setup rules after the run, before anything is written
-                (:meth:`judge_the_results`).
-            NonFiniteResultsError: In every run, when a result column holds NaN or infinite values and its output
-                does not declare ``may_be_non_finite`` (``hisim/setup_rules/results.py``, ``AR-01``).
-            EnergyBalanceError: In every run, when a declared energy port is not finite, a component's energy
-                balance does not close, the two sides of a transfer disagree, a loop breaks a rule or an enforced
-                meter rule fails (a ``ValueError``).
         """
         # Define the directory name
         log.information("Main post processing function")
@@ -652,7 +644,7 @@ class PostProcessor:
 
         Reads only the declared energy ports (:mod:`hisim.postprocessing.energy_balance`); a run in which no
         component declares a port has nothing to compute. The setup rules after the run judge it
-        (:meth:`judge_the_results`); :meth:`export_sankeys` writes it.
+        (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`); :meth:`export_sankeys` writes it.
         """
         from hisim.postprocessing.energy_balance import EnergyBalanceReport  # pylint: disable=import-outside-toplevel
 
@@ -670,8 +662,8 @@ class PostProcessor:
 
         ``EXPORT_ENERGY_BALANCE`` (implied by ``PLOT_SANKEY``) writes ``balance_report.json`` and ``energy_sankeys/``
         into the result directory; ``PLOT_SANKEY`` then draws the matplotlib figure from those files
-        (:meth:`plot_sankey`). The balance was judged first thing (:meth:`judge_the_results`), so this never fails
-        the run.
+        (:meth:`plot_sankey`). In a simulation the setup rules judged the balance before the post-processing
+        (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`), so this never fails the run.
         """
         write = PostProcessor.writes_energy_balance(ppdt)
         start = timer()

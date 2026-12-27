@@ -285,7 +285,7 @@ class SolarThermalSystem(PhysicsComponent):
     Azimuth: ClassVar[str] = "Azimuth"
     ApparentZenith: ClassVar[str] = "ApparentZenith"
     TemperatureCollectorInletDegC: ClassVar[str] = "TemperatureCollectorInletDegC"
-    #: The collector inlet's temperature at the start of the step: the storage's start-of-step temperature, which no
+    #: The collector inlet's temperature at the start of the step: the storage's lower sensor's, which no
     #: pass of the step moves. The collector does not compute with it.
     TemperatureCollectorInletAtStartOfStepInCelsius: ClassVar[str] = "TemperatureCollectorInletAtStartOfStepInCelsius"
     ControlSignal: ClassVar[str] = "ControlSignal"
@@ -634,9 +634,7 @@ class SolarThermalSystem(PhysicsComponent):
         """
         return [
             ComponentConnection(SolarThermalSystem.TemperatureCollectorInletDegC, storage_classname, "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius"),
-            ComponentConnection(
-                SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
-            ),
+            ComponentConnection(self.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(SolarThermalSystem.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToSecondaryHeatGenerator"),
         ]
 
@@ -1173,12 +1171,8 @@ class SolarThermalSystemController(L1ControllerComponent):
     ) -> List[ComponentConnection]:
         """Get DHW storage default connections."""
         return [
-            ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
-            ),
-            ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
-            ),
+            ComponentConnection(self.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(self.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
                 storage_classname,

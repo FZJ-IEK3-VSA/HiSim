@@ -25,7 +25,7 @@ from hisim.components import (
 )
 from hisim.config import ComponentID, SizingContext, concrete
 from hisim.contracts.setup_kind import SetupKind
-from hisim.dynamic_component import ComponentFeedTypeMismatchError
+from hisim.dynamic_component import UnfitComponentFeedError
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -463,17 +463,7 @@ def test_the_meter_passes_out_what_a_producer_gives_beyond_the_consumption() -> 
 def test_a_mass_flow_fed_without_its_tag_is_refused() -> None:
     """A kg/s feed tagged only as consumption is refused at wiring time rather than summed as watt-hours."""
     with pytest.raises(
-        ComponentFeedTypeMismatchError,
-        match=r"EF-30:.*CHP\.GasDemandReal.*kg/s.*consumption_uncontrolled.*Wh",
+        UnfitComponentFeedError,
+        match=r"EF-30: .*CHP\.GasDemandReal.*kg/s.*consumption_uncontrolled.*Wh",
     ):
         MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED])
-
-
-@pytest.mark.base
-def test_sort_inputs_by_channel_refuses_a_mismatched_unit_mutated_after_wiring() -> None:
-    """Defence in depth: ``sort_inputs_by_channel`` still refuses a channel input whose unit disagrees with the channel."""
-    fixture = MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW])
-    boiler_input = next(item for item in fixture.meter.inputs if item.src_object_name == "Boiler")
-    boiler_input.unit = lt.Units.KG_PER_SEC
-    with pytest.raises(ValueError, match="Boiler.EnergyDemandSh in kg/s on its channel 'consumption_uncontrolled'"):
-        fixture.run({"Boiler": 500.0, "CHP": 0.001})

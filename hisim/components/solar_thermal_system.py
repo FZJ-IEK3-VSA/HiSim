@@ -338,9 +338,9 @@ class SolarThermalSystem(PhysicsComponent):
             my_display_config=my_display_config,
         )
 
-        #: Collector temperature state of the step being iterated, as the latest pass computed it.
+        #: The state of the step being iterated, as the latest pass computed it.
         self.state = SolarThermalSystemState()
-        #: The saved state: the collector temperature at the end of the previous step, unset before step 0.
+        #: The saved state of the previous step; before step 0 no temperature and a pump that did not run.
         self.previous_state = SolarThermalSystemState()
         # Initialized variables
         self.factor: float = 1.0
@@ -567,6 +567,13 @@ class SolarThermalSystem(PhysicsComponent):
             starts_output_name=self.NumberOfStarts,
             device_description="the solar pump",
         )
+        #: The pump has no minimum run or idle time.
+        self.run_time_estimator = PartLoadRunTimeEstimator(
+            seconds_per_timestep=float(self.my_simulation_parameters.seconds_per_timestep),
+            runs_part_load=self.my_simulation_parameters.runs_part_load(),
+            minimum_running_time_in_seconds=0.0,
+            minimum_idle_time_in_seconds=0.0,
+        )
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
         self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
@@ -598,13 +605,6 @@ class SolarThermalSystem(PhysicsComponent):
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
         assert electricity_consumption_in_kilowatt_hour is not None
         total_thermal_energy_delivered_in_kilowatt_hour = dhw_thermal_energy_delivered_in_kilowatt_hour
-        operating_hours, number_of_starts = OperatingTimeAndStartsOutputs.totals_from_results(
-            all_outputs,
-            postprocessing_results,
-            component_name=self.component_name,
-            operating_time_field_name=self.OperatingTimeInSeconds,
-            starts_field_name=self.NumberOfStarts,
-        )
         return [
             KpiEntry(
                 name="Total thermal energy delivered",
@@ -634,20 +634,7 @@ class SolarThermalSystem(PhysicsComponent):
                 tag=KpiTagEnumClass.SOLAR_THERMAL,
                 description=self.component_name,
             ),
-            KpiEntry(
-                name="Operating hours",
-                unit="h",
-                value=round(operating_hours, 1),
-                tag=KpiTagEnumClass.SOLAR_THERMAL,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name="Number of starts",
-                unit="-",
-                value=int(round(number_of_starts)),
-                tag=KpiTagEnumClass.SOLAR_THERMAL,
-                description=self.component_name,
-            ),
+            *self.operating_time_and_starts.kpi_entries(all_outputs, postprocessing_results, tag=KpiTagEnumClass.SOLAR_THERMAL),
         ]
 
     def get_default_connections_from_simple_hot_water_storage(
@@ -678,8 +665,12 @@ class SolarThermalSystem(PhysicsComponent):
         """Get default connections from weather."""
         return [
             ComponentConnection(SolarThermalSystem.TemperatureOutsideDegC, "Weather", "TemperatureOutside"),
-            ComponentConnection(SolarThermalSystem.GlobalHorizontalIrradianceWM2, "Weather", "GlobalHorizontalIrradiance"),
-            ComponentConnection(SolarThermalSystem.DiffuseHorizontalIrradianceWM2, "Weather", "DiffuseHorizontalIrradiance"),
+            ComponentConnection(
+                SolarThermalSystem.GlobalHorizontalIrradianceWM2, "Weather", "GlobalHorizontalIrradiance"
+            ),
+            ComponentConnection(
+                SolarThermalSystem.DiffuseHorizontalIrradianceWM2, "Weather", "DiffuseHorizontalIrradiance"
+            ),
             ComponentConnection(SolarThermalSystem.Azimuth, "Weather", "Azimuth"),
             ComponentConnection(SolarThermalSystem.ApparentZenith, "Weather", "ApparentZenith"),
         ]
@@ -687,16 +678,20 @@ class SolarThermalSystem(PhysicsComponent):
     def get_default_connections_from_controller(self) -> List[ComponentConnection]:
         """Get Controller default connections."""
         return [
-            ComponentConnection(SolarThermalSystem.ControlSignal, "SolarThermalSystemController", "ControlSignalToSolarThermalSystem"),
-            ComponentConnection(SolarThermalSystem.RequestedPartLoadRatio, "SolarThermalSystemController", "RequestedPartLoadRatio"),
+            ComponentConnection(
+                SolarThermalSystem.ControlSignal, "SolarThermalSystemController", "ControlSignalToSolarThermalSystem"
+            ),
+            ComponentConnection(
+                SolarThermalSystem.RequestedPartLoadRatio, "SolarThermalSystemController", "RequestedPartLoadRatio"
+            ),
         ]
 
     def i_save_state(self) -> None:
-        """Save the collector's end-of-step temperature from the last pass as the next step's start temperature."""
+        """Save the last pass's end temperature and whether the pump ran, for the next step to start from."""
         self.previous_state = dataclasses.replace(self.state)
 
     def i_restore_state(self) -> None:
-        """Return to the saved start-of-step collector temperature before a pass."""
+        """Return to the saved start-of-step collector temperature and pump state before a pass."""
         self.state = dataclasses.replace(self.previous_state)
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
@@ -749,37 +744,18 @@ class SolarThermalSystem(PhysicsComponent):
     def operating_point(
         self, *, inlet_temperature_in_celsius: float, ambient_temperature_in_celsius: float
     ) -> PumpOperatingPoint:
-        """Return this collector's :meth:`collector_operating_point` (flow in kg/s, supply in °C) for an inlet and air in °C.
+        """Return this collector's operating point (flow in kg/s, supply in °C) for an inlet and air in °C.
 
-        The irradiance is the plane-of-array irradiance of the step last calculated, in W/m².
+        The irradiance is the plane-of-array irradiance of the step last calculated, in W/m²; the law is
+        :func:`hisim.subcomponents.solar_collector_node.collector_operating_point`.
         """
-        return self.collector_operating_point(
+        return collector_operating_point(
             pump=self.pump,
             curve=self.collector_curve,
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,
             ambient_temperature_in_celsius=ambient_temperature_in_celsius,
             irradiance_in_watt_per_m2=float(self.plane_of_array_irradiance_w_m2),
             area_m2=self.area_m2,
-        )
-
-    @staticmethod
-    def collector_operating_point(
-        *,
-        pump: FixedLiftPump,
-        curve: FlatPlateCollectorCurve,
-        inlet_temperature_in_celsius: float,
-        ambient_temperature_in_celsius: float,
-        irradiance_in_watt_per_m2: float,
-        area_m2: float,
-    ) -> PumpOperatingPoint:
-        """Return the flow and the supply of a collector field and its temperature-sensor pump, at an inlet."""
-        return collector_operating_point(
-            pump=pump,
-            curve=curve,
-            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-            irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-            area_m2=area_m2,
         )
 
     def sensor_temperature_at_start_of_step_in_celsius(self, *, ambient_temperature_in_celsius: float) -> float:
@@ -873,19 +849,13 @@ class SolarThermalSystem(PhysicsComponent):
 
         pump_actual_ratio = thermal_step.active_flow_fraction
         self.part_load_command.publish_actual_ratio(stsv, pump_actual_ratio)
-        run_and_starts = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=pump_actual_ratio,
-            seconds_per_timestep=dt_s,
-            runs_part_load=self.my_simulation_parameters.runs_part_load(),
-            was_running=self.previous_state.pump_was_running,
-            minimum_power_fraction=1.0,
-            minimum_running_time_in_seconds=0.0,
-            minimum_idle_time_in_seconds=0.0,
+        run_and_starts = self.run_time_estimator.step(
+            run_time_fraction=pump_actual_ratio, was_running=self.previous_state.pump_was_running
         )
         self.operating_time_and_starts.publish(stsv, run_and_starts)
         self.state = SolarThermalSystemState(
             collector_temperature_in_celsius=thermal_step.t_end_c,
-            pump_was_running=run_and_starts.is_running,
+            pump_was_running=run_and_starts.run_time_in_seconds > 0.0,
         )
         thermal_power_output_w = circuit.power_w
         thermal_energy_output_wh: float = (
@@ -925,16 +895,16 @@ class SolarThermalSystem(PhysicsComponent):
 
 @dataclass(frozen=True)
 class SolarThermalSystemState:
-    """The collector's state: its continuous temperature and whether the solar pump ran at the end of the step.
+    """The collector's state: its temperature at the end of a step and whether the solar pump ran in that step.
 
     The collector keeps two of them: the state of the step being iterated, as the latest pass computed it, and the
-    saved state, the temperature the previous step ended at. Before the first step ``collector_temperature_in_celsius``
+    saved state of the previous step. Before the first step ``collector_temperature_in_celsius``
     is ``None`` and the collector starts at the outside air temperature.
     """
 
     #: Collector temperature in °C, or ``None`` before the first step (starts at ambient air temperature).
     collector_temperature_in_celsius: Optional[float] = None
-    #: Whether the solar pump ran in the previous step, for exact off-to-on start counting.
+    #: Whether the solar pump ran in the step, for any part of it: a step it runs through afterwards is no new start.
     pump_was_running: bool = False
 
 
@@ -1175,12 +1145,20 @@ class SolarThermalSystemController(L1ControllerComponent):
         return self.get_default_connections_from_simple_hot_water_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_solar_thermal_system(self) -> List[ComponentConnection]:
-        """Return the connections from the collector: its sensor temperature at the step start and its pump's actual ratio."""
+        """Return the connections from the collector: its sensor temperature at the step start and its pump's actual ratio.
+
+        Returns:
+            The connection list.
+        """
         return [
             ComponentConnection(
-                SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius, "SolarThermalSystem", "CollectorSensorTemperatureAtStartOfStepInCelsius"
+                SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius,
+                "SolarThermalSystem",
+                "CollectorSensorTemperatureAtStartOfStepInCelsius",
             ),
-            ComponentConnection(SolarThermalSystemController.ActualPartLoadRatio, "SolarThermalSystem", "ActualPartLoadRatio"),
+            ComponentConnection(
+                SolarThermalSystemController.ActualPartLoadRatio, "SolarThermalSystem", "ActualPartLoadRatio"
+            ),
         ]
 
     def i_save_state(self) -> None:

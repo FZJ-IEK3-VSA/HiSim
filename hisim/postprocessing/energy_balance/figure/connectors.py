@@ -42,7 +42,7 @@ class Obstacle:
     @staticmethod
     def of_box(key: str, box: Box, nodes: Tuple[str, ...] = ()) -> "Obstacle":
         """Return a box as an obstacle polygon."""
-        return Obstacle(key, np.array([(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1)]), nodes)
+        return Obstacle(key, np.array(box.corners), nodes)
 
 
 @dataclass(frozen=True)

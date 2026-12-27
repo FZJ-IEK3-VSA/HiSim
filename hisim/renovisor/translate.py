@@ -26,11 +26,12 @@ from enum import Enum
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
+from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import EnergySystemFile
-from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
+from hisim.renovisor import TRANSLATOR_VERSION, heat_pump_vintage, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
@@ -39,7 +40,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
-from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, GeneratorReach, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
@@ -983,6 +984,8 @@ def _heating(state: _TranslationState) -> None:
     _flow_temperature(state, generator, heating)
     _generator_ratings(state, generator)
     _boiler_installation_year(state, generator)
+    if generator in HeatGenerator.heat_pumps():
+        heat_pump_vintage.write_refrigerant(state.stated, state.writer, state.report, state.raw.get("heating", {}).get("installation_year"))
 
 
 def _catalogue_word(state: _TranslationState, measure_id: str, option: str, fallback: str) -> str:
@@ -1393,29 +1396,28 @@ def _heat_pump_output(state: _TranslationState, option: str, value_in_watt: floa
         ),
     )
     design_temperature = _design_temperature_of(state.editor.entry(state.writer.names.weather))
+    assert design_temperature is not None, "the design condition is computed from the weather's design temperature"
+    # Every heat-pump twin's machine is air/water, so it needs the margin its sizing law would add.
+    margin = 1.0 / AirSourceDefrost.integrated_capacity_factor(
+        outdoor_temperature_in_celsius=design_temperature, flow_temperature_in_celsius=rating_flow_in_celsius
+    )
     note = (
         f"the {application:g} °C rating, {value_in_watt:g} W at {GeneratorRatings.RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS:g} °C "
         f"outside, is written as the rated output at the design temperature {design_temperature:g} °C and the flow "
         f"temperature {rating_flow_in_celsius:.1f} °C; the relative capacity law gives the output elsewhere (interim "
         "fit tracked in hisim-heat-pump-keymark-raw-laws-9k4m)"
     )
-    return target, _join(_join(note, air), _short_of_load(state, value_in_watt))
+    return target, _join(_join(note, air), _short_of_load(state, value_in_watt, margin))
 
 
-def _short_of_load(state: _TranslationState, output_in_watt: float) -> Optional[str]:
-    """Return the sentence for a stated output below the house's heating load, or ``None`` when it covers it.
+def _short_of_load(state: _TranslationState, output_in_watt: float, defrost_margin: float = 1.0) -> Optional[str]:
+    """Return the sentence for a stated output below what the house needs, or ``None`` when it covers it.
 
     The run is not refused: a generator smaller than the load heats as far as it reaches, and the rooms
     show the shortfall on the coldest days (the owner's rule for a generator that cannot reach the
-    emitters' need, emitter spec D6).
+    emitters' need, emitter spec D6). ``defrost_margin`` is the heat pump's (:meth:`HouseDesignCondition.shortfall_note`).
     """
-    condition = state.design_condition
-    if condition is None or output_in_watt >= condition.heating_load_in_watt:
-        return None
-    return (
-        f"it is below the house's heating load of {condition.heating_load_in_watt:.0f} W, so the rooms may fall short "
-        "on the coldest days"
-    )
+    return None if state.design_condition is None else state.design_condition.shortfall_note(output_in_watt, defrost_margin=defrost_margin)
 
 
 def _join(first: Optional[str], second: Optional[str]) -> Optional[str]:
@@ -1431,7 +1433,7 @@ class _StandingRating:
 
     Example: on a heat pump whose twin rates 9200 W, ``power_w55_in_watt`` stands at
     ``value=9200.0``, ``target="imports.heating.parameters.thermal_power_in_watt"`` and
-    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
+    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load with a margin for defrosting"``.
 
     Args:
         value: The value the run uses -- a power in W, a SCOP, a volume in l, whether a backup rod is
@@ -1509,7 +1511,8 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
         target = state.writer.field_target(power_role)
         power = float(concrete(getattr(config, target.field_name)))
         writer = state.writer.rating_written_by(power_role)
-        source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
+        sized = "which HiSim sizes from the heating load" + (" with a margin for defrosting" if heat_pump else "")
+        source = sized if writer is None else f"{origin} {writer}"
         return _StandingRating(power, state.writer.target_of(power_role), f"a rated power of {power:.0f} W, {source}")
     if option in GeneratorRatings.SCOPS:
         return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")
@@ -1627,27 +1630,25 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     year dates the boiler's register row as well); its note says what the year does to the boiler.
     """
     year = state.raw.get("heating", {}).get("installation_year")
-    if year is None:
+    if year is None or generator not in HeatGenerator.boilers():
         return
     path = InventoryPaths.occurrence_option("heating_system", "installation_year")
-    if generator in HeatGenerator.heat_pumps():
-        GeneratorReach.write_inferred_heat_pump_refrigerant(state, int(year), path, WriteRole.HEATING_REFRIGERANT, write_provenance.heat_pump_refrigerant)
-        return
-    if generator not in HeatGenerator.boilers():
-        return
+    note = "the boiler's installation year, which picks its efficiency row"
     provenance = write_provenance.boiler_installation_year(state.stated, path)
-    landed = state.writer.write(
-        WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path, note="the boiler's installation year, which picks its efficiency row", provenance=provenance
-    )
-    line, target = state.report.line(path), state.writer.target_of(WriteRole.HEATING_INSTALLATION_YEAR)
-    energy_carrier, _ = SemanticChecks.BOILER_FUEL_AND_TYPE[generator]
-    effect = (
-        f"it also reaches the boiler ({target}), whose efficiency does not depend on it: a pellet or wood-chip boiler takes its product data whatever the year"
-        if energy_carrier in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS)
-        else f"it also picks the boiler's efficiency row ({target}): the IWU 2002 decade row before 2000, a current product's data from 2000 on"
-    )
-    if landed and line is not None:
-        state.report.field(path, line.status, target=line.target, value=line.value, note=f"{line.note}; {effect}")
+    landed = state.writer.write(WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path, note=note, provenance=provenance)
+    target = state.writer.target_of(WriteRole.HEATING_INSTALLATION_YEAR)
+    if SemanticChecks.BOILER_FUEL_AND_TYPE[generator][0] in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS):
+        effect = (
+            f"it also reaches the boiler ({target}), whose efficiency does not depend on it: a pellet or "
+            "wood-chip boiler takes its product data whatever the year"
+        )
+    else:
+        effect = (
+            f"it also picks the boiler's efficiency row ({target}): the IWU 2002 decade row before 2000, "
+            "a current product's data from 2000 on"
+        )
+    if landed:
+        state.report.append_note(path, effect)
 
 
 def _hot_water(state: _TranslationState) -> None:

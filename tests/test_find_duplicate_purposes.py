@@ -399,8 +399,10 @@ class FakeJudgeServer:
         *,
         finish_reason: str = "stop",
         reasoning_content: Optional[str] = None,
+        status: int = 200,
     ) -> None:
-        """Store the message contents to answer with, one per request."""
+        """Store the message contents to answer with, one per request, and the HTTP status of every response."""
+        self.status = status
         self.contents = contents
         self.finish_reason = finish_reason
         self.reasoning_content = reasoning_content
@@ -431,7 +433,7 @@ class FakeJudgeServer:
                     message["reasoning_content"] = owner.reasoning_content
                 payload = {"choices": [{"finish_reason": owner.finish_reason, "message": message}]}
                 encoded = json.dumps(payload).encode("utf-8")
-                self.send_response(200)
+                self.send_response(owner.status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(encoded)))
                 self.end_headers()

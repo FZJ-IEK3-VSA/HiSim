@@ -102,6 +102,7 @@ components:
     class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
     preset: standard
     inputs:
+      - heat_pump
       - weather
       - heating_curve
       - buffer_storage

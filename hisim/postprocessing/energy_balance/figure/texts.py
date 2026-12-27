@@ -48,9 +48,8 @@ class FigureTexts:
     TEXT: ClassVar[str] = "#1a1a1a"
     #: How far above the trunk's centre line a title with metric lines ends, in u (the prototype's 0.06).
     TITLE_LIFT: ClassVar[float] = 0.06
-    #: The note on hot water a tank did not deliver: the start of its key, its font size in pt, the length in u of the arrow
-    #: below it, and how far above the trunk it may stand and where along the trunk, the preferred place first.
-    UNMET_KEY: ClassVar[str] = "unmet:"
+    #: The note on hot water a tank did not deliver: its font size in pt, the length in u of the arrow below it, and how far
+    #: above the trunk it may stand and where along the trunk, the preferred place first.
     UNMET_PT: ClassVar[float] = 8.5
     UNMET_ARROW: ClassVar[float] = 1.0
     UNMET_LIFTS: ClassVar[Tuple[float, ...]] = (0.12, 1.5, 3.0)
@@ -331,20 +330,25 @@ class FigureTexts:
             context: The figure's context, for the text sizes.
             warning: The warning on the tank's unmet hot-water demand.
             trunk: The box of the tank's trunk.
-            title: The tank's title, which the note stands above.
+            title: The tank's title, whose preferred place the note stands above.
 
         Returns:
             The note's label; its box reaches from the foot of the arrow to the top of the text.
+
+        Raises:
+            ValueError: If the warning states no unmet energy.
         """
-        block = TextBlock((f"not delivered {warning.marker}", Metrics.format_kwh(warning.unmet_kwh or 0.0)), FigureTexts.UNMET_PT, 2, FigureTexts.ERROR_RED)
+        if warning.unmet_kwh is None:
+            raise ValueError(f"the warning {warning.target_key!r} on undelivered hot water states no energy")
+        block = TextBlock((f"not delivered {warning.marker}", Metrics.format_kwh(warning.unmet_kwh)), FigureTexts.UNMET_PT, 2, FigureTexts.ERROR_RED)
         width, height = context.measure.size(block)
-        base = max(trunk.y1, title.candidates[0].box.y1)
+        base = max(trunk.y1, title.preferred_box.y1)
         candidates = tuple(
             Candidates.anchored((trunk.x0 + place * (trunk.x1 - trunk.x0), base + lift), "center", "bottom", (width, FigureTexts.UNMET_ARROW + height))
             for lift in FigureTexts.UNMET_LIFTS
             for place in FigureTexts.UNMET_PLACES
         )
-        return LabelSpec(f"{FigureTexts.UNMET_KEY}{warning.component}", block, candidates, (), title.weight, False, f"trunk:{warning.component}")
+        return LabelSpec(warning.target_key, block, candidates, (), title.weight, False, f"trunk:{warning.component}")
 
     @staticmethod
     def trunk_box(diagram: DiagramParams, drawn: DrawnDiagram, kwh_per_unit: float) -> Box:
@@ -386,7 +390,7 @@ class FigureTexts:
             trunk = FigureTexts.trunk_box(diagram, drawn[diagram.component], kwh)
             title = FigureTexts.title_spec(context, diagram, drawn[diagram.component], trunk, block)
             specs.append(title)
-            unmet = [w for w in context.warnings if w.kind == "unmet_dhw" and w.component == diagram.component]
+            unmet = [w for w in context.warnings if w.target_key == WarningsCollector.UNMET_KEY + diagram.component]
             specs.extend(FigureTexts.unmet_spec(context, warning, trunk, title) for warning in unmet)
             kinds: Dict[str, FlowKind] = {f.flow_id: f.kind for f in context.graph.node(diagram.component).flows}
             for params in diagram.flows:

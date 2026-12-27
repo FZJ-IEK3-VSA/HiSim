@@ -109,11 +109,7 @@ class ElectricHeatingConfig(ConfigBase):
     #: sizes from a boiler. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("maximal_thermal_power_in_watt",),
-            compute=sizing_facts,
-            provenance={"maximal_thermal_power_in_watt": ("maximum_electric_power_w",)},
-        ),
+        FactContribution.with_provenance({"maximal_thermal_power_in_watt": ("maximum_electric_power_w",)}, compute=sizing_facts),
     )
 
     @preset

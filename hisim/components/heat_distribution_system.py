@@ -11,7 +11,6 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
@@ -21,6 +20,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import UnitConversion, Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.emitters import EmitterDesign

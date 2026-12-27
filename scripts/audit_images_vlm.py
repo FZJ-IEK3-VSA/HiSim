@@ -269,8 +269,10 @@ class GroundTruth:
     OVERVIEW_OUTPUTS: ClassVar[Tuple[str, ...]] = (
         Building.TemperatureIndoorAir, Weather.TemperatureOutside,
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
+        MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,
+        MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt,
         HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput,
-        SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, Battery.StateOfCharge,
+        SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, SimpleDHWStorage.ThermalEnergyUnmetDHWInWattHour, Battery.StateOfCharge,
         ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt, LpgHousehold.WaterConsumption,
     )
     #: Digits of a number in a sidecar: more than a chart prints, and few enough to keep the request small.

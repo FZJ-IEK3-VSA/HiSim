@@ -69,7 +69,7 @@ class SystemChart:
 
         Args:
             ppdt: PostProcessingDataTransfer object containing simulation
-                results, wrapped components, and parameters needed to build
+                results, the frozen run record, and parameters needed to build
                 the system flow chart.
         """
         self.ppdt: PostProcessingDataTransfer = ppdt
@@ -132,8 +132,8 @@ class SystemChart:
     ) -> None:
         """Render a single system flow chart to a PNG file using Graphviz.
 
-        Builds a directed graph (via :meth:`_build_graph`) where each wrapped
-        component is a node and each input connection is an edge, optionally
+        Builds a directed graph (via :meth:`_build_graph`) where each
+        component of the run record is a node and each input connection is an edge, optionally
         annotating edges with labels and cumulative result values, then writes
         the rendered PNG to the simulation result directory. When Graphviz cannot
         draw it, because ``dot`` is not on ``PATH`` (``FileNotFoundError``) or failed
@@ -212,13 +212,13 @@ class SystemChart:
         """Assemble the system flow-chart digraph from ``self.ppdt`` without writing to disk.
 
         This is the pure, testable core of :meth:`make_graphviz_chart`: it only
-        reads ``self.ppdt`` (the wrapped components and the cumulative results)
+        reads ``self.ppdt`` (the frozen run record and the cumulative results)
         and returns the assembled :class:`pydot.Dot` graph. No filesystem I/O
         is performed and no Graphviz binary is invoked, so the node/edge
         construction logic can be exercised with a stub
         :class:`PostProcessingDataTransfer`.
 
-        Each wrapped component becomes a node (controllers, detected by
+        Each component of the run becomes a node (controllers, detected by
         ``"Controller" in node_name``, get a ``lightgray`` fill, other
         components ``darkgray``). Each input connection whose source object is
         set becomes an edge; its label combines the source field, target field
@@ -239,7 +239,7 @@ class SystemChart:
                 name to each node label.
             with_results: If True, appends the cumulative result value (looked
                 up via ``self.ppdt.results_cumulative.at[0, ...]``) to each
-                edge label for inputs backed by a :class:`ComponentOutput`.
+                edge label for inputs backed by a :class:`ComponentOutputRecord`.
 
         Returns:
             The assembled :class:`pydot.Dot` digraph.
@@ -296,13 +296,13 @@ class SystemChart:
         Assembles the ``"<src_field> -> <field> in <unit>"`` base label from the
         input connection, optionally appends the cumulative result annotation
         (when ``with_results`` is set and the input is backed by a
-        :class:`ComponentOutput`), and finally replaces the literal ``°C``
+        :class:`ComponentOutputRecord`), and finally replaces the literal ``°C``
         unit with its HTML entity (``&#8451;``) so Graphviz renders it correctly.
 
         Args:
             component_input: The input connection whose label is being built.
             with_results: If True, append the cumulative result annotation for
-                inputs backed by a :class:`ComponentOutput`.
+                inputs backed by a :class:`ComponentOutputRecord`.
 
         Returns:
             The complete edge-label string.

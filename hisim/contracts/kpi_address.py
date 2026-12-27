@@ -18,7 +18,7 @@ class KpiAddress:
     """The address of one KPI entry: a function of the KPI itself, never of its neighbours.
 
     Attributes:
-        building: The building object (or district) the entry belongs to.
+        building: The name of the building object (or district) the entry belongs to, such as ``BUI1``.
         tag: The KPI tag as written in the JSON (the ``KpiTagEnumClass`` value).
         name: The entry's own name, never qualified.
         source: The component the KPI is reported for; ``None`` for a derived KPI.

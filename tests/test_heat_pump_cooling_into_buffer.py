@@ -110,6 +110,8 @@ class CoolingControllerStep:
             buffer_start_in_celsius: The buffer's start-of-step temperature, in °C.
             supply_set_in_celsius: The heating curve's supply temperature, in °C.
             floor_in_celsius: The heating curve's condensation floor, in °C.
+            buffer_end_in_celsius: The buffer's temperature at the end of the step, in °C.
+            buffer_end_without_hp_in_celsius: The same if the heat pump had stood still, in °C.
 
         Returns:
             Every output of the controller by field name.

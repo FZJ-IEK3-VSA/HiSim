@@ -373,7 +373,11 @@ Cycling losses, without double counting (rework decision 5):
   above, hisim-ef6u), and each start books the start-up loss of step b (`E_start = P_el,full · t_start_loss`, derived
   from the Cdh test cycles, rework decision 15; `P_el,full` is the step's full-load compressor electricity in the mode
   the start enters, and a start without the compressor, passive cooling, books none: rework spec §3.2, as built; since 2026-12-14 a step books it only up to the compressor's full load, carrying the rest over and dropping what is pending at a stop, rework spec §3.2, amendment). This spec reduces the number of starts (§7); step b prices them.
-- **The ramp and step b's loss do not count the same thing twice.** The ramp books less heat in the first minutes of a
+  *Since 2026-12-26 a start costs what `StartUpProfile` gives, not `E_start`: rework spec §3.2, "Replaced by a start-up
+  profile".*
+- **The ramp and step b's loss do not count the same thing twice.** *(Written for `E_start`. The start-up profile takes
+  both from one curve: the loss is the electricity the compressor draws while the ramp withholds the heat, plus the hold
+  power of the first minute.)* The ramp books less heat in the first minutes of a
   run at proportionally less electricity (the law's power times `1 − e^(−t/τ)`, over the same COP), so it moves heat
   later in the run and changes neither the electricity per kWh of heat nor the run's total: the buffer is lower by
   what the ramp withheld and the law delivers it in the next minutes. It is a capacity delay, not a loss. The
@@ -728,7 +732,7 @@ Epic hisim-heat-pump-model-rework-fpqz.
 | hisim-ef6u, hisim-heat-pump-starts-plausible-100b (P1) | PR 4: the step-length test of §6 (60 / 900 / 3600 s, four weeks, 1 %, D5), the yearly starts against the field range and the 900 s estimate within ±25 % of the 60 s count with the monthly ratios (D13), and the set-point measurement of D7 (supply + 2.5 K against supply + 5 K and the curve, at both step lengths, with comfort at the design day); whatever the measurement shows is fixed in it or brought to the owner | – |
 | hisim-heat-pump-buffer-plan-7e58 (P2) | the buffer-size study rerun at 20 / 35 / 50 l/kW, full year, 60 s and 900 s, after PR 4 | – |
 | hisim-heat-pump-model-rework-fpqz.5 (P1) | step d, scope reduced: the capacity law `P_cap(T_source, T_out)` relative to the rated capacity, the hplib removal (the result cache and the 0.1 K grid with it), the cooling EER, and the hot-water charge on the nominal flow (D10); the minimum output share and the pump decision are D2 and D1 of this spec | – |
-| hisim-heat-pump-model-rework-fpqz.4 (P1) | step b: Cdh in the rating with D2's minimum output; the start-up loss per start derived from the whole Cdh deficit, beside the ramp (§4.6); reads `compressor_control` | – |
+| hisim-heat-pump-model-rework-fpqz.4 (P1) | step b: Cdh in the rating with D2's minimum output; the start-up loss per start (since 2026-12-26 from the start-up profile, §4.6); reads `compressor_control` | – |
 | hisim-heat-pump-rod-release-12c3 (P2), hisim-heat-pump-model-rework-fpqz.8 (closed): **the space-heating controller releases the backup rod for a house whose load exceeds the compressor's capacity** | Implemented per D11 amendment (2026-12-26, Option A): `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` tracks `shortfall_time_in_seconds` and `backup_rod_released` in saved state while heating on its unraised need with the heat pump heating space below the unraised switch-on point, publishes `BackupRodReleased` (0 or 1) once prior shortfall time reaches `heat_pump_minimum_running_time_in_seconds`, and resets cleanly at the unraised switch-on point or when space heating stops; `MoreAdvancedHeatPumpHPLib` reads the mandatory `BackupRodReleased` and `BackupHeatingRod.heating` fills `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1 while keeping the outlet-limit path intact and never firing on a PV raise or within that time after hot water | built |
 | hisim-component-physics-4g9.61 (P3) | RunTimeGuard; not a prerequisite | – |
 | hisim-agent-rules-h2ib.11 (P3) | the five values sourced here (the two times, the minimum output, the nominal flow, the ramp's time constant) leave its list | – |

@@ -84,14 +84,17 @@ def test_an_electric_car_takes_its_electricity_from_its_battery_and_turns_it_int
 
 
 @pytest.mark.base
-def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_ports() -> None:
+@pytest.mark.parametrize(("seconds_per_timestep", "expected_watt"), [(900, 11760.0), (3600, 2940.0)])
+def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_ports(
+    seconds_per_timestep: int, expected_watt: float
+) -> None:
     """A diesel car has no battery to read, declares unmetered vehicle diesel in and driving out, and computes power.
 
-    One 900 s step with 5000 m driven at 0.06 l/km burns 0.3 l of diesel; at 9.8 kWh/l that is 2.94 kWh, or 11760 W.
-    Catches a mandatory battery input on a diesel car, a metered carrier that would fail runs without a FuelMeter, or
-    a wrong power conversion.
+    One step with 5000 m driven at 0.06 l/km burns 0.3 l of diesel; at 9.8 kWh/l that is 2.94 kWh, or 11760 W over
+    900 s and 2940 W over an hour. Catches a mandatory battery input on a diesel car, a metered carrier that would
+    fail runs without a FuelMeter, or a wrong power conversion.
     """
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
     car = Car(my_simulation_parameters=parameters, config=CarConfig.preset_diesel("DieselCar"))
     assert [channel.field_name for channel in car.inputs] == [Car.DrivenDistanceInMeter]
     assert list(car.default_connections) == ["CarDriving"]
@@ -125,6 +128,21 @@ def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_p
     car.i_simulate(0, stsv, False)
     values = {output.field_name: stsv.values[output.global_index] for output in car.outputs}
     assert values[Car.FuelConsumption] == pytest.approx(0.3, rel=1e-12)
-    expected_watt = 0.3 * Car.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * 3600.0 * 1000.0 / 900.0
     assert values[Car.DieselPowerInWatt] == pytest.approx(expected_watt, rel=1e-12)
     assert values[Car.DrivingPowerInWatt] == pytest.approx(expected_watt, rel=1e-12)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("fuel", "consumption_per_km", "refusal"),
+    [
+        (lt.LoadTypes.GAS, 0.06, "runs on ELECTRICITY or DIESEL"),
+        (lt.LoadTypes.DIESEL, 0.0, "must be above 0"),
+        (lt.LoadTypes.ELECTRICITY, -0.15, "must be above 0"),
+        (lt.LoadTypes.DIESEL, float("nan"), "must be above 0"),
+    ],
+)
+def test_a_car_of_another_fuel_or_without_consumption_is_refused(fuel: lt.LoadTypes, consumption_per_km: float, refusal: str) -> None:
+    """Catches a gas car that would run without a single output, and a car that drives on nothing or gives fuel back."""
+    with pytest.raises(ValueError, match=refusal):
+        CarConfig.of_vehicle("Car", fuel, consumption_per_km)

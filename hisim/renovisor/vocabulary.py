@@ -205,11 +205,13 @@ class TemperatureControl(str, Enum):
     """The heating control the dwelling has, as ``temperature_control.type_of_system`` names it.
 
     ``TRADITIONAL_THERMOSTATS`` is a room thermostat and thermostatic valves;
-    ``SMART_HEATING_CONTROL_SYSTEM`` is a scheduling controller with setback.
+    ``SMART_HEATING_CONTROL_SYSTEM`` is a scheduling controller with setback. ``ENERGY_MANAGEMENT_SYSTEM`` also runs a heat
+    pump on surplus solar power.
     """
 
     TRADITIONAL_THERMOSTATS = "traditional_thermostats"
     SMART_HEATING_CONTROL_SYSTEM = "smart_heating_control_system"
+    ENERGY_MANAGEMENT_SYSTEM = "energy_management_system"
 
 
 class WhiteAppliances(str, Enum):

@@ -303,7 +303,7 @@ storyline of D2 is the connected graph; the filters are for reading one carrier'
 while `cooling` remains the pure `COOLING` filter. In the same way, a run with hydrogen or a combined heat and power
 unit (CHP) gets `hydrogen_subsystem` (bead hisim-svh4) beside the `hydrogen` filter: every `HYDROGEN` link and every
 link of a hydrogen or CHP device, with its losses and its residual, so the efficiency of each stage can be read from
-the widths.
+the widths. A run with a car gets `mobility` (bead hisim-cw22): every link of the car and its battery.
 
 ### 4.6 Signs
 
@@ -816,8 +816,8 @@ beads in its own branch.
 
 Order: PR 1 first, because every later PR's links resolve through it. PR 2 before PR 4, because the building's
 internal gains come from the occupancy. PR 3 before PR 4, because the building's heat comes from the HDS. The
-special view of hisim-cw22 (car) is a filter of the connected graph after PRs 5a to 5c; `cooling_subsystem`
-(hisim-i7yq) and `hydrogen_subsystem` (hisim-svh4) are explicit multi-carrier views beside their filters (§4.5). The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
+special views `cooling_subsystem` (hisim-i7yq), `hydrogen_subsystem` (hisim-svh4) and `mobility` (hisim-cw22) are
+explicit multi-carrier views beside the carrier filters (§4.5). The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
 
 **Foundation beads already built** (checked on 4ae6eb82):
 

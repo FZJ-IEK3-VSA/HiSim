@@ -8,7 +8,7 @@ test module so that the invariant tests read as statements about the evaluator a
 plumbing, and so that the document tests of ``test_staged_document.py`` drive the same plan.
 
 Everything the database carries is zero or an explicit override: the device figures come from
-:class:`~hisim.economics.facts.ComponentCostFacts` overrides, the energy price entry exists only
+:class:`~hisim.contracts.cost_facts.ComponentCostFacts` overrides, the energy price entry exists only
 so that the country passes the "has price data" check and the energy calculator has a carrier to
 bill, and no escalation defaults file is written, so the parameter fallback chain stays at the
 rates a test declares.

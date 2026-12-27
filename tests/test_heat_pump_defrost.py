@@ -714,7 +714,8 @@ class TestTheMachine:
     def test_half_the_load_collects_half_the_frost_per_hour(self, seconds_per_timestep: int) -> None:
         """Owner decision of 2026-12-15: ice grows with the evaporator heat the machine draws, so half the load frosts half as fast.
 
-        At 60 s the ice of one step at ratio 0.5 is half the ice at ratio 1; at 900 s the defrost time of the step is.
+        At 60 s the ice of one step at ratio 0.5 is half the ice at ratio 1. At 900 s the defrost time of the step is,
+        within 5 %: the machine modulates down and runs the whole step at half the evaporator load.
         """
         frost: Dict[float, float] = {}
         for ratio in (1.0, 0.5):
@@ -724,7 +725,7 @@ class TestTheMachine:
                 MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds
             ]
         assert frost[1.0] > 0.0
-        assert frost[0.5] == pytest.approx(frost[1.0] / 2.0, rel=1e-9)
+        assert frost[0.5] == pytest.approx(frost[1.0] / 2.0, rel=1e-9 if seconds_per_timestep == 60 else 0.05)
 
     def test_inverter_modulation_at_full_running_share_reduces_coarse_defrost_fraction(self) -> None:
         """Inverter modulation at running_share=1 lowers evaporator_load_ratio and cuts coarse defrost time."""
@@ -747,13 +748,19 @@ class TestTheMachine:
         coarse = cop_multiplier(900, part_load_ratio=part_load_ratio)
         assert coarse == pytest.approx(fine, rel=0.01)
 
-    @pytest.mark.parametrize("part_load_ratio", [1.0, 0.4, 0.2])
-    def test_a_coarse_part_load_step_keeps_one_minus_the_time_fraction_of_its_gross_heat(self, part_load_ratio: float) -> None:
-        """V2: the heating part over the dry run's heat is 1 - f at every running share, not 1 - f r."""
-        dry = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=0.0, part_load_ratio=part_load_ratio).step()
-        humid = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=84.0, part_load_ratio=part_load_ratio).step()
-        gross_in_watt = humid[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] + humid[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt]
-        assert gross_in_watt / dry[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(1.0 - 0.090317, abs=1e-3)
+    @pytest.mark.parametrize("part_load_ratio", [1.0, 0.5, 0.25])
+    def test_the_two_step_lengths_lose_the_same_share_of_their_heat_to_defrosting(self, part_load_ratio: float) -> None:
+        """At 60 s and 900 s the heat before the defrost's own draw is the same share of the dry run's: 0.910, 0.953, 0.976.
+
+        Catches a 900 s defrost that takes a machine modulating down for one that runs at full output in part of the step:
+        it would lose 9 % of the heat at every ratio.
+        """
+        gross_shares = []
+        for seconds_per_timestep in (60, 900):
+            dry = run_hours(72.0, seconds_per_timestep, 0.0, part_load_ratio=part_load_ratio)
+            humid = run_hours(72.0, seconds_per_timestep, 84.0, part_load_ratio=part_load_ratio)
+            gross_shares.append((humid.heat_in_kilowatt_hour + humid.defrost_heat_in_kilowatt_hour) / dry.heat_in_kilowatt_hour)
+        assert gross_shares[1] == pytest.approx(gross_shares[0], abs=0.002)
 
     def test_the_ice_mass_is_saved_and_restored_with_the_component_state(self) -> None:
         """An unrestored ice mass makes a converged step grow ice on every pass and defrost far too often."""
@@ -879,6 +886,7 @@ class TestTheKpis:
     FRAME: ClassVar[Dict[str, List[float]]] = {
         MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState: [1.0, 1.0, 1.0, -1.0],
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH: [4000.0, -2000.0, 6000.0, -3000.0],
+        MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioSh: [1.0, 1.0, 1.0, 1.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH: [1000.0, 400.0, 1600.0, 0.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling: [0.0, 0.0, 0.0, 1000.0],
         MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt: [0.0, 2000.0, 400.0, 0.0],

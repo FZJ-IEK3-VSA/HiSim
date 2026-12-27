@@ -1,7 +1,7 @@
 """Serialization of evaluator inputs and stored results, for re-pricing without re-simulating.
 
 Everything the evaluator needs about one simulated variant is written to ``economic_inputs.json`` (``schema_version: 1``)
-and read back through declarative Pydantic v2 codecs, so an archived run can be re-priced under new rates or catalogs
+and read back through the codecs of `codec.py`, so an archived run can be re-priced under new rates or catalogs
 and evaluate to the same result. The one deliberate exception is the default tariff contract built from the price
 entries: it is written but not restored, because the evaluator regenerates it at the price basis year. The second half
 of the module reads ``lifecycle_costs.json`` (``schema_version: 1``), ``cash_flow_timeline.csv`` and
@@ -15,44 +15,30 @@ import csv
 import json
 import math
 import os
-from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional, Type
+from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional
 
-from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer, PlainValidator
+from pydantic import AfterValidator, BeforeValidator, PlainSerializer, PlainValidator
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics import heat_flows
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.codec import (
-    ContractCodecs,
-    DataclassCodec,
-    FiniteFloat,
-    OptionalComponentSourcesField,
-    SchemaVersions,
-    StrictInt,
-    UncertainField,
-    create_codec_model,
-    enum_annotated,
-    require_schema_version,
-)
+from hisim.economics.codec import DataclassCodec, EnumSpelling, FiniteFloat, contract_field, parse_enum, require_schema_version, validated
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
+from hisim.economics.heat_flows import HeatFlowRules
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.result_records import LifecycleCo2Result, ResultRecordCodecs, SubjectMetadata
-from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, LifecycleCostResult, ModernizationLevySummary, ReferenceAreas
-from hisim.economics.subsidies import ApplicantProfile, SubsidyBuildingContext, SubsidyContext, SubsidyDecision
-from hisim.economics.subsidies.assessment import SubsidyCodecs
+from hisim.economics.result_records import SubjectMetadata
+from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EvaluationMatrix, LifecycleCostResult, ResultCodecs
+from hisim.economics.subsidies import ApplicantProfile, SubsidyBuildingContext, SubsidyContext
 from hisim.economics.tariffs import contract_from_json, contract_to_json
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.loadtypes import ComponentType
 
 
 class SerializationFileNames:
@@ -63,11 +49,6 @@ class SerializationFileNames:
 
     ECONOMIC_INPUTS_FILE_NAME = "economic_inputs.json"
     PROVENANCE_FILE_NAME = "cost_provenance.json"
-
-    #: Top-level key carrying the integer schema version in ``economic_inputs.json``.
-    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
-    #: Supported schema version of ``economic_inputs.json``.
-    ECONOMIC_INPUTS_SCHEMA_VERSION: ClassVar[int] = EvaluationInputs.SCHEMA_VERSION
 
     #: Top-level key of `economic_inputs.json` holding the country the run was priced for. A re-pricing consumer
     #: cannot derive or default it.
@@ -82,176 +63,128 @@ class SerializationFileNames:
 # ---------------------------------------------------------------------- field adapters for economic_inputs.json
 
 
-def _validate_useful_heat_by_carrier(raw: Any) -> Dict[str, float]:
-    """Validate ``useful_heat_of_simulated_period_by_kind_in_kwh`` against the two current heat carriers.
-
-    Raises:
-        ValueError: If the value is not a mapping or names any key other than the two heat carrier member names.
-    """
-    if raw is None:
-        return {}
-    if not isinstance(raw, Mapping):
-        raise ValueError(
-            "economic_inputs.json: useful_heat_of_simulated_period_by_kind_in_kwh is not an object: "
-            f"{raw!r}"
-        )
-    allowed = {
-        heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name,
-        heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name,
-    }
-    by_carrier: Dict[str, float] = {}
-    for key, kwh in raw.items():
-        if key not in allowed:
-            raise ValueError(
-                "economic_inputs.json: unknown heat carrier key "
-                f"{key!r} in useful_heat_of_simulated_period_by_kind_in_kwh; expected one of "
-                f"{sorted(allowed)}"
-            )
-        by_carrier[key] = float(kwh)
+def _require_heat_carriers(by_carrier: Dict[str, float]) -> Dict[str, float]:
+    """Refuse a delivered-heat split that names anything but the two heat carriers; an ignored key would lower the heat."""
+    allowed = {HeatFlowRules.ROOM_HEAT_CARRIER.name, HeatFlowRules.HOT_WATER_CARRIER.name}
+    unknown = sorted(set(by_carrier) - allowed)
+    if unknown:
+        raise ValueError(f"unknown heat carrier key {unknown}; expected one of {sorted(allowed)}.")
     return by_carrier
 
 
-def _validate_register(raw: Any) -> Optional[ExistingAssetRegister]:
-    """Validate an optional existing-asset register, keeping ``None`` distinct from an empty list."""
-    if raw is None or isinstance(raw, ExistingAssetRegister):
-        return raw
-    if not isinstance(raw, list):
-        raise ValueError(f"economic_inputs.json: existing_assets must be a list or null, got {raw!r}.")
-    return ExistingAssetRegister(assets=[asset_from_json(item) for item in raw])
+def _read_component_sources(raw: Any) -> Dict[str, KpiSource]:
+    """Read the KPI source of every simulated component, each filed under its own runtime name.
 
-
-def _serialize_register(register: Optional[ExistingAssetRegister]) -> Optional[List[Dict[str, Any]]]:
-    """Serialize an optional existing-asset register, keeping ``None`` distinct from ``[]``."""
-    if register is None:
-        return None
-    return [asset_to_json(asset) for asset in register.assets]
-
-
-def _validate_embedded_contracts(raw: Any) -> Dict[EnergyCarrier, TariffContract]:
-    """Validate embedded ``tariff_contracts``, skipping default contracts that the evaluator regenerates."""
-    if raw is None:
-        return {}
+    Raises:
+        ValueError: If `raw` is not an object, a source is invalid, or a source's ``name`` differs from its key.
+    """
     if not isinstance(raw, Mapping):
-        raise ValueError(f"economic_inputs.json: tariff_contracts must be an object, got {raw!r}.")
+        raise ValueError(f"{raw!r} is not an object.")
+    sources: Dict[str, KpiSource] = {}
+    for subject, item in raw.items():
+        source = item if isinstance(item, KpiSource) else KpiSource.from_json_object(item, repr(subject))
+        if source.name != subject:
+            raise ValueError(f"the source named {source.name!r} is filed under the subject {subject!r}; a component's subject is its runtime name.")
+        sources[subject] = source
+    return sources
+
+
+def _read_contracts(raw: Any) -> Dict[EnergyCarrier, TariffContract]:
+    """Read the embedded tariff contracts, without the default ones.
+
+    A default contract is built from the price entries. The evaluator builds it again at the price basis year, so a
+    scenario that changes the prices stays effective.
+    """
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{raw!r} is not an object.")
     contracts: Dict[EnergyCarrier, TariffContract] = {}
-    for carrier_key, contract_raw in raw.items():
-        carrier = carrier_key if isinstance(carrier_key, EnergyCarrier) else EnergyCarrier(carrier_key)
-        if isinstance(contract_raw, TariffContract):
-            contracts[carrier] = contract_raw
-            continue
-        contract = contract_from_json(contract_raw)
-        if contract.is_default_contract:
-            continue
-        contracts[carrier] = contract
+    for key, item in raw.items():
+        contract = item if isinstance(item, TariffContract) else contract_from_json(item)
+        if isinstance(item, TariffContract) or not contract.is_default_contract:
+            contracts[parse_enum(EnergyCarrier, EnumSpelling.VALUE, key)] = contract
     return contracts
 
 
-def _serialize_embedded_contracts(contracts: Mapping[EnergyCarrier, TariffContract]) -> Dict[str, Dict[str, Any]]:
-    """Serialize all embedded ``tariff_contracts`` (including default contracts, for auditability)."""
-    return {carrier.value: contract_to_json(contract) for carrier, contract in contracts.items()}
-
-
 class _InputCodecs:
-    """Declarative Pydantic v2 codecs for ``economic_inputs.json`` and its nested records."""
+    """How the records of ``economic_inputs.json`` stand in that file."""
 
-    BILLING: ClassVar[DataclassCodec[BillingDeterminants]] = DataclassCodec.for_dataclass(BillingDeterminants)
-    EXISTING_ASSET: ClassVar[DataclassCodec[ExistingAsset]] = DataclassCodec.for_dataclass(
+    STATED_PROVENANCE: ClassVar[Any] = contract_field(StatedProvenance)
+    COST_FACTS: ClassVar[DataclassCodec[ComponentCostFacts]] = DataclassCodec(
+        ComponentCostFacts,
+        enum_spellings={
+            "asset_class": EnumSpelling.NAME,
+            "size_unit": EnumSpelling.NAME,
+            "lifetime_of_asset_class": EnumSpelling.NAME,
+        },
+        nested={StatedProvenance: STATED_PROVENANCE},
+    )
+    EXISTING_ASSET: ClassVar[DataclassCodec[ExistingAsset]] = DataclassCodec(
         ExistingAsset,
         exclude_fields=("stated_age_in_years", "count"),
-        enum_by_name_fields=("asset_class", "size_unit", "replaced_by_asset_classes"),
-        empty_string_as_none_fields=("energy_carrier", "installation_year_origin"),
+        enum_spellings={
+            "asset_class": EnumSpelling.NAME,
+            "size_unit": EnumSpelling.NAME,
+            "replaced_by_asset_classes": EnumSpelling.NAME,
+        },
     )
-    APPLICANT: ClassVar[DataclassCodec[ApplicantProfile]] = DataclassCodec.for_dataclass(
-        ApplicantProfile,
-        json_defaults={"main_residence": None},
-    )
-    SUBSIDY_BUILDING: ClassVar[DataclassCodec[SubsidyBuildingContext]] = DataclassCodec.for_dataclass(
-        SubsidyBuildingContext,
-        nested_codecs={ExistingAsset: EXISTING_ASSET},
-        null_as_default_fields=("heritage_status",),
-        empty_string_as_none_fields=("dwelling_type", "heritage_status"),
-    )
-    SUBSIDY_CONTEXT: ClassVar[DataclassCodec[SubsidyContext]] = DataclassCodec.for_dataclass(
+    SUBSIDY_CONTEXT: ClassVar[DataclassCodec[SubsidyContext]] = DataclassCodec(
         SubsidyContext,
         exclude_fields=("package",),
-        nested_codecs={
-            ApplicantProfile: APPLICANT,
-            SubsidyBuildingContext: SUBSIDY_BUILDING,
-            StatedProvenance: ContractCodecs.STATED_PROVENANCE,
+        nested={
+            # An unanswered question stays unanswered; the profile's own default would answer it with yes.
+            ApplicantProfile: DataclassCodec(ApplicantProfile, json_defaults={"main_residence": None}).as_field(),
+            SubsidyBuildingContext: DataclassCodec(SubsidyBuildingContext, nested={ExistingAsset: EXISTING_ASSET.as_field()}).as_field(),
+            StatedProvenance: STATED_PROVENANCE,
         },
-        null_as_default_fields=("applicant", "building", "stated_origins"),
     )
-    SUBJECT_COST_FACTS: ClassVar[DataclassCodec[SubjectCostFacts]] = DataclassCodec.for_dataclass(
-        SubjectCostFacts,
-        nested_codecs={ComponentCostFacts: ContractCodecs.COMPONENT_COST_FACTS},
-    )
-    UNRESOLVED_SUBJECT: ClassVar[DataclassCodec[UnresolvedSubject]] = DataclassCodec.for_dataclass(UnresolvedSubject)
-    EVALUATION_INPUTS: ClassVar[DataclassCodec[EvaluationInputs]] = DataclassCodec.for_dataclass(
+    EVALUATION_INPUTS: ClassVar[DataclassCodec[EvaluationInputs]] = DataclassCodec(
         EvaluationInputs,
-        nested_codecs={
-            SubjectCostFacts: SUBJECT_COST_FACTS,
-            BillingDeterminants: BILLING,
-            UnresolvedSubject: UNRESOLVED_SUBJECT,
-            SubsidyContext: SUBSIDY_CONTEXT,
-            StatedProvenance: ContractCodecs.STATED_PROVENANCE,
-            PortEnergies: ContractCodecs.PORT_ENERGIES,
+        nested={
+            SubjectCostFacts: DataclassCodec(SubjectCostFacts, nested={ComponentCostFacts: COST_FACTS.as_field()}).as_field(),
+            BillingDeterminants: DataclassCodec(BillingDeterminants).as_field(),
+            UnresolvedSubject: DataclassCodec(UnresolvedSubject).as_field(),
+            SubsidyContext: SUBSIDY_CONTEXT.as_field(),
+            StatedProvenance: STATED_PROVENANCE,
+            PortEnergies: contract_field(PortEnergies),
         },
         custom_fields={
-            "existing_assets": Annotated[
-                Optional[ExistingAssetRegister],
-                PlainValidator(_validate_register),
-                PlainSerializer(
-                    _serialize_register,
-                    return_type=Optional[List[Dict[str, Any]]],
-                    when_used="json",
-                ),
+            # None is a greenfield building, an empty list a brownfield one with nothing registered.
+            "existing_assets": Optional[
+                Annotated[
+                    List[EXISTING_ASSET.as_field()],
+                    BeforeValidator(lambda raw: raw.assets if isinstance(raw, ExistingAssetRegister) else raw),
+                    AfterValidator(lambda assets: ExistingAssetRegister(assets=assets)),
+                    PlainSerializer(lambda register: [asset_to_json(asset) for asset in register.assets], when_used="json"),
+                ]
             ],
+            # The whole contracts, the default ones too, so that the file says what the run was billed with.
             "tariff_contracts": Annotated[
                 Dict[EnergyCarrier, TariffContract],
-                PlainValidator(_validate_embedded_contracts),
-                PlainSerializer(
-                    _serialize_embedded_contracts,
-                    return_type=Dict[str, Dict[str, Any]],
-                    when_used="json",
-                ),
+                PlainValidator(_read_contracts),
+                PlainSerializer(lambda contracts: {carrier.value: contract_to_json(item) for carrier, item in contracts.items()}, when_used="json"),
             ],
-            "useful_heat_of_simulated_period_by_kind_in_kwh": Annotated[
-                Dict[str, float],
-                BeforeValidator(_validate_useful_heat_by_carrier),
+            "useful_heat_of_simulated_period_by_kind_in_kwh": Annotated[Dict[str, FiniteFloat], AfterValidator(_require_heat_carriers)],
+            "component_sources": Optional[
+                Annotated[
+                    Dict[str, KpiSource],
+                    PlainValidator(_read_component_sources),
+                    PlainSerializer(lambda sources: {subject: source.to_dict() for subject, source in sources.items()}, when_used="json"),
+                ]
             ],
-            "component_sources": OptionalComponentSourcesField,
         },
+        # Without the key nobody knows which subjects are components; an empty object says that none is.
         json_defaults={"component_sources": None},
-        forbid_extra=True,
-        extra_fields={
-            SerializationFileNames.SCHEMA_VERSION_KEY: (StrictInt, EvaluationInputs.SCHEMA_VERSION),
-            SerializationFileNames.COUNTRY_KEY: (Optional[str], None),
-            SerializationFileNames.PRICE_BASIS_YEAR_KEY: (Optional[StrictInt], None),
-        },
     )
-
-
-# ---------------------------------------------------------------------- public input serialization helpers
 
 
 def facts_to_json(facts: ComponentCostFacts) -> dict:
     """Serialize `ComponentCostFacts`, including per-field overrides, `override_source` and the stated origins."""
-    return ContractCodecs.COMPONENT_COST_FACTS.to_json(facts)
+    return _InputCodecs.COST_FACTS.to_json(facts)
 
 
 def facts_from_json(raw: dict) -> ComponentCostFacts:
     """Deserialize `ComponentCostFacts`, the inverse of `facts_to_json`."""
-    return ContractCodecs.COMPONENT_COST_FACTS.from_json(raw)
-
-
-def billing_to_json(determinants: BillingDeterminants) -> dict:
-    """Serialize `BillingDeterminants`: one record per carrier that crossed the system boundary."""
-    return _InputCodecs.BILLING.to_json(determinants)
-
-
-def billing_from_json(raw: dict) -> BillingDeterminants:
-    """Deserialize `BillingDeterminants`; only carrier and bought volume are required."""
-    return _InputCodecs.BILLING.from_json(raw)
+    return _InputCodecs.COST_FACTS.from_json(raw)
 
 
 def asset_to_json(asset: ExistingAsset) -> dict:
@@ -264,18 +197,12 @@ def asset_from_json(item: dict) -> ExistingAsset:
     return _InputCodecs.EXISTING_ASSET.from_json(item)
 
 
-def register_to_json(register: Optional[ExistingAssetRegister]) -> Optional[list]:
-    """Serialize the existing-asset register, keeping None distinct from an empty list."""
-    return _serialize_register(register)
-
-
-def register_from_json(raw: Optional[list]) -> Optional[ExistingAssetRegister]:
-    """Deserialize the existing-asset register, keeping null distinct from an empty list."""
-    return _validate_register(raw)
-
-
 def subsidy_context_to_json(context: SubsidyContext) -> dict:
-    """Serialize the subsidy context: the applicant and building answers the eligibility conditions read."""
+    """Serialize the subsidy context: the applicant and building answers the eligibility conditions read.
+
+    Every field is written even when None, because an unanswered field is undetermined in the condition language, not
+    false.
+    """
     return _InputCodecs.SUBSIDY_CONTEXT.to_json(context)
 
 
@@ -285,55 +212,32 @@ def subsidy_context_from_json(raw: dict) -> SubsidyContext:
 
 
 def inputs_to_json(inputs: EvaluationInputs) -> dict:
-    """Serialize `EvaluationInputs` to the versioned ``economic_inputs.json`` structure (``schema_version: 1``).
+    """Serialize `EvaluationInputs` to the structure of ``economic_inputs.json``, the schema version first.
 
-    Every field of `EvaluationInputs` appears and no economic assumption does (no prices, rates or perspectives).
-    `write_inputs` adds the country and the resolved price basis year beside this payload.
+    Every field of `EvaluationInputs` appears and no economic assumption does (no prices, rates or perspectives). The
+    subjects the extraction could not describe travel with it, so re-pricing an archived run fails the same way as the
+    original instead of pricing a smaller system. `write_inputs` adds the country and the resolved price basis year.
     """
-    payload = _InputCodecs.EVALUATION_INPUTS.to_json(
-        inputs,
-        extra_values={SerializationFileNames.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION},
-    )
-    return {
-        SerializationFileNames.SCHEMA_VERSION_KEY: payload.pop(SerializationFileNames.SCHEMA_VERSION_KEY),
-        **payload,
-    }
+    return {EvaluationInputs.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION, **_InputCodecs.EVALUATION_INPUTS.to_json(inputs)}
 
 
-def contracts_from_json(raw: Mapping[str, Any]) -> Dict[EnergyCarrier, TariffContract]:
-    """Read the embedded ``tariff_contracts`` of an inputs payload, skipping regenerated default contracts.
+def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME) -> EvaluationInputs:
+    """Deserialize `EvaluationInputs` from the payload of an ``economic_inputs.json``.
 
     Args:
-        raw: Parsed ``economic_inputs.json`` mapping carrying optional ``tariff_contracts``.
-
-    Returns:
-        Non-default tariff contracts keyed by :class:`EnergyCarrier`.
-    """
-    return _validate_embedded_contracts(raw.get("tariff_contracts"))
-
-
-def inputs_from_json(raw: Mapping[str, Any]) -> EvaluationInputs:
-    """Deserialize `EvaluationInputs` from a versioned ``economic_inputs.json`` payload.
-
-    Checks ``schema_version`` first (refusing missing or unsupported versions with :class:`CostDataError`), then
-    validates every field through the declarative Pydantic v2 codec.
-
-    Args:
-        raw: The parsed ``economic_inputs.json`` payload.
+        raw: The parsed payload, with or without the country and the price basis year `write_inputs` adds.
+        source: The file, for the error messages.
 
     Returns:
         The reconstructed record; evaluating it must reproduce the original result.
 
     Raises:
-        CostDataError: If ``schema_version`` is missing or unsupported.
-        ValueError: If any field fails validation or carries an unknown key.
+        CostDataError: If the schema version is not the one this HiSim reads, or a key is missing, unknown or holds a value
+            of the wrong type; the message names the path of each.
     """
-    require_schema_version(
-        raw,
-        expected=EvaluationInputs.SCHEMA_VERSION,
-        source=SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME,
-    )
-    return _InputCodecs.EVALUATION_INPUTS.from_json(raw)
+    require_schema_version(raw, expected=EvaluationInputs.SCHEMA_VERSION, source=source)
+    beside = {EvaluationInputs.SCHEMA_VERSION_KEY, SerializationFileNames.COUNTRY_KEY, SerializationFileNames.PRICE_BASIS_YEAR_KEY}
+    return _InputCodecs.EVALUATION_INPUTS.from_json({key: value for key, value in raw.items() if key not in beside}, source)
 
 
 def write_inputs(
@@ -399,57 +303,14 @@ def read_inputs(result_directory: str) -> EvaluationInputs:
 
     Raises:
         OSError: If the directory holds no ``economic_inputs.json``.
-        CostDataError: If ``schema_version`` is missing or unsupported.
+        CostDataError: As :func:`inputs_from_json`.
     """
     path = os.path.join(result_directory, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
     with open(path, encoding="utf-8") as file:
-        return inputs_from_json(json.load(file))
+        return inputs_from_json(json.load(file), path)
 
 
 # ---------------------------------------------------------------------- stored results (lifecycle_costs.json)
-
-
-class _StoredResultCodecs:
-    """Declarative Pydantic v2 reader for the context fields of one ``lifecycle_costs.json`` perspective entry."""
-
-    STORED_RESULT: ClassVar[Type[BaseModel]] = create_codec_model(
-        "StoredLifecycleResultCodec",
-        {
-            "perspective": (str, ...),
-            "parameters": (Dict[str, Any], ...),
-            "lifecycle_co2": (ResultRecordCodecs.LIFECYCLE_CO2.as_field(), Field(default_factory=LifecycleCo2Result)),
-            "subsidy_decisions": (List[SubsidyCodecs.DECISION.as_field()], Field(default_factory=list)),
-            "sunk_cost_written_off_in_euro": (UncertainField, ...),
-            "sunk_cost_provenance_ids_by_subject": (Dict[str, List[StrictInt]], Field(default_factory=dict)),
-            "delivered_heat_provenance_ids": (List[StrictInt], Field(default_factory=list)),
-            "scope_payer": (enum_annotated(Actor), Actor.SYSTEM),
-            "component_breakdowns": (Dict[str, Dict[str, Any]], Field(default_factory=dict)),
-            "heat_cost_basis": (Dict[str, Any], ...),
-            "annual_energy_quantities_by_carrier": (
-                Dict[str, ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.as_field()],
-                Field(default_factory=dict),
-            ),
-            "reference_areas": (Optional[Dict[str, Any]], None),
-            "simulated_period_fraction": (FiniteFloat, 1.0),
-            "simulation_year": (Optional[StrictInt], None),
-            "annual_port_energies": (Optional[ContractCodecs.PORT_ENERGIES.as_field()], None),
-            "raw_flexibility_value_by_carrier": (Dict[str, FiniteFloat], Field(default_factory=dict)),
-            "modernization_levy": (Optional[Dict[str, Any]], None),
-            "assumptions": (Optional[Dict[str, Any]], None),
-        },
-    )
-
-
-def _subject_metadata_from_json(raw: Mapping[str, Any]) -> Dict[str, SubjectMetadata]:
-    """Extract per-subject `asset_class` and `kpi_tag` metadata from stored `component_breakdowns`."""
-    breakdowns = raw.get("component_breakdowns") or {}
-    return {
-        subject: SubjectMetadata(
-            asset_class=ComponentType(item["asset_class"]) if item.get("asset_class") else None,
-            kpi_tag=KpiTagEnumClass(item["kpi_tag"]) if item.get("kpi_tag") else None,
-        )
-        for subject, item in breakdowns.items()
-    }
 
 
 class StoredFigures:
@@ -497,21 +358,16 @@ class StoredFigures:
             result: The result rebuilt from the stored timeline and context.
 
         Raises:
-            CostDataError: If a KPI is missing in `raw` or differs by more than rounding.
+            CostDataError: If a KPI differs by more than rounding.
         """
         calculated = result.to_json()
         for key in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
-            difference = cls.first_difference(raw[key], calculated[key], key) if key in raw else f"{key} is missing"
+            difference = cls.first_difference(raw[key], calculated[key], key)
             if difference is not None:
                 raise CostDataError(
                     f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} and {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} do not "
                     f"belong together, perspective {result.perspective_id!r}: {difference}. Run the economic evaluation again."
                 )
-
-
-def _decision_from_json(raw: Mapping[str, Any]) -> SubsidyDecision:
-    """Rebuild one measure's `SubsidyDecision` from its stored JSON entry."""
-    return SubsidyDecision.from_json(raw)
 
 
 def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimeline]:
@@ -550,17 +406,11 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
     return timelines
 
 
-def anyway_credits_to_json_fields(anyway_credits: Dict[str, AnywayCredit]) -> Dict[str, dict]:
-    """Serialize anyway-credit records as the three stored JSON keys."""
-    return AnywayCredit.to_json_fields(anyway_credits)
-
-
 def anyway_credits_from_json(raw: Mapping[str, Any], perspective_id: str = "") -> Dict[str, AnywayCredit]:
     """Rebuild the per-subject anyway-credit records from the three stored JSON keys.
 
     Raises:
-        ValueError: If the stored maps disagree about which subjects carry a credit, or if a basis kind is non-string
-            or unknown.
+        ValueError: If the stored maps disagree about which subjects carry a credit, or a basis kind is unknown.
     """
     prefix = f"Perspective {perspective_id!r}: " if perspective_id else ""
     shares = raw.get("anyway_share_by_subject", {})
@@ -580,21 +430,8 @@ def anyway_credits_from_json(raw: Mapping[str, Any], perspective_id: str = "") -
         )
     records: Dict[str, AnywayCredit] = {}
     for subject, share in shares.items():
-        share_value = float(share)
-        basis_value = float(bases[subject]) if subject in bases else None
-        if subject in kinds:
-            raw_kind = kinds[subject]
-            if not isinstance(raw_kind, str):
-                raise ValueError(
-                    f"{prefix}Anyway credit basis kind for {subject!r} must be a string, got {raw_kind!r}."
-                )
-            kind_value = raw_kind
-        else:
-            kind_value = AnywayBasisKinds.UNRECORDED
         records[subject] = AnywayCredit(
-            share=share_value,
-            basis_in_euro=basis_value,
-            basis_kind=kind_value,
+            share=share, basis_in_euro=bases.get(subject), basis_kind=kinds.get(subject, AnywayBasisKinds.UNRECORDED)
         )
     return records
 
@@ -618,31 +455,35 @@ def result_from_json(
         The reconstructed result, equivalent to what the evaluator produced.
 
     Raises:
-        CostDataError: If a KPI written in `raw` is not the one the timeline gives.
+        CostDataError: If a key is missing, unknown or holds a value of the wrong type, or a KPI written in `raw` is not the
+            one the timeline gives.
     """
-    parsed: Any = _StoredResultCodecs.STORED_RESULT.model_validate(dict(raw))
+    parsed: Any = validated(ResultCodecs.PERSPECTIVE, raw, f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {raw.get('perspective')!r}")
     result = LifecycleCostResult(
-        perspective_id=parsed.perspective,
-        parameters=EconomicParameters.from_dict(parsed.parameters),
+        perspective_id=parsed.perspective_id,
+        parameters=parsed.parameters,
         timeline=timeline,
-        lifecycle_co2_result=parsed.lifecycle_co2,
-        subsidy_decisions=list(parsed.subsidy_decisions),
+        lifecycle_co2_result=parsed.lifecycle_co2_result,
+        subsidy_decisions=parsed.subsidy_decisions,
         sunk_cost_written_off_in_euro=parsed.sunk_cost_written_off_in_euro,
-        sunk_cost_provenance_ids_by_subject=dict(parsed.sunk_cost_provenance_ids_by_subject),
-        delivered_heat_provenance_ids=list(parsed.delivered_heat_provenance_ids),
+        sunk_cost_provenance_ids_by_subject=parsed.sunk_cost_provenance_ids_by_subject,
+        delivered_heat_provenance_ids=parsed.delivered_heat_provenance_ids,
         ledger=ledger,
         scope_payer=parsed.scope_payer,
-        subject_metadata=_subject_metadata_from_json(raw),
-        heat_cost_basis=HeatCostBasis.from_json(parsed.heat_cost_basis),
-        annual_energy_quantities_by_carrier=dict(parsed.annual_energy_quantities_by_carrier),
-        reference_areas=ReferenceAreas.from_json(parsed.reference_areas),
+        subject_metadata={
+            subject: SubjectMetadata(asset_class=breakdown.asset_class, kpi_tag=breakdown.kpi_tag)
+            for subject, breakdown in parsed.component_breakdowns.items()
+        },
+        heat_cost_basis=parsed.heat_cost_basis,
+        annual_energy_quantities_by_carrier=parsed.annual_energy_quantities_by_carrier,
+        reference_areas=parsed.reference_areas,
         simulated_period_fraction=parsed.simulated_period_fraction,
         simulation_year=parsed.simulation_year,
         annual_port_energies=parsed.annual_port_energies,
-        raw_flexibility_value_by_carrier=dict(parsed.raw_flexibility_value_by_carrier),
-        anyway_credits=anyway_credits_from_json(raw, perspective_id=parsed.perspective),
-        modernization_levy=ModernizationLevySummary.from_json(parsed.modernization_levy),
-        assumptions=EconomicAssumptions.from_json(parsed.assumptions),
+        raw_flexibility_value_by_carrier=parsed.raw_flexibility_value_by_carrier,
+        anyway_credits=anyway_credits_from_json(raw, perspective_id=parsed.perspective_id),
+        modernization_levy=parsed.modernization_levy,
+        assumptions=parsed.assumptions,
     )
     StoredFigures.require_agreement(raw, result)
     return result

@@ -139,18 +139,17 @@ class LifecycleCo2Result:
     #: The conversion factors behind the two mass maps above, so the report can state every mass
     #: as one visible multiplication instead of asserting it. Keyed like the maps they explain —
     #: carrier value for the operational factors, timeline subject for the embodied ones. Empty
-    #: for a result serialized before the fields existed, in which case the factors table is
+    #: for a result built without them, in which case the factors table is
     #: skipped rather than reconstructed by division.
     emission_factor_by_carrier_in_kg_per_kwh: Dict[str, float] = field(default_factory=dict)
     embodied_basis_by_subject: Dict[str, "EmbodiedCo2Basis"] = field(default_factory=dict)
     #: The ledger ids of the embodied CO2 each subject books: its device row's `embodied_co2` or its override's
     #: record, keyed like `embodied_by_subject_in_kg`. A subject whose mass no record states (priced wholly by
-    #: overrides, 0 kg) is absent, as is every subject of a result serialized before the ids were written.
+    #: overrides, 0 kg) is absent.
     embodied_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
     #: The ledger ids of each carrier's operational mass: its emission factor and the annualized energy bought, keyed
     #: like `operational_co2_by_carrier_in_kg`. The by-year series and the lifecycle total are sums of these masses, so
-    #: their inputs are the union over the carriers (and, for the total, the embodied ids). Empty for a result
-    #: serialized before the ids were written.
+    #: their inputs are the union over the carriers (and, for the total, the embodied ids).
     operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
 
     def to_json(self) -> dict:
@@ -161,11 +160,6 @@ class LifecycleCo2Result:
         ``cost_provenance.json``.
         """
         return ResultRecordCodecs.LIFECYCLE_CO2.to_json(self)
-
-    @classmethod
-    def from_json(cls, raw: Mapping[str, object]) -> "LifecycleCo2Result":
-        """Rebuild a :class:`LifecycleCo2Result` from its ``lifecycle_costs.json`` mapping."""
-        return ResultRecordCodecs.LIFECYCLE_CO2.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -184,27 +178,13 @@ class AnnualEnergyQuantities:
         """Serialize for lifecycle_costs.json."""
         return ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.to_json(self)
 
-    @classmethod
-    def from_json(cls, raw: Mapping[str, object]) -> "AnnualEnergyQuantities":
-        """Rebuild :class:`AnnualEnergyQuantities` from its ``lifecycle_costs.json`` mapping."""
-        return ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.from_json(raw)
-
 
 class ResultRecordCodecs:
-    """Declarative Pydantic v2 codecs for the leaf result value records."""
+    """How the records of this module stand in ``component_costs.json`` and ``lifecycle_costs.json``."""
 
-    COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec.for_dataclass(
-        ComponentCostBreakdown,
+    COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec(ComponentCostBreakdown)
+    EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec(EmbodiedCo2Basis)
+    LIFECYCLE_CO2: ClassVar[DataclassCodec[LifecycleCo2Result]] = DataclassCodec(
+        LifecycleCo2Result, nested={EmbodiedCo2Basis: EMBODIED_CO2_BASIS.as_field()}
     )
-    EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec.for_dataclass(
-        EmbodiedCo2Basis,
-        json_defaults={"size_unit": ""},
-    )
-    LIFECYCLE_CO2: ClassVar[DataclassCodec[LifecycleCo2Result]] = DataclassCodec.for_dataclass(
-        LifecycleCo2Result,
-        nested_codecs={EmbodiedCo2Basis: EMBODIED_CO2_BASIS},
-    )
-    ANNUAL_ENERGY_QUANTITIES: ClassVar[DataclassCodec[AnnualEnergyQuantities]] = DataclassCodec.for_dataclass(
-        AnnualEnergyQuantities,
-        json_defaults={"bought_in_kwh": 0.0},
-    )
+    ANNUAL_ENERGY_QUANTITIES: ClassVar[DataclassCodec[AnnualEnergyQuantities]] = DataclassCodec(AnnualEnergyQuantities)

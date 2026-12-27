@@ -461,37 +461,24 @@ class SubsidyDecision:
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "SubsidyDecision":
-        """Rebuild one measure's :class:`SubsidyDecision` from its stored JSON mapping."""
+        """Read one measure's decision back: the applied schemes, the rejected ones with their reason, and the undetermined ones."""
         return SubsidyCodecs.DECISION.from_json(raw)
 
 
 class SubsidyCodecs:
-    """Declarative Pydantic v2 codecs for :class:`SubsidyAward` and :class:`SubsidyDecision`."""
+    """How :class:`SubsidyAward` and :class:`SubsidyDecision` stand in the result files."""
 
-    AWARD: ClassVar[DataclassCodec[SubsidyAward]] = DataclassCodec.for_dataclass(
-        SubsidyAward,
-        per_slot_fields={
-            "caps_binding_per_slot": PerSlotSpec(
-                context="SubsidyAward.caps_binding_per_slot",
-                empty_as_none=True,
-                none_as_empty_dict=True,
-            ),
-        },
-        null_as_default_fields=("display_name",),
+    AWARD: ClassVar[DataclassCodec[SubsidyAward]] = DataclassCodec(
+        SubsidyAward, per_slot_fields={"caps_binding_per_slot": PerSlotSpec(none_as_empty=True)}
     )
-    DECISION: ClassVar[DataclassCodec[SubsidyDecision]] = DataclassCodec.for_dataclass(
+    DECISION: ClassVar[DataclassCodec[SubsidyDecision]] = DataclassCodec(
         SubsidyDecision,
         exclude_fields=("maximum_by_scheme",),
-        nested_codecs={SubsidyAward: AWARD},
+        # The best estimate's combination is `applied` itself, so the file holds the other two slots only.
         per_slot_fields={
-            "other_slot_optimal_combination": PerSlotSpec(
-                context="SubsidyDecision.other_slot_optimal_combination",
-                exclude=(Slot.BEST_ESTIMATE,),
-                default=None,
-                empty_as_none=True,
-                none_as_empty_dict=True,
-            ),
+            "other_slot_optimal_combination": PerSlotSpec(exclude=(Slot.BEST_ESTIMATE,), missing_as_none=True, none_as_empty=True)
         },
+        nested={SubsidyAward: AWARD.as_field()},
     )
 
 

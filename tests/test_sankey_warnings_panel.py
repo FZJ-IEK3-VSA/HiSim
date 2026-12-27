@@ -288,6 +288,8 @@ def test_data_panel_builder_includes_all_five_sections() -> None:
     assert bui_rows["TABULA reference need"] == "120.0 kWh/(m²·a)"
     assert bui_rows["Building code"] == "DE.N.SFH.05.Gen.ReEx.001.001"
     assert bui_rows["Household profile"] == "CHR01"
+    assert bui_rows["Indoor air min / max"] == "18.2 / 26.8 °C"
+    assert (bui_rows["Above 26 °C"], bui_rows["Below set point (>1 K)"]) == ("14.5 K·h", "2.5 K·h")
 
 
 @pytest.mark.base
@@ -342,14 +344,23 @@ def test_draw_overall_renders_warnings_panel_and_unmet_stub(tmp_path: Path) -> N
     assert not layout.overlaps
     (unmet,) = [w for w in layout.warnings if w.kind == "unmet_dhw"]
     assert layout.drawing is not None
-    drawn_texts = [text.get_text() for text in layout.drawing.figure.findobj(Text)]
-    for expected in (f"not delivered {unmet.marker}", f"Warnings ({len(layout.warnings)})", "Conditioned floor area", "Unmet hot water"):
+    drawn_texts = [" ".join(text.get_text().split()) for text in layout.drawing.figure.findobj(Text)]
+    entries = tuple(" ".join(w.heading().split()) for w in layout.warnings)
+    for expected in (*entries, f"not delivered {unmet.marker}", f"Warnings ({len(layout.warnings)})", "Conditioned floor area", "Unmet hot water"):
         assert any(text.startswith(expected) for text in drawn_texts), f"the figure does not show {expected!r}"
+    assert unmet.unmet_kwh == 12.5 and any(text.endswith("12 kWh") for text in drawn_texts)
     assert any(w.kind == "loop_above_design_supply" for w in layout.warnings)
     assert sorted(p.name for p in written) == ["overall.layout.json", "overall.pdf", "overall.png", "overall.svg"]
     doc = json.loads((tmp_path / "overall.layout.json").read_text(encoding="utf-8"))
-    assert len(doc["warnings"]) == len(layout.warnings)
-    assert any(w["kind"] == "unmet_dhw" for w in doc["warnings"])
+    assert [w["number"] for w in doc["warnings"]] == [w.number for w in layout.warnings]
+    assert next(w for w in doc["warnings"] if w["kind"] == "unmet_dhw") == {
+        "number": unmet.number,
+        "severity": "error",
+        "component": "DHWStorage",
+        "kind": "unmet_dhw",
+        "value": unmet.value_text,
+        "range": unmet.range_text,
+    }
     # Ensure files are non-empty.
     for path in written:
         assert path.stat().st_size > 100

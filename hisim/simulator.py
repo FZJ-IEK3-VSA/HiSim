@@ -6,7 +6,7 @@ import datetime
 import math
 import os
 import time
-from typing import AbstractSet, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
+from typing import AbstractSet, Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
 
 import numpy as np
 import pandas as pd
@@ -14,7 +14,7 @@ import pandas as pd
 import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
-from hisim.calculation_progress import ProgressEvent, SimulationProgress
+from hisim.calculation_progress import ProgressCallback, ProgressEvent, SimulationProgress
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import EvaluationOrder, evaluation_order_of as _evaluation_order_of, evaluation_positions as _evaluation_positions
@@ -28,10 +28,6 @@ from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
-
-#: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
-ProgressCallback = Callable[[SimulationProgress], None]
-
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago, Maximillian Hillen"
 __copyright__ = "Copyright 2020-2022, FZJ-IEK-3"

@@ -15,7 +15,6 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import (
     ComponentID,
@@ -36,6 +35,7 @@ from hisim.config import (
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).
@@ -208,7 +208,7 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         reads=(Size.MAXIMAL_THERMAL_POWER_IN_WATT,),
         fields=("sizing_option",),
         description=(
-            "generator maximal thermal power (W) in kilowatt, times the litres per kilowatt of"
+            f"{Size.MAXIMAL_THERMAL_POWER_IN_WATT.label} in kilowatt, times the litres per kilowatt of"
             " sizing_option, rounded to 2 decimals"
         ),
     )

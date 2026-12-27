@@ -4784,7 +4784,14 @@
                 "additionalProperties": false,
                 "properties": {
                   "maximum_thermal_power_in_watt": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "cooling_enabled": {
                     "type": "boolean"
@@ -4794,7 +4801,9 @@
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
-                  "enum": []
+                  "enum": [
+                    "heating_load_in_watt"
+                  ]
                 }
               }
             }

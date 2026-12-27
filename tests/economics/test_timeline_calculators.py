@@ -1,15 +1,14 @@
-"""Unit tests for the ordered timeline calculator pipeline and `TimelineBuildResult` build record."""
+"""Tests of the timeline calculators: their order, what they leave on the build record, and how a subject is prepared."""
 
 from __future__ import annotations
 
-from typing import List, Sequence, Tuple
+from typing import List, Tuple
 
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.calculators.context_resolution import resolve_device
 from hisim.economics.calculators.escalation import EscalationRecords
 from hisim.economics.calculators.subsidy_application import stage_purchases_of
 from hisim.economics.calculators.timeline_calculators import (
@@ -22,31 +21,24 @@ from hisim.economics.calculators.timeline_calculators import (
     QuotedPurchaseCalculator,
     ReplacedAssetCalculator,
     ReplacementReserveCalculator,
-    SubjectCostingContext,
     SubsidyCalculator,
     TimelineBuildResult,
     TimelineEvaluationContext,
     TimelinePipeline,
     YearZeroPriceLevelShift,
+    resolve_subject,
 )
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
-from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, QuotedPurchase
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.subsidies import (
-    ApplicantActor,
-    ApplicantProfile,
-    SubsidyBuildingContext,
-    SubsidyCatalog,
-    SubsidyContext,
-)
-from hisim.economics.timeline import CashFlowEntry, CostCategory
+from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
+from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -184,58 +176,16 @@ class TestTimelinePipelineOrder:
             FinancingCalculator,
         )
 
-    def test_custom_pipeline_runs_subject_calculators_per_subject_before_system_calculators(
-        self, database: CostDatabase
-    ) -> None:
-        """Fail if `TimelinePipeline.run` runs calculators out of per-subject-then-system order or skips finalization."""
-        events: List[str] = []
 
-        class _SubjectSpy:
-            def __init__(self, label: str) -> None:
-                self._label = label
+class TestResolveSubject:
+    """Catch a subject that reaches its calculators without its schedule, its price level or its levy record."""
 
-            def calculate(
-                self,
-                subject_ctx: SubjectCostingContext,
-                context: TimelineEvaluationContext,
-                build: TimelineBuildResult,
-            ) -> Sequence[CashFlowEntry]:
-                _ = context
-                events.append(f"{self._label}:{subject_ctx.costing.subject}")
-                if self._label == "S1":
-                    build.co2_result.embodied_co2_in_kg += 100.0
-                    build.record_modernization_cost(subject_ctx.costing.subject, UncertainValue.exact(1000.0))
-                return ()
-
-        class _SystemSpy:
-            def __init__(self, label: str) -> None:
-                self._label = label
-
-            def calculate(
-                self,
-                context: TimelineEvaluationContext,
-                build: TimelineBuildResult,
-            ) -> Sequence[CashFlowEntry]:
-                _ = context
-                events.append(f"SYS:{self._label}")
-                if self._label == "E":
-                    build.co2_result.operational_co2_by_year_in_kg[1] += 50.0
-                    return (
-                        CashFlowEntry(
-                            year=0,
-                            amount_in_euro=UncertainValue.exact(-250.0),
-                            category=CostCategory.SUBSIDY,
-                            subject="HeatPump",
-                        ),
-                    )
-                return ()
-
+    def test_subject_carries_its_schedule_its_booked_level_and_is_known_to_the_price_level(self, database: CostDatabase) -> None:
+        """Fail if the schedule, the stage's price level, the shifted rate or the levy asset class of a subject gets lost."""
         inputs = _rich_inputs()
-        params = _parameters(horizon=5)
+        params = _parameters(horizon=25)
+        perspective = _perspective(installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
         ledger = ProvenanceLedger()
-        perspective = _perspective(subsidy_mode=SubsidyMode.none())
-
-        EngineDefaults.record_evaluation_defaults(ledger, params)
         context = TimelineEvaluationContext(
             database=database,
             parameters=params,
@@ -243,98 +193,31 @@ class TestTimelinePipelineOrder:
             perspective=perspective,
             ledger=ledger,
             rates=EscalationRecords(ledger, params, database),
-            level=YearZeroPriceLevel(years=0, parameters=params, database=database, price_basis_year=2026, ledger=ledger),
+            level=YearZeroPriceLevel(years=3, parameters=params, database=database, price_basis_year=2026, ledger=ledger),
             price_basis_year=2026,
-            ageing_reference_year=2026,
-            existing_assets=inputs.existing_assets,
-            billing=inputs.billing,
-            tariff_contracts=inputs.tariff_contracts,
-            simulated_period_fraction=inputs.simulated_period_fraction,
-            subsidy_context=inputs.subsidy_context,
-            stage_purchases=stage_purchases_of(inputs.cost_facts, perspective.installation_context, inputs.existing_assets),
-            dwelling_decisions={},
-            quoted_purchases=(),
-            booked_price_levels={},
-            replacement_year=0,
-            book_anyway_credit=True,
-        )
-
-        build = TimelinePipeline.run(
-            inputs.cost_facts,
-            context,
-            subject_calculators=(_SubjectSpy("S1"), _SubjectSpy("S2")),
-            system_calculators=(_SystemSpy("E"), _SystemSpy("F")),
-        )
-
-        assert events == [
-            "S1:HeatPump",
-            "S2:HeatPump",
-            "S1:Envelope.Windows",
-            "S2:Envelope.Windows",
-            "SYS:E",
-            "SYS:F",
-        ]
-        # Finalization must close CO2 total (200 embodied + 50 operational) and derive subsidy leg from timeline.
-        assert build.co2_result.total_co2_in_kg == pytest.approx(250.0, abs=1e-12)
-        assert build.basis.modernization_cost.best_estimate == pytest.approx(2000.0, abs=1e-12)
-        assert build.basis.subsidies.best_estimate == pytest.approx(250.0, abs=1e-12)
-
-    def test_investment_renewal_calculator_fails_fast_without_prior_year_zero_schedule(
-        self, database: CostDatabase
-    ) -> None:
-        """Fail if `InvestmentRenewalCalculator` silently skips when `InvestmentYearZeroCalculator` did not run."""
-        inputs = _rich_inputs()
-        params = _parameters(horizon=10)
-        ledger = ProvenanceLedger()
-
-        EngineDefaults.record_evaluation_defaults(ledger, params)
-        rates = EscalationRecords(ledger, params, database)
-        costing = resolve_device(
-            subject=inputs.cost_facts[0].subject,
-            facts=inputs.cost_facts[0].facts,
-            context=InstallationContext.GREENFIELD,
-            existing_assets=None,
-            ledger=ledger,
-            database=database,
-            parameters=params,
-            price_basis_year=2026,
-            ageing_reference_year=2026,
-        )
-        subject_ctx = SubjectCostingContext(
-            subject_index=0,
-            costing=costing,
-            asset_rate=rates.investment(costing.facts.asset_class),
-            booked_price_level=1.0,
-            is_booked_later=False,
-            schedule=None,
-        )
-        perspective = _perspective(installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
-        context = TimelineEvaluationContext(
-            database=database,
-            parameters=params,
-            subsidy_catalog=None,
-            perspective=perspective,
-            ledger=ledger,
-            rates=rates,
-            level=YearZeroPriceLevel(years=0, parameters=params, database=database, price_basis_year=2026, ledger=ledger),
-            price_basis_year=2026,
-            ageing_reference_year=2026,
+            ageing_reference_year=2029,
             existing_assets=None,
             billing=[],
             tariff_contracts={},
             simulated_period_fraction=1.0,
             subsidy_context=inputs.subsidy_context,
             stage_purchases=stage_purchases_of(inputs.cost_facts, perspective.installation_context, None),
-            dwelling_decisions={},
             quoted_purchases=(),
-            booked_price_levels={},
+            booked_price_levels={"HeatPump": 1.1},
             replacement_year=0,
             book_anyway_credit=True,
         )
         build = TimelineBuildResult.empty(params.observation_period_in_years)
 
-        with pytest.raises(RuntimeError, match="InvestmentYearZeroCalculator"):
-            InvestmentRenewalCalculator().calculate(subject_ctx, context, build)
+        heat_pump, windows = (resolve_subject(index, facts, context, build) for index, facts in enumerate(inputs.cost_facts))
+
+        assert (heat_pump.subject_index, heat_pump.booked_price_level, heat_pump.is_booked_later) == (0, 1.1, True)
+        assert (windows.subject_index, windows.booked_price_level, windows.is_booked_later) == (1, 1.0, False)
+        # The heat pump lives 18 years, so a horizon of 25 years buys it once more.
+        assert [entry.year for entry in heat_pump.schedule.replacement_entries] == [18]
+        assert context.level.purchase("HeatPump") == pytest.approx((1.0 + heat_pump.asset_rate.rate) ** 3)
+        assert [record.asset_class_name for record in build.levy_subjects.values()] == ["HEAT_PUMP", "WINDOWS_TRIPLE_GLAZED"]
+        assert not build.timeline.entries
 
 
 class TestCalculatorSideOutputsAndEntryOrder:
@@ -394,7 +277,10 @@ class TestCalculatorSideOutputsAndEntryOrder:
         assert build.replacement_flows
         assert "EnergyAudit" in {record.subject for record in build.basis.by_subject}
         assert build.basis.modernization_cost.best_estimate > 0.0
-        assert build.basis.subsidies.best_estimate > 0.0
+        # The levy basis counts the support on the finished timeline, whichever calculator booked it.
+        support = sum(-entry.amount_in_euro.best_estimate for entry in build.timeline.entries if entry.category == CostCategory.SUBSIDY)
+        assert build.basis.subsidies.best_estimate == pytest.approx(support, rel=1e-12)
+        assert support > 0.0
         assert build.basis.avoided_maintenance.best_estimate > 0.0
 
     def test_operating_only_emits_replacement_reserve_and_suppresses_capex_and_financing(

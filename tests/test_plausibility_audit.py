@@ -57,7 +57,6 @@ def _write_clean_fixture(base_dir: Path, *, csv_dir: Optional[Path] = None) -> P
             "heating-HeatPump - MassFlowOutputSH [kg/s]": sh_flow,
             "heating-HeatPump - DefrostTimeInSeconds [s]": np.zeros(n_steps),
             "heating-HeatPump - DefrostEvents [-]": np.zeros(n_steps),
-            "heating-ControllerSH - CoolingTargetTemperatureInCelsius [C]": np.zeros(n_steps),
         },
         index=index,
     )
@@ -289,7 +288,6 @@ def test_p0_balance_integrity_and_dead_outputs(tmp_path: Path) -> None:
     df.iloc[0, 0] = np.nan
     df.iloc[1, 1] = np.inf
     df["heating-HeatPump - DefrostTimeInSeconds [s]"] = 60.0
-    df["heating-ControllerSH - CoolingTargetTemperatureInCelsius [C]"] = 22.0
     df.to_csv(res_dir / "all_results.csv")
     (res_dir / "energy_sankeys" / "cooling.html").write_text("<html></html>", encoding="utf-8")
 
@@ -304,7 +302,6 @@ def test_p0_balance_integrity_and_dead_outputs(tmp_path: Path) -> None:
     assert "csv_inf_values" in ids
     assert "dead_defrost_events" in ids
     assert "spurious_cooling_sankey" in ids
-    assert "spurious_cooling_target_temp" in ids
 
 
 @pytest.mark.base

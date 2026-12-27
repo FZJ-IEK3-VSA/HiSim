@@ -222,7 +222,11 @@ class HeatPumpOperation:
 
     @property
     def _hot_water_ambient_exchange_in_watt(self) -> float:
-        """Return the hot-water share's net ambient heat exchange in a combined hot-water and cooling step, in W."""
+        """Return the hot-water charge's net heat from the source in a combined hot-water and cooling step, in W.
+
+        A defrost's electricity and the heat it draws are booked on the space-heating circuit and on
+        :attr:`defrost_heat_to_ambient_in_watt`, so neither enters here.
+        """
         hot_water_brine_pump_in_watt = (
             self.electrical_power_brine_pump_in_watt - self.brine_pump_electrical_power_for_cooling_in_watt
         )
@@ -231,7 +235,6 @@ class HeatPumpOperation:
             - self.electrical_power_hot_water_in_watt
             - self.electrical_power_heating_rod_in_watt
             - hot_water_brine_pump_in_watt
-            + self.defrost_heat_to_ambient_in_watt
         )
 
     @property
@@ -269,7 +272,7 @@ class HeatPumpOperation:
     def thermal_power_from_environment_in_watt(self) -> float:
         """Return the heat taken from the source, the heat delivered minus the electricity, in W.
 
-        Signed: negative while the machine cools (it rejects the heat it draws plus its electricity) and in a step that
+        Signed: negative while the machine only cools (it rejects the heat it draws plus its electricity) and in a step that
         heats at a coefficient of performance below 1, which the SCOP calibration on top of the Carnot-efficiency COP
         can give. The energy balance reads its three parts, :attr:`heat_from_ambient_in_watt`,
         :attr:`heat_to_ambient_in_watt` and :attr:`electricity_lost_in_watt`, whose difference it is. A defrost step's
@@ -311,12 +314,7 @@ class HeatPumpOperation:
         if not self.cools:
             return 0.0
         if self.is_combined_hot_water_and_cooling:
-            cooling_exchange_in_watt = (
-                self.thermal_power_space_heating_in_watt
-                - self.electrical_power_cooling_in_watt
-                - self.brine_pump_electrical_power_for_cooling_in_watt
-            )
-            return max(-cooling_exchange_in_watt, 0.0)
+            return max(self._hot_water_ambient_exchange_in_watt - self.thermal_power_from_environment_in_watt, 0.0)
         return max(-self.thermal_power_from_environment_in_watt, 0.0)
 
     @property
@@ -539,7 +537,12 @@ class HeatPumpEnergyTotals:
         previous_cumulative_electrical_space_heating_in_watt_hour: float,
         previous_cumulative_electrical_hot_water_in_watt_hour: float,
     ) -> "HeatPumpEnergyTotals":
-        """Compute step thermal/electrical energies and updated running totals in Wh."""
+        """Return the step's thermal and electrical energies and the running totals after it, in Wh.
+
+        The step's thermal total is signed, so the cooling of a step that also charges hot water reduces it. The
+        running totals add the magnitude of the cooling: 1,000 Wh of hot water and 400 Wh of cooling in one step give
+        a step total of 600 Wh and raise the running total by 1,400 Wh.
+        """
         thermal_total = operation.total_thermal_power_in_watt * seconds_per_timestep / seconds_per_hour
         thermal_sh = operation.thermal_power_space_heating_in_watt * seconds_per_timestep / seconds_per_hour
         thermal_dhw = operation.thermal_power_hot_water_in_watt * seconds_per_timestep / seconds_per_hour

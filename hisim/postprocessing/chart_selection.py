@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, Sequence, Tuple, TypeVar
+from typing import List, Optional, Protocol, Sequence, Tuple
 
 import pandas as pd
 
@@ -50,9 +50,6 @@ class _ChartOutputLike(Protocol):
     @property
     def output_description(self) -> Optional[str]:
         """Human-readable description of the output."""
-
-
-_OutputT = TypeVar("_OutputT", bound=_ChartOutputLike)
 
 
 @dataclass(frozen=True)
@@ -127,7 +124,7 @@ class ChartSelection:
         return f"No charts for {len(named)} outputs: {', '.join(named)}"
 
     @classmethod
-    def of_results(cls, all_outputs: Sequence[_OutputT], results: pd.DataFrame) -> "ChartSelection":
+    def of_results(cls, all_outputs: Sequence[_ChartOutputLike], results: pd.DataFrame) -> "ChartSelection":
         """Sort the outputs of a run into those that get charts and those that do not.
 
         An output is constant when its smallest and largest value over the run are equal. A

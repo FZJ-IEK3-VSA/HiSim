@@ -1,6 +1,6 @@
 """Once-per-dwelling subsidy enforcement across competing measures and stages.
 
-Regression suite for ``hisim-grants-paid-twice-per-element-8c3d``. Schemes marked
+Schemes marked
 ``once_per_dwelling`` pay at most once per dwelling even when a plan carries several measures on the
 same element (for example outer wall insulation and internal dry lining under the Dutch ISDE facade
 grant, three roof layers under the roof grant, or five floor layers under Ireland's 3,500 EUR floor
@@ -173,7 +173,10 @@ class TestCatalogOncePerDwellingSchema:
         assert not_once == {"IE_SEAI_SOLAR_PV", "IE_SEAI_WARMER_HOMES", "IE_HEULS_LOAN"}
 
         nl_catalog = SubsidyCatalog.load("NL")
-        assert all(scheme.once_per_dwelling for scheme in nl_catalog.schemes)
+        paid_again = {scheme.id for scheme in nl_catalog.schemes if not scheme.once_per_dwelling}
+        assert paid_again == {
+            scheme.id for scheme in nl_catalog.schemes if any(part in scheme.id for part in ("_GLASS_", "_DOOR_", "_HEAT_PUMP_PER_KW_"))
+        }
 
 
 class TestDutchOncePerDwelling:
@@ -275,8 +278,8 @@ class TestDutchOncePerDwelling:
         assert awarded["floor_ground"] == {"NL_ISDE_FLOOR_2027": pytest.approx(80.0 * 5.5)}
         assert awarded["floor_basement"] == {}
 
-    def test_paired_heat_pump_grants_stay_together_on_larger_heat_pump(self) -> None:
-        """A tied fixed part (1,025 EUR) breaks ties by total support so base + per-kW stay on one unit."""
+    def test_second_heat_pump_receives_the_amount_per_kilowatt_only(self) -> None:
+        """Two heat pumps both get the amount per kW; the fixed part (1,025 EUR) goes to the larger one alone."""
         catalog = SubsidyCatalog.load("NL")
         small = _measure("hp_small", ComponentType.HEAT_PUMP, 4.0, Units.KILOWATT)
         large = _measure("hp_large", ComponentType.HEAT_PUMP, 10.0, Units.KILOWATT)
@@ -289,7 +292,22 @@ class TestDutchOncePerDwelling:
             "NL_ISDE_HEAT_PUMP_BASE_2027": pytest.approx(1025.0),
             "NL_ISDE_HEAT_PUMP_PER_KW_2027": pytest.approx(1200.0),
         }
-        assert awarded["hp_small"] == {}
+        assert awarded["hp_small"] == {"NL_ISDE_HEAT_PUMP_PER_KW_2027": pytest.approx(480.0)}
+
+    def test_two_window_measures_both_receive_the_glass_grant(self) -> None:
+        """Glass may be subsidized a second time, so two window measures of one house are both paid."""
+        catalog = SubsidyCatalog.load("NL")
+        measures = [
+            _measure(name, ComponentType.WINDOWS_TRIPLE_GLAZED, area, Units.SQUARE_METER, attributes={"achieved_u_value_in_watt_per_m2_per_kelvin": 1.3})
+            for name, area in (("windows_front", 10.0), ("windows_back", 12.0))
+        ]
+
+        decisions = solve_dwelling_cumulation(catalog, measures, _nl_context([ComponentType.WINDOWS_TRIPLE_GLAZED]), 2026, lambda _: 1.0)
+
+        assert _awarded_by_subject(decisions) == {
+            "windows_front": {"NL_ISDE_GLASS_HR_2027": pytest.approx(300.0)},
+            "windows_back": {"NL_ISDE_GLASS_HR_2027": pytest.approx(360.0)},
+        }
 
 
 class TestIrishOncePerDwelling:
@@ -550,8 +568,12 @@ class TestEvaluatorAndStagedIntegration:
         assert subsidy_entries[0].subsidy_scheme_id == "NL_ISDE_FACADE_2027"
         assert subsidy_entries[0].amount_in_euro.best_estimate == pytest.approx(-100.0 * 20.25)
 
-    def test_staged_plan_holds_back_once_per_dwelling_grant_in_later_stage(self, tmp_path) -> None:
-        """A once-per-dwelling grant awarded in stage 1 is not paid again for a second measure in stage 2."""
+    @pytest.mark.parametrize("later_year", [0, 4], ids=["same_year", "later_year"])
+    def test_staged_plan_holds_back_once_per_dwelling_grant_in_later_stage(self, tmp_path, later_year: int) -> None:
+        """A once-per-dwelling grant awarded in stage 1 is not paid again for a second measure in stage 2.
+
+        Two stages may start in the same year; the first of them is paid as well, so its grant counts too.
+        """
         database = write_database(str(tmp_path))
         scheme = SubsidyScheme(
             id="SYNTHETIC_WALL_ONCE",
@@ -624,7 +646,7 @@ class TestEvaluatorAndStagedIntegration:
                 billing=base.inputs.billing,
                 existing_assets=base.inputs.existing_assets,
             ),
-            from_year=4,
+            from_year=later_year,
             label="stage 2",
         )
         params = EconomicParameters(

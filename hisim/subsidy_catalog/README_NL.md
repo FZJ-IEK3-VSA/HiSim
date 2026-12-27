@@ -34,6 +34,11 @@ per m2. **Not in the file:** a heat pump or such glass bought before 2027 and in
 5. **Thickness**: the regulation asks for an R-value of the new layer, 3.5 m2K/W and 1.1 in a cavity. The file checks the
    layer's thickness over its thermal conductivity: 120 mm of ordinary EPS (0.0355 W/(m K)) has 3.38 and gets nothing, 130
    mm has 3.66. The regulation counts the value the manufacturer declares; a request can state that conductivity.
+6. **Once per dwelling**: RVO pays insulation of walls, floors, roofs and attics once per house ("krijgt u maar één keer
+   subsidie"), so of two measures on one element the one with the higher grant gets it (`once_per_dwelling`). Glass may be
+   subsidized a second time within 24 months, and doors are listed with it, so neither is marked; the file caps each
+   measure at 45 m2, not both together. A second air-to-water heat pump gets the amount per kW without the fixed part, so
+   only the fixed part is marked.
 
 ## What a legal review has to settle
 

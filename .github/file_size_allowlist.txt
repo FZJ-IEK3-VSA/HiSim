@@ -16,7 +16,7 @@ files:
 - {file: "hisim/economics/report_prose.py", count: 1922, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/reporting/charts.py", count: 920, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/reporting/sections_charts.py", count: 922, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/staged.py", count: 1162, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/staged.py", count: 1161, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged_document.py", count: 1044, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged_parameters.py", count: 954, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/views.py", count: 2491, bead: "hisim-repo-cleanup-o6a"}

@@ -132,7 +132,6 @@
     "amount": 225,
     "size_unit": "kW"
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1552,7 +1551,6 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1692,7 +1690,6 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1783,7 +1780,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1928,7 +1924,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2018,7 +2013,6 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2162,7 +2156,6 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2257,7 +2250,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2406,7 +2398,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2559,7 +2550,6 @@
     "amount": 120,
     "size_unit": "kW"
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4005,7 +3995,6 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4147,7 +4136,6 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4240,7 +4228,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4387,7 +4374,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4479,7 +4465,6 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4625,7 +4610,6 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4722,7 +4706,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4873,7 +4856,6 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
-   "once_per_dwelling": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",

@@ -621,6 +621,8 @@ class EconomicEvaluator:
             replacement_year: Plan year in which this stage's replacements take place, relative to year 0; 0 outside a
                 later stage of a staged plan. Used to age replaced assets (including renewals in between) to the year
                 they actually leave the house.
+            already_awarded_schemes: Id of each once-per-dwelling grant an earlier stage received -> the purchase that
+                received it; those grants are not awarded again. None outside a staged plan.
 
         Returns:
             A `TimelineBuildResult`: the timeline in nominal, undiscounted euro bands, plus the subsidy decisions, the
@@ -1015,6 +1017,7 @@ class EconomicEvaluator:
             quoted_purchases: Purchases priced by a stated amount; see `build_timeline`.
             booked_price_levels: Subject -> the price level its year-0 purchase is booked at; see `build_timeline`.
             replacement_year: Plan year in which this stage's replacements take place; see `build_timeline`.
+            already_awarded_schemes: The once-per-dwelling grants earlier stages received; see `build_timeline`.
 
         Returns:
             The `LifecycleCostResult`; every money field is a LOW/BEST_ESTIMATE/HIGH band and `parameters`

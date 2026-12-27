@@ -1,11 +1,10 @@
 """Row types of the cost database: one dataclass per data-file entry.
 
 Holds the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
-`co2_price_paths.json` and `escalation_defaults_*.json`, `FeedInKind` (which a feed-in row declares and a tariff
-contract carries), the resolved wrappers carrying a row's provenance ids, and the parsing helpers. Only single-row
-derivations live here; picking the entry for a year, overlays and caching are `database.py`'s job. `ProvenancedEntry`
-derives from a row type the fields that each need a provenance block in the file. At run time it imports nothing
-from `sources` or `database`; `database` imports from here.
+`co2_price_paths.json` and `escalation_defaults_*.json`, the resolved wrappers carrying a row's provenance ids, and the
+parsing helpers. Only single-row derivations live here; picking the entry for a year, overlays and caching are
+`database.py`'s job. `ProvenancedEntry` derives from a row type the fields that each need a provenance block in the
+file. At run time it imports nothing from `sources` or `database`; `database` imports from here.
 """
 
 from __future__ import annotations

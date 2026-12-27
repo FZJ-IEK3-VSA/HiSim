@@ -441,9 +441,11 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   limit follows it) or the boiler's
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
   realized record. The flag is true where the design day needs more than that limit, which is where the
-  backup rod has to add lift, up to its rated power. Between about 70 and 75 °C for an R290 unit the supply then stays a few
-  kelvin below the curve, since a charge ends at the latest 2 K below the limit so that the heat pump switches off (at 70.5 °C
-  in time steps of more than 10 minutes); (b) counts those hours. Beside them it holds
+  backup rod has to add lift, up to its rated power. Below it the compressor reaches the supply alone, and the rod runs
+  only where the compressor's power falls short for longer than its minimum running time. Between about 70 and 75 °C for
+  an R290 unit the supply then stays a few kelvin below the curve, since a charge ends at the latest 2 K below the limit
+  so that the heat pump switches off (at 70.5 °C in time steps of more than 10 minutes); (b) counts those hours. Beside
+  them it holds
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).

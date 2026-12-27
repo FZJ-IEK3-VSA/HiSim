@@ -350,7 +350,8 @@ and priced at 12 kW.
   raise) in the heating season.
 - **Heating rod**: the heat pump's electric backup (`BackupHeatingRod`). The compressor heats up to its maximal
   outlet, and the rod adds the lift above it at COP 1, up to min(9 kW, rated power); it heats alone only when the
-  circuit's return is already at or above that outlet. There is no rod-only switch (§4.5 (a)).
+  circuit's return is already at or above that outlet. While the space-heating controller releases it
+  (`BackupRodReleased`), it also adds what the compressor's capacity falls short of. There is no rod-only switch (§4.5 (a)).
 - **Compressor maximal outlet, T_max** (°C): the heat pump's setting
   `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature. The
   measurements of Appendix A.4 were made before the setting existed, with hplib's COP-1 line as the limit
@@ -575,11 +576,13 @@ space-heating outlet limit, bead 2vq7). On main since 2026-11-30 the compressor 
 rod adds the lift above it at COP 1, up to min(9 kW, rated power): a machine of at most 9 kW still delivers its rated
 power at any supply, a larger one up to T_max + 5 K · 9 kW / P_rated (59.5 °C at −7 °C for 16.27 kW); the capacity
 shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26) until the buffer
-has stayed below the switch-on point for 600 s (`BackupRodReleased`, `roadmap/heat_pump_modulation_spec.md` D11).
+has stayed below the unraised switch-on point for the heat pump's minimum running time, 600 s where it states none
+(`BackupRodReleased`, `roadmap/heat_pump_modulation_spec.md` D11).
 
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
-realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod does not run. A default by
+realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod runs only while the space-heating
+controller releases it for a shortfall of capacity. A default by
 refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design

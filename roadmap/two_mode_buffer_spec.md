@@ -500,7 +500,8 @@ this on the converged step).
 
 ### 4.2 Selection mechanism
 
-Once per run, in the buffer's constructor (pseudocode; the real names follow `38f755ee` and stageD-9):
+Once per run, in the buffer's constructor (pseudocode; the real names follow `38f755ee` and stageD-9). The branch
+without a heat exchanger is gone since D7 of `stratified_water_storage_spec.md`:
 
 ```python
 # pseudocode for SimpleHotWaterStorage.__init__ (two-mode buffer)

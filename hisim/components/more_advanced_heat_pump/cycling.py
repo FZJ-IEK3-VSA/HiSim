@@ -1,6 +1,7 @@
 """The compressor's control type, EN 14825's cycling term of a rating and the physical start-up phase.
 
-:class:`CompressorControl` says how a compressor follows a load below its capacity. :class:`PartLoadRating`
+:class:`CompressorControl` says how a compressor follows a load below its capacity, and :class:`CompressorRunningTime`
+how long it runs in a step. :class:`PartLoadRating`
 carries that choice into :class:`~.seasonal_cop.StandardizedSeasonalCop`, whose bins lose efficiency to cycling
 wherever the demand lies below the machine's minimum output. :class:`En14825Cycling` holds the standard's
 degradation coefficient for the EN 14825 rating. :class:`StartUpProfile` holds the sourced physical start-up hold
@@ -14,6 +15,8 @@ import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import TYPE_CHECKING, ClassVar, Dict, Optional, Tuple
+
+import numpy as np
 
 from hisim.config import concrete
 
@@ -40,6 +43,83 @@ class CompressorControl(str, Enum):
 
     INVERTER = "INVERTER"
     ON_OFF = "ON_OFF"
+
+
+class CompressorRunningTime:
+    """How long the compressor runs: the one rule for the brine pump, the defrost, hot-water starts and the heating time.
+
+    The compressor modulates down to its minimum output and cycles below it. A hot-water charge does not modulate: it
+    runs at the full output for the part-load ratio's share of the step.
+    """
+
+    @staticmethod
+    def share_of_space_heating_step(
+        *, heat_in_watt: float, share_of_full_output: float, minimum_output_in_watt: float
+    ) -> float:
+        """Return the fraction of a space-heating step the compressor runs, from 0 to 1.
+
+        A step whose mean heat lies at or above the minimum output is one continuous run, even where the part-load
+        ratio asks for the full output in only a part of it. Below the minimum the compressor cycles and runs the
+        heat's share of the minimum. Where its full output is below its minimum, while it starts up or at a cold
+        source, it runs the heat's share of that full output, the larger of the two.
+
+        For example, with a minimum of 2000 W and a full output of 8000 W, 4000 W give 1 and 1000 W give 0.5; with a
+        full output of 1500 W, 1500 W give 1.
+
+        Args:
+            heat_in_watt: The heat of the step, its mean over the step, in W.
+            share_of_full_output: That heat over the most the compressor could deliver in the whole step, from 0 to 1.
+            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more.
+
+        Returns:
+            The running share.
+        """
+        if share_of_full_output <= 0.0:
+            return 0.0
+        if minimum_output_in_watt == 0.0 or heat_in_watt >= minimum_output_in_watt:
+            return 1.0
+        return max(share_of_full_output, heat_in_watt / minimum_output_in_watt)
+
+    @classmethod
+    def heating_time_in_hours(
+        cls,
+        *,
+        on_off_state: np.ndarray,
+        space_heating_thermal_power_in_watt: np.ndarray,
+        space_heating_ratio: np.ndarray,
+        hot_water_ratio: np.ndarray,
+        minimum_output_in_watt: float,
+        seconds_per_timestep: int,
+    ) -> float:
+        """Return the time the heat pump heated in the simulated period, space heating and hot water, in h.
+
+        A hot-water step (published state 2) counts its part-load ratio. A space-heating step (1) counts
+        :meth:`share_of_space_heating_step` of its heat, with its part-load ratio as the share of the full output; at a
+        ratio of 1 that is the whole step, also where only the backup rod or a defrost ran. For example, at 900 s a
+        space-heating step at a ratio of 0.2 that delivers half the minimum output adds 450 s, and a hot-water step at
+        a ratio of 0.4 adds 360 s.
+
+        Args:
+            on_off_state: The published ``OnOffStateHeatpump`` per step.
+            space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
+            space_heating_ratio: The published ``ActualPartLoadRatioSh`` per step, from 0 to 1.
+            hot_water_ratio: The published ``ActualPartLoadRatioDhw`` per step, from 0 to 1.
+            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The heating time, in h.
+        """
+        space_heating = on_off_state == 1
+        running_steps = float(hot_water_ratio[on_off_state == 2].sum()) + sum(
+            cls.share_of_space_heating_step(
+                heat_in_watt=heat_in_watt, share_of_full_output=ratio, minimum_output_in_watt=minimum_output_in_watt
+            )
+            for heat_in_watt, ratio in zip(
+                space_heating_thermal_power_in_watt[space_heating], space_heating_ratio[space_heating], strict=True
+            )
+        )
+        return running_steps * seconds_per_timestep / 3600
 
 
 class En14825Cycling:
@@ -603,89 +683,4 @@ class StartUpPhaseState:
             f"(space heating {e.space_heating_in_joule * per_kwh:.3f}, "
             f"hot water {e.hot_water_in_joule * per_kwh:.3f}, "
             f"cooling {e.cooling_in_joule * per_kwh:.3f} kWh)"
-        )
-
-
-@dataclass(frozen=True)
-class HotWaterSwitchOverTracker:
-    """Coarse-step compressor-start tracker for hot-water charges beginning after a cycling space-heating step.
-
-    Above the part-load threshold (> 600 s), a space-heating step whose delivered mean power lies below the
-    compressor's minimum output cycles at the minimum output with running share ``tau = P_delivered / P_min`` and
-    idle share ``1 - tau``. When a hot-water charge begins straight after such a step (published mode ``1 -> 2``,
-    excluding a ``2 -> 1 -> 2`` priority-limit pause inside an ongoing charge), the coarse single-mode step sees a
-    ``1 -> 2`` switch and counts no compressor start, whereas a fine-step run starts the compressor whenever it is
-    in its idle phase (probability ``1 - tau``).
-
-    This immutable state carries the preceding step's cycling idle share and a fractional start accumulator across
-    steps, emitting whole starts when the accumulator crosses 1 (using the same rounding tolerance as the
-    space-heating hysteresis-cycle estimator). At and below the part-load threshold :meth:`after_step` returns 0
-    starts and ``self`` unchanged, leaving fine-step runs bit-identical.
-    """
-
-    #: Rounding tolerance matching :attr:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating.START_COUNT_ROUNDING_TOLERANCE`.
-    ROUNDING_TOLERANCE: ClassVar[float] = 1e-9
-
-    #: Idle share ``1 - tau`` of the preceding step if it was a cycling space-heating step not preceded by hot water,
-    #: else 0.0.
-    preceding_cycling_idle_share: float = 0.0
-    #: Fractional hot-water switch-over starts carried to the next step, in ``[0, 1)``.
-    accumulated_starts: float = 0.0
-
-    def after_step(
-        self,
-        *,
-        runs_part_load: bool,
-        previous_published_mode: float,
-        published_mode: float,
-        space_heating_actual_ratio: float,
-        hot_water_actual_ratio: float,
-        space_heating_thermal_power_in_watt: float,
-        minimum_thermal_power_in_watt: float,
-    ) -> Tuple[int, "HotWaterSwitchOverTracker"]:
-        """Return whole switch-over starts emitted in this step and the tracker state for the next step.
-
-        Args:
-            runs_part_load: Whether the simulation step length exceeds the part-load threshold (> 600 s).
-            previous_published_mode: Published mode of the preceding step (1 SH, 2 DHW, -1 cooling, 0 off).
-            published_mode: Published mode of this step.
-            space_heating_actual_ratio: Actual space-heating part-load ratio of this step, in ``[0, 1]``.
-            hot_water_actual_ratio: Actual hot-water part-load ratio of this step, in ``[0, 1]``.
-            space_heating_thermal_power_in_watt: Delivered space-heating thermal power of this step, in W.
-            minimum_thermal_power_in_watt: Compressor minimum thermal output power, in W, 0 or more.
-
-        Returns:
-            Tuple ``(whole_starts, next_tracker)`` where ``whole_starts`` is 0 or more.
-
-        Raises:
-            ValueError: If ``minimum_thermal_power_in_watt`` is negative.
-        """
-        if minimum_thermal_power_in_watt < 0.0:
-            raise ValueError(
-                f"A compressor's minimum thermal output is 0 W or more, got {minimum_thermal_power_in_watt!r} W."
-            )
-        if not runs_part_load:
-            return 0, self
-        whole_starts = 0
-        remainder = self.accumulated_starts
-        if (
-            previous_published_mode == 1
-            and published_mode == 2
-            and hot_water_actual_ratio > 0.0
-            and self.preceding_cycling_idle_share > 0.0
-        ):
-            total = remainder + self.preceding_cycling_idle_share
-            whole_starts = math.floor(total + self.ROUNDING_TOLERANCE)
-            remainder = max(total - whole_starts, 0.0)
-        next_idle_share = 0.0
-        if (
-            published_mode == 1
-            and previous_published_mode != 2
-            and 0.0 < space_heating_actual_ratio < 1.0
-            and 0.0 < space_heating_thermal_power_in_watt < minimum_thermal_power_in_watt
-        ):
-            next_idle_share = 1.0 - space_heating_thermal_power_in_watt / minimum_thermal_power_in_watt
-        return whole_starts, HotWaterSwitchOverTracker(
-            preceding_cycling_idle_share=next_idle_share,
-            accumulated_starts=remainder,
         )

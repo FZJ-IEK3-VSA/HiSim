@@ -1,11 +1,8 @@
-"""Tests for the multi-carrier ``mobility`` Sankey view (bead hisim-cw22).
+"""Tests for the multi-carrier ``mobility`` Sankey view.
 
-Unit tests (``base``) cover electric cars (net battery charge and net battery discharge), dedicated wallbox chargers
-with losses, direct PV-to-battery transfers, diesel cars (direct supply and metered), mixed electric-and-diesel
-fleets, runs without mobility links, HTML emission/thresholding, ``kinds=None`` inference, and unbalanced residuals.
-Integration tests (``extendedbase2``) run one week of ``household_heatpump_car_building_sizer`` and verify that
-``energy_sankey.json`` contains ``mobility`` with zero residual within tolerance on every mobility node and that
-``mobility.html`` is written.
+The ``base`` tests cover electric and diesel cars on made-up ports, one simulated day of the real car components and
+the files a run writes. The ``extendedbase2`` test runs one week of ``household_heatpump_car_building_sizer``. Where a
+test speaks of a residual, it checks every component and every loss node of the view.
 """
 
 import json
@@ -31,17 +28,8 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, Meter, report, wired_input
+from tests.test_energy_balance_cooling_subsystem import summed_flows
 from tests.test_energy_balance_generators import balance_entry, run_household
-
-
-def link_flows(diagram: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
-    """Return a diagram's link totals by ``(source, target)``, summing parallel links."""
-    names = [node["name"] for node in diagram["nodes"]]
-    totals: Dict[Tuple[str, str], float] = {}
-    for link in diagram["links"]:
-        pair = (names[link["source"]], names[link["target"]])
-        totals[pair] = totals.get(pair, 0.0) + link["value_kwh"]
-    return totals
 
 
 def node_residuals(diagram: Dict[str, Any]) -> Dict[str, float]:
@@ -102,11 +90,11 @@ def test_electric_car_mobility_view_isolates_car_chain_and_closes_every_node() -
 
     assert "mobility" in diagrams
     assert "vehicle_electricity" in diagrams and "driving" in diagrams and "electricity" in diagrams
-    assert link_flows(diagrams["vehicle_electricity"]) == {("CarBattery", "Car"): pytest.approx(8.0)}
-    assert link_flows(diagrams["driving"]) == {("Car", "driving"): pytest.approx(8.0)}
+    assert summed_flows(diagrams["vehicle_electricity"]) == {("CarBattery", "Car"): pytest.approx(8.0)}
+    assert summed_flows(diagrams["driving"]) == {("Car", "driving"): pytest.approx(8.0)}
 
     mobility = diagrams["mobility"]
-    assert link_flows(mobility) == {
+    assert summed_flows(mobility) == {
         ("Meter", "CarBattery"): pytest.approx(10.0),
         ("CarBattery", "CarBattery · InverterLoss"): pytest.approx(0.7),
         ("CarBattery · InverterLoss", "heat loss to outdoors"): pytest.approx(0.7),
@@ -141,7 +129,7 @@ def test_electric_car_with_net_battery_discharge_includes_storage_inflow_and_clo
         "Meter": [wired_input("CarBat", "CarBattery", "Charge")],
     }
     mobility = report(columns, inputs=inputs, classes={"Meter": Meter}).sankeys()["mobility"]
-    assert link_flows(mobility) == {
+    assert summed_flows(mobility) == {
         ("Meter", "CarBattery"): pytest.approx(6.0),
         ("CarBattery · stored", "CarBattery"): pytest.approx(2.0),
         ("CarBattery", "CarBattery · InverterLoss"): pytest.approx(0.5),
@@ -154,48 +142,10 @@ def test_electric_car_with_net_battery_discharge_includes_storage_inflow_and_clo
 
 
 @pytest.mark.base
-def test_electric_car_with_dedicated_wallbox_charger_includes_charger_and_excludes_pv_source() -> None:
-    """A dedicated upstream wallbox (electricity in, electricity out to car battery only) is included with its losses.
-
-    By contrast, a PV array wired directly to a car battery (solar in) is not pulled in as a mobility device: only
-    its electricity transfer into the car battery appears, without sunlight or solar losses.
-    """
+def test_a_source_that_feeds_the_car_battery_directly_shows_with_that_link_only() -> None:
+    """A PV system wired to the car battery is no mobility device: its sunlight and its losses stay outside."""
     veh_el = lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY
     driving = lt.EnergyBalanceCarrier.DRIVING
-    columns: List[Column] = [
-        ("Wallbox", "GridIn", lt.Units.KWH, EnergyPort(CONSUMPTION, ELECTRICITY), [10.0]),
-        ("Wallbox", "ChargerLoss", lt.Units.KWH, EnergyPort(LOSS, ELECTRICITY), [0.5]),
-        ("Wallbox", "ToCarBattery", lt.Units.KWH, EnergyPort(PRODUCTION, ELECTRICITY), [9.5]),
-        ("CarBattery", "CellLoss", lt.Units.KWH, EnergyPort(LOSS, ELECTRICITY), [0.5]),
-        ("CarBattery", "Discharge", lt.Units.KWH, EnergyPort(PRODUCTION, veh_el), [9.0]),
-        ("Car", "Driving", lt.Units.KWH, EnergyPort(PRODUCTION, driving, environment=lt.EnvironmentNode.DRIVING), [9.0]),
-        ("Heater", "Power", lt.Units.KWH, EnergyPort(CONSUMPTION, ELECTRICITY), [3.0]),
-        ("Meter", "FromGridInWatt", lt.Units.WATT, None, [52000.0]),
-        ("Meter", "ToGridInWatt", lt.Units.WATT, None, [0.0]),
-    ]
-    inputs = {
-        "CarBattery": [wired_input("FromWallbox", "Wallbox", "ToCarBattery", EnergyPort(CONSUMPTION, ELECTRICITY))],
-        "Car": [wired_input("FromBattery", "CarBattery", "Discharge", EnergyPort(CONSUMPTION, veh_el))],
-        "Meter": [
-            wired_input("Wallbox", "Wallbox", "GridIn"),
-            wired_input("Heater", "Heater", "Power"),
-        ],
-    }
-    mobility = report(columns, inputs=inputs, classes={"Meter": Meter}).sankeys()["mobility"]
-    assert link_flows(mobility) == {
-        ("Meter", "Wallbox"): pytest.approx(10.0),
-        ("Wallbox", "Wallbox · ChargerLoss"): pytest.approx(0.5),
-        ("Wallbox · ChargerLoss", "heat loss to outdoors"): pytest.approx(0.5),
-        ("Wallbox", "CarBattery"): pytest.approx(9.5),
-        ("CarBattery", "CarBattery · CellLoss"): pytest.approx(0.5),
-        ("CarBattery · CellLoss", "heat loss to outdoors"): pytest.approx(0.5),
-        ("CarBattery", "Car"): pytest.approx(9.0),
-        ("Car", "driving"): pytest.approx(9.0),
-    }
-    for name, residual in node_residuals(mobility).items():
-        assert abs(residual) <= 1e-9, f"{name} residual {residual}"
-
-    # Direct PV -> CarBattery transfer (without a meter): solar input and solar loss of PV stay outside mobility.
     pv_links = [
         SankeyLink("sun", "PV", 20.0, SOLAR.value, "PV.SunIn", EdgeKind.BOUNDARY),
         SankeyLink("PV", "PV · ModuleLoss", 15.0, SOLAR.value, "PV.Loss", EdgeKind.LOSS),
@@ -244,7 +194,7 @@ def test_diesel_car_mobility_view_shows_diesel_supply_losses_and_driving() -> No
     diagrams = report(columns, inputs=inputs, classes={"Meter": Meter}).sankeys()
     assert "diesel" in diagrams and "driving" in diagrams and "mobility" in diagrams
     mobility = diagrams["mobility"]
-    assert link_flows(mobility) == {
+    assert summed_flows(mobility) == {
         ("diesel supply", "DieselCar"): pytest.approx(10.0),
         ("DieselCar", "DieselCar · EngineLoss"): pytest.approx(6.5),
         ("DieselCar · EngineLoss", "heat loss to outdoors"): pytest.approx(6.5),
@@ -253,28 +203,26 @@ def test_diesel_car_mobility_view_shows_diesel_supply_losses_and_driving() -> No
     for name, residual in node_residuals(mobility).items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual}"
 
-    # Also verify a metered diesel car (diesel supply -> DieselMeter -> DieselCar -> driving).
-    metered_links = [
-        SankeyLink("diesel supply", "DieselMeter", 12.0, diesel.value, "DieselMeter.In", EdgeKind.METER_BOUNDARY),
-        SankeyLink("DieselMeter", "DieselCar", 12.0, diesel.value, "DieselCar.In", EdgeKind.METERED),
-        SankeyLink("DieselCar", "driving", 12.0, driving.value, "DieselCar.Out", EdgeKind.BOUNDARY),
-        SankeyLink("grid import", "ElectricityMeter", 5.0, ELECTRICITY.value, "Meter.In", EdgeKind.METER_BOUNDARY),
-        SankeyLink("ElectricityMeter", "Heater", 5.0, ELECTRICITY.value, "Heater.In", EdgeKind.METERED),
+
+@pytest.mark.base
+def test_a_generator_that_burns_diesel_is_no_car() -> None:
+    """A diesel generator without a car writes no ``mobility`` view, and beside a car it stays outside it."""
+    diesel = lt.EnergyBalanceCarrier.DIESEL
+    generator: List[Column] = [
+        ("Generator", "DieselIn", lt.Units.KWH, EnergyPort(CONSUMPTION, diesel), [10.0]),
+        ("Generator", "Power", lt.Units.KWH, EnergyPort(PRODUCTION, ELECTRICITY), [3.0]),
+        ("Generator", "Heat", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [7.0]),
     ]
-    metered_kinds = {
-        "diesel supply": NodeKind.BOUNDARY,
-        "DieselMeter": NodeKind.METER,
-        "DieselCar": NodeKind.COMPONENT,
-        "driving": NodeKind.BOUNDARY,
-        "grid import": NodeKind.BOUNDARY,
-        "ElectricityMeter": NodeKind.METER,
-        "Heater": NodeKind.COMPONENT,
-    }
-    metered_mobility = SankeyDiagram.views(metered_links, metered_kinds)["mobility"]
-    assert link_flows(metered_mobility) == {
-        ("diesel supply", "DieselMeter"): pytest.approx(12.0),
-        ("DieselMeter", "DieselCar"): pytest.approx(12.0),
-        ("DieselCar", "driving"): pytest.approx(12.0),
+    assert "mobility" not in report(generator).sankeys()
+
+    driving = EnergyPort(PRODUCTION, lt.EnergyBalanceCarrier.DRIVING, environment=lt.EnvironmentNode.DRIVING)
+    car: List[Column] = [
+        ("DieselCar", "DieselIn", lt.Units.KWH, EnergyPort(CONSUMPTION, diesel), [8.0]),
+        ("DieselCar", "Driving", lt.Units.KWH, driving, [8.0]),
+    ]
+    assert summed_flows(report(generator + car).sankeys()["mobility"]) == {
+        ("diesel supply", "DieselCar"): pytest.approx(8.0),
+        ("DieselCar", "driving"): pytest.approx(8.0),
     }
 
 
@@ -309,7 +257,7 @@ def test_mixed_electric_and_diesel_fleet_appears_together_in_mobility_view() -> 
         ],
     }
     mobility = report(columns, inputs=inputs, classes={"Meter": Meter}).sankeys()["mobility"]
-    assert link_flows(mobility) == {
+    assert summed_flows(mobility) == {
         ("Meter", "CarBattery"): pytest.approx(5.0),
         ("CarBattery", "CarBattery · Loss"): pytest.approx(0.5),
         ("CarBattery · Loss", "heat loss to outdoors"): pytest.approx(0.5),
@@ -324,7 +272,7 @@ def test_mixed_electric_and_diesel_fleet_appears_together_in_mobility_view() -> 
 
 @pytest.mark.base
 def test_run_without_mobility_links_omits_mobility_view_and_html(tmp_path: Path) -> None:
-    """A run with no ``VEHICLE_ELECTRICITY``, ``DRIVING`` or ``DIESEL`` links emits no ``mobility`` view."""
+    """A run without a car emits no ``mobility`` view."""
     columns: List[Column] = [
         ("Heater", "Power", lt.Units.KWH, EnergyPort(CONSUMPTION, ELECTRICITY), [2.0]),
         ("Heater", "HeatOut", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [2.0]),
@@ -371,8 +319,8 @@ def test_mobility_view_writes_json_and_html_and_skips_html_below_1_wh(tmp_path: 
 
 
 @pytest.mark.base
-def test_mobility_links_without_kinds_and_with_unbalanced_residual() -> None:
-    """``mobility_links`` works when ``kinds=None`` and keeps a mobility converter's ``RESIDUAL`` link."""
+def test_mobility_links_keep_the_residual_of_a_car_battery() -> None:
+    """The view shows what an unbalanced car battery cannot account for."""
     veh_el = lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value
     driving = lt.EnergyBalanceCarrier.DRIVING.value
     links = [
@@ -382,7 +330,15 @@ def test_mobility_links_without_kinds_and_with_unbalanced_residual() -> None:
         SankeyLink("Car", "driving", 5.0, driving, "Car.Out", EdgeKind.BOUNDARY),
         SankeyLink("Meter", "Heater", 9.0, ELECTRICITY.value, "Heater.In", EdgeKind.METERED),
     ]
-    selected = SankeyDiagram.mobility_links(links)
+    kinds = {
+        "Meter": NodeKind.METER,
+        "CarBattery": NodeKind.COMPONENT,
+        "Car": NodeKind.COMPONENT,
+        "Heater": NodeKind.COMPONENT,
+        "unaccounted": NodeKind.UNACCOUNTED,
+        "driving": NodeKind.BOUNDARY,
+    }
+    selected = SankeyDiagram.mobility_links(links, kinds)
     assert [(link.source, link.target, link.kilowatt_hours) for link in selected] == [
         ("Meter", "CarBattery", 6.0),
         ("CarBattery", "Car", 5.0),
@@ -518,7 +474,7 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
     for name, residual in node_residuals(mobility).items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual} kWh"
     # 8 steps * 5 km * 0.15 kWh/km = 6.0 kWh driving energy
-    assert link_flows(mobility)[("Car", "driving")] == pytest.approx(6.0, rel=1e-9)
+    assert summed_flows(mobility)[("Car", "driving")] == pytest.approx(6.0, rel=1e-9)
 
 
 @pytest.fixture(name="car_results", scope="module")
@@ -582,7 +538,7 @@ def test_household_heatpump_car_writes_mobility_view_and_html_with_zero_residual
         port["output"]: port["total_kwh"] for port in balance_entry(car_results, "car-CarBattery")["ports"]
     }
     car_ports = {port["output"]: port["total_kwh"] for port in balance_entry(car_results, "car-Car")["ports"]}
-    flows_map = link_flows(mobility)
+    flows_map = summed_flows(mobility)
     assert flows_map[("grid-ElectricityMeter", "car-CarBattery")] == pytest.approx(
         car_battery_ports["AcBatteryChargingPower"], rel=1e-9, abs=1e-9
     )

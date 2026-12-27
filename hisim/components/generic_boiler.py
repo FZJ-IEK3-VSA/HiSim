@@ -2355,9 +2355,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     it decides the mode on the tank's start-of-step temperature as before, and commands the requested part-load ratio
     ``RequestedPartLoadRatioDhw`` with it. At and below the part-load threshold the requested ratio is 1 whenever the
     charge runs. Above it the requested ratio follows :class:`hisim.part_load.PartLoadRule` from the actual ratio the
-    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's end temperatures with and without the boiler,
-    so that the tank ends the step at the warm-water aim, the temperature at which the controller ends the charge
-    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it. It ends elsewhere when
+    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's charge-control temperature at the end of the
+    step, with and without the boiler, so that this temperature ends the step at the warm-water aim, the temperature at
+    which the controller ends the charge (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a
+    kelvin above it. In a layered tank the sensor is then a few kelvin warmer than the aim. It ends elsewhere when
     the whole step does not reach the aim (ratio 1), when another heater such as a solar collector passes it alone (ratio
     0), and on a step the simulator forces to converge, which ends wherever its last pass left it.
 
@@ -2663,14 +2664,14 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
 
     def get_default_connections_from_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
         """Get default connections from DHW storage."""
-        ctrl = GenericBoilerController
         return [
             # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
-            ComponentConnection(ctrl.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(self.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(self.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                ctrl.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
-                storage_classname, "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+                self.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
+                storage_classname,
+                "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             ),
         ]
 

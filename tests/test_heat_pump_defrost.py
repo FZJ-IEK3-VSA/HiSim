@@ -881,6 +881,7 @@ class TestTheKpis:
     FRAME: ClassVar[Dict[str, List[float]]] = {
         MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState: [1.0, 1.0, 1.0, -1.0],
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH: [4000.0, -2000.0, 6000.0, -3000.0],
+        MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling: [0.0, 0.0, 0.0, 3000.0],
         MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioSh: [1.0, 1.0, 1.0, 1.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH: [1000.0, 400.0, 1600.0, 0.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling: [0.0, 0.0, 0.0, 1000.0],
@@ -912,18 +913,26 @@ class TestTheKpis:
         assert MoreAdvancedHeatPumpHPLib.NUMBER_OF_DEFROSTS_KPI not in values
 
     def test_the_mode_decides_heating_and_cooling_never_the_sign(self) -> None:
-        """A defrost step's negative heat in a heating mode is subtracted from the heating; only mode -1 cools."""
+        """A defrost step's negative heat in a heating mode is subtracted from the heating."""
         heating, cooling = MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
             space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0, -3000.0, 0.0]),
             on_off_state=np.array([1.0, 2.0, -1.0, 0.0]),
+            cooling_power_drawn_in_watt=np.array([0.0, 0.0, 3000.0, 0.0]),
             seconds_per_timestep=900.0,
         )
         assert (heating, cooling) == pytest.approx((0.5, 0.75))
         _, no_cooling = MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
-            space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0]), on_off_state=np.array([1.0, 1.0]), seconds_per_timestep=900.0
+            space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0]), on_off_state=np.array([1.0, 1.0]),
+            cooling_power_drawn_in_watt=np.zeros(2), seconds_per_timestep=900.0,
         )
         assert no_cooling == 0.0 and math.copysign(1.0, no_cooling) == 1.0, "a machine that never cools reports +0, not -0"
         with pytest.raises(ValueError, match="mode of every step"):
             MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
-                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0]), seconds_per_timestep=60.0
+                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0]),
+                cooling_power_drawn_in_watt=np.zeros(2), seconds_per_timestep=60.0,
+            )
+        with pytest.raises(ValueError, match="1 values of the heat drawn for cooling"):
+            MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
+                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0, 1.0]),
+                cooling_power_drawn_in_watt=np.zeros(1), seconds_per_timestep=60.0,
             )

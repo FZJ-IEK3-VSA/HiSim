@@ -18,8 +18,8 @@ class PostProcessingDataTransfer:
     (:attr:`run_record`) built by :class:`~hisim.simulator.Simulator`, which
     every post-processing reader consumes instead of live component objects.
     The legacy ``all_outputs`` and ``wrapped_components`` slots remain on the
-    carrier strictly for the lifecycle-cost bridge until ``hisim-seam-economics-input-5d07``
-    switches economics onto its own frozen record.
+    carrier only for external callers that still construct it directly; neither
+    post-processing nor economics reads them.
     """
 
     def __init__(
@@ -47,9 +47,9 @@ class PostProcessingDataTransfer:
 
         Args:
             results: DataFrame containing all simulation time-series results.
-            all_outputs: Registered simulation outputs (retained for ``hisim.economics.bridge``).
+            all_outputs: Registered simulation outputs; no post-processing step reads them.
             simulation_parameters: SimulationParameters defining the simulation configuration.
-            wrapped_components: Wrapped component instances (retained for ``hisim.economics.bridge``).
+            wrapped_components: Wrapped component instances; no post-processing step reads them.
             mode: Integer identifier for the simulation mode.
             setup_function: Name of the setup function used to configure the simulation.
             module_filename: Filename of the Python module containing the setup function.

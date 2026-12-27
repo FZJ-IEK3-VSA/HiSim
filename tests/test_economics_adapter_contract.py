@@ -40,7 +40,7 @@ from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
 from hisim.dynamic_component import DynamicComponent
 from hisim.economics.adapter import FactsExtractors, MeterOutputContracts, _hds_facts, effective_cost_relevance, extract_cost_facts, get_meter_spec
 from hisim.economics.carriers import EnergyCarrier
@@ -348,6 +348,17 @@ def test_every_component_module_imports(scan):
         if not any(dependency in error for dependency in AdapterContractScan.OPTIONAL_DEPENDENCIES)
     ]
     assert unexpected == [], "component modules failed to import: " + "; ".join(unexpected)
+
+
+@pytest.mark.base
+def test_adapter_priced_class_names_contract_matches_facts_extractors() -> None:
+    """``hisim.contracts.cost_facts.ADAPTER_PRICED_CLASS_NAMES`` stays identical to ``FactsExtractors.BY_CLASS_NAME``.
+
+    Failure mode caught: ``hisim.setup_rules.components`` checks ``CB-09`` against the contract set so
+    setup rules never import ``hisim.economics``. Adding or removing an extractor in ``adapter.py``
+    without updating the contract set would make the pre-run gate disagree with the cost bridge.
+    """
+    assert ADAPTER_PRICED_CLASS_NAMES == frozenset(FactsExtractors.BY_CLASS_NAME.keys())
 
 
 @pytest.mark.base

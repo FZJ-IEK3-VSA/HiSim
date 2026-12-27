@@ -123,7 +123,7 @@ class ComponentRunRecord:
 
 @dataclass(frozen=True)
 class RunParameters:
-    """Frozen plain-data copy of the simulation parameters that post-processing reads."""
+    """Frozen plain-data copy of the simulation parameters that post-processing and economics read."""
 
     result_directory: str
     figure_format: FigureFormat
@@ -136,10 +136,11 @@ class RunParameters:
     post_processing_options: Tuple[Any, ...] = ()
     multiple_buildings: bool = False
     lifecycle_costs_required: bool = False
+    country: str = "DE"
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
-        """Freeze the post-processing fields of a :class:`SimulationParameters` instance."""
+        """Freeze the post-processing and economics fields of a :class:`SimulationParameters` instance."""
         return cls(
             result_directory=params.result_directory,
             figure_format=params.figure_format,
@@ -152,6 +153,7 @@ class RunParameters:
             post_processing_options=tuple(params.post_processing_options),
             multiple_buildings=bool(params.multiple_buildings),
             lifecycle_costs_required=bool(getattr(params, "lifecycle_costs_required", False)),
+            country=str(getattr(params, "country", "DE")),
         )
 
 

@@ -414,7 +414,7 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
             The error class, or ``None``.
         """
         # The cost roles live with the cost model, which collecting the rules need not import.
-        from hisim.economics.facts import CostRelevance  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import CostRelevance  # pylint: disable=import-outside-toplevel
 
         relevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
         if relevance is CostRelevance.UNDECLARED:
@@ -465,7 +465,7 @@ class CostRelevanceDeclared(CostDeclarationRule):
         if not undeclared:
             return []
         # The sentence is shared with the cost bridge, which reports the same defect the same way.
-        from hisim.economics.facts import describe_undeclared_class  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import describe_undeclared_class  # pylint: disable=import-outside-toplevel
 
         bullets = "\n".join(f"  - {describe_undeclared_class(component_class)}" for component_class in undeclared)
         return [
@@ -512,7 +512,7 @@ class PricedHasCostFacts(CostDeclarationRule):
         if not unpriceable:
             return []
         # The sentence is shared with the cost adapter, which reports the same defect the same way.
-        from hisim.economics.facts import describe_unpriceable_class  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import describe_unpriceable_class  # pylint: disable=import-outside-toplevel
 
         bullets = "\n".join(f"  - {describe_unpriceable_class(component_class)}" for component_class in unpriceable)
         return [

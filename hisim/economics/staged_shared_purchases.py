@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, AbstractSet, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.loadtypes import ComponentType
 
 if TYPE_CHECKING:

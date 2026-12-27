@@ -3183,7 +3183,7 @@ class SemanticChecks:
         The frontend copies two prices out of the contract's material table into the measure (§3.4):
         euro per square metre, or euro per kWp for the array. A minimum above the maximum, a negative
         price or a value that is not finite is a request problem and not something to price around:
-        an inverted band is refused by :class:`~hisim.economics.uncertainty.UncertainValue` in the
+        an inverted band is refused by :class:`~hisim.contracts.uncertainty.UncertainValue` in the
         middle of a build, and a negative one would publish a renovation that pays the owner. Every
         measure is checked, so a request with two bad blocks reports two problems.
 

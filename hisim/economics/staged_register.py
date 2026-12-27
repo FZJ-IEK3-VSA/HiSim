@@ -16,8 +16,9 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Collection, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.evaluator import EvaluationInputs
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.loadtypes import ComponentType
 
 

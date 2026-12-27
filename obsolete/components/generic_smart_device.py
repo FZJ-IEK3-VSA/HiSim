@@ -26,7 +26,7 @@ from hisim.simulationparameters import SimulationParameters
 from hisim.component import OpexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 __authors__ = "Johanna Ganglbauer"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

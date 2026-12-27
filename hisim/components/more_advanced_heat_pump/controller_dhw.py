@@ -19,8 +19,8 @@ from dataclasses_json import dataclass_json
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
-from hisim.economics.facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadControl

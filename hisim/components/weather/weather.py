@@ -18,7 +18,7 @@ from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
 from hisim.config import DisplayConfig
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters

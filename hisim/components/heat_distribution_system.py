@@ -15,8 +15,8 @@ from hisim import loadtypes as lt, utils
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import UnitConversion, Water

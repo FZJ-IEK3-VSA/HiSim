@@ -11,8 +11,8 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters

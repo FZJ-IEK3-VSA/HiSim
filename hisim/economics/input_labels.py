@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, ClassVar, Mapping, Optional, Pattern, Sequence, Tuple
 
-from hisim.economics.provenance import ParameterProvenance
+from hisim.contracts.provenance import ParameterProvenance
 from hisim.loadtypes import ComponentType
 
 

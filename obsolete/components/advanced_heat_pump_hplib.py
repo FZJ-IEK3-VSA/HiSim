@@ -27,7 +27,7 @@ from hisim.component import (
 from hisim.config import ConfigBase, ComponentID, DisplayConfig
 from hisim.components import weather, simple_water_storage, heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.loadtypes import LoadTypes, Units, InandOutputType, OutputPostprocessingRules, ComponentType
 from hisim.units import (
     Quantity,

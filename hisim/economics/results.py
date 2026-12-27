@@ -16,13 +16,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.provenance import ParameterProvenance
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
+from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
 from hisim.economics.subsidies import SubsidyDecision
 from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind, discount_factor
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 
 if TYPE_CHECKING:  # `actors` imports this module; only its record type is needed for typing.

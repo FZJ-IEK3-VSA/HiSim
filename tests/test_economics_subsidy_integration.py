@@ -25,12 +25,13 @@ from typing import Any, Dict
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
+from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -94,9 +95,9 @@ class TestSubsidyProvenanceThroughTheEvaluator:
         ``LEGACY_MIGRATION_SHIM`` provenance record (W2.6). With no catalog, nothing is booked,
         nothing is decided and nothing is recorded under the shim's origin.
         """
+        from hisim.contracts.provenance import ParameterOrigin
         from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
         from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-        from hisim.economics.provenance import ParameterOrigin
         from hisim.economics.timeline import CostCategory
 
         database = CostDatabase()

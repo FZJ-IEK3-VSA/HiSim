@@ -19,14 +19,15 @@ from typing import ClassVar
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import catalog_entries, database as database_module, sources
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.plausibility import PlausibilityConfig
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.physics_constants import PhysicsConfig
 
@@ -880,7 +881,7 @@ class TestMaintenanceRateRange:
     )
     def test_component_cost_facts_override_enforces_the_same_rate_bound(self, rate: UncertainValue):
         """ComponentCostFacts.maintenance_rate_override enforces [0, 1] just like the loader and overlays."""
-        from hisim.economics.facts import ComponentCostFacts
+        from hisim.contracts.cost_facts import ComponentCostFacts
 
         with pytest.raises(CostDataError, match="maintenance_rate_override"):
             ComponentCostFacts(

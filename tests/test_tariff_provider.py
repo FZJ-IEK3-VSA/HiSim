@@ -36,6 +36,7 @@ from hisim.component_trace import trace
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.setup_kind import SetupKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.tariffs import (
@@ -49,7 +50,6 @@ from hisim.economics.tariffs import (
     synthetic_reference_spot_series,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.simulationparameters import ComponentTraceSettings, SimulationParameters
 from hisim.simulator import Simulator
 

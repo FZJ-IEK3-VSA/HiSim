@@ -28,8 +28,8 @@ from typing import Dict, List, Set
 import pytest
 
 from hisim.component import Component
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import FactsExtractors
-from hisim.economics.facts import CostRelevance
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile

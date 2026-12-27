@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas

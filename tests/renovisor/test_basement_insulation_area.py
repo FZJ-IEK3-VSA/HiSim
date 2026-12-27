@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 import pytest
 
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.renovisor.apply import AddedLayer, MeasureRegistry, apply
 from hisim.renovisor.layers import BasementInsulationArea, ElementAreas, EnvelopeLayers, SimulatedEnvelope

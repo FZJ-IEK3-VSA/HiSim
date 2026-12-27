@@ -16,13 +16,14 @@ from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LevyBindingMechanism, ModernizationLevySummary
 from hisim.economics.sources import FieldEvidence
 from hisim.economics.timeline import Actor, AllocationTarget, CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 
 #: One pool's levy basis facts: (modernization cost, subsidies received, avoided maintenance).

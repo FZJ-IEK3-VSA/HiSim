@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, ClassVar, Collection, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set
 
-from hisim.economics.facts import ComponentCostFacts
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.economics_assets import DeviceAssets, TwinEquipment
 from hisim.renovisor.pv_array_costs import SolarArrayCosts

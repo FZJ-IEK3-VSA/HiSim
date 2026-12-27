@@ -18,6 +18,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 import pytest
 
 from hisim.calculation_progress import ProgressLine
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.__main__ import main
 from hisim.economics.calculators.energy import StatedPrices
 from hisim.economics.database import CostDatabase
@@ -25,7 +26,7 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StagedCli
@@ -57,11 +58,8 @@ def _stored_parameters(country: str, database: Path) -> EconomicParameters:
         The record, with the synthetic plan's horizon, interest and price basis year.
     """
     return EconomicParameters(
-        observation_period_in_years=SyntheticPlan.HORIZON,
-        interest_rate=SyntheticPlan.INTEREST_RATE,
-        country=country,
-        price_basis_year=SyntheticPlan.YEAR,
-        co2_price_scenario="none",
+        observation_period_in_years=SyntheticPlan.HORIZON, interest_rate=SyntheticPlan.INTEREST_RATE, country=country,
+        price_basis_year=SyntheticPlan.YEAR, co2_price_scenario="none",
         apply_subsidies=False,
         cost_database_path=str(database),
     )

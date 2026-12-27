@@ -20,12 +20,14 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -40,7 +42,6 @@ from hisim.economics.subsidies import (
     assess_schemes,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.composer import GeneratorBlueprints
@@ -237,7 +238,7 @@ class TestTheRegister:
 
     def test_a_class_priced_only_from_a_later_year_is_an_error(self) -> None:
         """A country that has data but no entry valid yet is a fault of the data, not a fallback."""
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         with pytest.raises(CostDataError, match="valid at 1990"):
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")

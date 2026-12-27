@@ -16,8 +16,8 @@ import hisim.component as cp
 from hisim import loadtypes as lt, utils
 from hisim.component import StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
-from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 

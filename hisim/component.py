@@ -22,8 +22,8 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, U
 import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
-from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange, StatisticTag
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters

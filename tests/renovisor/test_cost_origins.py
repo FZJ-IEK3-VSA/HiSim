@@ -9,11 +9,11 @@ from typing import Any, Dict
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.subsidies import SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.envelope import LayerAttributes

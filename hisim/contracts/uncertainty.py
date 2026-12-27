@@ -1,9 +1,10 @@
-"""The uncertainty band type of the lifecycle cost engine.
+"""The uncertainty band type shared across components, contracts, and the lifecycle cost engine.
 
 Every monetary value is an `UncertainValue`, a (minimum, best_estimate, maximum) band. The engine evaluates three
 coherent worlds, called slots (LOW, BEST_ESTIMATE, HIGH), in one pass; arithmetic is slot-wise. LOW and HIGH are
-envelopes, "everything comes in cheap / expensive", not confidence intervals. This is the package's leaf module and
-imports nothing from it; which categories are revenue-type is decided in `timeline.CategoryRules`.
+envelopes, "everything comes in cheap / expensive", not confidence intervals. This module is self-contained and
+imports nothing from the rest of HiSim; which categories are revenue-type is decided in
+``hisim.economics.timeline.CategoryRules``.
 """
 
 from __future__ import annotations
@@ -187,9 +188,7 @@ class PerSlot(Generic[T]):
                 f"{context} is keyed by evaluation slot, and {', '.join(slot.value for slot in missing)} is missing "
                 f"from {dict(stored)!r}; every slot is required."
             )
-        resolved = {
-            slot: by_slot[slot] if slot in by_slot else default for slot in Slot
-        }
+        resolved = {slot: by_slot[slot] if slot in by_slot else default for slot in Slot}
         return cls(
             low=resolved[Slot.LOW],
             best_estimate=resolved[Slot.BEST_ESTIMATE],
@@ -328,7 +327,7 @@ class UncertainValue:
         """Serialize an optional band, keeping None as JSON null.
 
         "No value" (never resolved) differs from zero euro (resolved and free), so None does not collapse to a zero
-        band. Used by `serialization.py` and `input_audit.py`.
+        band. Used by the economics package's `serialization.py` and `input_audit.py`.
 
         Args:
             value: The band to serialize, or None.
@@ -381,7 +380,7 @@ class UncertainValue:
         invariant and mixing worlds. Used wherever a negative entry is booked from a positively stated parameter:
         feed-in and controllability discounts, subsidy awards, residual values, anyway credits, loan disbursements and
         repayment grants, and the landlord leg of the modernization levy. Mirroring and entry sign are different
-        properties; see `timeline.CategoryRules`.
+        properties; see `hisim.economics.timeline.CategoryRules`.
         """
         return UncertainValue(best_estimate=-self.best_estimate, minimum=-self.maximum, maximum=-self.minimum)
 
@@ -447,7 +446,8 @@ class UncertainValue:
         """Cap each slot separately.
 
         A cap such as an eligible-cost ceiling may bind in the HIGH world and not in LOW; the subsidy audit and the
-        input audit report which slots it bound in. Used by the subsidy engine and the German levy rules (`actors.py`).
+        input audit report which slots it bound in. Used by the subsidy engine and the German levy rules
+        (`hisim/economics/actors.py`).
         """
         return UncertainValue(
             best_estimate=min(self.best_estimate, cap.best_estimate),

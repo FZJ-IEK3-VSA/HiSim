@@ -26,7 +26,7 @@ comment rather than as live imports: nothing here is maintained, and nothing imp
     from hisim.config import ConfigBase, ComponentID, DisplayConfig
     from hisim.sim_repository_singleton import SingletonSimRepository, SingletonDictKeyEnum
     from hisim.simulationparameters import SimulationParameters
-    from hisim.economics.facts import CostRelevance
+    from hisim.contracts.cost_facts import CostRelevance
 """
 
 

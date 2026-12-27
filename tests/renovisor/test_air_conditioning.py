@@ -14,9 +14,9 @@ import pytest
 
 from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.config import ComponentID
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.bridge import _merge_context
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
 from hisim.energy_system.executor import run_energy_system
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.cooling import AirConditioning

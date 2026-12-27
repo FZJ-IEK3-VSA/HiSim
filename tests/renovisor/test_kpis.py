@@ -22,10 +22,11 @@ import pytest
 
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.contracts.kpi_address import KpiAddress
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import ComfortGrades, GradeScale

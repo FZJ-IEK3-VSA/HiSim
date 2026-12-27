@@ -1,13 +1,12 @@
 """The closed vocabularies with which a cost or subsidy data file rates its values.
 
 `EvidenceClass` says what stands behind a value's best estimate, `EvidenceAuthor` who set it, `BandBasis` what its
-band rests on and `PriceScope` what a device price covers; `HumanCheck` is the signed check of a value an AI set. The data files spell each member as its lowercase value,
-and `DataFileVocabulary.from_field` reads one from a row, refusing a missing or unknown value with a
-`CostDataError`.
+band rests on and `PriceScope` what a device price covers; `HumanCheck` is the signed check of a value an AI set. The
+data files spell each member as its lowercase value, and `DataFileVocabulary.from_field` reads one from a row, refusing
+a missing or unknown value with a `CostDataError`.
 
-The vocabularies live apart from the source registry (`sources.py`) because the provenance ledger carries the
-class, the author, the check, the band basis and the price scope of every database value it records, and the ledger
-module must not import the data layer.
+The vocabularies live in ``hisim.contracts`` so provenance contracts and component cost facts can carry evidence ratings
+without importing the economics engine or data layer.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Dict, Mapping, Self
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
 
 
 class DataFileVocabulary(str, enum.Enum):

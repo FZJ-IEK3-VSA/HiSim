@@ -35,12 +35,12 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 
 import yaml
 
-from hisim.economics.catalog_entries import CostDataError
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.evidence_vocabulary import PriceScope
+from hisim.contracts.provenance import ParameterOrigin, StatedDataEntry, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.database import CostDatabase
-from hisim.economics.evidence_vocabulary import PriceScope
-from hisim.economics.provenance import ParameterOrigin, StatedDataEntry, StatedProvenance
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
-from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.constants import LayerDefaults
 from hisim.renovisor.contract import ContractFiles

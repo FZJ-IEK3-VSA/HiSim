@@ -11,7 +11,7 @@ from hisim import loadtypes as lt, log
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 
 

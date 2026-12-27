@@ -18,10 +18,12 @@ from typing import Any, ClassVar, Dict, Optional
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import subsidies
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset
+from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -54,7 +56,6 @@ from hisim.economics.subsidies import (
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -782,7 +783,8 @@ class TestSubsidyProvenance:
 
     def test_catalog_scheme_records_registry_ids(self, catalog):
         """A scheme loaded from a catalog file cites its registry entries, plus its legal basis."""
-        from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+        from hisim.contracts.provenance import ParameterOrigin
+        from hisim.economics.provenance import ProvenanceLedger
 
         ledger = ProvenanceLedger()
         scheme = catalog.scheme_by_id("DE_BEG_EM_HP_BASE_2024")
@@ -794,7 +796,8 @@ class TestSubsidyProvenance:
 
     def test_in_memory_scheme_gets_an_honest_origin(self):
         """Test/worked-example schemes have no registry — they say so instead of faking an id."""
-        from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+        from hisim.contracts.provenance import ParameterOrigin
+        from hisim.economics.provenance import ProvenanceLedger
 
         ledger = ProvenanceLedger()
         catalog = make_catalog([make_scheme("TEST_IN_MEMORY", ALWAYS_ELIGIBLE)])
@@ -930,7 +933,7 @@ class TestConfiguredCatalogPathResolution:
         `postprocessing_main` propagates exactly that type, so the bridge's refusal fails the run
         rather than being logged and worked around.
         """
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         monkeypatch.chdir(tmp_path)
         with pytest.raises(CostDataError, match="does not resolve to a directory"):
@@ -947,7 +950,7 @@ class TestConfiguredCatalogPathResolution:
         nobody had chosen, with nothing in the output saying which one it read. The error has to
         name both places, because the reader's next question is which of the two they meant.
         """
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         shadow = tmp_path / "subsidy_catalog"
         shadow.mkdir()

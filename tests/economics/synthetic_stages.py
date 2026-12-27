@@ -8,7 +8,7 @@ test module so that the invariant tests read as statements about the evaluator a
 plumbing, and so that the document tests of ``test_staged_document.py`` drive the same plan.
 
 Everything the database carries is zero or an explicit override: the device figures come from
-:class:`~hisim.economics.facts.ComponentCostFacts` overrides, the energy price entry exists only
+:class:`~hisim.contracts.cost_facts.ComponentCostFacts` overrides, the energy price entry exists only
 so that the country passes the "has price data" check and the energy calculator has a carrier to
 bill, and no escalation defaults file is written, so the parameter fallback chain stays at the
 rates a test declares.
@@ -19,18 +19,19 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.sources import RowEvidence
 from hisim.economics.staged import Stage
 from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.fake_component_source import plain_component_source
 

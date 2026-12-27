@@ -19,6 +19,7 @@ from typing import Any, ClassVar, Dict
 import pytest
 
 from hisim.contracts.kpi_structure import KpiAddressStep
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
@@ -26,7 +27,6 @@ from hisim.economics.staged_document import CostGroup, MeasureWithoutRowError, S
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from tests.economics.synthetic_stages import (
@@ -1589,8 +1589,9 @@ class TestACostlessPartKeepsItsRow:
 
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
+        from hisim.contracts.cost_facts import ComponentCostFacts
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
+        from hisim.economics.facts import ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1651,7 +1652,7 @@ class TestACostlessPartKeepsItsRow:
 
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
-        from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
         from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 

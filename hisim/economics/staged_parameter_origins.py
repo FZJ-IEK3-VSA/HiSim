@@ -19,7 +19,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Mapping, Tuple
 
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.staged_parameters import ParameterKeys, StagedParameters
 
 

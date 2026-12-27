@@ -13,7 +13,8 @@ from typing import Dict, Optional, cast
 
 import pytest
 
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.renovisor.apply import AddedLayer
 from hisim.renovisor.kpis import KpiField
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope

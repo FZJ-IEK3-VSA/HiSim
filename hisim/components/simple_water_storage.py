@@ -32,8 +32,8 @@ from hisim.config import (
     preset,
     sized_field,
 )
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters

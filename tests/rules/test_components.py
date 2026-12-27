@@ -21,6 +21,7 @@ from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
 from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
+from hisim.evaluation_order import evaluation_order_of
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.components import (
     AutoConnectPossible,
@@ -435,7 +436,7 @@ class TestTheSimulator:
         simulator = probe_simulator(tmp_path)
         probes = wired_probes(simulator, "PCD", (frozenset({1}), frozenset(), frozenset()))
 
-        assert Simulator.evaluation_order_of(probes).positions == (2, 1, 0)
+        assert evaluation_order_of(probes).positions == (2, 1, 0)
 
     def test_added_system_and_built_system(self, tmp_path: Path) -> None:
         """Catches a subject that loses the outputs, the options or the components connected automatically."""

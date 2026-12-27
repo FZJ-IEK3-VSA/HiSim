@@ -6,6 +6,7 @@ import datetime
 import importlib
 import json
 import multiprocessing
+import re
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor
@@ -198,6 +199,9 @@ class SimulationParametersFile:
     LEGACY_PLOTS: ClassVar[Tuple[str, ...]] = ("PLOT_LINE", "PLOT_CARPET", "PLOT_SINGLE_DAYS", "PLOT_MONTHLY_BAR_CHARTS")
     #: The overview charts, an option that HiSim gets with the first of them.
     OVERVIEW_CHARTS: ClassVar[str] = "PLOT_SYSTEM_OVERVIEW"
+    #: The run's log and what stands in it for an overview chart that failed, with the name of the chart.
+    LOG_FILE: ClassVar[str] = "hisim_simulation.log"
+    FAILED_OVERVIEW_CHART: ClassVar[re.Pattern[str]] = re.compile(r"The overview chart '(\w+)' failed")
 
     @classmethod
     def content(cls, spec: ScenarioSpec, options: RunOptions, with_lifecycle_costs: bool) -> Dict[str, Any]:
@@ -220,14 +224,17 @@ class SimulationParametersFile:
     def missing_files(cls, results_dir: Path, with_lifecycle_costs: bool) -> List[str]:
         """Return the files a run was asked for and did not write.
 
-        A system in which nothing declares an energy port has no Sankey to draw.
+        A system in which nothing declares an energy port has no Sankey to draw. An overview chart may be left out for want
+        of data, so only one that failed counts; the log names it.
         """
         balance = load_json_optional(results_dir / RunData.BALANCE_FILE) or {}
         options = {name: files for name, files in cls.OPTIONS.items() if name != "PLOT_SANKEY" or balance.get("verdict") != "nothing_declared"}
         expected = [name for files in options.values() for name in files]
         if with_lifecycle_costs:
             expected += [name for files in cls.LIFECYCLE_OPTIONS.values() for name in files]
-        return [name for name in expected if not (results_dir / name).is_file()]
+        log_file = results_dir / cls.LOG_FILE
+        failed_charts = cls.FAILED_OVERVIEW_CHART.findall(log_file.read_text(encoding="utf-8")) if log_file.is_file() else []
+        return [name for name in expected if not (results_dir / name).is_file()] + [f"the overview chart {chart}" for chart in failed_charts]
 
 
 class ScenarioRunner:

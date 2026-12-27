@@ -307,7 +307,8 @@ class StateStatistics:
     above 0.
     """
 
-    #: The thermal power above which a heat generator counts as running, in W.
+    #: The thermal power above which a heat generator counts as running, in W: a choice, far below the smallest power of
+    #: any generator, that keeps numerical noise out of the runtime.
     ACTIVE_THERMAL_POWER_THRESHOLD_IN_WATT: ClassVar[float] = 1.0
     #: Watts per kilowatt, in W/kW.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
@@ -347,7 +348,8 @@ class StateStatistics:
         """Return a heat generator's runtime, full-load hours and peak, and its peak on the coldest day.
 
         The full-load hours are the heat divided by the rated power: 6 kWh of a 4 kW boiler are 1.5 h. Only heat
-        counts; a reversible heat pump's cooling is a negative power and is left out of all three.
+        counts; a reversible heat pump's cooling is a negative power and is left out of all three. The runtime counts a step
+        whole, also when the generator ran in a part of it only, so long steps can make it longer.
 
         Args:
             power_in_watt: The generator's thermal power per step, in W; negative while it cools.

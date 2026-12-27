@@ -628,6 +628,47 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges)
 
     @staticmethod
+    def air_conditioner_heating_and_cooling() -> SankeyInputs:
+        """Return a house over a year whose only heater is an air conditioner that also cools it.
+
+        The air conditioner gives the building 5,789 kWh and takes 6,262 kWh from it, so a wide band runs back from the
+        building to the node before it, while the household and the PV system heat the building from below.
+        """
+        boundaries = ("sun", "grid import", "grid export", "ambient heat source", "body heat", "outdoors")
+        losses = ("PV · Loss", "Household · Rest", "Building · Opaque", "Building · Vent", "Building · Sky", "Building · Windows")
+        kinds = {
+            **dict.fromkeys(boundaries, "boundary"), **dict.fromkeys(losses, "loss"),
+            **dict.fromkeys(("PV", "AirConditioner", "Household", "Building"), "component"),
+            "Meter": "meter", "Building · stored": "storage",
+        }
+        edges: List[Edge] = [
+            ("sun", "PV", 46000.0, "solar", "boundary", "PV.Sun"),
+            ("PV", "PV · Loss", 39080.0, "solar", "loss", "PV.Loss"),
+            ("PV", "Meter", 6610.0, "electricity", "metered", "PV.ElectricityOutput"),
+            ("grid import", "Meter", 3090.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+            ("Meter", "grid export", 4645.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+            ("Meter", "AirConditioner", 2081.0, "electricity", "metered", "AirConditioner.ElectricalPowerConsumption"),
+            ("ambient heat source", "AirConditioner", 4731.0, "ambient_heat", "boundary", "AirConditioner.HeatFromAmbientInWatt"),
+            ("AirConditioner", "Building", 5789.0, "space_heating_heat", "transfer", "Building.HeatDeliveredByAirConditionerInWatt"),
+            ("Building", "AirConditioner", 6262.0, "cooling", "transfer", "AirConditioner.HeatDrawnForCoolingInWatt"),
+            ("AirConditioner", "outdoors", 7285.0, "ambient_heat", "boundary", "AirConditioner.HeatToAmbientInWatt"),
+            ("Meter", "Household", 2974.0, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+            ("body heat", "Household", 1443.0, "room_heat", "boundary", "Household.BodyHeat"),
+            ("Household", "Building", 2706.0, "room_heat", "transfer", "Building.HeatingByDevices"),
+            ("Household", "Building", 1443.0, "room_heat", "transfer", "Building.HeatingByResidents"),
+            ("Household", "Household · Rest", 268.0, "electricity", "loss", "Household.Rest"),
+            ("PV", "Building", 310.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+            ("sun", "Building", 3739.0, "solar", "boundary", "Building.SolarGainThroughWindows"),
+            ("sun", "Building", 2921.0, "solar", "boundary", "Building.SolarGainThroughOpaqueElementsInWatt"),
+            ("Building · stored", "Building", 18.0, "room_heat", "storage", "Building.Stored"),
+            ("Building", "Building · Opaque", 5795.0, "room_heat", "loss", "Building.Opaque"),
+            ("Building", "Building · Vent", 2057.0, "room_heat", "loss", "Building.Vent"),
+            ("Building", "Building · Sky", 1893.0, "room_heat", "loss", "Building.Sky"),
+            ("Building", "Building · Windows", 919.0, "room_heat", "loss", "Building.Windows"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
     def worked_example_dhw_waste_heat() -> SankeyInputs:
         """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms."""
         return sankey_waste_heat_systems.worked_example_dhw_waste_heat(SankeySystems.inputs)

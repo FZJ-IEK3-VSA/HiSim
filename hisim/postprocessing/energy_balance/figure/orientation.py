@@ -100,15 +100,15 @@ class Orientation:
         axis = Orientation.nominal_axis(role)
         loss_rank = {f.flow_id: rank for rank, f in enumerate(sorted(node.flows_where(is_input=False, kind=FlowKind.LOSS), key=lambda f: (-f.magnitude_kwh, f.flow_id)))}
         result: Dict[str, Side] = {}
-        seconds = Orientation.parallel_seconds(graph)
+        seconds, returns_above = Orientation.parallel_seconds(graph), Orientation.returns_above(graph)
         tree = next((f for f in node.flows if f.flow_id == tree_flow), None)
         tail_taken = tree is not None and tree.is_input and (node.name in graph.chain or Orientation.tree_side(graph, role, tree) == "tail")
         feeds_down = tree is not None and not tree.is_input and Orientation.enters_from_above(graph, tree)
         for flow in node.flows:
             if flow.link_id in seconds:
-                # A second link to the same node runs as an arrow of its own below the first: out of the source's
-                # frame bottom, into the target's frame bottom.
-                result[flow.flow_id] = Side.RIGHT
+                # A second link to the same node runs as an arrow of its own beside the first: out of the source's
+                # frame bottom, into the target's frame bottom, or both at the top.
+                result[flow.flow_id] = Side.LEFT if flow.link_id in returns_above else Side.RIGHT
                 continue
             if flow.flow_id == tree_flow:
                 # On the chain every node enters at its tail, so the chain stays one row.
@@ -170,6 +170,16 @@ class Orientation:
         }
 
     @staticmethod
+    def returns_above(graph: DrawnGraph) -> Set[int]:
+        """Return the links that run back along the main chain above it, not below: the ones that leave the building.
+
+        A return closes the side of the node it leaves to every band from elsewhere, and the household, the PV system and the
+        battery heat the building from below. Example: an air conditioner heats a house in winter and cools it in summer;
+        the heat it takes from the building runs back to it above the row.
+        """
+        return {link_id for link_id in Orientation.antiparallel_seconds(graph) if graph.roles[graph.links[link_id].source] is Role.BUILDING}
+
+    @staticmethod
     def parallel_seconds(graph: DrawnGraph) -> Set[int]:
         """Return the links that run beside a tree connection between the same two nodes.
 
@@ -177,7 +187,8 @@ class Orientation:
         connection and hot-water fuel on a second link) and antiparallel return links along the main chain (e.g. a
         heat pump drawing reverse-cycle defrost heat back from the space-heating buffer opposite the heating tree
         connection). Each second is drawn as an arrow of its own below the tree connection with a visible gap,
-        instead of attaching to head/tail and blocking unrelated corridors above the chain.
+        instead of attaching to head/tail and blocking unrelated corridors above the chain. A return that leaves the
+        building runs above it (:meth:`returns_above`).
         """
         tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
         pairs: Dict[Tuple[str, str], List[int]] = {}

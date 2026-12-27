@@ -406,7 +406,7 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
 @pytest.mark.base
 def test_simulate_energy_system_forwards_progress_callbacks_and_record_directory(tmp_path: Path) -> None:
     """Catches simulate_energy_system dropping progress callbacks or ignoring an explicit record directory."""
-    from hisim.simulator import ProgressEvent, SimulationProgress
+    from hisim.calculation_progress import ProgressEvent, SimulationProgress
 
     events: list[ProgressEvent] = []
 

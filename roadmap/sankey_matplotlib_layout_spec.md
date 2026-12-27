@@ -308,11 +308,11 @@ already sanctions.
 `EnergyBalanceReport` (`hisim/postprocessing/energy_balance/export.py`) has the result table and every loop's
 three columns (`LoopColumns`, `ports.py`); the statistics are computed there, once per run, and written under a
 new top-level key `statistics` of `balance_report.json`. Two schema steps: 6 adds `statistics.loops`, 7 adds
-`statistics.states` and `statistics.site`. Both are additive; every reader of schema 5 keeps working (RenoVisor
+`statistics.states`, `statistics.site` and the entry `cooling` of a loop. Both are additive; every reader of schema 5 keeps working (RenoVisor
 reads no balance report, and the Sankey figure's inputs read neither the schema string nor `statistics`).
 `REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the new keys on a hand-built table.
 
-### 5.1 Loops (schema 6)
+### 5.1 Loops (schema 6, `cooling` from 7 on)
 
 One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed by the loop's label (`loop
 <component>.<mass flow output>`, as the ports list it):
@@ -542,7 +542,10 @@ Context rules, applied after the table:
    visible gap below the tree connection, keeping the target's notch and entering it with an arrowhead (§6.7 step
    1). A stub stacked under the tree connection reads as a graphical error because of the library's justification
    of head outputs and tail inputs (§6.11): it is drawn as long as the tree connection plus a joint. Merging both
-   into one band was considered and rejected by the owner (2026-11-08). A second link between two nodes that are
+   into one band was considered and rejected by the owner (2026-11-08). A link that runs back along the chain is drawn the
+   same way (a buffer's defrost heat, below the row); one that leaves the building runs above the row
+   (`Orientation.returns_above`), since the household, the PV system and the battery heat the building from below.
+   Example: the heat an air conditioner takes from the house it also heats. A second link between two nodes that are
    not parent and child (the household's two heat flows into the building) is an ordinary pair of connectors.
 8. **A hot-water tank in a summer week** (found by the golden July week, PR 5): when the collector covers most of
    the hot water, the tank's largest heat input is the collector and the tank hangs from the collector's tree.

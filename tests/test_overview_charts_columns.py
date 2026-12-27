@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, List
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -41,6 +42,14 @@ def test_a_cell_that_is_no_number_is_an_error() -> None:
     """A text in a result column raises instead of becoming a gap."""
     with pytest.raises(ValueError):
         columns.numeric_series(pd.Series(["1.0", "n/a"]))
+
+
+def test_a_value_that_is_not_finite_is_refused_by_name() -> None:
+    """A gap and an infinite value are errors that name their series; a series the run does not have is none."""
+    whole = pd.Series([1.0, 2.0])
+    columns.refuse_not_finite({"load": whole, "household": None})
+    with pytest.raises(ValueError, match="not finite in export, import."):
+        columns.refuse_not_finite({"load": whole, "export": pd.Series([1.0, np.nan]), "import": pd.Series([np.inf, 1.0])})
 
 
 def test_pv_arrays_are_summed_and_nothing_else_is_taken_for_pv() -> None:
@@ -147,3 +156,10 @@ def test_the_heat_pumps_series_are_found() -> None:
     simple = columns.get_thermal_generator_series(_frame({"HeatPump - ThermalPowerDelivered [Heating - W]": 4000.0}))
     assert simple is not None and _first(simple.thermal_sh_in_kw) == pytest.approx(4.0)
     assert columns.get_thermal_generator_series(_frame({"Building - ThermalPowerDelivered [Heating - W]": 4000.0})) is None
+
+
+def test_the_backup_rod_is_divided_like_the_heat() -> None:
+    """2 kW of the rod go to the uses like 6 and 2 kW of heat; heat taken out of the rooms' circuit counts as none."""
+    for_rooms, for_hot_water = columns.divide_rod_electricity(np.array([2.0, 1.0, 1.0]), np.array([6.0, -3.0, 0.0]), np.array([2.0, 4.0, 0.0]))
+    np.testing.assert_allclose(for_rooms, [1.5, 0.0, 0.0])
+    np.testing.assert_allclose(for_hot_water, [0.5, 1.0, 0.0])

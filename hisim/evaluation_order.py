@@ -1,6 +1,7 @@
-"""The order of the components within one kind of a pass: the L2 controllers and the physics.
+"""The order a pass evaluates the components in: kind by kind, and within the L2 controllers and the physics by the wiring.
 
-The simulator evaluates a pass kind by kind (data sources, L2 controllers, L1 controllers, physics, meters). Within two
+The simulator evaluates a pass kind by kind, in the order of :attr:`EvaluationOrder.KINDS` (data sources, L2 controllers,
+L1 controllers, physics, meters); :func:`evaluation_order_of` gives the order of all components. Within two
 kinds the order matters too. An L2 controller that reads another L2 controller's signal, such as the heating curve
 applying the energy manager's raise, gets the signal of the same pass only if the other is evaluated first:
 :class:`L2Order` orders the L2 kind so. An L1 controller that decides from what its device reports and from the answer

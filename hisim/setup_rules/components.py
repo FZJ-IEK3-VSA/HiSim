@@ -14,7 +14,7 @@ The simulator used to refuse each of these at the first one, when the component 
 connected or at the first step; here every rule reports every fault, and the registry raises them together. The
 cost rules keep the errors they raised before they moved, ``UndeclaredCostRelevanceError`` and
 ``UnpriceableComponentError``; the other rules raise ``SetupRuleViolation``, a ``ValueError`` as before. The
-component layer, the simulator and the cost adapter are imported when a rule runs, not with the module, so that
+component layer, the evaluation order and the cost adapter are imported when a rule runs, not with the module, so that
 collecting the rules imports no component module.
 """
 
@@ -592,7 +592,7 @@ class SourceOutputRegistered(SetupRule[BuiltSystem]):
 
 
 class KindInEvaluationOrder(SetupRule[BuiltSystem]):
-    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``Simulator.EVALUATION_ORDER_OF_KINDS``.
+    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``EvaluationOrder.KINDS``.
 
     All components whose kind the order lacks are listed in one fault, by the name of their kind. A component whose
     class has no one kind is ``CB-01``'s fault and is left out here.
@@ -603,7 +603,7 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     Example of a fault: ``Not kind base classes, so not placeable in a pass: ['MeterComponent'].``
 
-    How to fix: add the kind to ``Simulator.EVALUATION_ORDER_OF_KINDS`` at the place a pass evaluates it.
+    How to fix: add the kind to ``EvaluationOrder.KINDS`` at the place a pass evaluates it.
     """
 
     CODE = "CB-11"
@@ -647,7 +647,7 @@ class EvaluationOrderRule(SetupRule[BuiltSystem]):
             subject: The built system.
 
         Returns:
-            The order with its cycles (``Simulator.evaluation_order_of``), or ``None``.
+            The order with its cycles (``hisim.evaluation_order.evaluation_order_of``), or ``None``.
         """
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
         from hisim.evaluation_order import evaluation_order_of  # pylint: disable=import-outside-toplevel

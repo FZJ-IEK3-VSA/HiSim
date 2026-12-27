@@ -1207,7 +1207,7 @@ def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = N
         )
         stamp_year = weather_year
     unique_minutes = pd.to_numeric(data["Minute"], errors="coerce").unique().tolist() if "Minute" in data.columns else []
-    if len(unique_minutes) != 1 or not np.isfinite(unique_minutes[0]) or not float(unique_minutes[0]).is_integer() or not 0 <= int(unique_minutes[0]) < 60:
+    if unique_minutes not in [[minute] for minute in range(60)]:
         raise ValueError(
             f"The hourly NSRDB weather file {filepath + '.dat'!r} must state one constant integer minute in 0..59 in its 'Minute' column; "
             f"found {unique_minutes if 'Minute' in data.columns else 'no Minute column'}."

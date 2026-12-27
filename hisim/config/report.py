@@ -66,8 +66,8 @@ class ContributionRecord:
     Null values are recorded as-is — the set of facts a class contributes is static, so
     a boiler without DHW contributes its DHW fact as ``None`` rather than omitting it,
     and the record is where that deliberate null stays visible after the run. ``inputs``
-    holds the one-step provenance ``((source, value), ...)`` declared by the provider, or
-    ``None`` when the contribution declared no provenance.
+    holds what the fact was computed from, as ``(source, value)`` pairs, or ``None`` when the
+    contribution does not declare it.
     """
 
     producer: str

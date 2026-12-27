@@ -76,6 +76,21 @@ class EconomicsCodecModel(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True, populate_by_name=True, defer_build=True)
 
 
+def file_model(model_name: str, /, *, refuses_unknown_keys: bool = False, **fields: Any) -> Type[BaseModel]:
+    """Return a model of the economics' files from its fields, each given as its type and its default or ``Field``.
+
+    The types are values computed at run time, such as ``Dict[enum_field(Actor), UncertainField]``, which a type checker
+    cannot read, so the fields pass here as ``Any``. Example: ``file_model("Place", country=(str, "DE"))``.
+
+    Args:
+        model_name: The model's name, which pydantic shows in a fault.
+        refuses_unknown_keys: Whether a key that is no field is a fault rather than ignored.
+        fields: The fields by name.
+    """
+    settings: Any = {"extra": "forbid"} if refuses_unknown_keys else None
+    return create_model(model_name, __base__=EconomicsCodecModel, __cls_kwargs__=settings, **fields)
+
+
 def validated(model: Type[ModelT], raw: Any, where: str) -> ModelT:
     """Validate a JSON value and name every fault with its path.
 
@@ -317,11 +332,9 @@ class DataclassCodec(Generic[DomainT]):
                 settings["default_factory"] = info.default_factory
             definitions[info.name] = (custom_fields.get(info.name) or types.of(hints[info.name], info.name), Field(**settings))
         self._field_names = tuple(definitions)
-        self.model: Type[BaseModel] = create_model(
-            f"{target.__name__}Codec", __base__=EconomicsCodecModel, __cls_kwargs__={"extra": "forbid"}, **definitions
-        )
+        self.model = file_model(f"{target.__name__}Codec", refuses_unknown_keys=True, **definitions)
 
-    def to_json(self, instance: DomainT) -> Dict[str, Any]:
+    def as_json(self, instance: DomainT) -> Dict[str, Any]:
         """Return the record as its file holds it.
 
         Raises:
@@ -332,7 +345,7 @@ class DataclassCodec(Generic[DomainT]):
         return {key: value for key, value in raw.items() if key not in self._omit_empty_fields or value not in (None, {})}
 
     def from_json(self, raw: Any, where: Optional[str] = None) -> DomainT:
-        """Read a record :meth:`to_json` wrote or a person wrote by hand.
+        """Read a record :meth:`as_json` wrote or a person wrote by hand.
 
         Args:
             raw: The parsed JSON object.
@@ -350,7 +363,7 @@ class DataclassCodec(Generic[DomainT]):
         def read(value: Any) -> DomainT:
             return value if isinstance(value, self.target) else self._build(self.model.model_validate(value))
 
-        return Annotated[self.target, PlainValidator(read), PlainSerializer(self.to_json, when_used="json")]
+        return Annotated[self.target, PlainValidator(read), PlainSerializer(self.as_json, when_used="json")]
 
     def _build(self, parsed: BaseModel) -> DomainT:
         """Return the dataclass with the values of its validated model."""

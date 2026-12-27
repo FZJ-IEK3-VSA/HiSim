@@ -69,7 +69,7 @@ class ComponentCostBreakdown:
 
     def to_json(self) -> dict:
         """Serialize for component_costs.json; every band keeps its min/best_estimate/max triplet."""
-        return ResultRecordCodecs.COMPONENT_BREAKDOWN.to_json(self)
+        return ResultRecordCodecs.COMPONENT_BREAKDOWN.as_json(self)
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ class EmbodiedCo2Basis:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultRecordCodecs.EMBODIED_CO2_BASIS.to_json(self)
+        return ResultRecordCodecs.EMBODIED_CO2_BASIS.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "EmbodiedCo2Basis":
@@ -159,7 +159,7 @@ class LifecycleCo2Result:
         whole horizon. The embodied and the operational ids point into the perspective's ledger in
         ``cost_provenance.json``.
         """
-        return ResultRecordCodecs.LIFECYCLE_CO2.to_json(self)
+        return ResultRecordCodecs.LIFECYCLE_CO2.as_json(self)
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ class AnnualEnergyQuantities:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.to_json(self)
+        return ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.as_json(self)
 
 
 class ResultRecordCodecs:

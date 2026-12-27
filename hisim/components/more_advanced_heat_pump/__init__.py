@@ -29,9 +29,9 @@ The package's modules:
 - ``controller_space_heating.py``, ``controller_dhw.py`` -- the two L1 controllers.
 
 The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation`` <- ``defrost``,
-``carnot_cop`` <- ``defrost``, ``carnot_cop`` and ``cycling`` <- ``seasonal_cop``, ``controller_space_heating`` <-
-``controller_dhw``, and ``heat_pump`` imports all of them; the two ways back, the two controllers' default connections
-to the heat pump, import ``heat_pump`` inside the method that needs it.
+``carnot_cop`` <- ``defrost``, ``carnot_cop`` and ``cycling`` <- ``seasonal_cop``, ``backup_rod`` <-
+``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of them; the two ways back, the two
+controllers' default connections to the heat pump, import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports the component classes, their configurations and their public nouns, so
 ``hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib`` and the two controllers are the package

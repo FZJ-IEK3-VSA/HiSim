@@ -1,6 +1,6 @@
 """Component, interface-parity, balance and coarse-step tests for ``StratifiedDHWStorage``.
 
-Covers tests **T9**, **T12**, **T13** (and the component-level T7 save/restore driver) of
+Covers tests **T9**, **T11**, **T12**, **T13** (and the component-level T7 save/restore driver) of
 ``roadmap/stratified_water_storage_spec.md`` §6:
 
 * **T12 (interface parity)**: ``SimpleDHWStorage`` and ``StratifiedDHWStorage`` built from ``preset_standard`` via
@@ -15,6 +15,9 @@ Covers tests **T9**, **T12**, **T13** (and the component-level T7 save/restore d
   household closes the energy balance on every step (``verdict: closes``) and passes every fluid-loop check at both
   60 s and 900 s; the two pockets' start-of-step outputs match their layers. Single passes and the KPIs of both
   cylinder classes are checked in ``tests/test_hot_water_cylinder_passes.py``.
+* **T11 (sensor wiring)**: the backups' controllers read the upper sensor and the solar controller and the collector
+  the lower one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
+  sun warms a cold lower half under a hot upper half; on the mixed cylinder both sensors give the same run.
 * **T13 (refusals, preset/sizing/economics & coarse-step twin run)**: build-time refusals (``N < 2``, out-of-range
   heights, inverted coil ports or sensor pockets, unstable conduction at ``dt``, non-positive volume, half-wired
   secondary coil), temperature check on coldest and hottest layers, ``preset_standard`` / sizing law checks, and a
@@ -29,14 +32,15 @@ import dataclasses
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Tuple, get_type_hints
+from typing import Any, Dict, List, Mapping, Tuple, Type, get_type_hints
 
 import pandas as pd
 import pytest
+import yaml
 
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
+from hisim.component import Component, ComponentInput, ComponentOutput
 from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemController, SolarThermalSystemControllerConfig
 from hisim.components.stratified_dhw_storage import (
@@ -49,17 +53,15 @@ from hisim.components.stratified_dhw_storage import (
     StratifiedDHWStorageConfig,
     StratifiedTankState,
 )
-from hisim.config import ComponentID, SizingContext, concrete, presets_of
+from hisim.config import SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import extract_cost_facts
 from hisim.energy_system.assemblies.record import ImportRecord
-from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.simulationparameters import SimulationParameters
-from tests import functions_for_testing as fft
 from tests.component_sweep import BuiltComponent, ComponentSweep
 from tests.hot_water_cylinder_rig import build_layered_cylinder, build_mixed_cylinder, output_value, set_inputs, wire_inputs
 
@@ -576,7 +578,7 @@ def test_t13_coarse_900s_heatpump_solar_twin_run(tmp_path: Path) -> None:
 # ======================================================================================================================
 
 
-def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltComponent]) -> None:
+def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
     """T11: backups read the upper pocket, solar controller & collector read the lower pocket on both DHW classes."""
     by_class: Dict[str, List[Component]] = {}
     for entry in swept:
@@ -652,12 +654,28 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
             StratifiedDHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius
         )
 
-    # 3. Solar thermal assembly's cylinder_temperature need binds to the same outputs for both classes.
-    resolver = AssemblyResolver([ROOT / "energy_systems" / "assemblies"])
-    solar_assembly = resolver.resolve("heating/solar_thermal", "test").model
-    cyl_need = solar_assembly.ports["cylinder_temperature"]
-    assert set(cyl_need.partner) == {"SimpleDHWStorage", "StratifiedDHWStorage"}
-    assert cyl_need.wires == {
+
+@pytest.mark.parametrize("cylinder_class", [SimpleDHWStorage, StratifiedDHWStorage])
+def test_t11_solar_assembly_reads_both_pockets(cylinder_class: Type[Component], tmp_path: Path) -> None:
+    """T11: in a house composed from assemblies the solar controller reads the same two pockets of the cylinder, of either class."""
+    composed_file = ROOT / "energy_systems" / "household_gas_solar_thermal_building_sizer.composed.energy_system.yaml"
+    setup_file = tmp_path / "system.energy_system.yaml"
+    setup_file.write_text(
+        composed_file.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
+    )
+    executor = ClassOverrideExecutor(
+        {"dhw-DHWStorage": cylinder_class.get_full_classname()},
+        model=load_energy_system(setup_file),
+        simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
+        source_directory=str(setup_file.parent),
+        source_filename=setup_file.stem,
+        source_energy_system=str(setup_file),
+    )
+    with CalculationScope.open(label=str(setup_file), run_directory=str(tmp_path / "results")):
+        built = executor.build()
+    controller = dict(built.wired.components)["solar-Controller"]
+    read = {inp.field_name: inp.src_field_name for inp in controller.inputs if inp.src_object_name == "dhw-DHWStorage"}
+    assert read == {
         SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius: (
             StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
         ),
@@ -689,61 +707,29 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
         config=SolarThermalSystemControllerConfig.preset_standard("SolarThermalSystemController"),
     )
 
-    # Wire collector <-> controller <-> stratified cylinder strictly through default connections,
-    # then bind source_output references just as Simulator.connect_all_components does.
+    # Wire collector <-> controller <-> stratified cylinder strictly through default connections; the rest gets fakes.
     collector.connect_only_predefined_connections(storage)
     collector.connect_only_predefined_connections(controller)
     controller.connect_only_predefined_connections(storage)
     controller.connect_only_predefined_connections(collector)
     storage.connect_only_predefined_connections(collector)
-
-    all_components: Tuple[Component, ...] = (storage, collector, controller)
-    outputs_by_key: Dict[Tuple[str, str], ComponentOutput] = {
-        (component.component_name, out.field_name): out
-        for component in all_components
-        for out in component.outputs
-    }
-    for component in all_components:
-        for inp in component.inputs:
-            if inp.src_object_name is not None and inp.src_field_name is not None:
-                inp.source_output = outputs_by_key[(inp.src_object_name, inp.src_field_name)]
-
-    # Attach fake weather / ambient / zero-backup / zero-demand inputs for remaining unconnected channels.
-    fakes: Dict[str, ComponentOutput] = {}
-    for component in (collector, storage):
-        for inp in component.inputs:
-            if inp.source_output is not None:
-                continue
-            key = f"{component.component_name}.{inp.field_name}"
-            fake = ComponentOutput(
-                f"Fake_{len(fakes)}",
-                inp.field_name,
-                inp.loadtype,
-                inp.unit,
-                component_id=ComponentID(f"Fake_{len(fakes)}"),
-            )
-            inp.source_output = fake
-            inp.src_object_name = fake.component_name
-            inp.src_field_name = fake.field_name
-            fakes[key] = fake
-
-    items: List[Any] = [*fakes.values(), storage, collector, controller]
-    stsv = SingleTimeStepValues(fft.get_number_of_outputs(items))
-    fft.add_global_index_of_components(items)
+    # The order in which the simulator evaluates them: controllers before physics.
+    all_components: Tuple[Component, ...] = (controller, collector, storage)
+    stsv, fakes = wire_inputs(*all_components)
 
     # Sunny midday weather and 20 °C cellar surroundings; backup and tap idle.
     fake_values = {
-        "SolarThermalSystem.TemperatureOutsideDegC": 25.0,
-        "SolarThermalSystem.GlobalHorizontalIrradianceWM2": 850.0,
-        "SolarThermalSystem.DiffuseHorizontalIrradianceWM2": 120.0,
-        "SolarThermalSystem.Azimuth": 180.0,
-        "SolarThermalSystem.ApparentZenith": 30.0,
-        "DHWStorage.IndoorAirTemperatureInCelsius": 20.0,
-        "DHWStorage.UnheatedCellarTemperatureInCelsius": 20.0,
-        "DHWStorage.OutsideAirTemperatureInCelsius": 25.0,
-        "DHWStorage.WaterConsumption": 0.0,
-        "DHWStorage.WaterTemperatureFromHeatGenerator": 60.0,
-        "DHWStorage.WaterMassFlowRateFromHeatGenerator": 0.0,
+        "TemperatureOutsideDegC": 25.0,
+        "GlobalHorizontalIrradianceWM2": 850.0,
+        "DiffuseHorizontalIrradianceWM2": 120.0,
+        "Azimuth": 180.0,
+        "ApparentZenith": 30.0,
+        "IndoorAirTemperatureInCelsius": 20.0,
+        "UnheatedCellarTemperatureInCelsius": 20.0,
+        "OutsideAirTemperatureInCelsius": 25.0,
+        "WaterConsumption": 0.0,
+        "WaterTemperatureFromHeatGenerator": 60.0,
+        "WaterMassFlowRateFromHeatGenerator": 0.0,
     }
     for key, val in fake_values.items():
         stsv.set_output_value(fakes[key], val)
@@ -759,12 +745,15 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
     for timestep in (0, 1):
         for component in all_components:
             component.i_save_state()
-        for _ in range(15):
+        for _ in range(10):
+            previous_pass = stsv.clone()
             for component in all_components:
                 component.i_restore_state()
-            storage.i_simulate(timestep, stsv, False)
-            collector.i_simulate(timestep, stsv, False)
-            controller.i_simulate(timestep, stsv, False)
+                component.i_simulate(timestep, stsv, False)
+            if stsv.is_close_enough_to_previous(previous_pass):
+                break
+        else:
+            pytest.fail(f"Step {timestep} did not converge within 10 passes, after which the simulator forces it.")
 
     lower_t0_step1 = stsv.get_input_value(controller.storage_temperature_at_start_deg_c_input_channel)
     assert lower_t0_step1 < 25.0
@@ -783,79 +772,34 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
 def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path: Path) -> None:
     """T11: on ``SimpleDHWStorage``, lower-pocket wiring produces bit-identical results to upper-pocket wiring."""
     setup_file = ROOT / "energy_systems" / "household_gas_solar_thermal.energy_system.yaml"
-    base_text = setup_file.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
-
-    mixed_overrides = {"DHWStorage": SimpleDHWStorage.get_full_classname()}
+    mixed_cylinder = {"DHWStorage": SimpleDHWStorage.get_full_classname()}
+    period: Dict[str, Any] = {"start": "2021-06-01", "end": "2021-06-03", "seconds_per_timestep": 900, "class_overrides": mixed_cylinder}
 
     # Run A: default (lower-pocket) wiring on SimpleDHWStorage.
-    results_lower, built_lower = _run_solar_setup(
-        tmp_path / "lower",
-        setup_file,
-        start="2021-06-01",
-        end="2021-06-03",
-        seconds_per_timestep=900,
-        class_overrides=mixed_overrides,
-    )
-    del results_lower
+    _, built_lower = _run_solar_setup(tmp_path / "lower", setup_file, **period)
 
-    # Run B: explicit upper-pocket wires on SolarThermalSystem and SolarThermalSystemController (pre-PR-4 wiring).
-    upper_text = base_text.replace(
-        "  SolarThermalSystem:\n"
-        "    class: hisim.components.solar_thermal_system.SolarThermalSystem\n"
-        "    preset: flat_plate\n"
-        "    inputs:\n"
-        "      - Weather\n"
-        "      - SolarThermalSystemController\n"
-        "      - DHWStorage",
-        "  SolarThermalSystem:\n"
-        "    class: hisim.components.solar_thermal_system.SolarThermalSystem\n"
-        "    preset: flat_plate\n"
-        "    inputs:\n"
-        "      - Weather\n"
-        "      - SolarThermalSystemController\n"
-        "      - input: TemperatureCollectorInletDegC\n"
-        "        from: DHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius\n"
-        "      - input: TemperatureCollectorInletAtStartOfStepInCelsius\n"
-        "        from: DHWStorage.WaterTemperatureAtStartOfStepInCelsius\n"
-        "      - input: WaterMassFlowInput\n"
-        "        from: DHWStorage.WaterMassFlowRateToSecondaryHeatGenerator",
-    ).replace(
-        "  SolarThermalSystemController:\n"
-        "    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n"
-        "    preset: standard\n"
-        "    inputs:\n"
-        "      - SolarThermalSystem\n"
-        "      - DHWStorage",
-        "  SolarThermalSystemController:\n"
-        "    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n"
-        "    preset: standard\n"
-        "    inputs:\n"
-        "      - SolarThermalSystem\n"
-        "      - input: StorageTemperatureAtStartOfStepInCelsius\n"
-        "        from: DHWStorage.WaterTemperatureAtStartOfStepInCelsius\n"
-        "      - input: UpperStorageTemperatureAtStartOfStepInCelsius\n"
-        "        from: DHWStorage.WaterTemperatureAtStartOfStepInCelsius\n"
-        "      - input: StorageTemperatureAtEndOfStepInCelsius\n"
-        "        from: DHWStorage.WaterTemperatureAtEndOfStepInCelsius\n"
-        "      - input: StorageTemperatureAtEndOfStepWithoutCollectorInCelsius\n"
-        "        from: DHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius",
-    )
-    assert upper_text != base_text, "Expected solar wiring blocks to be replaced in household_gas_solar_thermal"
-    upper_dir = tmp_path / "upper"
-    upper_dir.mkdir(parents=True, exist_ok=True)
-    upper_es = upper_dir / "system.energy_system.yaml"
-    upper_es.write_text(upper_text, encoding="utf-8")
-    upper_params = upper_dir / "period.simulation.yaml"
-    upper_params.write_text(
-        "start_date: '2021-06-01T00:00:00'\n"
-        "end_date: '2021-06-03T00:00:00'\n"
-        "seconds_per_timestep: 900\n"
-        "country: DE\n"
-        "logging_level: 3\n"
-        "post_processing_options: [EXPORT_ENERGY_BALANCE]\n",
-        encoding="utf-8",
-    )
-    built_upper = ClassOverrideExecutor.run_file(upper_es, upper_params, upper_dir / "results", mixed_overrides)
+    # Run B: the same house with the upper pocket's WaterTemperatureAt... outputs wired explicitly.
+    upper_wires = {
+        "SolarThermalSystem": {
+            "TemperatureCollectorInletDegC": "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
+            "TemperatureCollectorInletAtStartOfStepInCelsius": "WaterTemperatureAtStartOfStepInCelsius",
+            "WaterMassFlowInput": "WaterMassFlowRateToSecondaryHeatGenerator",
+        },
+        "SolarThermalSystemController": {
+            "StorageTemperatureAtStartOfStepInCelsius": "WaterTemperatureAtStartOfStepInCelsius",
+            "UpperStorageTemperatureAtStartOfStepInCelsius": "WaterTemperatureAtStartOfStepInCelsius",
+            "StorageTemperatureAtEndOfStepInCelsius": "WaterTemperatureAtEndOfStepInCelsius",
+            "StorageTemperatureAtEndOfStepWithoutCollectorInCelsius": "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius",
+        },
+    }
+    system = yaml.safe_load(setup_file.read_text(encoding="utf-8"))
+    for name, wires in upper_wires.items():
+        inputs = system["components"][name]["inputs"]
+        inputs.remove("DHWStorage")
+        inputs.extend({"input": target, "from": f"DHWStorage.{output}"} for target, output in wires.items())
+    upper_file = tmp_path / "upper_pocket.energy_system.yaml"
+    upper_file.write_text(yaml.safe_dump(system, sort_keys=False), encoding="utf-8")
+    _, built_upper = _run_solar_setup(tmp_path / "upper", upper_file, **period)
 
     frame_lower: pd.DataFrame = built_lower.simulator.results_data_frame
     frame_upper: pd.DataFrame = built_upper.simulator.results_data_frame

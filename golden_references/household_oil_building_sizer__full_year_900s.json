@@ -984,6 +984,36 @@
     "unit": "kWh",
     "value": 11982.4
   },
+  "BUI1.Oil Boiler.Number of starts (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "-",
+    "value": 9340.0
+  },
+  "BUI1.Oil Boiler.Operating hours (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "h",
+    "value": 4578.4
+  },
   "BUI1.Oil Boiler.Thermal energy delivered for domestic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",

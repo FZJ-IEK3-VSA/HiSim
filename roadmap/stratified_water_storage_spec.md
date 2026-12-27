@@ -471,7 +471,7 @@ the step:
 - per coil, the return `T̄_ret,c = (1/n) Σ_i T_k_out,c,i`, the mean over the sub-steps of the outlet layer's
   start-of-sub-step temperature, and the heat `Σ_i m_c c (T_sup,c − T_k_out,c,i) τ = m_c c (T_sup,c − T̄_ret,c) dt`,
   so the heat a generator books from the published flow, supply and return is exactly the tank's;
-- the tap's heat, `m_hot` and unmet share as the sums over the sub-steps (the published `m_hot` is the mean flow);
+- the tap's heat and unmet heat as the sums over the sub-steps, `m_hot` and the unmet share as their means;
 - the loss as the sum over the sub-steps, `ΔU = Σ_k C_k (T_end,k − T0_k)`.
 
 Summed over the sub-steps the closure above is the step's: `Σ coils − tap − loss = ΔU` identically. The right-hand
@@ -606,10 +606,10 @@ carries:
 | `StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius` (the same) | `T̄` | `T̄_ret,2`, the same for the secondary coil's outlet layer | the collector, as its return |
 | `WaterMassFlowRateToHeatGenerator`, `…ToSecondaryHeatGenerator` | the flow in, unchanged | the same | the loop's mass check (#1122) |
 | `WaterTemperatureFromHeatGenerator`, `…FromSecondaryHeatGenerator` (outputs) | the supply, echoed | the same | plots |
-| `WaterTemperatureAtStartOfStepInCelsius` | `T0` | the upper sensor pocket's `T0` (§4.6) | the backups' controllers (on/off, hysteresis) |
-| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | diagnostics, KPIs (`STORAGE_TEMPERATURE`) |
+| `WaterTemperatureAtStartOfStepInCelsius` | `T0` | the upper sensor pocket's `T0` (§4.6) | the backups' controllers (on/off, hysteresis), the solar controller's full-tank stop |
+| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | the solar pump's part-load control, diagnostics, KPIs (`STORAGE_TEMPERATURE`) |
 | `ChargeControlTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius`, `…AtEndOfStepWithoutHeatGeneratorInCelsius` (D13 amendment, both classes) | `T0`, `T_end`, `T_end` without primary | capacity-weighted mean of the backup charge-control zone (primary coil outlet through upper pocket, layers 5..7 at N = 10) at start, end, and end without primary | the backups' part-load controls (`MoreAdvancedHeatPumpHPLibControllerDHW`, `GenericBoilerController`) and `MoreAdvancedHeatPumpHPLib` coarse-step trajectory COP |
-| `LowerSensorWaterTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius` (new, both classes) | `T0`, `T_end` | the lower pocket's `T0` and `T_end` | the solar controller: the differential switch-on against the collector sensor, the full-tank stop, the pump's part-load target; the collector's inlet sensor |
+| `LowerSensorWaterTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius` (new, both classes) | `T0`, `T_end` | the lower pocket's `T0` and `T_end` | the solar controller: `T0` for the differential switch-on against the collector sensor (its full-tank stop and part-load target read the upper pocket); the collector's inlet sensor |
 | `WaterTemperatureOfLayer<k>AtStartOfStepInCelsius`, k = 1 … N (stratified only) | – | N outputs, `T0_k` | plots, tests; no controller |
 | `NumberOfSubsteps` (stratified only) | – | `n` of the pass | the measurements of §6, plots; no controller |
 | `ThermalPowerFromHeatGenerator`, `…FromSecondaryHeatGenerator`, W | `m c (T_sup − T̄)` | `m c (T_sup − T̄_ret,c)`, the sub-steps' heats over `dt` | the energy balance (the tank's side of each loop), KPIs |
@@ -651,8 +651,8 @@ its coils, and the installer puts the backup's sensor in the upper one and the s
 one. Here that is the wiring: the backups' controllers (`GenericBoilerController`,
 `MoreAdvancedHeatPumpHPLibControllerDHW`, `ElectricHeatingController`, the substation's controller) keep their
 default connections to `WaterTemperatureAtStartOfStepInCelsius` and `WaterTemperatureAtEndOfStepInCelsius`, which
-carry the upper pocket; the solar controller's default connections (`solar_thermal_system.py:1511` and `:1518`) and
-the collector's inlet sensor (`:925`) move to the lower pocket's outputs, on both classes. On the mixed cylinder the
+carry the upper pocket; the solar controller's switch-on temperature and the collector's inlet sensor move to the
+lower pocket's outputs, on both classes, while its full-tank stop reads the upper pocket. On the mixed cylinder the
 lower pocket repeats the single temperature, so the solar twins' runs with the mixed class do not change. A file may
 wire any controller to either pocket.
 
@@ -660,7 +660,7 @@ With the defaults of §4.7 and N = 10 (`k = max(1, ceil(h N))`, §4.2): the back
 layer 5, the solar coil enters layer 3 and leaves layer 1, the upper pocket (0.7) is layer 7 and the lower pocket
 (0.1) is layer 1, the layer the solar coil leaves from. The backup charges when layer 7 falls below its aim less
 its hysteresis; the collector's pump switches on when the collector's sensor reads 7 K above layer 1 and stops when
-layer 1 starts a step above 80 °C. A height on a layer boundary belongs to the layer below it (owner, 2026-11-28),
+layer 7 starts a step above 80 °C. A height on a layer boundary belongs to the layer below it (owner, 2026-11-28),
 so the lower pocket reads the solar coil's outlet layer at every N, as it does at N = 5. The prototype of §7 used the
 earlier mapping, a boundary height to the layer above (`min(floor(h N) + 1, N)`): at N = 10 its backup coil left
 layer 6, its upper pocket read layer 8 and its lower pocket layer 2, and at N = 20 layers 11, 15 and 3 with the solar
@@ -706,13 +706,14 @@ fed at its top; a file would state the reverse only by mistake); the conduction 
 at the step length (§4.4; it binds only at N = 40 and 3600 s on the preset tank, where it is 2.4). Nothing about the
 flows (D6).
 
-Twins and assemblies: the three recorded solar twins state the stratified class (D12, §5); every other recorded twin
-and the assemblies keep the mixed class. The `partner:` lists of the needs that name `SimpleDHWStorage`
+Twins and assemblies: the three recorded solar twins have the stratified class (D12, §5); every other recorded twin
+keeps the mixed class. The `partner:` lists of the needs that name `SimpleDHWStorage`
 (`dhw_temperature` of the five heating assemblies, `cylinder_temperature` of `heating/solar_thermal`, `cylinder_heat`
 and the circuit ends of `test_partners.yaml`) list both classes, so a system that states the stratified class binds;
-the `cylinder_temperature` need binds the solar controller to the lower pocket's two outputs. A stratified assembly
-(`dhw/stratified_cylinder`) is written when a system composed from assemblies needs it; the solar twins are recorded
-files, not compositions, and need none.
+the `cylinder_temperature` need binds the solar controller to the lower pocket's start-of-step temperature and to the
+upper pocket's temperatures. The assembly
+`dhw/stratified_cylinder` has the ports and parameters of `dhw/indirect_cylinder`; the two solar twins composed from
+assemblies import it, and `household_gas_solar_thermal` names the class itself.
 
 ### 4.8 Where the code goes
 
@@ -752,8 +753,8 @@ asks of a controller's memory, and T7 drives it through the three calls as the s
 **The tap valve.** `ValveDraw`, `mixing_valve_draw`, `ValveTemperatureOrderError` and `NegativeDemandError` move
 from `SimpleDHWStorage` to `hisim/hydronics.py` (a leaf; the valve's errors already subclass
 `hydronics.HydronicsError`), where both classes call them. This is the one code change to the mixed class besides the
-two lower-pocket outputs; its behaviour does not change. `hydronics.py` gains nothing else: the upwind term is
-`circuit_power_w` and the constants are `Water`.
+two lower-pocket outputs; its behaviour does not change, except that the valve refuses a NaN.
+`hydronics.py` gains nothing else: the upwind term is `circuit_power_w` and the constants are `Water`.
 
 **Default connections.** The simulator keys a target's default connections by the source's class name
 (`Component.default_connections[source_classname]`). Ten methods on six partners name `SimpleDHWStorage` today:
@@ -824,8 +825,8 @@ N, not from the rule.
 
 At and below the threshold every ratio is exactly 1 (part-load spec, decision 16), so a stratified cylinder at 60 s
 or 600 s never sees a fraction. Above it the controllers' part-load rules meet the layer model through the pockets:
-each `PartLoadControl` reads the end temperature of the pocket it is wired to, the backups' the upper pocket's, the
-solar controller the lower pocket's, and the tank's end temperatures are the profile after `n` sub-steps. Decision 7
+each `PartLoadControl` reads the end temperature of the pocket it is wired to, by default the upper pocket's for the
+backups and for the solar controller, and the tank's end temperatures are the profile after `n` sub-steps. Decision 7
 of the part-load spec, "any tank model, a stratified one included, can publish" the controlled end temperature, is
 met by the pockets. What a fraction does to the tank is what it does to the generator's flow: the boiler's rule
 reduces the flow at the full-load supply (`hydronics.py:265-298`), the heat pump's (PR #1299) reduces the flow at the
@@ -874,7 +875,7 @@ controllers wire their `PartLoadControl` to those outputs while keeping on/off h
 Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.py`:
 
 - **T1 energy closure per step.** Random profiles, flows, supplies and draws, N in {2, 5, 10, 20}, at 60, 900 and
-  3600 s, a third of the cases flow-free: `Σ C_k (T_end,k − T0_k)` equals `Σ coils − tap − loss` within 1e-9 J,
+  3600 s, a third of the cases flow-free: `Σ C_k (T_end,k − T0_k)` equals `Σ coils − tap − loss` within 1e-10 Wh,
   with the coil heats equal to `m c (T_sup − T̄_ret) dt` from the published returns; also with inverted profiles,
   so the merge is covered; `n ≥ max(floor, n_max, ceil(Co))` whenever water flows.
 - **T2 pure transport.** No conduction, no loss: a charge of one layer mass per sub-step shifts the profile by
@@ -889,7 +890,7 @@ Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.p
   `m_hot dt / M_k` layers, the hot water let out is `m_d (T_warm − T_cold)/(T_N − T_cold)`; with the top layer
   below 40 °C the unmet share is `(T_warm − T_N)/(T_warm − T_cold)` of the demand; below 10 °C nothing is drawn; a
   draw that empties the top layer within a 3600 s step serves the later sub-steps from the layer that moved up, and
-  the unmet share is the sum over the sub-steps.
+  the unmet heat is the sum over the sub-steps.
 - **T5 buoyancy.** A bottom layer warmed above the one above it merges to their mean; a fully inverted profile ends
   uniform at the mass-weighted mean; the sum `Σ C_k T_k` is unchanged by the merge; a monotone profile is untouched.
 - **T6 the same standby loss.** A uniform tank with no flows and no draw loses, per step, the same heat in
@@ -1227,7 +1228,7 @@ guarantee comes from, at about 0.1 point on the totals.
 Measured on the implemented `StratifiedDHWStorage` (N = 10, combined rule, port mapping `k = max(1, ceil(h N))` of
 §4.2, full years, no post-processing). Because `RENOVISOR_LPG_KEY` was unavailable locally, all runs used the
 predefined occupancy profile (`USE_PREDEFINED_PROFILE`, 2,854.0 kWh/a tap demand vs 3,044 kWh/a in the computed
-profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather file (D15 amendment of
+profile of §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather file (D15 amendment of
 2026-12-22) rather than the old NSRDB 2019 file of §7.2.
 
 **A1 and A2 — Convergence, tank-side totals and balance residual (Aachen TRY 2021, 4 m², 250 l; kWh/a, % against stratified 60 s):**
@@ -1251,12 +1252,17 @@ profile of §7.1 and §7.3). Dublin runs (A3) used the current Open-Meteo 2019 w
   at 900 s and 1016 vs 601 at 3600 s.
 - **A2**: at 900 s every tank-side total on both twins holds within **0.94 %** of the 60 s run (target about 1 %):
   heat pump −0.40 % collector, +0.56 % backup heat, −0.07 % tap, +0.49 % standby; gas +0.27 % collector, −0.57 %
-  backup heat, 0.00 % tap, −0.94 % standby. At 3600 s the gas twin holds within 1.25 % on every total; the heat-pump
+  backup heat, 0.00 % tap, −0.94 % standby. At 3600 s the gas twin holds within 1.25 % on every tank-side total; the heat-pump
   twin is −1.59 % collector, +2.86 % backup heat, +0.02 % tap, +1.45 % standby (same mechanism noted in §6 A2 and
   §7.3). Every run's maximum per-step balance residual is at most **2.7e-11 Wh/step** (target ≤ 1e-10 Wh/step).
   Compared with the mixed cylinder at 900 s, `StratifiedDHWStorage` raises collector heat by +58.9 % (heat pump) and
   +78.3 % (gas), cuts backup final energy by −35.8 % and −42.8 %, cuts standby loss by −15.3 % and −18.7 %, and cuts
   heat-pump unmet DHW from 12.5 to 2.9 kWh/a.
+- **The heat-pump rows are for a heat pump without the energy manager.** In `household_heatpump_solar_thermal_building_sizer`
+  the energy manager now also raises the hot-water set point when there is surplus photovoltaic power, and the heat pump then
+  heats water that the collector would have heated. With it, at 900 s, the collector gives 1758.5 kWh/a into the
+  stratified cylinder and 768.8 into the mixed one (+129 %), the backup 1355.3 against 2388.8 (−43 %), and 3.2 against 13.4
+  kWh/a stay unmet. Without it the same run gives the table's figures.
 
 **D13 amendment (`hisim-stratified-charge-end-signal-5e39`) — Smooth charge-control signal (`ChargeControlTemperature*`, layers 5..7 at N = 10; full year 2021, Aachen TRY 2021, 4 m², 250 l, predefined occupancy; % against stratified 60 s):**
 
@@ -1283,12 +1289,29 @@ Mixed-cylinder runs and 60 s stratified runs stay bit-identical on every existin
 | gas6 | 6 | stratified N = 10 | 2073.1 | 346 | 67.0 % | 1022.5 | 1087.3 | 245.0 | 43.6 | 1.5e-11 |
 | gas10 | 10 | stratified N = 10 | — | — | — | — | — | — | — | tripped 90 °C guard at 90.23 °C |
 
-With Open-Meteo 2019 Dublin weather (D15 amendment) and N = 10, the 4 m² and 6 m² cases land directly inside
-renovisorissues #94's targets: `hp4` gives 462 kWh/(m² a) and 60.7 % share, `gas4` 447 kWh/(m² a) and 58.2 %, `gas6`
-346 kWh/(m² a) and 67.0 %, with `gas0` kept on `SimpleDHWStorage` per D12. On the oversized 10 m² / 250 l cases
-(`hp10`, `gas10`), bright spring irradiance warms upper layers above the solar coil inlet (layer 3) to 90.23 °C before
-layer 1 (the lower pocket) reaches the controller's 80 °C stop, tripping `check_converged_mean_water_temperature`'s
-90 °C ceiling (§4.6).
+With Open-Meteo 2019 Dublin weather (D15 amendment) and N = 10, the 4 m² and 6 m² cases reach the yield of
+renovisorissues #94 (300 to 500 kWh/(m² a)): `hp4` 462, `gas4` 447 and `gas6` 346 kWh/(m² a). The solar share of `gas4`,
+58.2 %, lies in the 50 to 60 % named there; `hp4` with 60.7 % and `gas6` with 67.0 % lie above. `gas0` keeps
+`SimpleDHWStorage` per D12.
+
+**The full-storage stop reads the upper pocket.** A1 to A3 above were measured with a solar controller that stopped its
+pump when layer 1 (the lower pocket) started a step above 80 °C. The solar coil heats from layer 3 upwards, so on a bright
+day layers 3 to 10 are 10 K and more above layer 1. With that stop they passed the 90 °C at which
+`check_converged_mean_water_temperature` ends the run (§4.6): the gas and the heat-pump twin from 5 m² on, and the gas twin
+with 4 m² on a cylinder of 120 l. The stop and the pump's part load therefore read the upper pocket, and the switch-on keeps
+reading the lower one. Full years at 900 s, Aachen TRY 2021, before and after; kWh/a:
+
+| House | Collector, m² | Cylinder, l | Hottest layer, stop on the lower pocket | Hottest layer, stop on the upper pocket | Collector heat, before → after | Backup heat, before → after |
+|---|---|---|---|---|---|---|
+| gas twin | 4 (the default) | 250 | 88.9 °C | 80.0 °C | 1829.5 → 1800.2 | 1283.0 → 1304.3 |
+| heat-pump twin, with the energy manager | 4 (the default) | 250 | 88.8 °C | 80.0 °C | 1758.5 → 1703.9 | 1355.3 → 1402.2 |
+| gas twin | 10 | 250 | above 90 °C, the run stops | 80.0 °C | – → 2235.7 | – → 903.7 |
+| gas twin | 20 | 250 | above 90 °C, the run stops | 80.5 °C | – → 2384.7 | – → 766.9 |
+| heat-pump twin, with the energy manager | 10 | 250 | above 90 °C, the run stops | 80.0 °C | – → 2122.5 | – → 1013.2 |
+| gas twin | 4 | 120 | above 90 °C, the run stops | 80.0 °C | – → 1421.3 | – → 1581.4 |
+
+Against the mixed cylinder the collector still gives +75 % (gas) and +122 % (heat pump) into the stratified one, and the
+backup 39 % and 41 % less. The cases `hp10` and `gas10` of A3, which stopped at 90.23 °C, were not repeated.
 
 **A4 and A5 — Sub-step `n` distribution and simulation-loop cost at N = 10 (combined rule, uncontended 900 s and 3600 s runs):**
 
@@ -1378,8 +1401,8 @@ and not a configuration field (§4.4); a flow-free pass runs `n = 1` and does no
 the prototype did); the conduction condition is checked at build for the full step length (D6); `NumberOfSubsteps` is
 an output of the stratified class (§4.1); the product `h N` within 1e-9 of a whole number counts as that whole number
 (§4.2); a package with both `hot_water_system` and `solar_thermal_system` buys one cylinder, the bivalent one, under
-the solar measure, and the measure's main subject for a quote stays the collector (§4.8); the solar twins need no
-stratified assembly (§4.7).
+the solar measure, and the measure's main subject for a quote stays the collector (§4.8). That the solar twins need no
+stratified assembly held until they were composed from assemblies (§4.7).
 
 ## 9. Beads and pull requests
 

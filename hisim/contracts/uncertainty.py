@@ -3,7 +3,8 @@
 Every monetary value is an `UncertainValue`, a (minimum, best_estimate, maximum) band. The engine evaluates three
 coherent worlds, called slots (LOW, BEST_ESTIMATE, HIGH), in one pass; arithmetic is slot-wise. LOW and HIGH are
 envelopes, "everything comes in cheap / expensive", not confidence intervals. This module is self-contained and
-imports nothing from the rest of HiSim; which categories are revenue-type is decided in ``timeline.CategoryRules``.
+imports nothing from the rest of HiSim; which categories are revenue-type is decided in
+``hisim.economics.timeline.CategoryRules``.
 """
 
 from __future__ import annotations
@@ -349,7 +350,7 @@ class UncertainValue:
         invariant and mixing worlds. Used wherever a negative entry is booked from a positively stated parameter:
         feed-in and controllability discounts, subsidy awards, residual values, anyway credits, loan disbursements and
         repayment grants, and the landlord leg of the modernization levy. Mirroring and entry sign are different
-        properties; see `timeline.CategoryRules`.
+        properties; see `hisim.economics.timeline.CategoryRules`.
         """
         return UncertainValue(best_estimate=-self.best_estimate, minimum=-self.maximum, maximum=-self.minimum)
 
@@ -415,7 +416,8 @@ class UncertainValue:
         """Cap each slot separately.
 
         A cap such as an eligible-cost ceiling may bind in the HIGH world and not in LOW; the subsidy audit and the
-        input audit report which slots it bound in. Used by the subsidy engine and the German levy rules (`actors.py`).
+        input audit report which slots it bound in. Used by the subsidy engine and the German levy rules
+        (`hisim/economics/actors.py`).
         """
         return UncertainValue(
             best_estimate=min(self.best_estimate, cap.best_estimate),

@@ -42,14 +42,12 @@ on:
       - tests
       - tests (pants)
       - quality
-      - docs-build
       - golden-check
       - golden-year
       - golden-update
       - assemblies nightly
       - nightly main
       - weekly cold cache
-      - worked-examples
     types: [completed]
 
 permissions: {}

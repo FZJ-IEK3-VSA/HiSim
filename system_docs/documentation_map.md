@@ -77,7 +77,7 @@ good is written into a guideline in `system_docs/`.
   the image to it. Specs of interfaces HiSim shares with other parties stay in renovisorissues until they move
   (hisim-renovisor-translator-epc.31).
 - **CI documentation** stays beside the workflows: `.github/ci-monitoring.md`.
-- **`docs/`** is the Sphinx documentation published on Read the Docs, built by `.github/workflows/docs-build.yml`.
+- **`docs/`** is the Sphinx documentation published on Read the Docs, built by the `docs` job of `.github/workflows/quality.yml`.
 - **`paper/`** is the JOSS paper. **`obsolete/`** is frozen text, never edited.
 
 ## Todos and decisions

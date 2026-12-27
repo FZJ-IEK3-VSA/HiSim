@@ -8,6 +8,7 @@ names a unit no test has any more, fails here rather than as a test that silentl
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -191,29 +192,34 @@ def test_the_split_shards_cover_every_collected_test_and_the_table_names_only_un
     whose test was renamed or removed is noticed.
     """
     shards = Repository.split_shards()
-    plan = tmp_path / "plan.json"
-    expression = " or ".join(f"({marker})" for marker in shards)
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--collect-only",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-m",
-            expression,
-            "--ci-split-plan",
-            str(plan),
-            str(Repository.ROOT / "tests"),
-        ],
-        cwd=Repository.ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stdout[-3000:] + completed.stderr[-3000:]
+    precomputed = os.environ.get("HISIM_CI_SPLIT_PLAN")
+    if precomputed:
+        plan = Path(precomputed)
+        assert plan.is_file(), f"HISIM_CI_SPLIT_PLAN does not exist: {plan}"
+    else:
+        plan = tmp_path / "plan.json"
+        expression = " or ".join(f"({marker})" for marker in shards)
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "-m",
+                expression,
+                "--ci-split-plan",
+                str(plan),
+                str(Repository.ROOT / "tests"),
+            ],
+            cwd=Repository.ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stdout[-3000:] + completed.stderr[-3000:]
     rows = json.loads(plan.read_text(encoding="utf-8"))
     seconds, default_seconds = CiSplit.load_table()
     units_seen = set()

@@ -145,7 +145,7 @@ class FileSizeRatchet:
         key_fields=("file",),
         header=(
             "Today's Python files over 750 lines of code under hisim/, tests/ and scripts/, each with the owning bead or epic.",
-            "Checked by tests/test_file_size.py and the config-attrs job of .github/workflows/quality.yml: a new file over the",
+            "Checked by tests/test_file_size.py and the static-checks job of .github/workflows/quality.yml: a new file over the",
             "limit, a listed file that grew, a stale entry and an entry higher than the file's count all fail.",
             "A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).",
             "Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).",

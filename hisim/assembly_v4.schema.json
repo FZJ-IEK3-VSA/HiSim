@@ -1047,6 +1047,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "day": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "partners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
         "bounds": {
           "type": "array",
           "items": {

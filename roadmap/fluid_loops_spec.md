@@ -814,8 +814,10 @@ Its own small PR right after 1a and before the building branch opens as a PR.
   decided, went with pnw7's pipe-water node. The heat pump's fixed flow without a buffer stays its own configuration until it gets a
   heater-on-flow mode.
 - **Results:** bit-identical. Re-recorded: the 6 files, the setup and the two assembly files.
-- **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. The heat pump's
-  and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
+- **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. It calculates
+  its pipe water in every house, so its loop always says `may_cool=True`: when the pump starts, pipe water warmer than the
+  buffer gives its heat back to the buffer. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. The
+  heat pump's and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
 - **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.
 - **Depends on:** stage 2 and hisim-pnw7 merged.
 
@@ -971,7 +973,7 @@ leaves:
 | `SolarThermalSystem` | `solar_dhw`: pump owner; supplies, never cools | flow in | — |
 | `SimpleHotWaterStorage` (buffer) | `generator`, `secondary_generator`, `distribution`: never pumps; receives on the generator loops, supplies `distribution`; `may_cool=True` on all | flow out on each (pass-through) | `PositionHotWaterStorageInSystemSetup` (`PARALLEL_TO_HEAT_SOURCE`/`SERIES_TO_HEAT_SOURCE`): a series buffer is a three-member loop |
 | `SimpleDHWStorage` (tank) | `generator`, `secondary_generator`: never pumps; receives on both, never cools | flow out on each | — |
-| `HeatDistribution` | `distribution`: either (`pumps_the_distribution_loop`, default true, D16); receives; `may_cool` from `cooling_enabled` (`hds-cooling-option`) | flow out (pass-through when behind a pump owner); flow in in every role; the two non-negative heat outputs lose their pointers (D20) | `PositionHotWaterStorageInSystemSetup` (4 members); `pumps_its_design_flow` from the enum; `declares_energy_ports`; the lag half goes with pnw7 |
+| `HeatDistribution` | `distribution`: either (`pumps_the_distribution_loop`, default true, D16); receives; `may_cool=True` (stage 3) | flow out (pass-through when behind a pump owner); flow in in every role; the two non-negative heat outputs lose their pointers (D20) | `PositionHotWaterStorageInSystemSetup` (4 members); `pumps_its_design_flow` from the enum; `declares_energy_ports`; the lag half goes with pnw7 |
 | `SimpleHeatSource` | `brine`: either (`pumps_the_brine_loop`, D16); supplies; fluid `BRINE` | flow out | `use_external_massflow_as_signal_input_for_nominal_massflow` (a second pump owner by another name) |
 
 The building (D9, D20): two inputs `HeatReceivedInWatt` and `HeatRemovedByCoolingInWatt` carrying ports, wired by

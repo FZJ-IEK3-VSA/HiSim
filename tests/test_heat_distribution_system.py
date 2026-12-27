@@ -20,7 +20,7 @@ from tests.part_load_rigs import AllInputsRig
 
 @pytest.mark.base
 def test_hds() -> None:
-    """Catches a circuit that delivers heat outside EN 442-2 at the valve's throttled flow, or a return outside supply and room."""
+    """Catches a circuit that delivers heat outside EN 442-2 at the valve's throttled flow, or a pipe-water balance that does not close."""
     valve_commands = [(0, 0.0), (1, 0.5), (1, 1.0), (-1, 0.5), (-1, 1.0)]
     water_input_temperatures_in_celsius = [10, 15, 20, 25, 30, 40, 50]
     residence_temperature_in_celsius = 19.0
@@ -34,8 +34,8 @@ def test_hds() -> None:
                 residence_temperature_in_celsius=residence_temperature_in_celsius,
             )
             if valve_state == 0 or opening <= 0.0:
-                assert delivered_in_watt == 0.0
-                assert water_output_temperature == water_input_temperature
+                assert delivered_in_watt > 0.0
+                assert residence_temperature_in_celsius < water_output_temperature < 21.0
                 continue
             is_heating = valve_state == 1
             heat_capacity_flow = (
@@ -56,12 +56,18 @@ def test_hds() -> None:
             )
             expected = capacity if is_heating else -capacity
             assert delivered_in_watt == pytest.approx(expected, rel=1e-12, abs=1e-9)
-            assert water_output_temperature == pytest.approx(water_input_temperature - delivered_in_watt / heat_capacity_flow, rel=1e-12)
+            # what the water brings is the heat to the rooms and what the pipe water, 21 °C at first, stores
+            stored_in_watt = (
+                (hds.state.pipe_water_temperature_in_celsius - 21.0)
+                * hds.pipe_water_node.heat_capacity_j_per_k
+                / hds.my_simulation_parameters.seconds_per_timestep
+            )
+            brought_in_watt = heat_capacity_flow * (water_input_temperature - water_output_temperature)
+            assert brought_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, rel=1e-9, abs=1e-6)
             if excess <= 0:
                 assert delivered_in_watt == 0.0
-                assert water_output_temperature == water_input_temperature
             else:
-                low, high = sorted((water_input_temperature, residence_temperature_in_celsius))
+                low, *_, high = sorted((water_input_temperature, residence_temperature_in_celsius, 21.0))
                 assert low <= water_output_temperature <= high
 
 

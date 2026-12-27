@@ -3,8 +3,7 @@
 Where the heat distribution system pumps its design flow itself (a buffer in front of it, or a boiler or district-heating
 substation without a pump), it used to go on pumping with the valve shut and returned its inlet cooled by a hundredth
 of the difference to the room. The buffer then booked heat into a circuit that delivered none to the building. With
-the valve shut the circuit now moves no water; behind a buffer it returns its inlet unchanged, without one its standing
-pipe water.
+the valve shut the circuit now moves no water and returns its standing pipe water.
 """
 
 from dataclasses import dataclass
@@ -17,6 +16,7 @@ from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig, NoHeatGeneratorConnectedError
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, LoopQuantity
+from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.emitters import EmitterDesign
@@ -36,8 +36,8 @@ class HdsRig:
 
     The rig wires the five inputs a circuit that pumps its own design flow reads (the controller's valve state, valve
     opening and fraction of the step, the supply temperature and the indoor temperature) to fake outputs, through
-    :class:`tests.part_load_rigs.AllInputsRig`, and runs ``i_simulate`` once per call. It serves both such circuits:
-    behind a buffer and on a district-heating substation or boiler without a pump.
+    :class:`tests.part_load_rigs.AllInputsRig`, and runs ``i_simulate`` once per call. It serves
+    a circuit behind a buffer as well as one on a district-heating substation or boiler without a pump.
     """
 
     #: The design flow of the rig's circuit, in kg/s.
@@ -51,7 +51,6 @@ class HdsRig:
 
     def __init__(
         self,
-        is_behind_buffer: bool,
         seconds_per_timestep: int = 900,
         *,
         cooling_enabled: bool = False,
@@ -61,7 +60,6 @@ class HdsRig:
         """Build the heat distribution system and its fake sources.
 
         Args:
-            is_behind_buffer: Whether a buffer stands in front of the circuit.
             seconds_per_timestep: The step length, in s.
             cooling_enabled: Whether the circuit may cool; off, as in every preset, unless a test cools.
             heating_system: The emitter type; floor heating unless a test names another.
@@ -71,7 +69,6 @@ class HdsRig:
         config = heat_distribution_system.HeatDistributionConfig(
             component_id=ComponentID(name="HeatDistributionSystem"),
             water_mass_flow_rate_in_kg_per_second=self.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-            is_behind_buffer=is_behind_buffer,
             absolute_conditioned_floor_area_in_m2=self.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=self.EMITTER_DESIGN_LOAD_IN_WATT,
             heating_system=heating_system,
@@ -119,47 +116,40 @@ class HdsRig:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("is_behind_buffer", [True, False])
 @pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)])
 def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
-    is_behind_buffer: bool, valve_state: float, valve_opening: float
+    valve_state: float, valve_opening: float
 ) -> None:
-    """With the valve shut no water moves: behind a buffer nothing exchanges, without one standing pipe water decays."""
-    rig = HdsRig(is_behind_buffer)
+    """With the valve shut no water moves: the circuit takes nothing from the supply, and its standing pipe water cools towards the room."""
+    rig = HdsRig()
     for _ in range(2):
         step = rig.step(valve_state=valve_state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
     assert step.outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
     assert step.outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
-    if is_behind_buffer:
-        assert step.outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
-        assert step.outputs[HeatDistribution.WaterTemperatureOutput] == 35.0
-    else:
-        delivered_wh = step.outputs[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
-        stored_wh = step.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
-        assert delivered_wh > 0.0
-        assert stored_wh == pytest.approx(-delivered_wh, rel=1e-12, abs=1e-9)
-        assert 20.0 < step.outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
+    delivered_wh = step.outputs[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
+    stored_wh = step.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
+    assert delivered_wh > 0.0
+    assert stored_wh == pytest.approx(-delivered_wh, rel=1e-12, abs=1e-9)
+    assert 20.0 < step.outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("is_behind_buffer", [True, False])
 @pytest.mark.parametrize(
     ("valve_state", "supply_in_celsius", "room_in_celsius"),
     [(1, 35.0, 20.0), (-1, 16.0, 26.0)],
     ids=["heating", "cooling"],
 )
 def test_an_open_valve_pumps_the_design_flow(
-    is_behind_buffer: bool,
     valve_state: float,
     supply_in_celsius: float,
     room_in_celsius: float,
 ) -> None:
     """With the valve open, for heating or cooling, the circuit pumps its design flow and delivers the EN 442 heat.
 
-    The delivered heat is this step's with and without a buffer. For cooling it is negative: heat taken out of a room at 26 °C
+    The delivered heat is this step's. For cooling it is negative: heat taken out of a room at 26 °C
     by water supplied at 16 °C.
     """
-    rig = HdsRig(is_behind_buffer, cooling_enabled=True)
+    rig = HdsRig(cooling_enabled=True)
     expected = HeatDistribution.exchange_with_the_building(
         emitter_law=rig.hds.emitter_law,
         supply_temperature_in_celsius=supply_in_celsius,
@@ -173,10 +163,7 @@ def test_an_open_valve_pumps_the_design_flow(
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("is_behind_buffer", [True, False])
-def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
-    is_behind_buffer: bool,
-) -> None:
+def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero() -> None:
     """A design flow of 0 kg/s, for example a tiny one rounded to two decimals, is refused when the system is built.
 
     Such a circuit would move no water at any valve state, so the run would deliver no heat to the building without a
@@ -185,7 +172,6 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
     config = heat_distribution_system.HeatDistributionConfig(
         component_id=ComponentID(name="HeatDistributionSystem"),
         water_mass_flow_rate_in_kg_per_second=0.0,
-        is_behind_buffer=is_behind_buffer,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=HeatDistributionSystemType.FLOORHEATING,
@@ -241,7 +227,7 @@ def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(p
 @pytest.mark.parametrize("opening", [-0.1, 1.5, 50.0, float("nan")])
 def test_a_valve_opening_outside_0_to_1_is_refused(opening: float) -> None:
     """Catches a percentage, a sign for cooling or a missing number that is quietly taken for a shut or an open valve."""
-    rig = HdsRig(True)
+    rig = HdsRig()
     with pytest.raises(ValueError, match=r"the valve opening in timestep \d+ is .*, but it must lie from 0 to 1"):
         rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=opening)
 
@@ -249,7 +235,7 @@ def test_a_valve_opening_outside_0_to_1_is_refused(opening: float) -> None:
 @pytest.mark.base
 def test_what_the_emitters_could_give_does_not_depend_on_the_valve() -> None:
     """Catches a shut or half-open valve that makes the emitters look too small in the KPIs of their shortfall."""
-    rig = HdsRig(True)
+    rig = HdsRig()
     capacities_in_watt = [
         rig.step(valve_state=state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=opening).outputs[
             HeatDistribution.EmitterCapacityAtFullFlowInWatt
@@ -268,21 +254,21 @@ def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
 
 @pytest.mark.base
 def test_behind_a_buffer_the_circuit_runs_the_commanded_fraction_of_its_flow_and_heat() -> None:
-    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, delivers 0.4 of a whole step's heat and reports 0.4.
+    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, its emitters give 0.4 of a whole step's heat, and it reports 0.4.
 
-    Its return is that of the whole step, so the heat the buffer books, the flow times ``c`` times the drop, is the
-    delivered heat.
+    For the rest of the step the water stands in the pipes and gives heat to the room as well.
+    The heat the buffer books, the flow times ``c`` times the drop, is the delivered heat and what the pipe water stores.
     """
-    rig = HdsRig(True)
-    whole = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
-    part = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, part_load_ratio=0.4)
+    whole = HdsRig().step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
+    part = HdsRig().step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, part_load_ratio=0.4)
     design_flow_in_kg_per_second = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert part.outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(0.4 * design_flow_in_kg_per_second)
-    assert part.outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(
-        0.4 * whole.outputs[HeatDistribution.ThermalPowerDelivered]
-    )
-    outlet = HeatDistribution.WaterTemperatureOutput
-    assert part.outputs[outlet] == whole.outputs[outlet]
+    emitters_in_watt = 0.4 * whole.outputs[HeatDistribution.ThermalPowerDelivered]
+    assert emitters_in_watt < part.outputs[HeatDistribution.ThermalPowerDelivered] < 1.2 * emitters_in_watt
+    drop_in_kelvin = 35.0 - part.outputs[HeatDistribution.WaterTemperatureOutput]
+    booked_in_watt = part.outputs[HeatDistribution.WaterMassFlowHDS] * Water.SPECIFIC_HEAT_J_PER_KG_K * drop_in_kelvin
+    stored_in_watt = part.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0
+    assert booked_in_watt == pytest.approx(part.outputs[HeatDistribution.ThermalPowerDelivered] + stored_in_watt)
     assert part.outputs[HeatDistribution.ActualPartLoadRatio] == 0.4
 
 
@@ -294,7 +280,7 @@ def test_a_circuit_without_the_cooling_option_refuses_a_cooling_command() -> Non
     a cooling command it may not follow means the two disagree; the run fails instead of taking the room's heat into
     the buffer.
     """
-    rig = HdsRig(True)
+    rig = HdsRig()
     with pytest.raises(ValueError, match="cooling_enabled is false"):
         rig.step(valve_state=-1, supply_in_celsius=16.0, room_in_celsius=26.0)
 
@@ -312,11 +298,11 @@ def test_the_signed_heat_is_published_as_heating_and_cooling_each_at_least_zero(
 ) -> None:
     """Catches a split that books cooling as negative heating, or a direction in the wrong output.
 
-    Behind a buffer the outputs are this step's. ``HeatDeliveredInWatt`` is the positive part of the signed
+    ``HeatDeliveredInWatt`` is the positive part of the signed
     ``ThermalPowerDelivered``, ``HeatDrawnForCoolingInWatt`` minus its negative part, so their difference is the
-    signed heat in every step.
+    signed heat in every step. With the valve shut the heat is the standing pipe water's, 21 °C in a room at 20 °C.
     """
-    rig = HdsRig(True, cooling_enabled=True)
+    rig = HdsRig(cooling_enabled=True)
     step = rig.step(
         valve_state=valve_state,
         supply_in_celsius=supply_in_celsius,
@@ -328,25 +314,23 @@ def test_the_signed_heat_is_published_as_heating_and_cooling_each_at_least_zero(
     assert step.outputs[HeatDistribution.HeatDeliveredInWatt] - step.outputs[
         HeatDistribution.HeatDrawnForCoolingInWatt
     ] == pytest.approx(signed_heat)
-    if valve_state == 1:
-        assert step.outputs[HeatDistribution.HeatDeliveredInWatt] > 0.0
-        assert step.outputs[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
-    elif valve_state == -1:
+    if valve_state == -1:
         assert step.outputs[HeatDistribution.HeatDeliveredInWatt] == 0.0
         assert step.outputs[HeatDistribution.HeatDrawnForCoolingInWatt] > 0.0
     else:
-        assert signed_heat == 0.0
+        assert step.outputs[HeatDistribution.HeatDeliveredInWatt] > 0.0
+        assert step.outputs[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
 
 
 @pytest.mark.base
 def test_the_two_directions_carry_the_ports_and_the_signed_heat_carries_none() -> None:
     """Catches a port left on the signed heat, or a direction booked with the wrong role or carrier.
 
-    Behind a buffer the heating direction is space-heating heat the circuit produces, the cooling direction cooling it
+    The heating direction is space-heating heat the circuit produces, the cooling direction cooling it
     consumes, and the signed ``ThermalPowerDelivered`` stays the physics channel the building computes with, without
     a port: one port books one direction only.
     """
-    hds = HdsRig(True).hds
+    hds = HdsRig().hds
     ports = {output.field_name: output.energy_port for output in hds.outputs}
     assert ports[HeatDistribution.ThermalPowerDelivered] is None
     assert ports[HeatDistribution.HeatDeliveredInWatt] == EnergyPort(
@@ -359,14 +343,9 @@ def test_the_two_directions_carry_the_ports_and_the_signed_heat_carries_none() -
 
 @pytest.mark.base
 @pytest.mark.parametrize("cooling_enabled", [False, True])
-def test_the_distribution_loop_may_cool_exactly_where_the_configuration_enables_cooling(cooling_enabled: bool) -> None:
-    """Catches a loop that declares it may cool although the circuit refuses every cooling command, or the reverse.
-
-    The circuit's ``FluidLoop`` states ``may_cool`` from ``cooling_enabled``, so one configuration line decides both
-    what the circuit does and what its loop declares.
-    """
-    hds = HdsRig(True, cooling_enabled=cooling_enabled).hds
-    assert hds.distribution_loop.may_cool is cooling_enabled
+def test_the_distribution_loop_lets_heat_go_back_whether_or_not_the_circuit_may_cool(cooling_enabled: bool) -> None:
+    """Catches a loop that refuses the heat its own pipe water gives back to a colder buffer when the pump starts."""
+    assert HdsRig(cooling_enabled=cooling_enabled).hds.distribution_loop.may_cool
 
 
 @pytest.mark.base
@@ -387,7 +366,6 @@ def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
     of #1369; the loop declares the design point the emitter law rates the emitters at.
     """
     hds = HdsRig(
-        True,
         heating_system=heating_system,
         design_supply_and_return_in_celsius=design_supply_and_return_in_celsius,
     ).hds
@@ -404,14 +382,12 @@ def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("is_behind_buffer", [True, False])
 @pytest.mark.parametrize("pumps", [True, False])
-def test_the_distribution_loop_is_tagged_whole_and_pumps_where_the_configuration_says(is_behind_buffer: bool, pumps: bool) -> None:
+def test_the_distribution_loop_is_tagged_whole_and_pumps_where_the_configuration_says(pumps: bool) -> None:
     """Catches a loop the build cannot walk in some house, or one that declares another pump than the circuit runs on."""
     config = heat_distribution_system.HeatDistributionConfig(
         component_id=ComponentID(name="HeatDistributionSystem"),
         water_mass_flow_rate_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_behind_buffer=is_behind_buffer,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=HeatDistributionSystemType.FLOORHEATING,

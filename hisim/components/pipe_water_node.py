@@ -1,4 +1,4 @@
-"""Pipe-water thermal node for a heat distribution circuit without a space-heating buffer."""
+"""The water in the pipes of a heat distribution circuit as a thermal node."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from hisim.subcomponents.base import Subcomponent
 
 
 class PipeWaterStep(NamedTuple):
-    """Result of one step of the bufferless distribution pipe-water node.
+    """Result of one step of the distribution pipe-water node.
 
-    ``t_mean_c`` is the step-mean pipe water temperature published as the return of the generator circuit, ``t_end_c``
+    ``t_mean_c`` is the step-mean pipe water temperature published as the return to the buffer or generator, ``t_end_c``
     is the end-of-step pipe water temperature committed for the next step, ``stored_change_j`` is
     ``C * (t_end_c - t0_c)``, ``heat_in_j`` is ``m * c * (t_in_c - t_mean_c) * dt_s``, and ``heat_delivered_w`` is the
     signed thermal power delivered to the building (positive heating, negative cooling).
@@ -28,7 +28,7 @@ class PipeWaterStep(NamedTuple):
 
 @dataclass(frozen=True)
 class PipeWaterNode(Subcomponent):
-    """Exact analytical fully-mixed pipe-water node for a bufferless heat distribution circuit.
+    """Exact analytical fully-mixed pipe-water node of a heat distribution circuit.
 
     While water flows (``m > 0``), solves ``C dT/dt = m c (T_in - T) - Q_del`` analytically over one step of duration
     ``dt_s`` with constant flow ``m``, inlet ``T_in`` and delivered emitter heat ``Q_del`` (positive heating, negative
@@ -45,8 +45,8 @@ class PipeWaterNode(Subcomponent):
     cooling is not enabled, standing water at or below ``T_room`` exchanges nothing so heating-only circuits never draw
     passive summer cooling from the building.
 
-    Publishing ``T_mean`` as the generator circuit's return makes the generator's booked heat
-    ``m c (T_in - T_mean) dt_s`` equal ``Q_del dt_s + C (T_end - T0)`` identically at every step length (60 s, 900 s,
+    Publishing ``T_mean`` as the circuit's return makes the heat the buffer or generator books,
+    ``m c (T_in - T_mean) dt_s``, equal ``Q_del dt_s + C (T_end - T0)`` identically at every step length (60 s, 900 s,
     3600 s and beyond), while keeping ``T_mean`` and ``T_end`` strictly bounded without explicit Euler overshoot.
 
     The pipes' water volume is an estimate from the floor area, taken from a floor heating's pipe layout. It is used for
@@ -66,6 +66,13 @@ class PipeWaterNode(Subcomponent):
     SCREED_THERMAL_CONDUCTIVITY_IN_WATT_PER_METER_KELVIN: ClassVar[float] = 1.4
     #: Free-convection heat transfer coefficient from screed surface to still indoor air, in W/(m²·K).
     SCREED_TO_AIR_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_KELVIN: ClassVar[float] = 5.8
+
+    #: Relative difference of two draws below which :meth:`running_fraction_for_draw` takes them as equal.
+    DRAW_TOLERANCE: ClassVar[float] = 1e-12
+    #: Change of the running fraction below which :meth:`running_fraction_for_draw` stops.
+    FRACTION_TOLERANCE: ClassVar[float] = 1e-13
+    #: Largest number of steps of :meth:`running_fraction_for_draw`; it needs about five.
+    LARGEST_NUMBER_OF_NEWTON_STEPS: ClassVar[int] = 20
 
     #: Thermal heat capacity ``C = M * c`` of the pipe water, in J/K.
     heat_capacity_j_per_k: float
@@ -169,6 +176,122 @@ class PipeWaterNode(Subcomponent):
             standing_conductance_w_per_k=self.standing_conductance_w_per_k,
             allow_cooling=allow_cooling,
         )
+
+    def advance_part_of_a_step(
+        self,
+        *,
+        running_fraction: float,
+        t0_c: float,
+        t_in_c: float,
+        mass_flow_kg_per_s: float,
+        heat_delivered_w: float,
+        room_temperature_c: float,
+        dt_s: float,
+        allow_cooling: bool = False,
+    ) -> PipeWaterStep:
+        """Advance this node by a step in which the circuit runs first and then stands for the rest of the step.
+
+        For example, a circuit that runs 0.4 of an hour warms its pipe water for 24 minutes; for the other 36 minutes the
+        standing water gives heat to the room. At a fraction of 1 the result is that of :meth:`advance`.
+
+        Args:
+            running_fraction: The fraction of the step the circuit runs, from 0 to 1.
+            t0_c: Pipe water temperature at the start of the step, in °C.
+            t_in_c: Supply temperature entering from the generator, in °C.
+            mass_flow_kg_per_s: Mass flow while the circuit runs, in kg/s, at least 0.
+            heat_delivered_w: Signed emitter thermal power while the circuit runs, in W.
+            room_temperature_c: Start-of-step indoor air temperature, in °C.
+            dt_s: Duration of the whole step, in s, above 0.
+            allow_cooling: Whether cold standing water may absorb heat from a warmer room.
+
+        Returns:
+            The mean temperature while the circuit runs, which is its return, and the end temperature, the stored energy,
+            the heat brought and the mean heat delivered of the whole step.
+        """
+        if running_fraction in (0.0, 1.0) or mass_flow_kg_per_s == 0.0:
+            return self.advance(
+                t0_c=t0_c,
+                t_in_c=t_in_c,
+                mass_flow_kg_per_s=mass_flow_kg_per_s * running_fraction,
+                heat_delivered_w=heat_delivered_w * running_fraction,
+                room_temperature_c=room_temperature_c,
+                dt_s=dt_s,
+                allow_cooling=allow_cooling,
+            )
+        running = self.advance(
+            t0_c=t0_c,
+            t_in_c=t_in_c,
+            mass_flow_kg_per_s=mass_flow_kg_per_s,
+            heat_delivered_w=heat_delivered_w,
+            room_temperature_c=room_temperature_c,
+            dt_s=dt_s * running_fraction,
+            allow_cooling=allow_cooling,
+        )
+        standing = self.advance(
+            t0_c=running.t_end_c,
+            t_in_c=t_in_c,
+            mass_flow_kg_per_s=0.0,
+            heat_delivered_w=0.0,
+            room_temperature_c=room_temperature_c,
+            dt_s=dt_s * (1.0 - running_fraction),
+            allow_cooling=allow_cooling,
+        )
+        return PipeWaterStep(
+            t_mean_c=running.t_mean_c,
+            t_end_c=standing.t_end_c,
+            stored_change_j=running.stored_change_j + standing.stored_change_j,
+            heat_in_j=running.heat_in_j,
+            heat_delivered_w=running.heat_delivered_w * running_fraction + standing.heat_delivered_w * (1.0 - running_fraction),
+        )
+
+    def running_fraction_for_draw(
+        self,
+        *,
+        draw_w: float,
+        requested_fraction: float,
+        t0_c: float,
+        t_in_c: float,
+        mass_flow_kg_per_s: float,
+        heat_delivered_w: float,
+        dt_s: float,
+    ) -> float:
+        """Return the fraction of the step the circuit runs to draw a given heat from its buffer.
+
+        A circuit that runs the fraction ``r`` draws ``r Q + (C / dt) (T_ret - T0) (1 - exp(-r m c dt / C))``, the heat of the
+        emitters and the heat that warms the pipe water, with ``T_ret = T_in - Q / (m c)``. Newton's steps start at the
+        end of [0, 1] from which they approach the solution from one side, 0 where the pipe water has to be warmed and 1
+        where it gives heat back. For example, water at 20 °C that has to be warmed takes a larger share of a short run than
+        of a long one, so half the draw of a whole step needs less than half the step.
+
+        Args:
+            draw_w: The heat to draw, in W as a mean over the whole step, above 0.
+            requested_fraction: The fraction the controller asks for. Where it draws ``draw_w`` it is returned as it is, so
+                a converged step repeats exactly.
+            t0_c: Pipe water temperature at the start of the step, in °C.
+            t_in_c: Supply temperature entering from the buffer, in °C.
+            mass_flow_kg_per_s: Mass flow while the circuit runs, in kg/s, above 0.
+            heat_delivered_w: Emitter thermal power while the circuit runs, in W.
+            dt_s: Duration of the whole step, in s, above 0.
+
+        Returns:
+            The fraction, from 0 to 1; 1 where the whole step draws no more than ``draw_w``.
+        """
+        mc_w_per_k = mass_flow_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K
+        a = mc_w_per_k * dt_s / self.heat_capacity_j_per_k
+        warming_w = (t_in_c - heat_delivered_w / mc_w_per_k - t0_c) * self.heat_capacity_j_per_k / dt_s
+        requested_draw_w = requested_fraction * heat_delivered_w + warming_w * (1.0 - math.exp(-a * requested_fraction))
+        if abs(requested_draw_w - draw_w) <= self.DRAW_TOLERANCE * draw_w:
+            return requested_fraction
+        if heat_delivered_w + warming_w * (1.0 - math.exp(-a)) <= draw_w:
+            return 1.0
+        fraction = 0.0 if warming_w >= 0.0 else 1.0
+        for _ in range(self.LARGEST_NUMBER_OF_NEWTON_STEPS):
+            decay = math.exp(-a * fraction)
+            change = (draw_w - fraction * heat_delivered_w - warming_w * (1.0 - decay)) / (heat_delivered_w + warming_w * a * decay)
+            fraction += change
+            if abs(change) < self.FRACTION_TOLERANCE:
+                break
+        return min(1.0, max(0.0, fraction))
 
     @staticmethod
     def standing_step(

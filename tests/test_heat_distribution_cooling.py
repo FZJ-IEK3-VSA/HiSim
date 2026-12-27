@@ -154,9 +154,13 @@ def _run_july_week(tmp_path: Path, *, cooling_enabled: bool) -> Tuple[np.ndarray
 
 @pytest.mark.extendedbase2
 def test_july_week_at_60s_stops_pump_by_default_and_cools_steadily_when_enabled(tmp_path: Path) -> None:
-    """Default cooling_enabled=False delivers 0 W all July; cooling_enabled=True cools steadily without alternation."""
+    """Default cooling_enabled=False moves no water and takes no heat from the rooms all July; cooling_enabled=True cools steadily.
+
+    Without cooling the only heat is that of the pipe water, which starts the run at 21 °C, in nights with a colder room.
+    """
     _, q_off, m_off, s_off, _ = _run_july_week(tmp_path, cooling_enabled=False)
-    assert np.all(q_off == 0.0)
+    assert np.all(q_off >= 0.0)
+    assert q_off.sum() / 60.0 < 250.0  # Wh: 0.89 MJ/K of pipe water cooling by 1 K
     assert np.all(m_off == 0.0)
     assert np.all(s_off == 0.0)
 

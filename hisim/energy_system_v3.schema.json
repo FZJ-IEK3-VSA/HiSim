@@ -4445,9 +4445,6 @@
                   },
                   "pumps_the_distribution_loop": {
                     "type": "boolean"
-                  },
-                  "is_behind_buffer": {
-                    "type": "boolean"
                   }
                 }
               },

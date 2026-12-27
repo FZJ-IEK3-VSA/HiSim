@@ -75,7 +75,7 @@ class FeedInKind(str, enum.Enum):
       `EconomicParameters.feed_in_escalation_rate`.
     - MARKET_LINKED: a rate the supplier sets and may change at any time, but which must reflect the market value of
       the exported electricity, such as Ireland's Clean Export Guarantee (CRU decision CRU202454). Nothing holds it
-      fixed, so the engine escalates it from year 1 with the electricity price, at the escalation rate of the
+      fixed, so the engine escalates it with the electricity price from year 2 on, at the escalation rate of the
       contract's carrier.
     - SPOT_REFERENCED: direct marketing, a share of the spot proceeds plus a markup.
 
@@ -161,7 +161,7 @@ class TimeOfUseBand:
     name: str  # must match the key the meter reports energy under
     price_in_euro_per_kwh: UncertainValue  # energy-only; the additive components are added on top
     weekdays: List[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
-    hours: List[int] = field(default_factory=lambda: list(range(24)))  # local clock hour of the day
+    hours: List[int] = field(default_factory=lambda: list(range(24)))  # hour of the day on the run's clock (standard time)
 
 
 @dataclass
@@ -172,10 +172,13 @@ class TariffSupply:
     components that do not vary with time: supplier markup, grid fee, and taxes and levies. The split lets a §14a
     discount reduce the grid fee alone and lets the flexibility decomposition use the energy part only. The
     macroeconomic view strips taxes via the price entry's ``tax_and_levy_share``, not via these fields.
+
+    The price source must fit the kind: TIME_OF_USE needs bands and is the only kind that has them, and DYNAMIC needs a
+    spot series.
     """
 
     kind: SupplyKind
-    # FLAT: the all-in energy price; TIME_OF_USE/DYNAMIC: energy-only parts below.
+    # FLAT only, energy-only like the band and spot prices: markup, grid fee and taxes are added on top.
     working_price_in_euro_per_kwh: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     bands: List[TimeOfUseBand] = field(default_factory=list)  # TIME_OF_USE only
     spot_series: Optional[str] = None  # reference to a price series in the database
@@ -184,6 +187,20 @@ class TariffSupply:
     grid_fee_in_euro_per_kwh: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     taxes_and_levies_in_euro_per_kwh: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     vat_rate: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Coerce a plain string kind to `SupplyKind` and check that the price source of that kind is stated.
+
+        Raises:
+            CostDataError: If a TIME_OF_USE supply has no bands, another kind has some, or a DYNAMIC supply names no
+                spot series.
+            ValueError: If the kind names no `SupplyKind` member.
+        """
+        self.kind = SupplyKind(self.kind)
+        if (self.kind == SupplyKind.TIME_OF_USE) != bool(self.bands):
+            raise CostDataError(f"A {self.kind.value} supply with {len(self.bands)} bands: TIME_OF_USE needs at least one, no other kind has any.")
+        if self.kind == SupplyKind.DYNAMIC and not self.spot_series:
+            raise CostDataError("A DYNAMIC supply needs a spot_series to take its prices from.")
 
 
 @dataclass
@@ -200,6 +217,17 @@ class CapacityCharge:
     billing_interval_in_minutes: int = 15  # peaks are means over this interval
     window_hours: List[int] = field(default_factory=list)  # PEAK_WINDOW only
     window_weekdays: List[int] = field(default_factory=list)  # PEAK_WINDOW only
+
+    def __post_init__(self) -> None:
+        """Coerce a plain string kind to `CapacityChargeKind` and refuse a billing interval that is not positive.
+
+        Raises:
+            CostDataError: If the billing interval is zero or negative.
+            ValueError: If the kind names no `CapacityChargeKind` member.
+        """
+        self.kind = CapacityChargeKind(self.kind)
+        if not self.billing_interval_in_minutes > 0:
+            raise CostDataError(f"A capacity charge needs a positive billing interval, not {self.billing_interval_in_minutes} min.")
 
     def billed_peak_in_kw(self, determinants: PeakDeterminants) -> float:
         """Return the peak power the charge is priced on: the annual peak, or the sum of the billing periods' peaks.
@@ -236,6 +264,14 @@ class FeedIn:
     duration_in_years: int = 20  # nominal-fixed period for FIXED_TARIFF (EEG convention); unused by MARKET_LINKED
     spot_factor: float = 1.0  # SPOT_REFERENCED: share of the spot proceeds paid out (1.0 = all)
     markup_in_euro_per_kwh: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
+
+    def __post_init__(self) -> None:
+        """Coerce a plain string kind such as ``"MARKET_LINKED"`` to `FeedInKind`.
+
+        Raises:
+            ValueError: If the kind names no `FeedInKind` member.
+        """
+        self.kind = FeedInKind(self.kind)
 
     @property
     def fixed_period_in_years(self) -> int:
@@ -334,15 +370,48 @@ class TariffContract:
 
 @dataclass(frozen=True)
 class ResolvedTariff:
-    """A resolved tariff contract together with any hourly spot price series it needs.
+    """A tariff contract together with the hourly spot prices a DYNAMIC supply needs.
 
     Produced by a :class:`TariffResolver` (or constructed directly in Python setups) and handed into
     ``TariffProvider`` as plain contract data, so the component never touches ``cost_database/`` or
     imports ``hisim.economics``.
+
+    The prices are one value per hour of a calendar year, the first for 1 January 00:00 in standard time: 8760 values,
+    or 8784 for a leap year. Another number of values is another resolution or a part of a year, and a value beyond
+    ``PRICE_LIMIT_IN_EURO_PER_KWH`` another unit; both are refused, because the run would be priced wrongly without a
+    sign of it.
     """
 
+    #: Hours of a common and of a leap year, the two lengths an hourly series of one year can have.
+    HOURS_OF_A_YEAR: ClassVar[Tuple[int, int]] = (8760, 8784)
+
+    #: Largest amount a spot price may have, in EUR/kWh. Day-ahead markets are quoted in EUR/MWh (80 EUR/MWh is
+    #: 0.08 EUR/kWh) and clear below a few EUR/kWh, so a year above the limit was not converted.
+    PRICE_LIMIT_IN_EURO_PER_KWH: ClassVar[float] = 10.0
+
     contract: TariffContract
-    hourly_spot_series: Optional[Tuple[float, ...]] = None
+    hourly_spot_prices_in_euro_per_kwh: Optional[Tuple[float, ...]] = None
+
+    def __post_init__(self) -> None:
+        """Check that the spot prices fit the contract's supply kind and are one year of hourly EUR/kWh.
+
+        Raises:
+            CostDataError: If a DYNAMIC contract comes without prices, another kind with some, or the prices have
+                another length or unit.
+        """
+        prices = self.hourly_spot_prices_in_euro_per_kwh
+        if (self.contract.supply.kind == SupplyKind.DYNAMIC) != (prices is not None):
+            raise CostDataError(f"Tariff {self.contract.id}: DYNAMIC supply, and no other, comes with hourly spot prices.")
+        if prices is None:
+            return
+        if len(prices) not in self.HOURS_OF_A_YEAR:
+            raise CostDataError(
+                f"Tariff {self.contract.id}: {len(prices)} spot prices, but one year of hourly prices has "
+                f"{' or '.join(str(hours) for hours in self.HOURS_OF_A_YEAR)}."
+            )
+        limit = self.PRICE_LIMIT_IN_EURO_PER_KWH
+        if not all(-limit <= price <= limit for price in prices):
+            raise CostDataError(f"Tariff {self.contract.id}: a spot price is no number within {limit} EUR/kWh; are the prices in EUR/MWh?")
 
 
 @runtime_checkable
@@ -353,7 +422,7 @@ class TariffContractConfig(Protocol):
 
 
 class TariffResolver(Protocol):
-    """Resolves a tariff contract id into a :class:`ResolvedTariff` (contract and any hourly spot series).
+    """Resolves a tariff contract id into a :class:`ResolvedTariff` (contract and any hourly spot prices).
 
     Implemented in :mod:`hisim.economics.tariffs` (reading ``cost_database/tariffs/`` and
     ``cost_database/spot_series/``) and injected by the driver/CLI/RenoVisor layer into
@@ -363,7 +432,7 @@ class TariffResolver(Protocol):
     """
 
     def resolve(self, contract_id: str) -> ResolvedTariff:
-        """Return the resolved contract and, for dynamic supply, its hourly spot price series."""
+        """Return the resolved contract and, for DYNAMIC supply, its hourly spot prices."""
 
 
 def synthetic_reference_spot_series(mean_price: float = 0.08, amplitude: float = 0.04) -> List[float]:
@@ -397,6 +466,9 @@ def synthetic_test_tariff_contract() -> TariffContract:
     shipped for licensing reasons; its sentinel spot series ``"__synthetic__"`` resolves to
     :func:`synthetic_reference_spot_series`. Its ``inline:`` source id is the documented convention
     for in-memory contracts without a ``sources.json`` registry behind them.
+
+    The numbers are illustrative, a plausible German household composition (spot markup, grid fee, taxes and levies,
+    VAT, standing charge), and exact bands: a fixture must not introduce uncertainty of its own.
     """
     return TariffContract(
         id=SYNTHETIC_TEST_CONTRACT_ID,
@@ -415,6 +487,14 @@ def synthetic_test_tariff_contract() -> TariffContract:
         standing_charge_in_euro_per_year=UncertainValue.exact(140.0),
         source_ids=("inline:synthetic reference profile for tests (spec Q16)",),
     )
+
+
+def synthetic_test_resolved_tariff() -> ResolvedTariff:
+    """Return the ``SYNTHETIC_TEST`` contract with its closed-form spot prices, the one resolution of that id.
+
+    The price provider uses it when no resolver is at hand, and ``DatabaseTariffResolver`` for the reserved id.
+    """
+    return ResolvedTariff(synthetic_test_tariff_contract(), tuple(synthetic_reference_spot_series()))
 
 
 def validate_billing_interval(seconds_per_timestep: int, contract: TariffContract) -> None:
@@ -438,15 +518,13 @@ def validate_billing_interval(seconds_per_timestep: int, contract: TariffContrac
 
 def time_of_use_band_for(
     supply: TariffSupply, weekday: Optional[int] = None, hour: Optional[int] = None
-) -> Optional[TimeOfUseBand]:
+) -> TimeOfUseBand:
     """Return the time-of-use band that prices one moment.
 
     The first declared match wins. When nothing matches, or the moment is unknown, the first band applies;
     ``apply_tariff`` uses the same rule for energy the meter assigned to no band, so the controller's price and the
-    billed price agree. Returns None only when the contract declares no bands.
+    billed price agree. A TIME_OF_USE supply always has bands (:class:`TariffSupply`).
     """
-    if not supply.bands:
-        return None
     if weekday is not None and hour is not None:
         for band in supply.bands:
             if weekday in band.weekdays and hour in band.hours:
@@ -483,8 +561,7 @@ def energy_price_in_euro_per_kwh(
     if supply.kind == SupplyKind.FLAT:
         return supply.working_price_in_euro_per_kwh
     if supply.kind == SupplyKind.TIME_OF_USE:
-        band = time_of_use_band_for(supply, weekday, hour)
-        return band.price_in_euro_per_kwh if band is not None else UncertainValue.exact(0.0)
+        return time_of_use_band_for(supply, weekday, hour).price_in_euro_per_kwh
     if spot_price_in_euro_per_kwh is None:
         raise CostDataError(
             f"Tariff {contract.id}: a DYNAMIC contract needs the spot price of the moment to "
@@ -501,8 +578,9 @@ def marginal_purchase_price_in_euro_per_kwh(
 ) -> UncertainValue:
     """Return what one more kWh costs at one moment: energy price plus the additive components.
 
-    The price provider publishes this per timestep and ``apply_tariff`` bills with the same rule, so a control
-    decision and its bill cannot drift apart.
+    The price provider publishes this per timestep. ``apply_tariff`` bills FLAT energy with it, and TIME_OF_USE and
+    DYNAMIC energy, which reach it already summed per band or integrated over the spot prices, with the same parts:
+    the bands' prices, :func:`time_of_use_band_for` and :meth:`TariffContract.marginal_purchase_price_components`.
     """
     return energy_price_in_euro_per_kwh(
         contract, weekday, hour, spot_price_in_euro_per_kwh

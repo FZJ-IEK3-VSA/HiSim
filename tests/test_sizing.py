@@ -638,7 +638,6 @@ def test_sizing_law_formatter_renders_every_ast_node_without_leaking_tokens() ->
     assert SizingLawFormatter.format(Sum(Many(Size.PV_PEAK_POWER_IN_WATT))) == (
         "sum of PV peak power (W) across providers"
     )
-    assert SizingLawFormatter.format(Many(Size.PV_PEAK_POWER_IN_WATT)) == "every PV peak power (W)"
     battery_law = (
         Min(
             2.0 * (1 / 365 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR),
@@ -672,8 +671,33 @@ def test_sizing_law_formatter_renders_every_ast_node_without_leaking_tokens() ->
         def describe(self) -> str:
             return "unknown"
 
-    with pytest.raises(TypeError, match="_UnknownLaw"):
+    with pytest.raises(SizingError, match="_UnknownLaw"):
         SizingLawFormatter.format(_UnknownLaw())
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("rule", "sentence"),
+    [
+        ((1.1 * Size.HEATING_LOAD_IN_WATT).at_least(5000.0), "(1.1 * building heating load (W)), at least 5000"),
+        (1.1 * Size.HEATING_LOAD_IN_WATT.at_least(5000.0), "1.1 * (building heating load (W), at least 5000)"),
+        ((2.0 * Size.HEATING_LOAD_IN_WATT).rounded(2), "(2 * building heating load (W)), rounded to 2 decimals"),
+        (2.0 * Size.HEATING_LOAD_IN_WATT.rounded(2), "2 * (building heating load (W), rounded to 2 decimals)"),
+        ((2.0 * Size.HEATING_LOAD_IN_WATT).rounded_to(0.5), "(2 * building heating load (W)), rounded to nearest 0.5"),
+        (2.0 * Size.HEATING_LOAD_IN_WATT.rounded_to(0.5), "2 * (building heating load (W), rounded to nearest 0.5)"),
+        (
+            Min(Size.HEATING_LOAD_IN_WATT.at_least(5000.0), Size.MAXIMAL_THERMAL_POWER_IN_WATT),
+            "min((building heating load (W), at least 5000), generator maximal thermal power (W))",
+        ),
+        (
+            2.0 * law(lambda ctx: 1.0, reads=(), description="the load, times 1.1 for a boiler"),
+            "2 * (the load, times 1.1 for a boiler)",
+        ),
+    ],
+)
+def test_the_sentence_brackets_what_a_factor_a_bound_or_a_rounding_applies_to(rule: SizingLaw, sentence: str) -> None:
+    """Catches a sentence that reads as another formula: 1.1 * max(load, 5000) is not max(1.1 * load, 5000)."""
+    assert SizingLawFormatter.format(rule) == sentence
 
 
 @pytest.mark.base

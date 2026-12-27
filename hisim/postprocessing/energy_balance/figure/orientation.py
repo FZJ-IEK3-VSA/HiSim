@@ -225,9 +225,10 @@ class Orientation:
     def rule(graph: DrawnGraph, role: Role, flow: Flow, loss_rank: int) -> str:
         """Return the side of one flow by its role's row: "tail", "head" or a compass letter (relative to the nominal axis).
 
-        The few context rules come first (the solar cut, a source beside a held tail, the electricity meter, the space-heating output of a
-        generator, losses ranked by value); everything else is a lookup of the role's row by the flow's direction and
-        kind. Example: a buffer's standby loss goes north, its storage change south.
+        The few context rules come first (the solar cut, a source beside a held tail, the electricity meter, the hot-water
+        tank, a further fuel consumer, the space-heating output of a generator, losses ranked by value); everything else is a
+        lookup of the role's row by the flow's direction and kind. Example: a buffer's standby loss goes north, its storage
+        change south.
         """
         if flow.kind is FlowKind.CUT:
             return "tail"
@@ -350,7 +351,15 @@ class Orientation:
         if not entry.is_input or entry.kind is not FlowKind.LINK:
             return False
         hangs_upstream = any(edge.upstream and edge.placed == entry.other_end and edge.link_id == entry.link_id for tree in graph.trees for edge in tree.edges)
-        return hangs_upstream and Orientation.tail_source(graph, entry.node) != entry.other_end
+        return hangs_upstream and not Orientation.tail_is_free_for(graph, entry.node, entry.other_end)
+
+    @staticmethod
+    def tail_is_free_for(graph: DrawnGraph, name: str, source: str) -> bool:
+        """Return whether a node's tail can take the band of a source: no other source stands in front of it and it hangs from no node.
+
+        Example: of two PV systems at a meter the larger one stands in front, so the tail is free for it and not for the other.
+        """
+        return Orientation.tail_source(graph, name) in (None, source) and not Orientation.has_anchor(graph, name)
 
     @staticmethod
     def meter_rule(graph: DrawnGraph, flow: Flow) -> Optional[str]:
@@ -369,8 +378,7 @@ class Orientation:
         if flow.is_input and is_link:
             source = graph.node(flow.other_end)
             feeds_alone = not source.flows_where(is_input=True, kind=FlowKind.LINK) and other_role is not Role.SOLAR_COLLECTOR
-            holds_tail = Orientation.tail_source(graph, flow.node) in (None, flow.other_end) and not Orientation.has_anchor(graph, flow.node)
-            entry = "tail" if holds_tail else "N"
+            entry = "tail" if Orientation.tail_is_free_for(graph, flow.node, flow.other_end) else "N"
             return entry if other_role is Role.PV or feeds_alone else None
         if flow.is_input and flow.kind is FlowKind.BOUNDARY:
             has_pv = any(f.kind is FlowKind.LINK and graph.roles.get(f.other_end) is Role.PV for f in graph.node(flow.node).flows)

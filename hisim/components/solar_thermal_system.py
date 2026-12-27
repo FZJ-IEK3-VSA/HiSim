@@ -19,19 +19,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import PartLoadCommand, PartLoadControl
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, flat_plate_collector_heat_w_m2
-
-__all__ = [
-    "FlatPlateCollectorCurve",
-    "SolarThermalSystem",
-    "SolarThermalSystemConfig",
-    "SolarThermalSystemController",
-    "SolarThermalSystemControllerConfig",
-    "SolarThermalSystemControllerState",
-    "SolarThermalSystemState",
-    "flat_plate_collector_heat_w_m2",
-    "plane_of_array_irradiance_w_m2",
-]
+from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode
 
 
 def plane_of_array_irradiance_w_m2(
@@ -163,7 +151,7 @@ class SolarThermalSystemConfig(ConfigBase):
     #: whose stagnation temperature stood 7 K above the tank lifts the water by 3.3 to 4.3 K (tanks of 20 to 60 °C,
     #: air of -5 to 25 °C), more than the controller's 3 K switch-off difference, so a pump the controller switches on
     #: is not switched off in the next step by the cooler sensor its own flow gives. At 10 kg/(m² h) the lift there is
-    #: about 2 K, and the pump switches on and off in alternate steps while the sun stands near the switch-on point.
+    #: about 2 K, less than that difference, so only the collector's heat capacity keeps the pump running for a while.
     PUMP_MINIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 5.0
 
     #: The largest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): 40 kg/(m² h), the low
@@ -172,12 +160,12 @@ class SolarThermalSystemConfig(ConfigBase):
     #: 800 W/m² and 28 kg/(m² h) at 1000 W/m², so the maximum hardly binds.
     PUMP_MAXIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 40.0
 
-    #: Effective thermal capacity per m² of a flat-plate collector, in J/(m² K), as stated in EN ISO 9806 / Solar
-    #: Keymark datasheets (typical flat-plate collectors hold 5 to 10 kJ/(m² K) of absorber, glazing, insulation and
-    #: fluid; 7000 J/(m² K) = 7 kJ/(m² K) is the mid-range value).
+    #: Effective thermal capacity per m² of a flat-plate collector, in J/(m² K): absorber, glazing, insulation and
+    #: fluid. Source: an estimate within the 5 to 10 kJ/(m² K) that data sheets of flat-plate collectors typically
+    #: state; EN ISO 9806 defines how the value is measured.
     COLLECTOR_HEAT_CAPACITY_PER_AREA_IN_JOULE_PER_M2_KELVIN: ClassVar[float] = 7000.0
 
-    #: Effective thermal capacity of the collector per m² of area, in J/(m² K) (EN ISO 9806).
+    #: Effective thermal capacity of the collector per m² of area, in J/(m² K); a collector's data sheet states it.
     heat_capacity_per_area_in_joule_per_m2_kelvin: float = COLLECTOR_HEAT_CAPACITY_PER_AREA_IN_JOULE_PER_M2_KELVIN
 
     #: The lift from collector inlet to outlet the speed-controlled solar pump aims at, in K. The collector's mean
@@ -268,22 +256,25 @@ class SolarThermalSystem(PhysicsComponent):
     for warm water and space heating.
 
     The solar pump is speed-controlled, a temperature-sensor pump (:class:`~hisim.subcomponents.pumps.FixedLiftPump`): it
-    runs the flow that lifts the water by its target lift, within a minimum and a maximum flow per m² of collector, and
-    the outlet is the inlet plus the lift the collector heat gives at that flow (:meth:`operating_point`).
+    runs the flow that lifts the water by its target lift once the collector's temperature is steady, within a minimum
+    and a maximum flow per m² of collector (:meth:`operating_point`). While a hot collector without enough sun still
+    has heat above the inlet, the pump runs its minimum flow.
+
+    The collector has a heat capacity and a temperature (:class:`SolarThermalSystemState`), integrated analytically
+    over each step (:class:`SolarCollectorThermalNode`). Its sensor (``CollectorSensorTemperatureAtStartOfStepInCelsius``)
+    reads the temperature the step starts at, so the outlet stays warm for minutes after the pump starts and the
+    collector warms up gradually after the pump stops. The published outlet is the mean over the time the water flows.
+    The change of the heat stored in the collector is a ``STORED_CHANGE`` energy port
+    (``ThermalEnergyIncreaseInCollector``), and ``CollectorHeatLoss`` is what remains of the sun.
 
     The pump runs the requested part-load ratio its controller commands (``RequestedPartLoadRatio``): 1, the whole step,
     at and below the part-load threshold, and above it the fraction of the step that ends the tank at the controller's
-    target. Below 1 the collector publishes the averaged flow at its full-load outlet temperature and books the heat
-    that flow carries; the pump draws the ratio of its electricity. At a requested ratio of 0 the collector circuit is
-    idle even while the pump signal is on: no flow, and the outlet at the inlet temperature. The collector reports the
-    actual ratio its pump ran (``ActualPartLoadRatio``): the requested ratio while the pump runs, 0 otherwise.
-
-    The collector carries a continuous temperature state (:class:`SolarThermalSystemState`) integrated analytically
-    over each step with its EN ISO 9806 effective thermal capacity (:class:`SolarCollectorThermalNode`). Its sensor
-    (``CollectorSensorTemperatureAtStartOfStepInCelsius``) reads this continuous start-of-step temperature, so the
-    outlet stays warm for minutes after the pump starts and warms up gradually after the pump stops. The change in
-    thermal energy stored in the collector mass is booked as a ``STORED_CHANGE`` energy port
-    (``ThermalEnergyIncreaseInCollector``), closing the collector's energy balance identically at every step.
+    target. The flow comes first and the collector stands for the rest of the step. So a part of a step does not
+    deliver that part of the whole step's heat: a hot collector gives most of its stored heat at once, a cold one only
+    warms. At a requested ratio of 0 the collector circuit is idle even while the pump signal is on: no flow, and the
+    outlet at the inlet temperature. The collector reports the fraction of the step in which water flowed
+    (``ActualPartLoadRatio``), and the pump draws that fraction of its electricity: the requested ratio, less the time
+    in which the collector was no warmer than the inlet and would have cooled the tank.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -296,7 +287,7 @@ class SolarThermalSystem(PhysicsComponent):
     ApparentZenith: ClassVar[str] = "ApparentZenith"
     TemperatureCollectorInletDegC: ClassVar[str] = "TemperatureCollectorInletDegC"
     #: The collector inlet's temperature at the start of the step: the storage's start-of-step temperature, which no
-    #: pass of the step moves.
+    #: pass of the step moves. The collector does not compute with it.
     TemperatureCollectorInletAtStartOfStepInCelsius: ClassVar[str] = "TemperatureCollectorInletAtStartOfStepInCelsius"
     ControlSignal: ClassVar[str] = "ControlSignal"
     #: The requested part-load ratio: the fraction of the step the controller commands the pump to run.
@@ -345,7 +336,7 @@ class SolarThermalSystem(PhysicsComponent):
 
         #: Collector temperature state of the step being iterated, as the latest pass computed it.
         self.state = SolarThermalSystemState()
-        #: Saved collector temperature state from the end of the previous step (``None`` before step 0).
+        #: The saved state: the collector temperature at the end of the previous step, unset before step 0.
         self.previous_state = SolarThermalSystemState()
         # Initialized variables
         self.factor: float = 1.0
@@ -512,8 +503,8 @@ class SolarThermalSystem(PhysicsComponent):
             load_type=loadtypes.LoadTypes.TEMPERATURE,
             unit=loadtypes.Units.CELSIUS,
             output_description=(
-                "Supply temperature [°C] of the collector's circuit: the storage's step mean plus the lift the "
-                "collector heat gives at the pump's flow while the pump runs with heat, the return otherwise."
+                "Supply temperature [°C] of the collector's circuit: the collector's mean temperature over the time "
+                "the water flows in the step, the return while no water flows."
             ),
             fluid_loop=self.solar_loop.temperature_out,
         )
@@ -635,9 +626,9 @@ class SolarThermalSystem(PhysicsComponent):
 
         The collector's inlet is the storage's return leg of its secondary coil, the lower solar coil of a bivalent
         cylinder, which the storage's own defaults wire the collector into (owner decision of 2026-10-21,
-        hisim-dhw-tank-one-return-7kq2). Its step mean is the temperature the collector runs at; its start-of-step
-        temperature is the inlet of the outlet the collector's sensor reads while the pump runs. The coil passes the
-        solar pump's flow back, the loop's fourth wire, which the collector does not compute with.
+        hisim-dhw-tank-one-return-7kq2). Its step mean is the temperature the collector runs at. The collector
+        computes neither with its start-of-step temperature nor with the solar pump's flow the coil passes back, the
+        loop's fourth wire.
 
         Returns:
             The connection list.
@@ -766,35 +757,6 @@ class SolarThermalSystem(PhysicsComponent):
         if is_old_pump:
             return SolarThermalSystem.OLD_PUMP_POWER_IN_WATT
         return SolarThermalSystem.PUMP_POWER_IN_WATT
-
-    @staticmethod
-    def collector_circuit(
-        *,
-        operating_point: PumpOperatingPoint,
-        inlet_temperature_in_celsius: float,
-        pump_runs: bool,
-    ) -> hydronics.FluidStream:
-        """Return the collector circuit of one step: its flow, its supply and the heat its water carries.
-
-        While the pump runs and the collector has heat (its operating point has a flow), the circuit runs the operating
-        point's flow and supplies its supply temperature, so its water carries exactly the collector heat. Otherwise
-        it moves no water. For example, 0.025 kg/s supplied at 60 °C from a 40 °C inlet carry 2090 W.
-
-        Args:
-            operating_point: The flow and supply the collector runs at with its pump running (:meth:`operating_point`).
-            inlet_temperature_in_celsius: The collector's inlet temperature, the storage's step mean, in °C.
-            pump_runs: Whether the controller runs the solar pump.
-
-        Returns:
-            The circuit's mass flow, supply temperature and heat.
-        """
-        if not pump_runs or operating_point.mass_flow_in_kg_per_second <= 0:
-            return hydronics.FluidStream.idle(t_return_c=inlet_temperature_in_celsius)
-        return hydronics.FluidStream.carrying(
-            mass_flow_kg_per_s=operating_point.mass_flow_in_kg_per_second,
-            t_supply_c=operating_point.supply_temperature_in_celsius,
-            t_return_c=inlet_temperature_in_celsius,
-        )
 
     def operating_point(
         self, *, inlet_temperature_in_celsius: float, ambient_temperature_in_celsius: float
@@ -953,14 +915,12 @@ class SolarThermalSystem(PhysicsComponent):
             requested_ratio=requested_ratio,
             dt_s=dt_s,
         )
-        if thermal_step.effective_mass_flow_kg_per_s > 0.0:
-            circuit = hydronics.FluidStream.carrying(
-                mass_flow_kg_per_s=thermal_step.effective_mass_flow_kg_per_s,
-                t_supply_c=thermal_step.t_mean_flowing_c,
-                t_return_c=temperature_collector_inlet_deg_c,
-            )
-        else:
-            circuit = hydronics.FluidStream.idle(t_return_c=temperature_collector_inlet_deg_c)
+        # a standing collector's supply is its return, so its stream carries no heat
+        circuit = hydronics.FluidStream.carrying(
+            mass_flow_kg_per_s=thermal_step.effective_mass_flow_kg_per_s,
+            t_supply_c=thermal_step.t_mean_flowing_c,
+            t_return_c=temperature_collector_inlet_deg_c,
+        )
 
         pump_actual_ratio = thermal_step.active_flow_fraction
         self.part_load_command.publish_actual_ratio(stsv, pump_actual_ratio)
@@ -1072,11 +1032,10 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     It is a differential controller: the on/off decision compares two temperatures its sensors read at the start of
     the step, as a real solar controller decides on the temperatures it measures at that moment. They are the
-    collector's sensor (the collector's ``CollectorSensorTemperatureAtStartOfStepInCelsius``: its stagnation
-    temperature after a step the pump stood, its outlet after a step it ran) and the storage's start-of-step
-    temperature. No pass of the step moves either, so the pump's own heat cannot switch it off again in the step it
-    switches on. One exception: the simulator starts each step from the values the previous step
-    converged to and evaluates the controller before the collector and the storage, so the first pass of a step reads
+    collector's sensor (``CollectorSensorTemperatureAtStartOfStepInCelsius``, the temperature the collector starts the
+    step at) and the storage's start-of-step temperature. No pass of the step moves either, so the pump's own heat
+    cannot switch it off again in the step it switches on. One exception: the simulator starts each step from the
+    values the previous step converged to and evaluates the controller before the collector and the storage, so the first pass of a step reads
     the previous step's sensors and may decide differently; from the second pass on the decision cannot change, and
     the step keeps the decision of its last pass. Two hysteresis bands keep the pump from switching every few steps:
 
@@ -1264,8 +1223,8 @@ class SolarThermalSystemController(L1ControllerComponent):
 
         The simulator calls this at the start of every step, so the saved state is whether the pump ran and whether
         the full-storage stop held in the previous step: the two hysteresis bands of :meth:`pump_runs` and
-        :meth:`full_storage_stop_holds` read it. The pump counts as having run only if the collector ran an actual
-        ratio above 0, which is what the collector reports and what a forced pass keeps.
+        :meth:`full_storage_stop_holds` read it. The pump counts as having run if the controller commanded it a ratio
+        above 0, after a forced pass if the collector reported one.
         """
         self.previous_state = dataclasses.replace(self.state)
 
@@ -1289,8 +1248,8 @@ class SolarThermalSystemController(L1ControllerComponent):
         whether the stop held in the previous step. In an unforced pass the pump's on/off decision follows
         :meth:`pump_runs` from the collector's sensor and the storage's start-of-step temperature, the full-storage
         stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
-        ratio above 0, as the collector will report it. Under ``force_convergence`` the controller keeps the pump as
-        the collector reports it ran (an actual ratio above 0) and its requested-ratio port carries the actual ratio
+        ratio above 0. Under ``force_convergence`` the controller keeps the pump as the collector reports it ran (an
+        actual ratio above 0) and its requested-ratio port carries the actual ratio
         (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
         iteration stops moving. All of it reads only inputs and the saved state. The inputs are start-of-step
         quantities, so from the second pass on an unforced pass decides as the pass before it; the first pass, which

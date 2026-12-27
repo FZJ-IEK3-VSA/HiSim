@@ -331,6 +331,7 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
             classes, each naming the entry, the class and — wherever the set of valid values is
             closed — that set; raised from the ``ImportError`` of the first class path that did
             not import, if one did not.
+        EnergySystemRuleError: Listing the faults when one comes from a rule of another family.
     """
     bindings = ClassBinder(model).bind()
     cause = next((refusal.cause for refusal in bindings.refusals if refusal.cause is not None), None)

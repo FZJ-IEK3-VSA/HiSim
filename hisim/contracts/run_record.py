@@ -123,7 +123,7 @@ class ComponentRunRecord:
 
 @dataclass(frozen=True)
 class RunParameters:
-    """Frozen plain-data copy of the simulation parameters that post-processing reads."""
+    """Frozen plain-data copy of the simulation parameters that post-processing and economics read."""
 
     result_directory: str
     figure_format: FigureFormat

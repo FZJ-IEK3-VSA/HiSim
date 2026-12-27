@@ -336,18 +336,25 @@ One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed
 Definitions, each a static function of `LoopStatistics` in a new module
 `hisim/postprocessing/energy_balance/statistics.py`, each with direct tests on arrays of a few steps:
 
+- Heating and cooling steps are kept apart. A step cools when the supplier takes more heat out of the water than the
+  balance's noise, 1 W (`DeclaredPorts.cooling_steps_of`), the same steps the balance books as `COOLING`. "Flow" in
+  the step counts, the means and the percentile below is the ṁ of the steps that do not cool.
+- `cooling`: present when the loop has a cooling step, for example when a heat pump defrosts and takes heat out of its
+  buffer: `steps_with_flow`, `hours_with_flow`, the two flow-weighted means and `supply_p01_flow_weighted_in_celsius`,
+  the 1st percentile of the supply, all over the cooling steps.
 - `steps_with_flow`: the steps with ṁ > `FLOW_THRESHOLD_IN_KG_PER_SECOND` (1e-9); `hours_with_flow` =
   steps × seconds per step / 3600.
 - `supply_mean_flow_weighted_in_celsius`, `return_mean_flow_weighted_in_celsius`: Σ ṁ·T / Σ ṁ over the steps with
-  flow. A loop without a step with flow has `null` in every temperature field and 0 steps.
+  flow. A loop without a step with flow has `null` in every temperature field and 0 steps; one that only cools has 0
+  steps and `null` in these means and the percentile.
 - `supply_p99_flow_weighted_in_celsius`: the 99th percentile of the supply temperature over the steps with flow,
   each step weighted by its ṁ: sort the supply values, take the cumulative weight divided by the total weight,
   interpolate the temperature at 0.99 (`numpy.interp`, as the prototype's `weighted_percentile`).
 - `supply_mean_time_average_in_celsius`: the plain mean of the supply column over all steps, kept so a reader sees
   why the KPI "Mean flow temperature" differs.
 - `design_supply_limit_in_celsius`, `design_limit_source` and `hours_above_design_supply`: present when the
-  receiving end declares a design supply temperature; the hours with flow in which the supply exceeds it. The heat
-  distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
+  receiving end declares a design supply temperature; the hours with flow, in either direction, in which the supply
+  exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
   `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
   (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
   `EmitterDesign.at(heating_system, configured design supply, configured design return)`

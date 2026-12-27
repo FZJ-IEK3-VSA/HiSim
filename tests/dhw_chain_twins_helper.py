@@ -123,7 +123,7 @@ class DhwTwins:
     #: The same share for a file with the stratified cylinder. Its layers answer a change of the charge less evenly than a
     #: mixed tank, so some charges have not settled to the simulator's tolerance when ``force_convergence`` begins with the
     #: 13th pass: the boiler heats the return of the pass before, so the ratio swings around its value and settles slowly.
-    #: In the gas houses with a collector these are 42 of the window's 1,920 steps (2.2 %). What counts is where such a
+    #: In the gas houses with a collector these are 49 of the window's 1,920 steps (2.6 %). What counts is where such a
     #: charge ends (:attr:`FORCED_CHARGE_TOLERANCE_IN_KELVIN`).
     MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.03
 

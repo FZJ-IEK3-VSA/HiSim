@@ -119,7 +119,13 @@ class TestTheWorkflow:
             assert "||" not in self.lines(name), name
             assert "continue-on-error" not in jobs[name] and not [step for step in jobs[name]["steps"] if "continue-on-error" in step], name
         assert set(jobs["closing-checks"]["needs"]) == {"pants-test", "repository-tests"}
-        conditions = {step.get("name"): step["if"] for name in jobs for step in jobs[name]["steps"] if "if" in step and "always()" not in step["if"]}
+        after_a_failure_too = ("always()", "!cancelled()")
+        conditions = {
+            step.get("name"): step["if"]
+            for name in jobs
+            for step in jobs[name]["steps"]
+            if "if" in step and not any(word in step["if"] for word in after_a_failure_too)
+        }
         all_passed = "needs.pants-test.result == 'success' && needs.repository-tests.result == 'success'"
         assert conditions == {
             "Check BUILD files are up to date": "matrix.shard == 0",

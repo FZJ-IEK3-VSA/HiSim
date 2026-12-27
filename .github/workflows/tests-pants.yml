@@ -221,7 +221,7 @@ jobs:
   closing-checks:
     name: closing checks
     needs: [pants-test, repository-tests]
-    if: always() && needs.pants-test.result != 'skipped'
+    if: ${{ !cancelled() && needs.pants-test.result != 'skipped' }}
     runs-on: [self-hosted, hisim-local]
     timeout-minutes: 10
     steps:
@@ -240,7 +240,7 @@ jobs:
       # One cap for the whole workflow run: fails when the pylpg service had to compute more than
       # 5 households anew for all jobs together, or when a household was computed on a runner.
       - name: Add up the LoadProfileGenerator households computed for this run
-        if: always()
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/lpg-households
         with:
           mode: cap

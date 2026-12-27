@@ -13,8 +13,7 @@ import hisim.component as cp
 from hisim import loadtypes as lt, utils
 from hisim.components.configuration import PhysicsConfig
 
-# EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
-from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
@@ -25,6 +24,7 @@ from hisim.hydronics import UnitConversion, Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
+from hisim.subcomponents.emitters import EmitterDesign
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
 from hisim.subcomponents.pumps import ConstantFlowPump
 
@@ -478,8 +478,7 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         #: The highest water temperature the emitters may see, in °C: their design supply plus the mixing margin.
         self.maximal_emitter_supply_temperature_in_celsius: float = (
-            self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius
-            + self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
+            self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius + self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
         )
         #: The circuit's own pump, a constant pump at the design flow, where it pumps that flow itself; None where it
         #: reads the flow its heat generator pumps.

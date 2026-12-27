@@ -17,7 +17,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
-from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
@@ -25,6 +24,7 @@ from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadControl
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 
 
 # implement a HPLib controller l1 for dhw storage (tww)
@@ -65,7 +65,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
     charge_end_below_target_in_kelvin: float = field(default=2.0, metadata={"unit": Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
-    #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Heat-pump
+    #: (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`, which names the sources). Heat-pump
     #: controllers ship 45 to 60 min. The default is 15 min, the owner's decision of 2026-10-21
     #: (hisim-room-air-dhw-dip-a5by): the space-heating buffer empties after 20 to 25 min of priority, and the room
     #: air, which has no heat capacity of its own in the building model, falls with it. On
@@ -87,7 +87,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
         or below the 40 °C switch-on point and start and end on the same reading.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit.require_valid_times`.
+        :meth:`~hisim.subcomponents.priority.HotWaterPriorityLimit.require_valid_times`.
 
         Raises:
             ValueError: If ``charge_end_below_target_in_kelvin`` is not a finite number above 0 K and below
@@ -206,7 +206,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     WaterTemperatureInputFromDHWStorage = "WaterTemperatureInputFromDHWStorage"
     DHWStorageTemperatureModifier = "DHWStorageTemperatureModifier"
     #: The space-heating controller's signal (1 heating), which tells whether space heating asks for the heat pump
-    #: while a hot-water charge has priority (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`).
+    #: while a hot-water charge has priority (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`).
     SpaceHeatingStateFromController = "SpaceHeatingStateFromController"
     #: The tank sensor's temperature at the end of the step, and without the heat pump, for part-load control.
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
@@ -556,7 +556,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         The decision (:meth:`next_state`) is taken on the tank's start-of-step temperature, which does not change
         while the step iterates, from the charge at the start of the step. A charge that has had priority for its
         maximum time while the space-heating controller asks for heat yields its steps to space heating for the
-        configured interval (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`): the controller
+        configured interval (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`): the controller
         commands OFF on them and keeps its own charge ON, so the charge resumes after the interval and ends at its
         target. For example, a tank at 39 °C with the 40/60 °C band and no raise starts a charge at 60 °C. Under the
         energy manager's raise the set temperature stops at the highest supply the heat pump reports for the step

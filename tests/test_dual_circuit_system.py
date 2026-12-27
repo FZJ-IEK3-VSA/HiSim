@@ -8,15 +8,14 @@ from typing import ClassVar, Optional
 
 import pytest
 
-from hisim import component as cp, loadtypes as lt
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.components.generic_district_heating import DistrictHeatingController, DistrictHeatingControllerConfig
 from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
-from hisim.components.shared import SetTemperatureConfig
-from hisim.config import ComponentID, SizingContext
+from hisim.config import SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.dual_circuit_hot_water import DualCircuitHotWater
+from hisim.subcomponents.valves import DiverterValve
 
 
 @pytest.mark.base
@@ -47,20 +46,17 @@ def test_a_hot_water_charge_asks_for_the_tank_s_distance_below_the_aim_plus_the_
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("has_tank", "expected_return_in_celsius"), [(True, 52.3), (False, 0.0)])
+@pytest.mark.parametrize(("storage_return_temperature_in_celsius", "expected_return_in_celsius"), [(52.3, 52.3), (None, 0.0)])
 def test_the_hot_water_return_is_the_tank_s_step_mean_or_the_marker_without_a_tank(
-    has_tank: bool, expected_return_in_celsius: float
+    storage_return_temperature_in_celsius: Optional[float], expected_return_in_celsius: float
 ) -> None:
     """A generator that read a return without a tank would fail; one that ignored its input would heat the wrong water."""
-    source = cp.ComponentOutput("Tank", "StepMean", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID("Tank"))
-    source.global_index = 0
-    channel: Optional[cp.ComponentInput] = None
-    if has_tank:
-        channel = cp.ComponentInput("Heater", "ReturnTemperature", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True)
-        channel.source_output = source
-    stsv = cp.SingleTimeStepValues(1)
-    stsv.values[0] = 52.3
-    assert DualCircuitHotWater.return_temperature_in_celsius(stsv, channel) == expected_return_in_celsius
+    assert (
+        DualCircuitHotWater.return_temperature_in_celsius(
+            storage_return_temperature_in_celsius=storage_return_temperature_in_celsius
+        )
+        == expected_return_in_celsius
+    )
 
 
 class TestDiverterValve:
@@ -136,13 +132,11 @@ class TestDiverterValve:
             with_domestic_hot_water_preparation=True,
             current_controller_mode=current_mode,
             is_heating_season=True,
-            water_temperature_input_sh_in_celsius=space_heating_water_temperature_in_celsius,
-            water_temperature_input_dhw_in_celsius=storage_temperature_in_celsius,
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=30.0,
-                set_temperature_dhw_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
-                hysteresis_water_temperature_offset_in_celsius=self.HYSTERESIS_IN_KELVIN,
-            ),
+            space_heating_water_temperature_in_celsius=space_heating_water_temperature_in_celsius,
+            space_heating_set_temperature_in_celsius=30.0,
+            dhw_storage_temperature_in_celsius=storage_temperature_in_celsius,
+            dhw_set_temperature_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
+            hysteresis_in_kelvin=self.HYSTERESIS_IN_KELVIN,
             parallel_space_heating_and_dhw_option=True,
         )
         assert mode is expected_mode
@@ -154,13 +148,11 @@ class TestDiverterValve:
             with_domestic_hot_water_preparation=True,
             current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER,
             is_heating_season=True,
-            water_temperature_input_sh_in_celsius=25.0,
-            water_temperature_input_dhw_in_celsius=50.0,
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=30.0,
-                set_temperature_dhw_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
-                hysteresis_water_temperature_offset_in_celsius=self.HYSTERESIS_IN_KELVIN,
-            ),
+            space_heating_water_temperature_in_celsius=25.0,
+            space_heating_set_temperature_in_celsius=30.0,
+            dhw_storage_temperature_in_celsius=50.0,
+            dhw_set_temperature_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
+            hysteresis_in_kelvin=self.HYSTERESIS_IN_KELVIN,
             parallel_space_heating_and_dhw_option=False,
         )
         assert mode is HeatingMode.DOMESTIC_HOT_WATER

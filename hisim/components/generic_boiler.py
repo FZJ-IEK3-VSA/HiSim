@@ -20,7 +20,6 @@ from dataclasses_json import dataclass_json
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
 from hisim.components.configuration import PhysicsConfig
-from hisim.components.dual_circuit_system import DiverterValve, HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
     BoilerEfficiencySources,
     BoilerFiring,
@@ -30,7 +29,6 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
     BurnerTimes,
     InstallationYearBands,  # noqa: F401
 )
-from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -47,7 +45,9 @@ from hisim.part_load import (
     StartOfStepPartLoadRule,
 )
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
+from hisim.subcomponents.valves import DiverterValve
 
 
 @dataclass_json
@@ -1875,7 +1875,7 @@ class GenericBoilerControllerConfig(ConfigBase):
     buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
-    #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Real
+    #: (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`, which names the sources). Real
     #: controllers that have the limit ship 45 to 150 min. The default is 15 min, the owner's decision of 2026-10-21
     #: (hisim-room-air-dhw-dip-a5by): the space-heating buffer, sized at 20 l/kW, empties after 20 to 25 min of
     #: priority, and the room air, which has no heat capacity of its own in the building model, falls with it. On
@@ -1898,7 +1898,7 @@ class GenericBoilerControllerConfig(ConfigBase):
         5 K are accepted, -1 K is refused.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit.require_valid_times`.
+        :meth:`~hisim.subcomponents.priority.HotWaterPriorityLimit.require_valid_times`.
 
         Raises:
             ValueError: If ``minimum_runtime_in_seconds`` or ``minimum_resting_time_in_seconds`` is not a finite
@@ -2750,13 +2750,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             # an interrupted charge stays latched while space heating has the boiler, so it resumes after the interval
             current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER if timer.charge_interrupted else state.mode,
             is_heating_season=is_heating_season,
-            water_temperature_input_sh_in_celsius=buffer_start_temperature_in_celsius,
-            water_temperature_input_dhw_in_celsius=tank_start_temperature_in_celsius,
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=supply_temperature_set_in_celsius,
-                set_temperature_dhw_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                hysteresis_water_temperature_offset_in_celsius=self.config.hysteresis_water_temperature_offset,
-            ),
+            space_heating_water_temperature_in_celsius=buffer_start_temperature_in_celsius,
+            space_heating_set_temperature_in_celsius=supply_temperature_set_in_celsius,
+            dhw_storage_temperature_in_celsius=tank_start_temperature_in_celsius,
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
+            hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
             parallel_space_heating_and_dhw_option=False,
         )
         mode, timer = self.limit_hot_water_priority(

@@ -14,15 +14,15 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
-from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.dual_circuit_hot_water import DualCircuitHotWater
 from hisim.subcomponents.pumps import FixedLiftPump
+from hisim.subcomponents.valves import DiverterValve
 
 
 @dataclass_json
@@ -529,8 +529,9 @@ class DistrictHeating(PhysicsComponent):
         if heating_mode in DiverterValve.CHARGING_MODES:
             hot_water = self.hot_water_circuit_of_step(stsv, timestep)
         elif heating_mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
+            storage_return_in_celsius = None if self.water_input_temperature_dhw_channel is None else stsv.get_input_value(self.water_input_temperature_dhw_channel)
             hot_water = hydronics.FluidStream.idle(
-                t_return_c=DualCircuitHotWater.return_temperature_in_celsius(stsv, self.water_input_temperature_dhw_channel)
+                t_return_c=DualCircuitHotWater.return_temperature_in_celsius(storage_return_temperature_in_celsius=storage_return_in_celsius)
             )
         else:
             raise ValueError("Unknown heating mode")
@@ -550,10 +551,9 @@ class DistrictHeating(PhysicsComponent):
         """
         lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_dhw_channel)
         self._check_delta_temperature(lift_in_kelvin, timestep)
+        storage_return_in_celsius = None if self.water_input_temperature_dhw_channel is None else stsv.get_input_value(self.water_input_temperature_dhw_channel)
         return self.hot_water_circuit(
-            return_temperature_in_celsius=DualCircuitHotWater.return_temperature_in_celsius(
-                stsv, self.water_input_temperature_dhw_channel
-            ),
+            return_temperature_in_celsius=DualCircuitHotWater.return_temperature_in_celsius(storage_return_temperature_in_celsius=storage_return_in_celsius),
             lift_in_kelvin=lift_in_kelvin,
             supply_temperature_set_in_celsius=stsv.get_input_value(
                 self.supply_temperature_set_for_dhw_in_celsius_channel
@@ -1118,15 +1118,13 @@ class DistrictHeatingController(L1ControllerComponent):
             with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
             current_controller_mode=self.previous_controller_mode,
             is_heating_season=is_heating_season,
-            water_temperature_input_sh_in_celsius=sh_current_temperature_deg_c,
-            water_temperature_input_dhw_in_celsius=(
+            space_heating_water_temperature_in_celsius=sh_current_temperature_deg_c,
+            space_heating_set_temperature_in_celsius=sh_set_temperature_deg_c,
+            dhw_storage_temperature_in_celsius=(
                 dhw_current_temperature_deg_c if self.config.with_domestic_hot_water_preparation else None
             ),
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=sh_set_temperature_deg_c,
-                set_temperature_dhw_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                hysteresis_water_temperature_offset_in_celsius=self.config.hysteresis_water_temperature_offset_in_celsius,
-            ),
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
+            hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
             parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
 

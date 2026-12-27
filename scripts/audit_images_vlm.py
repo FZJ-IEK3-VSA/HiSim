@@ -183,10 +183,12 @@ def classify_chart_family(rel_posix: str) -> str:
 def _extract_top_kpis(ctx: GroundTruthContext) -> Dict[str, Any]:
     """Extract compact top-level physical KPIs for sidecar grounding."""
     selected: Dict[str, Any] = {}
-    for _key, (val, unit, _tag, name) in ctx.flat_kpis.items():
+    for key, (val, unit, _tag, name) in ctx.flat_kpis.items():
         if val is None:
             continue
         lower = name.lower()
+        # A building's total is keyed by its bare name; an array or battery of the same KPI by "name (component)".
+        building_total = key.lower()
         if "max power from grid" in lower:
             kw = parse_power_to_kw(val, unit)
             if kw is not None:
@@ -199,15 +201,15 @@ def _extract_top_kpis(ctx: GroundTruthContext) -> Dict[str, Any]:
             selected["grid_import_kwh"] = round(val, 2)
         elif "total energy to grid" in lower:
             selected["grid_export_kwh"] = round(val, 2)
-        elif "pv production" in lower:
+        elif building_total == "pv production":
             selected["pv_production_kwh"] = round(val, 2)
         elif "seasonal performance factor of sh heat pump" in lower:
             selected["hp_spf_sh"] = round(val, 3)
         elif "self-sufficiency rate according to solar htw" in lower or "total energy self-suff" in lower:
             selected["self_sufficiency_percent"] = round(val, 2)
-        elif "battery charging energy" in lower:
+        elif building_total == "battery charging energy":
             selected["battery_charge_kwh"] = round(val, 2)
-        elif "battery discharging energy" in lower:
+        elif building_total == "battery discharging energy":
             selected["battery_discharge_kwh"] = round(val, 2)
     if selected.get("battery_charge_kwh") and selected.get("battery_discharge_kwh"):
         ch = float(selected["battery_charge_kwh"])

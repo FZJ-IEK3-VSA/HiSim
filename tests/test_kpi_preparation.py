@@ -521,6 +521,25 @@ class TestBatteryLosses:
             )
 
     @pytest.mark.base
+    def test_the_standby_is_taken_out_of_the_charging_power_and_never_makes_it_negative(self) -> None:
+        """Catches standby booked as charging: 2004 W and an idle battery's 4 W, with 8 W of standby, charge 2000 W."""
+        charging, discharging = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
+            pd.DataFrame({"A": [2004.0, 4.0, -1000.0], "B": [4.0, 4.0, -500.0]}), pd.Series([8.0, 8.0, 0.0])
+        )
+        assert list(charging) == [2000.0, 0.0, 0.0]
+        assert list(discharging) == [0.0, 0.0, 1500.0]
+
+    @pytest.mark.base
+    def test_the_energies_of_a_battery_come_from_its_powers_and_stored_energy(self) -> None:
+        """Catches a wrong time step or a dropped stored energy: 2 kWh in, 1 kWh out and 0.75 kWh kept lose 0.25 kWh."""
+        assert KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=pd.Series([4000.0, 0.0]),
+            discharging_power_in_watt=pd.Series([0.0, 2000.0]),
+            stored_energy_increase_in_watt_hour=pd.Series([1900.0, -1150.0]),
+            time_resolution_in_seconds=1800,
+        ) == pytest.approx((2.0, 1.0, 0.25), abs=1e-12)
+
+    @pytest.mark.base
     def test_the_battery_kpis_read_the_stored_energy_column(self) -> None:
         """Catches the battery KPIs dropping the stored-energy column of the result frame.
 

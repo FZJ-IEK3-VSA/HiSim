@@ -297,7 +297,7 @@ def check_cross_file_consistency(
             if isinstance(comp, dict) and comp.get("component"):
                 bal_by_name[str(comp["component"])] = comp
 
-    for _key, (val, unit, _tag, name) in flat_kpis.items():
+    for key, (val, unit, _tag, name) in flat_kpis.items():
         if val is None or unit.lower() != "kwh":
             continue
         lower = name.lower()
@@ -319,9 +319,14 @@ def check_cross_file_consistency(
                         )
                     )
         if lower == "battery losses" or lower.startswith("battery losses ("):
-            bat_comp = next((c for cname, c in bal_by_name.items() if "battery" in cname.lower()), None)
-            if bat_comp is not None and isinstance(bat_comp.get("loss_kwh"), (int, float)):
-                bal_loss = float(bat_comp["loss_kwh"])
+            # One battery's KPI is keyed "Battery losses (<battery>)"; the building's total stands for all home batteries.
+            # The balance counts the standby draw as a loss, the KPI reports it apart.
+            battery_name = key.partition(" (")[2].removesuffix(")")
+            batteries = {cname: comp for cname, comp in bal_by_name.items() if comp.get("class") == "Battery" and battery_name in ("", cname)}
+            battery_losses = [float(comp["loss_kwh"]) for comp in batteries.values() if isinstance(comp.get("loss_kwh"), (int, float))]
+            standby_kwh = sum((flat_kpis.get(f"Battery standby energy ({cname})") or (0.0,))[0] or 0.0 for cname in batteries)
+            if battery_losses:
+                bal_loss = sum(battery_losses) - standby_kwh
                 rel_err = abs(val - bal_loss) / max(1.0, abs(bal_loss))
                 if rel_err > 0.02:
                     findings.append(
@@ -330,7 +335,7 @@ def check_cross_file_consistency(
                             "cross_file_consistency",
                             "battery_loss_mismatch",
                             f"Battery losses KPI ({val:.2f} kWh) disagrees with balance_report ({bal_loss:.2f} kWh, {rel_err * 100:.2f}%)",
-                            f"KPI '{name}' = {val:.3f} kWh vs balance_report loss_kwh = {bal_loss:.3f} kWh (tolerance <= 2%).",
+                            f"KPI '{key}' = {val:.3f} kWh vs balance_report loss_kwh without standby = {bal_loss:.3f} kWh (tolerance <= 2%).",
                             kpi_path,
                             scenario_id,
                         )

@@ -11,10 +11,9 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.calculation_progress import Phase, ProgressLine, ProgressWriter
+from hisim.calculation_progress import Phase, ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
 from hisim.renovisor.run import EnergySystemSimulationRunner
 from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import ProgressEvent, SimulationProgress
 
 pytestmark = pytest.mark.base
 

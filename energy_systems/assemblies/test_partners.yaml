@@ -1,7 +1,7 @@
 # The test partners of the real assembly library (assemblies_spec.md §9.4): the site components the assembly test
 # contracts (tests/assemblies/test_library_contracts.py) place beside an assembly they run in isolation, one for every
 # port whose binding changes what the assembly computes and every sizing fact its members read from the site. Read by
-# hisim/energy_system/assemblies/testing/partners.py, which documents the format. Every partner is a site entry as an
+# tests/assemblies/partners.py, which documents the format. Every partner is a site entry as an
 # energy-system file writes it, with the twins' presets and values (household_heatpump_building_sizer,
 # household_gas_building_sizer, household_oil_building_sizer, household_pellets_building_sizer,
 # household_wood_chips_building_sizer, household_hydrogen_boiler_building_sizer,

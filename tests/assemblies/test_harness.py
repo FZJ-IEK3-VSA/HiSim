@@ -30,9 +30,14 @@ from hisim.config import ConfigurationRefusedError
 from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
-from hisim.energy_system.assemblies.testing.isolation import (
+from hisim.energy_system.model import ComponentEntry
+from hisim.postprocessing.kpi_computation import tolerances
+from hisim.simulationparameters import SimulationParameters
+from scripts import golden_kpis
+from tests.assemblies import checks
+from tests.assemblies.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
+from tests.assemblies.isolation import (
     SUBJECT,
     IsolationRun,
     IsolationRunError,
@@ -46,24 +51,6 @@ from hisim.energy_system.assemblies.testing.isolation import (
     run_isolation,
     unmetered_carriers,
 )
-from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
-from hisim.energy_system.assemblies.testing.samples import (
-    Dimension,
-    ParameterSpace,
-    SamplerError,
-    Tier,
-    branches,
-    deterministic_samples,
-    hypercube_samples,
-    range_value,
-    sweep,
-    sweeps,
-)
-from hisim.energy_system.model import ComponentEntry
-from hisim.postprocessing.kpi_computation import tolerances
-from hisim.simulationparameters import SimulationParameters
-from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -74,6 +61,8 @@ from tests.assemblies.mock_components import (
     MockTank,
     MockTankConfig,
 )
+from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
+from tests.assemblies.samples import Dimension, ParameterSpace, SamplerError, Tier, branches, deterministic_samples, hypercube_samples, range_value, sweep, sweeps
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""

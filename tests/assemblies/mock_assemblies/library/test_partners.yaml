@@ -1,7 +1,7 @@
 # The test partners of the mock library (assemblies_spec.md §9.4): the site components the assembly test
 # contracts (tests/assemblies/test_library_contracts.py) place beside an assembly they run in isolation, one
 # for every port whose binding changes what the assembly computes. Read by
-# hisim/energy_system/assemblies/testing/partners.py, which documents the format; every partner is a site
+# tests/assemblies/partners.py, which documents the format; every partner is a site
 # entry as an energy-system file writes it. The partners are those of the mock assemblies and of the inline
 # assemblies of tests/assemblies/test_harness.py.
 partners:

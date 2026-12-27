@@ -65,7 +65,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
   tolerance in the KPI's own unit. The values live in `hisim/postprocessing/kpi_computation/tolerances.py`, which
   every golden comparer reads; the reasoning is `roadmap/golden_ref_spec.md` §7 (decision of hisim-declarative-systems-b3b.6). The assembly
   harness's monotone check reads only the relative tolerance there and keeps its own absolute floor
-  (`MONOTONE_ABS_FLOOR` in `hisim/energy_system/assemblies/testing/checks.py`).
+  (`MONOTONE_ABS_FLOOR` in `tests/assemblies/checks.py`).
 - **Why so tight.** On one machine HiSim is byte-exact run to run, so the relative tolerance only absorbs
   cross-platform drift in the last bits. The absolute floor exists for KPIs that are physically zero and come
   out as rounding noise (the electric-heating house's temperature deviation below 20 °C, about 1.4e-9 K·h).

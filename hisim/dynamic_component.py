@@ -447,6 +447,18 @@ class DynamicComponent(Component):
             f"its channels are {[channel.key for channel in cls.CHANNELS]}."
         )
 
+    @staticmethod
+    def channel_energy_port(channel: DynamicConnectionChannel) -> Optional[EnergyPort]:
+        """Return the concrete ``EnergyPort`` declared on ``channel``, or ``None`` when none is set.
+
+        Raises:
+            TypeError: If ``channel.energy_port`` is not ``None`` and not an :class:`EnergyPort`.
+        """
+        energy_port = channel.energy_port
+        if energy_port is not None and not isinstance(energy_port, EnergyPort):
+            raise TypeError(f"Channel '{channel.key}' declares energy_port {energy_port!r}, expected an EnergyPort.")
+        return energy_port
+
     def get_channel_inputs(self, key: str) -> List[ComponentInput]:
         """Returns the dynamic inputs whose tags place them on one declared channel.
 
@@ -505,7 +517,7 @@ class DynamicComponent(Component):
             connection.channel.load_type,
             connection.channel.unit,
             True,
-            energy_port=connection.channel.energy_port,
+            energy_port=self.channel_energy_port(connection.channel),
         )
         self.inputs.append(created_input)
         setattr(self, label, created_input)

@@ -57,9 +57,7 @@ would give HiSim two vocabularies for one thing. Third,
 :meth:`hisim.config.context.SizingContext.for_building` imports the building package
 inside the method body: the building physics is what turns a ``BuildingConfig`` into
 sizing facts, and the building package necessarily imports ``ConfigBase`` from here,
-so a module-level import in the other direction would close an import cycle. A fourth
-appearance is not an import at all: :mod:`hisim.config.channels` names ``hisim.component``
-in annotations under ``TYPE_CHECKING``, which no runtime import follows.
+so a module-level import in the other direction would close an import cycle.
 
 **ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
 every config subclass, walking the MRO and evaluating each class's own annotations in that

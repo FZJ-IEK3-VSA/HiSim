@@ -69,7 +69,6 @@ from hisim.config.contributions import declared_facts_of
 from hisim.energy_system.assemblies.model import MemberTemplate
 from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerRegistry, TestPartnerRegistryError
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
@@ -77,6 +76,7 @@ from hisim.energy_system.imports_model import Port, PortKind, PortState
 from hisim.energy_system.model import EnergySystemFile
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.setup_rules.kinds import SetupKind
+from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerRegistry, TestPartnerRegistryError
 
 #: The import key of the assembly under test in its isolation system.
 SUBJECT = "subject"

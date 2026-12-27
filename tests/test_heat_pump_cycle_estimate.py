@@ -283,21 +283,24 @@ class HeatPumpCounters:
 
 
 @pytest.mark.parametrize(
-    ("control_before", "published_before", "control_now", "published_now", "commanded", "on_off", "space_heating"),
+    ("control_before", "published_before", "control_now", "published_now", "commanded", "hot_water_starts", "on_off", "space_heating", "hot_water"),
     [
-        (0, 0, 1, 1, 0, 1, 1),  # a start from off into space heating
-        (1, 0, 1, 1, 0, 0, 0),  # space heating resumed after a ratio-0 step: the estimate's
-        (1, 0, 1, 1, 2, 2, 2),  # the same with two commanded starts
-        (1, 1, 1, 1, 1, 1, 1),  # continuous running with one commanded start
-        (1, 0, 2, 2, 0, 1, 0),  # a hot-water start after a ratio-0 space-heating step
-        (2, 2, 1, 1, 0, 0, 1),  # hot water to space heating: a switch, no start
+        (0, 0, 1, 1, 0, 0, 1, 1, 0),  # a start from off into space heating
+        (1, 0, 1, 1, 0, 0, 0, 0, 0),  # space heating resumed after a ratio-0 step: the estimate's
+        (1, 0, 1, 1, 2, 0, 2, 2, 0),  # the same with two commanded starts
+        (1, 1, 1, 1, 1, 0, 1, 1, 0),  # continuous running with one commanded start
+        (1, 0, 2, 2, 0, 0, 1, 0, 1),  # a hot-water start after a ratio-0 space-heating step
+        (1, 1, 2, 2, 0, 1, 1, 0, 1),  # space heating to hot water with one estimated start: a switch and a start
+        (2, 2, 1, 1, 0, 0, 0, 1, 0),  # hot water to space heating: a switch, no start
     ],
 )
 def test_the_heat_pump_adds_the_commanded_starts_and_does_not_count_a_resumed_charge(
     control_before: float, published_before: float, control_now: float, published_now: float, commanded: int,
-    on_off: int, space_heating: int,
+    hot_water_starts: int, on_off: int, space_heating: int, hot_water: int,
 ) -> None:
     """The on/off and space-heating counters grow by the commanded starts; resumed space heating is no start of its own.
+
+    An estimated hot-water start grows the on/off counter alone: the hot-water counter counts the switch already.
 
     Catches a heat pump that counts a ratio-0 step's end as a start beside the controller's estimate (twice the starts)
     or that drops the estimate.
@@ -307,9 +310,9 @@ def test_the_heat_pump_adds_the_commanded_starts_and_does_not_count_a_resumed_ch
         control_on_off=control_now,
         state=HeatPumpCounters.state(control_before=control_before, published_before=published_before),
         commanded_starts=commanded,
-        hot_water_starts=0,
+        hot_water_starts=hot_water_starts,
     )
-    assert (counters.on_off, counters.space_heating) == (on_off, space_heating)
+    assert (counters.on_off, counters.space_heating, counters.hot_water) == (on_off, space_heating, hot_water)
 
 
 def test_the_heat_pump_refuses_negative_commanded_starts() -> None:
@@ -493,8 +496,9 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
 ) -> None:
     """At 900 s the idle shares before hot-water charges add up to whole starts; the pause of a charge adds nothing.
 
-    The heat pump heats the building for 75 min, charges hot water, pauses the charge for 60 min and ends it, then heats
-    the building for 75 min and charges hot water twice. Each step runs in two passes, so a pass that keeps what the
+    The heat pump heats the building for a step, charges hot water, pauses the charge for eight steps (120 min at 900 s)
+    and ends it. Then it heats the building for nine steps, has a hot-water step at a ratio of 0, which runs and counts
+    nothing, heats once more and charges hot water twice. Each step runs in two passes, so a pass that keeps what the
     pass before it counted fails.
     """
     space_heating = {
@@ -507,10 +511,13 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
         MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: ratio,
     }
     hot_water = {**space_heating, MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2.0}
+    no_charge = {**hot_water, MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: 0.0}
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
+    first_charge = [space_heating, hot_water] + 8 * [space_heating] + [hot_water]
+    second_charge = 9 * [space_heating] + [no_charge, space_heating] + 2 * [hot_water]
     starts_and_fraction: List[float] = []
     counted = 0.0
-    for values in 5 * [space_heating] + [hot_water] + 4 * [space_heating] + [hot_water] + 5 * [space_heating] + 2 * [hot_water]:
+    for values in first_charge + second_charge:
         heat_pump.i_save_state()
         SingleStep.step(heat_pump, values)
         heat_pump.i_restore_state()
@@ -518,5 +525,6 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
         started = outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] > counted
         assert (outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] > 0.0) == started
         counted = outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff]
+        assert 0.0 <= heat_pump.state.hot_water_start_fraction < 1.0
         starts_and_fraction.append(counted + heat_pump.state.hot_water_start_fraction)
-    assert starts_and_fraction == pytest.approx([0.0] * 5 + [idle_share] * 11 + [2 * idle_share] * 2, abs=0.01)
+    assert starts_and_fraction == pytest.approx([0.0] + [idle_share] * 21 + [2 * idle_share] * 2, abs=0.01)

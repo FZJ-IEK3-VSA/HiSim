@@ -1,8 +1,9 @@
 """Test for advanced fuel cell."""
 
 import dataclasses
+import itertools
 import json
-from typing import NamedTuple
+from typing import Dict, NamedTuple
 
 import pandas as pd
 import pytest
@@ -106,7 +107,9 @@ def test_chp_system() -> None:
     min idle time 900 s, max electrical power 3 kW). Provides fake control, mass-flow
     input temperature, and electricity-target signals, then simulates a single
     timestep and asserts that mass flow, output temperature, gas demand, electrical
-    power, thermal power, and cycle count match expected values.
+    power, thermal power, and cycle count match expected values. The 300 W asked for
+    lie below the lowest power, so the machine delivers 500 W and 1,250 W from 2,500 W
+    of gas, and warms the water by the configured 10 K.
     """
     setup = build_chp_system(operating_mode="electricity", gas_type="Methan")
 
@@ -122,13 +125,14 @@ def test_chp_system() -> None:
 
     # Check if the delivered electricity demand got produced by chp
     #
-    assert setup.stsv.values[setup.chp.mass_out_channel.global_index] == 0.011
-    assert setup.stsv.values[setup.chp.mass_out_temp_channel.global_index] == 82.6072779444372
-    assert setup.stsv.values[setup.chp.gas_demand_target_channel.global_index] == 9.994428193341691e-05
-    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == 400.0
+    gas_in_kilogram_per_second = 2500.0 / setup.chp.fuel_lower_heating_value_in_joule_per_kg
+    assert setup.stsv.values[setup.chp.mass_out_channel.global_index] == pytest.approx(1250.0 / (4182 * 10))
+    assert setup.stsv.values[setup.chp.mass_out_temp_channel.global_index] == 60.0
+    assert setup.stsv.values[setup.chp.gas_demand_target_channel.global_index] == pytest.approx(gas_in_kilogram_per_second)
+    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == 500.0
     assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
-    assert setup.stsv.values[setup.chp.th_power_channel.global_index] == 1500.0
-    assert setup.stsv.values[setup.chp.gas_demand_real_used_channel.global_index] == 9.994428193341691e-05
+    assert setup.stsv.values[setup.chp.th_power_channel.global_index] == pytest.approx(1250.0)
+    assert setup.stsv.values[setup.chp.gas_demand_real_used_channel.global_index] == pytest.approx(gas_in_kilogram_per_second)
 
 
 @pytest.mark.base
@@ -157,33 +161,29 @@ def test_chp_raises_value_error_for_out_of_range_control_signal() -> None:
         # Below the shutdown threshold -> control signal 0.
         (0.0, 0),
         (29.0, 0),
-        # Static deadband [30, p_el_min * eff_el_min) -> fixed 0.4 signal.
-        (30.0, 0.4),
-        (200.0, 0.4),
-        (399.0, 0.4),
-        # Above the saturation point p_el_max * eff_el_max -> full output 1.
-        (1200.1, 1),
-        (2000.0, 1),
+        # From there the share of the highest electrical power, 3,000 W, also below the lowest power.
+        (30.0, 0.01),
+        (300.0, 0.1),
+        (1500.0, 0.5),
+        # At and above the highest electrical power -> full output 1.
+        (3000.0, 1),
+        (5000.0, 1),
     ],
 )
 def test_calculate_control_signal_branches(target: float, expected: float) -> None:
-    """calculate_control_signal returns the documented early-return values.
-
-    Covers the three guard branches (shutdown, deadband, saturation) that the
-    hoisted implementation must preserve unchanged.
-    """
+    """Catches a signal that is not the requested share of the highest power, and a wrong stop or full-load limit."""
     setup = build_chp_system(operating_mode="electricity")
     setup.stsv.values[setup.electricity_target.global_index] = target
-    assert setup.chp.calculate_control_signal(setup.stsv) == expected
+    assert setup.chp.calculate_control_signal(setup.stsv) == pytest.approx(expected)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
+@pytest.mark.parametrize("target", [500.0, 800.0, 1750.0, 3000.0])
 def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float) -> None:
-    """Catches a wrong quadratic root or a minimum-power branch overriding the solved signal.
+    """Catches a delivered power multiplied by an efficiency, and a lowest power that overrides the request.
 
     In the default ``both`` mode with an idle control input, a cold CHP offered a
-    target across [400, 1200] W must produce that target rather than zero or
+    target across [500, 3000] W must produce that target rather than zero or
     full power.
     """
     setup = build_chp_system(operating_mode="both")
@@ -198,7 +198,7 @@ def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("target", [400.0, 500.0, 700.0, 1200.0])
+@pytest.mark.parametrize("target", [500.0, 700.0, 1750.0, 3000.0])
 def test_a_running_chp_follows_a_changed_request(target: float) -> None:
     """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
     setup = build_chp_system(operating_mode="both")
@@ -213,6 +213,95 @@ def test_a_running_chp_follows_a_changed_request(target: float) -> None:
 
     assert setup.stsv.values[setup.chp.el_power_channel.global_index] == pytest.approx(target, abs=1e-6)
     assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("target", "electricity_in_watt", "heat_in_watt", "fuel_in_watt", "water_in_kg_per_second"),
+    [
+        (100.0, 500.0, 1250.0, 2500.0, 0.02989),
+        (500.0, 500.0, 1250.0, 2500.0, 0.02989),
+        # Half way up the band: (1,750 + 2,625) W / (0.3 + 0.525).
+        (1750.0, 1750.0, 2625.0, 5303.03, 0.06277),
+        # (3,000 + 4,000) W / (0.4 + 0.55).
+        (3000.0, 3000.0, 4000.0, 7368.42, 0.09565),
+    ],
+)
+@pytest.mark.parametrize("gas_type", ["Hydrogen", "Methan"])
+def test_the_chp_burns_one_fuel_flow_for_its_electricity_and_its_heat(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    gas_type: str,
+    target: float,
+    electricity_in_watt: float,
+    heat_in_watt: float,
+    fuel_in_watt: float,
+    water_in_kg_per_second: float,
+) -> None:
+    """Catches a fuel counted twice, a delivered power multiplied by an efficiency, and water heated by more than 10 K."""
+    setup = build_chp_system(operating_mode="electricity", gas_type=gas_type)
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    setup.stsv.values[setup.electricity_target.global_index] = target
+
+    setup.chp.i_simulate(100, setup.stsv, False)
+
+    chp, values = setup.chp, setup.stsv.values
+    burnt_in_watt = values[chp.gas_demand_real_used_channel.global_index] * chp.fuel_lower_heating_value_in_joule_per_kg
+    assert values[chp.el_power_channel.global_index] == pytest.approx(electricity_in_watt)
+    assert values[chp.th_power_channel.global_index] == pytest.approx(heat_in_watt)
+    assert burnt_in_watt == pytest.approx(fuel_in_watt, abs=0.01)
+    assert values[chp.conversion_loss_channel.global_index] == pytest.approx(fuel_in_watt - electricity_in_watt - heat_in_watt, abs=0.01)
+    assert values[chp.mass_out_channel.global_index] == pytest.approx(water_in_kg_per_second, abs=1e-5)
+    assert values[chp.mass_out_temp_channel.global_index] == pytest.approx(60.0)
+
+
+@pytest.mark.base
+def test_more_electricity_never_needs_less_fuel_and_the_fuel_covers_both_products() -> None:
+    """Catches a jump in the band: a fuel, heat or electricity that falls or stands still while the request rises."""
+    chp = build_chp_system(operating_mode="electricity").chp
+    points = [chp.operating_point_in_watt(500.0 / 3000.0 + step * 2500.0 / 3000.0 / 200) for step in range(201)]
+    for electricity_in_watt, heat_in_watt, fuel_in_watt in points:
+        assert 0.7 - 1e-12 <= (electricity_in_watt + heat_in_watt) / fuel_in_watt <= 0.95 + 1e-12
+    for lower, higher in itertools.pairwise(points):
+        assert all(0.0 < more - less < 50.0 for less, more in zip(lower, higher, strict=True)), (lower, higher)
+
+
+@pytest.mark.base
+def test_a_chp_without_a_power_band_always_runs_at_full_load() -> None:
+    """Catches a division by zero for a machine whose lowest and highest powers are equal."""
+    config = dataclasses.replace(
+        advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_min=3000, p_th_min=4000, eff_el_min=0.4, eff_th_min=0.55
+    )
+    chp = advanced_fuel_cell.CHP(SimulationParameters.one_day_only(2017, 60), config)
+    assert chp.operating_point_in_watt(0.1) == pytest.approx((3000.0, 4000.0, 7000.0 / 0.95))
+
+
+@pytest.mark.base
+def test_the_fuel_is_the_sum_of_both_products_over_the_sum_of_both_efficiencies() -> None:
+    """Catches the fuel for the electricity added to the fuel for the heat: 500 W and 1,250 W need 2,500 W, not 5,000 W."""
+    assert advanced_fuel_cell.CHPConfig.fuel_power_in_watt(500.0, 1250.0, 0.2, 0.5) == pytest.approx(2500.0)
+    assert advanced_fuel_cell.CHPConfig.checked_fuel_power_in_watt("highest", 3000.0, 4000.0, 0.4, 0.55) == pytest.approx(7368.42, abs=0.01)
+    with pytest.raises(ValueError, match="at its highest power 3000.0 W of electricity at 0.4 need 7500 W .* need 1818 W"):
+        advanced_fuel_cell.CHPConfig.checked_fuel_power_in_watt("highest", 3000.0, 1000.0, 0.4, 0.55)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"p_el_min": 0.0}, "lowest electrical power must lie above 0 W"),
+        ({"p_el_min": 3500.0}, "lowest electrical power .* not above its highest"),
+        ({"p_th_min": 4500.0}, "lowest thermal power .* not above its highest"),
+        ({"eff_el_min": 0.0}, "efficiencies at its lowest power must lie above 0"),
+        ({"eff_el_max": 0.5}, "efficiencies at its highest power .* not exceed 1 together"),
+        # One rating raised alone: the electricity then needs far more fuel than the heat.
+        ({"p_el_max": 10_000.0}, "at its highest power .* need 25000 W of fuel"),
+        # 1,600 W at 0.2 and 4,000 W at 0.5 fit together, but need 8,000 W of fuel.
+        ({"p_el_min": 1600.0, "p_th_min": 4000.0}, "more fuel at its lowest power"),
+    ],
+)
+def test_a_configuration_that_contradicts_itself_is_refused(wrong: Dict[str, float], message: str) -> None:
+    """Catches a machine that burns less than it delivers, or more at part load than at full load, reaching a run."""
+    with pytest.raises(ValueError, match=message):
+        dataclasses.replace(advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), **wrong)  # type: ignore[arg-type]
 
 
 @pytest.mark.base

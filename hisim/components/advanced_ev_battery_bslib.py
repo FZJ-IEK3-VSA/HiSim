@@ -13,16 +13,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
-from hisim.loadtypes import (
-    ComponentType,
-    EnergyBalanceCarrier,
-    EnergyRole,
-    InandOutputType,
-    InstallationLocation,
-    LoadTypes,
-    StatisticRole,
-    Units,
-)
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -59,7 +50,7 @@ class CarBatteryConfig(ConfigBase):
     e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
     #: Where the car battery stands: outdoors by default (a garage outside the building's thermal
     #: envelope), rather than following the building's technical room; may be pinned to
-    #: ``HEATED_ZONE`` for an integral garage or ``UNHEATED_SPACE``. Source: owner decision (2026-11-04).
+    #: ``HEATED_ZONE`` for an integral garage or ``UNHEATED_SPACE``.
     installation_location: InstallationLocation = InstallationLocation.OUTDOORS
 
     @preset

@@ -24,6 +24,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
     AllRows,
@@ -401,11 +402,10 @@ class TestComponentDeclared:
         assert codes_and_places([fault]) == [("AR-10", "Weather", None)]
         assert "Weather (SimpleNamespace) declares no energy port and states no reason to be exempt" in fault.message
         assert not ComponentDeclared().check(fft.AfterRunRules.subject(report(columns)))
-        assert ComponentDeclared.ENFORCED
 
     @pytest.mark.parametrize("kind", [kind for kind in SetupKind if kind is not SetupKind.DEMO])
     def test_an_undeclared_component_refuses_every_non_demo_kind(self, kind: SetupKind) -> None:
-        """Catches a residential or plant run that slips past AR-10 with an undeclared component."""
+        """Catches a run of any kind but a demo's that slips past AR-10 with an undeclared component."""
         with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
             fft.AfterRunRules.refuse(self.balance_with_undeclared(), kind)
 
@@ -425,10 +425,15 @@ class TestComponentDeclared:
         with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
             fft.AfterRunRules.refuse(self.balance_with_undeclared(), SetupKind.DEMO)
 
-    def test_the_waiver_states_its_reason(self) -> None:
-        """Catches a waiver for another kind or a drifted reason."""
-        assert set(ComponentDeclared.WAIVED_FOR) == {SetupKind.DEMO}
-        assert "demo" in ComponentDeclared.WAIVED_FOR[SetupKind.DEMO]
+    def test_the_post_processing_judges_the_run_by_its_own_kind(self, tmp_path: Path) -> None:
+        """Catches a post-processing that hands the rules another kind than the run's: a plant is refused, a demo is not."""
+        subject = fft.AfterRunRules.subject(self.balance_with_undeclared())
+
+        with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
+            RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.PLANT), subject)
+        judged = RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.DEMO), subject)
+
+        assert judged is subject.energy_balance
 
 
 class TestHeatingOnlyLoopNeverCools:
@@ -649,7 +654,7 @@ class LoopConservationRig:
             hds.add_output("hds", name, lt.LoadTypes.HEATING, lt.Units.WATT, output_description="delivered heat")
             data[f"hds.{name}"] = hds_booked_in_watt
 
-        outputs = tuple([*hds.outputs, *boiler.outputs])
+        outputs = (*hds.outputs, *boiler.outputs)
         steps = len(hds_flows)
         index = pd.date_range("2021-01-01", periods=steps, freq="900s")
         columns = [data[f"{output.component_name}.{output.field_name}"] for output in outputs]
@@ -754,7 +759,7 @@ class TestFluidLoopMassConserved:
         Member.link(hds, buffer)
         Member.link(buffer, boiler)
         Member.link(boiler, hds)
-        outputs = tuple([*hds.outputs, *buffer.outputs, *boiler.outputs])
+        outputs = (*hds.outputs, *buffer.outputs, *boiler.outputs)
         # HDS pumps 0.27 -> Buffer changes it to 0.35 -> Boiler faithfully passes 0.35 back to HDS.
         row = [0.27, 45.0, 0.35, 48.0, 0.35, 55.0]
         table = pd.DataFrame([row], index=pd.date_range("2021-01-01", periods=1, freq="900s"))

@@ -43,6 +43,10 @@ class InvertedCoilPortsError(StratifiedTankConfigError):
     """A charging coil's outlet lies above its inlet."""
 
 
+class InvertedSensorPocketsError(StratifiedTankConfigError):
+    """A tank's upper sensor pocket lies below its lower one."""
+
+
 class ConductionStabilityError(StratifiedTankConfigError):
     """Explicit inter-layer conduction violates ``2 UA_cond dt / C_k <= 1`` at the full step length."""
 

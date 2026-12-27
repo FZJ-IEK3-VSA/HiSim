@@ -77,7 +77,7 @@ from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
-from hisim.renovisor.stage_devices import ReplacedSubjects as ReplacedSubjects, StageDeviceRecords
+from hisim.renovisor.stage_devices import ReplacedSubjects, StageDeviceRecords
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 

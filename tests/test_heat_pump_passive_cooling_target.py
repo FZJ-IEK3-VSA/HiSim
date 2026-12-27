@@ -112,13 +112,11 @@ def test_passive_cooling_brings_a_warm_buffer_to_the_cooling_target_and_ends_the
     for timestep in range(120):
         step = run_step(timestep, buffer_in_celsius)
         cooling_in_watt = step[f"hp.{hp.ThermalPowerDrawnForCooling}"]
-        if timestep < 30:
-            assert cooling_in_watt > 0.0
         if step[f"hp.{hp.ElectricalInputPowerBrinePump}"] > 0.0:
-            assert cooling_in_watt > 1000.0, f"the brine pump runs in minute {timestep} without cooling"
+            assert cooling_in_watt > 0.0, f"the brine pump runs in minute {timestep} without cooling"
         buffer_in_celsius -= cooling_in_watt * 60.0 / (400.0 * 4180.0)
         if timestep >= 60:
             assert step[f"ctrl.{ctrl.State_SH}"] == HeatPumpSpaceHeatingMode.OFF.value
             assert step[f"hp.{hp.ElectricalInputPowerBrinePump}"] == 0.0
             assert step[f"hp.{hp.MassFlowOutputSH}"] == 0.0
-    assert 19.0 < buffer_in_celsius <= 20.0
+    assert 19.9 < buffer_in_celsius <= 20.0

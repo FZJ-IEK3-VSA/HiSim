@@ -232,19 +232,44 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         self._check_feeds_carry_the_configured_fuel(connections)
         super().resolve_dynamic_connections(connections)
 
+    def feed_carrier_mismatches(
+        self,
+        *,
+        source_object_name: str,
+        source_component_output: str,
+        source_load_type: lt.LoadTypes,
+    ) -> Tuple[str, ...]:
+        """Return a refusal sentence when ``source_load_type`` disagrees with ``fuel_loadtype``, else ``()``.
+
+        A source typed as ``LoadTypes.ANY`` stays accepted, as do the heat-domain names of
+        :attr:`ADDITIONALLY_ACCEPTED_CARRIERS` for a district-heating meter. Any other concrete
+        carrier would be summed and priced as ``fuel_loadtype``, so both declarative resolution
+        and imperative wiring consult this method to refuse it.
+
+        Args:
+            source_object_name: Name of the participant component publishing the feed.
+            source_component_output: Field name of the participant's output port.
+            source_load_type: Load type carried by the participant's feed.
+
+        Returns:
+            A 1-tuple containing the refusal sentence, or an empty tuple when accepted.
+        """
+        configured = self.fuel_loadtype
+        if PortTypeCompatibility.load_types_agree(source_load_type, configured):
+            return ()
+        if source_load_type in self.ADDITIONALLY_ACCEPTED_CARRIERS.get(configured, ()):
+            return ()
+        return (
+            f"the feed '{source_object_name}.{source_component_output}' carries "
+            f"'{source_load_type.name}', but this meter is configured to measure and price "
+            f"'{configured.name}' (fuel_loadtype); configure the meter for the carrier it "
+            "meters, or feed it the matching source.",
+        )
+
     def _check_feeds_carry_the_configured_fuel(
         self, connections: List[ResolvedDynamicConnection]
     ) -> None:
         """Refuses a feed whose carrier this meter would measure but price as something else.
-
-        The legacy default connections are scoped by the participant class they come from, so a
-        setup building them by hand never produced this mismatch. An energy-system file addresses
-        feeds at the meter by tag alone and can therefore hand it any heat source in the system,
-        which is exactly the freedom that has to be paid for with this check. A source port typed
-        as the wildcard stays accepted, because that is what the wildcard is for: a boiler types
-        its energy-demand outputs generically and the meter's configuration decides the carrier.
-        So are the heat-domain names of :attr:`ADDITIONALLY_ACCEPTED_CARRIERS`, which is how a
-        district-heating source's own two outputs reach a district-heating meter.
 
         Args:
             connections: The resolved feeds to check, in resolution order.
@@ -253,20 +278,14 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
             ValueError: On the first feed whose carrier disagrees with ``fuel_loadtype``,
                 naming the participant, its output and both carriers.
         """
-        configured = self.fuel_loadtype
-        also_accepted = self.ADDITIONALLY_ACCEPTED_CARRIERS.get(configured, ())
         for connection in connections:
-            carrier = connection.source_port.load_type
-            if PortTypeCompatibility.load_types_agree(carrier, configured):
-                continue
-            if carrier in also_accepted:
-                continue
-            raise ValueError(
-                f"the feed '{connection.source_name}.{connection.source_output}' carries "
-                f"'{carrier.name}', but this meter is configured to measure and price "
-                f"'{configured.name}' (fuel_loadtype); configure the meter for the carrier it "
-                "meters, or feed it the matching source."
+            mismatches = self.feed_carrier_mismatches(
+                source_object_name=connection.source_name,
+                source_component_output=connection.source_output,
+                source_load_type=connection.source_port.load_type,
             )
+            if mismatches:
+                raise ValueError(mismatches[0])
 
     def get_default_connections_from_generic_district_heating(
         self,

@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Tuple, Union, runtime_checkable
+from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Sequence, Tuple, Union, runtime_checkable
 
 from hisim import loadtypes as lt
 from hisim.config.names import NameSyntax
@@ -312,6 +312,34 @@ class DynamicConnectionChannel:
             ``True`` when every tag of this channel appears in the feed.
         """
         return self.tags.issubset(frozenset(feed_tags))
+
+    @classmethod
+    def most_specific_matches(
+        cls,
+        channels: Sequence["DynamicConnectionChannel"],
+        feed_tags: Iterable[ConnectionTag],
+    ) -> Tuple["DynamicConnectionChannel", ...]:
+        """Return the most specific channels whose tags are all carried by ``feed_tags``.
+
+        Every channel whose tag set is a subset of ``feed_tags`` is a candidate, and only the
+        candidates with the largest tag set are returned. Both the declarative channel matcher
+        and the imperative aggregator wiring call this method so channel selection is spelled
+        once and cannot drift between the two build paths.
+
+        Args:
+            channels: The aggregator's declared channels.
+            feed_tags: The effective tags of one feed.
+
+        Returns:
+            Empty when no channel matches; a 1-tuple for the unique winning channel; more than
+            one entry when equally specific channels tie.
+        """
+        tag_set = frozenset(feed_tags)
+        candidates = [channel for channel in channels if channel.matches(tag_set)]
+        if not candidates:
+            return ()
+        widest = max(len(channel.tags) for channel in candidates)
+        return tuple(channel for channel in candidates if len(channel.tags) == widest)
 
     def describe(self) -> str:
         """Builds the compact rendering of the channel that error messages list.

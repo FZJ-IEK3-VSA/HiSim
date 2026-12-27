@@ -301,17 +301,41 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         self._check_feeds_carry_the_configured_gas(connections)
         super().resolve_dynamic_connections(connections)
 
+    def feed_carrier_mismatches(
+        self,
+        *,
+        source_object_name: str,
+        source_component_output: str,
+        source_load_type: lt.LoadTypes,
+    ) -> Tuple[str, ...]:
+        """Return a refusal sentence when ``source_load_type`` disagrees with ``gas_loadtype``, else ``()``.
+
+        A source typed as ``LoadTypes.ANY`` stays accepted, because the meter's configuration then
+        decides the carrier. Any other concrete carrier would be summed and priced as
+        ``gas_loadtype``, so both declarative resolution and imperative wiring consult this method
+        to refuse it.
+
+        Args:
+            source_object_name: Name of the participant component publishing the feed.
+            source_component_output: Field name of the participant's output port.
+            source_load_type: Load type carried by the participant's feed.
+
+        Returns:
+            A 1-tuple containing the refusal sentence, or an empty tuple when accepted.
+        """
+        if PortTypeCompatibility.load_types_agree(source_load_type, self.gas_loadtype):
+            return ()
+        return (
+            f"the feed '{source_object_name}.{source_component_output}' carries "
+            f"'{source_load_type.name}', but this meter is configured to measure and price "
+            f"'{self.gas_loadtype.name}' (gas_loadtype); configure the meter for the "
+            "carrier it meters, or feed it the matching source.",
+        )
+
     def _check_feeds_carry_the_configured_gas(
         self, connections: List[ResolvedDynamicConnection]
     ) -> None:
         """Refuses a feed whose carrier this meter would measure but price as something else.
-
-        The legacy default connections type their source by this meter's own ``gas_loadtype``, so
-        a setup building them by hand never produced this mismatch. An energy-system file
-        addresses feeds at the meter by tag alone and can therefore hand it any gas burner or
-        producer in the system, which is exactly the freedom that has to be paid for with this
-        check. A source port typed as the wildcard stays accepted, because that is what the
-        wildcard is for: the meter's configuration, not the port, decides the carrier.
 
         Args:
             connections: The resolved feeds to check, in resolution order.
@@ -321,15 +345,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
                 naming the participant, its output and both carriers.
         """
         for connection in connections:
-            carrier = connection.source_port.load_type
-            if PortTypeCompatibility.load_types_agree(carrier, self.gas_loadtype):
-                continue
-            raise ValueError(
-                f"the feed '{connection.source_name}.{connection.source_output}' carries "
-                f"'{carrier.name}', but this meter is configured to measure and price "
-                f"'{self.gas_loadtype.name}' (gas_loadtype); configure the meter for the "
-                "carrier it meters, or feed it the matching source."
+            mismatches = self.feed_carrier_mismatches(
+                source_object_name=connection.source_name,
+                source_component_output=connection.source_output,
+                source_load_type=connection.source_port.load_type,
             )
+            if mismatches:
+                raise ValueError(mismatches[0])
 
     def get_default_connections_from_generic_gas_heater(
         self,

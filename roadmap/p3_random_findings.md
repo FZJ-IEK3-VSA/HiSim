@@ -267,7 +267,7 @@ Removing the duplicate occupancy feed from `household_gas_solar_thermal.py` (F-4
 regeneration ran. Regenerated. *The gates exist for exactly this: a setup and its twins move together, and a
 human will forget.*
 
-### F-36 — the imperative wiring path checks tags but never units **[reported]** → hisim-declarative-systems-b3b.8
+### F-36 — the imperative wiring path checks tags but never units **[reported, closed]** → hisim-declarative-systems-b3b.8
 The two build paths now share one participant vocabulary — every aggregator's ``CHANNELS``
 declaration — but only the declarative path enforces the whole declaration. A feed resolved from an
 energy-system file passes ``ChannelMatcher.match_and_validate``, which checks tags, carrier *and
@@ -281,11 +281,19 @@ Concretely, using the repository's own pinned example: wire a heat source whose 
 ``HEAT_CONSUMPTION``-tagged but denominated in ``WATT`` into the fuel meter imperatively, and
 ``i_simulate`` sums watts as watt-hours — at a 60-second resolution the priced fuel energy is
 overstated sixty-fold, a plausible-looking number that means nothing, which is precisely the
-failure mode the channel declarations were introduced to end. *To be fixed later, as its own
-change: the natural seam is unit/carrier validation at imperative wiring time (where the matched
-channel is known), not inside ``get_channel_inputs`` — a lookup that silently drops mismatched
-inputs would trade a wrong sum for a silently smaller one. The blast radius over existing setups
-is unknown until tried, which is why it is a finding and not a patch.*
+failure mode the channel declarations were introduced to end.
+**Closed 2026-12-27:** shared most-specific tag-subset channel selection
+(``DynamicConnectionChannel.most_specific_matches`` in ``hisim/config/channels.py``) and the
+existing ``accepts_load_type`` / ``accepts_unit`` predicates, together with the instance-level
+configured-carrier check (``DynamicComponent.feed_carrier_mismatches``, overridden by ``FuelMeter``
+and ``GasMeter``), are now enforced at imperative wiring time across
+``add_component_input_and_connect``, ``add_component_inputs_and_connect``,
+``connect_with_dynamic_connections_list`` and ``add_dynamic_default_connections``, raising
+``ComponentFeedTypeMismatchError`` tagged ``EF-30`` before mutating the aggregator. Audit across
+all six ``DynamicComponent`` subclasses, their default connections and the test suite found zero
+hidden production mismatches (only the deliberate negative test
+``tests/test_gas_meter.py::test_a_mass_flow_fed_without_its_tag_is_refused``, updated to expect
+the wiring-time refusal).
 
 ### F-34 — a failed recording leaves an unbuildable file in the tree **[verified]** → hisim-declarative-systems-b3b.9
 `record_all_setups.py` writes the file and then verifies it builds, and on failure leaves it "in place for

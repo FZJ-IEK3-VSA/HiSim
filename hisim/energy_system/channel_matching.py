@@ -75,8 +75,8 @@ class ChannelMatcher:
             The winning channel, or ``None`` when the feed was refused.
         """
         feed_tags = frozenset(feed.effective_tags)
-        candidates = [channel for channel in channels if channel.matches(feed_tags)]
-        if not candidates:
+        winners = DynamicConnectionChannel.most_specific_matches(channels, feed_tags)
+        if not winners:
             refusals.append(
                 WiringRefusal(
                     EnergySystemErrorId.NO_CHANNEL_MATCH,
@@ -89,8 +89,6 @@ class ChannelMatcher:
                 )
             )
             return None
-        widest = max(len(channel.tags) for channel in candidates)
-        winners = [channel for channel in candidates if len(channel.tags) == widest]
         if len(winners) > 1:
             refusals.append(
                 WiringRefusal(

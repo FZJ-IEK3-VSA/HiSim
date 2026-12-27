@@ -201,6 +201,7 @@ class ImportExpander:
 
         Raises:
             EnergySystemImportsError: Listing every fault the assembly rules found.
+            EnergySystemRuleError: Listing the faults when one comes from a rule of another family.
             RuntimeError: If a refusal was recorded that no rule refused, which would let the expansion go on from
                 a step it could not finish: a code no assembly rule reads.
         """

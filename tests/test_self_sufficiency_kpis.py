@@ -6,7 +6,7 @@ too: it is ``100 * (1 - grid_import / total_consumption)``. The runs here are sy
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pandas as pd
 import pytest
@@ -98,38 +98,28 @@ def _run_kpi_generator(
             )
         )
 
+    run_facts: Dict[str, Any] = {
+        "results": results,
+        "mode": 1,
+        "setup_function": "synthetic_self_sufficiency_test",
+        "module_filename": "test_self_sufficiency_kpis",
+        "execution_time_in_s": 0.0,
+        **dict.fromkeys(("results_monthly", "results_hourly", "results_cumulative", "results_daily")),
+    }
     run_record = PostProcessingInput(
-        results=results,
-        outputs=outputs,
-        components=tuple(components),
-        run_parameters=RunParameters.from_simulation_parameters(sim_params),
-        mode=1,
-        setup_function="synthetic_self_sufficiency_test",
-        module_filename="test_self_sufficiency_kpis",
-        execution_time_in_s=0.0,
-        results_monthly=None,
-        results_hourly=None,
-        results_cumulative=None,
-        results_daily=None,
+        outputs=outputs, components=tuple(components), run_parameters=RunParameters.from_simulation_parameters(sim_params), **run_facts
     )
     ppdt = PostProcessingDataTransfer(
-        results=results,
-        all_outputs=[],
-        simulation_parameters=sim_params,
-        wrapped_components=[],
-        mode=1,
-        setup_function="synthetic_self_sufficiency_test",
-        module_filename="test_self_sufficiency_kpis",
-        execution_time_in_s=0.0,
-        results_monthly=None,
-        results_hourly=None,
-        results_cumulative=None,
-        results_daily=None,
-        run_record=run_record,
+        all_outputs=[], simulation_parameters=sim_params, wrapped_components=[], run_record=run_record, **run_facts
     )
     generator = KpiGenerator(post_processing_data_transfer=ppdt, building_objects_in_district_list=[building])
     collected: Dict[str, Dict[str, Any]] = generator.kpi_collection_dict_unsorted[building]
     return collected
+
+
+def _self_sufficiencies_in_percent(collected: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Return every self-sufficiency among the KPIs, by name, so that a test sees one too many as well as one missing."""
+    return {name: entry["value"] for name, entry in collected.items() if "self-suff" in name.lower()}
 
 
 def test_a_run_without_a_battery_reports_its_rates_once() -> None:
@@ -153,8 +143,10 @@ def test_a_run_without_a_battery_reports_its_rates_once() -> None:
         (with_production, 50.0, 2.0, 40.0, 3.0),
         (without_production, 0.0, 0.0, 0.0, 0.0),
     ):
-        assert "Self-sufficiency rate of electricity" not in collected
-        assert collected[ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE]["value"] == pytest.approx(self_sufficiency_in_percent, abs=1e-12)
+        assert _self_sufficiencies_in_percent(collected) == pytest.approx(
+            dict.fromkeys((ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE, "Total energy self-suffiency rate"), self_sufficiency_in_percent),
+            abs=1e-12,
+        )
         assert collected["Self-consumption of electricity"]["value"] == pytest.approx(self_consumption_in_kwh, abs=1e-12)
         assert collected[ElectricityRateKpiNames.SELF_CONSUMPTION_RATE]["value"] == pytest.approx(self_consumption_in_percent, abs=1e-12)
         assert collected["Grid injection of electricity"]["value"] == pytest.approx(injection_in_kwh, abs=1e-12)
@@ -181,14 +173,14 @@ def test_the_battery_losses_do_not_lower_the_self_sufficiency() -> None:
 
 
 @pytest.mark.parametrize(
-    ("building", "rate_name"),
+    ("building", "district_rate_names"),
     [
-        ("BUI1", ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE),
-        ("District", "Overall self-sufficiency according to solar htw berlin in district"),
+        ("BUI1", set()),
+        ("District", {"Overall self-sufficiency according to solar htw berlin in district"}),
     ],
 )
-def test_a_building_and_a_district_report_the_same_self_sufficiency(building: str, rate_name: str) -> None:
-    """Catches a district rate that leaves out the battery losses, 40 % here, beside or in place of the right 50 %.
+def test_a_building_and_a_district_report_the_same_self_sufficiency(building: str, district_rate_names: Set[str]) -> None:
+    """Catches a rate that leaves out the battery losses, 40 % here instead of 50 %, and any further self-sufficiency.
 
     Step 1: 5 kWh of PV go into the battery, which stores 4 kWh and loses 1 kWh. Step 2: the battery's 4 kWh and
     5 kWh from the grid cover the load of 9 kWh. Of 10 kWh consumed, losses included, 5 kWh are bought.
@@ -202,10 +194,8 @@ def test_a_building_and_a_district_report_the_same_self_sufficiency(building: st
         building=building,
     )
     assert collected["Total electricity consumption"]["value"] == pytest.approx(10.0, abs=1e-12)
-    assert collected[rate_name]["value"] == pytest.approx(50.0, abs=1e-12)
-    assert collected["Total energy self-suffiency rate"]["value"] == pytest.approx(50.0, abs=1e-12)
-    rates_in_percent = [entry["value"] for name, entry in collected.items() if "self-suff" in name.lower()]
-    assert rates_in_percent == pytest.approx([50.0] * len(rates_in_percent), abs=1e-12)
+    names = {ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE, "Total energy self-suffiency rate"} | district_rate_names
+    assert _self_sufficiencies_in_percent(collected) == pytest.approx(dict.fromkeys(names, 50.0), abs=1e-12)
 
 
 def test_the_self_sufficiency_has_no_value_without_an_electricity_meter() -> None:

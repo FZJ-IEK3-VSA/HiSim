@@ -61,15 +61,18 @@ class CarConfig(ConfigBase):
     def __post_init__(self) -> None:
         """Refuse a fuel no car runs on and a consumption that is not above 0.
 
-        Such a car would run and publish nothing, or no or negative energy, and its balance would still close.
+        A car of another fuel would have no output and no energy port; one without a positive consumption would publish
+        no or negative energy, and its balance would still close.
 
         Raises:
-            ValueError: For a fuel that is not in :attr:`FUELS` or a consumption per kilometre of 0 or less.
+            ValueError: For a fuel that is not in :attr:`FUELS`, or a consumption per kilometre that is not above 0 or
+                not finite (NaN included).
         """
+        self.fuel = lt.LoadTypes(self.fuel)
         if self.fuel not in self.FUELS:
             raise ValueError(f"A car runs on {' or '.join(fuel.name for fuel in self.FUELS)}, not on {self.fuel}.")
-        if not self.consumption_per_km > 0.0:
-            raise ValueError(f"The consumption per kilometre of a car must be above 0, not {self.consumption_per_km}.")
+        if not 0.0 < self.consumption_per_km < float("inf"):
+            raise ValueError(f"The consumption per kilometre of a car must be above 0 and finite, not {self.consumption_per_km}.")
 
     @preset(note="an electric car: 0.15 kWh/km")
     @classmethod
@@ -138,8 +141,9 @@ class Car(cp.PhysicsComponent):
     the system at the ``driving`` node.
 
     Driving energy is what the drive takes, not what arrives at the wheels: the losses of the electric motor and the
-    heat of the diesel engine are part of it, because the car knows only its consumption per kilometre. So a diesel
-    car shows about four times the driving energy of an electric one over the same distance.
+    heat of the diesel engine are part of it, because the car knows only its consumption per kilometre. So the diesel
+    car of :meth:`CarConfig.preset_diesel` (0.06 l/km, 0.588 kWh/km) shows about four times the driving energy of the
+    electric one of :meth:`CarConfig.preset_electric` (0.15 kWh/km) over the same distance.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -226,6 +230,10 @@ class Car(cp.PhysicsComponent):
                 ],
                 output_description="Diesel Consumption of the car while driving [l].",
             )
+            #: The diesel power, in W, of one litre burnt within one step.
+            self.diesel_power_in_watt_per_liter_in_a_step: float = (
+                PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER * 3.6e6 / my_simulation_parameters.seconds_per_timestep
+            )
             self.diesel_power_channel: cp.ComponentOutput = self.add_output(
                 object_name=self.component_name,
                 field_name=self.DieselPowerInWatt,
@@ -236,7 +244,6 @@ class Car(cp.PhysicsComponent):
                     "The diesel power the car consumes while driving, in W: FuelConsumption in litres times "
                     "the lower heating value of diesel in kWh/l, converted from kWh per step to W."
                 ),
-                aggregation=lt.OutputAggregation.MEAN,
                 # bought at a filling station past every meter of the house, from 'diesel supply'
                 energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.VEHICLE_DIESEL),
             )
@@ -250,7 +257,6 @@ class Car(cp.PhysicsComponent):
                     "The power the diesel car's drive takes while driving, in W: equal to DieselPowerInWatt, "
                     "because the heat of the engine is part of it."
                 ),
-                aggregation=lt.OutputAggregation.MEAN,
                 energy_port=EnergyPort(
                     lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.DRIVING, environment=lt.EnvironmentNode.DRIVING
                 ),
@@ -312,13 +318,7 @@ class Car(cp.PhysicsComponent):
             liters_used = (
                 driven_distance_in_meter * self.config.consumption_per_km * 1e-3
             )  # conversion meter to kilometer
-            diesel_power_in_watt = (
-                liters_used
-                * PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
-                * 3600.0
-                * 1000.0
-                / self.my_simulation_parameters.seconds_per_timestep
-            )
+            diesel_power_in_watt = liters_used * self.diesel_power_in_watt_per_liter_in_a_step
             stsv.set_output_value(self.fuel_consumption, liters_used)
             stsv.set_output_value(self.diesel_power_channel, diesel_power_in_watt)
             stsv.set_output_value(self.driving_power_channel, diesel_power_in_watt)

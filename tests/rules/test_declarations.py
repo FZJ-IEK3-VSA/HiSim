@@ -14,6 +14,7 @@ import yaml
 
 from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig
 from hisim.config import ComponentID
+from hisim.contracts.run_record import PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError
@@ -121,6 +122,9 @@ def test_the_rules_after_the_run_refuse_results_without_a_kind(tmp_path: Path) -
         results=pd.DataFrame(), all_outputs=[], simulation_parameters=parameters, wrapped_components=[], mode=1, setup_function="setup_function",
         module_filename="undeclared", execution_time_in_s=0.0, results_monthly=None, results_hourly=None,
         results_cumulative=None, results_daily=None,
+        run_record=PostProcessingInput(
+            results=pd.DataFrame(), outputs=(), components=(), run_parameters=RunParameters.from_simulation_parameters(parameters)
+        ),
     )
 
     with pytest.raises(UndeclaredSetupKindError):

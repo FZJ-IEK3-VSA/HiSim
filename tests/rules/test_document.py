@@ -1,4 +1,4 @@
-"""Direct tests of the structural rules (``hisim/setup_rules/document.py``): each finds its fault and accepts a good document.
+"""Direct tests of the structural rules (``hisim/energy_system/rules/document.py``): each finds its fault and accepts a good document.
 
 Each rule is run on the smallest document that breaks it and on the skeleton that does not; the helpers of the
 family (the walks, the path scan, the spelling of an input item) are tested on their own. The tests of the hooks show

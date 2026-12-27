@@ -24,7 +24,7 @@ dispatches needs a real rank to serve.
 Nothing here raises: a feed that matches no channel or breaks a check is recorded as a
 :class:`~hisim.energy_system.errors.WiringRefusal` in the list the caller hands over, every broken
 check of the feed at once, and the wiring rules of the setup rules refuse them
-(``hisim/setup_rules/wiring.py``: ``EF-28``, ``EF-29``, ``EF-30``).
+(``hisim/energy_system/rules/wiring.py``: ``EF-28``, ``EF-29``, ``EF-30``).
 """
 
 from __future__ import annotations

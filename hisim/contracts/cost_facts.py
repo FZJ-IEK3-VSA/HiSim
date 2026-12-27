@@ -27,7 +27,7 @@ MAX_MAINTENANCE_RATE_PER_YEAR: float = 1.0
 
 #: Component class names for which ``hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`` provides a
 #: compatibility extractor. Pinned equal to ``frozenset(FactsExtractors.BY_CLASS_NAME)`` by
-#: ``tests/test_economics_adapter_contract.py`` and ``tests/test_economics_input.py`` so ``hisim.setup_rules``
+#: ``tests/test_economics_adapter_contract.py`` so ``hisim.setup_rules``
 #: can enforce ``CB-09`` without importing ``hisim.economics``.
 ADAPTER_PRICED_CLASS_NAMES: FrozenSet[str] = frozenset(
     {

@@ -12,7 +12,8 @@ from __future__ import annotations
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import ClassVar, List, Sequence, Tuple
+from functools import partial
+from typing import Callable, ClassVar, List, Sequence, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -21,9 +22,9 @@ import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
-from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage.layers import LayerStep, LayerWeights, StratifiedLayers
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
+from hisim.components.stratified_dhw_storage.layers import InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
@@ -48,19 +49,17 @@ class StratifiedDHWStorageConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.stratified_dhw_storage.StratifiedDHWStorage"
 
-    #: Litres of domestic hot water storage per apartment, matching :class:`SimpleDHWStorageConfig`.
-    VOLUME_PER_APARTMENT_IN_LITER: ClassVar[float] = SimpleDHWStorageConfig.VOLUME_PER_APARTMENT_IN_LITER
-
-    #: Sizing law of the vessel's volume: identical to :attr:`SimpleDHWStorageConfig.VOLUME_LAW`.
-    VOLUME_LAW: ClassVar[SizingLaw] = Size.NUMBER_OF_APARTMENTS.at_least(1) * VOLUME_PER_APARTMENT_IN_LITER
-
     component_id: ComponentID
-    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference.
+    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference; the mixed
+    #: cylinder's default.
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
-        default=0.36, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+        default=SimpleDHWStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
     )
-    #: Volume of the vessel. Sizable: left ``AUTO`` it is computed by :data:`VOLUME_LAW` from the apartment count.
-    volume_heating_water_storage_in_liter: Sizable[float] = sized_field(rule=VOLUME_LAW, unit=lt.Units.LITER)
+    #: Volume of the vessel. Sizable: left ``AUTO`` it is computed from the apartment count by the mixed cylinder's law,
+    #: :attr:`SimpleDHWStorageConfig.VOLUME_LAW`.
+    volume_heating_water_storage_in_liter: Sizable[float] = sized_field(
+        rule=SimpleDHWStorageConfig.VOLUME_LAW, unit=lt.Units.LITER
+    )
     #: Where the vessel stands: in the heated zone, in an unheated space or outdoors. Sizable: left ``AUTO`` it follows
     #: the building's technical room (``technical_room_location``).
     installation_location: Sizable[lt.InstallationLocation] = sized_field(
@@ -134,8 +133,8 @@ class StratifiedDHWStorage(SimpleWaterStorage):
 
     cost_relevance = CostRelevance.PRICED
 
-    #: Initial uniform water temperature of every layer before step 0, in °C (half usable charge, matching SimpleDHWStorage).
-    INITIAL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 50.0
+    #: The temperature of every layer before the first step, in °C: the mixed cylinder's, a tank at half its usable charge.
+    INITIAL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = SimpleDHWStorage.INITIAL_TEMPERATURE_IN_CELSIUS
 
     # Inputs (exact shared interface with SimpleDHWStorage)
     WaterTemperatureFromHeatGenerator = "WaterTemperatureFromHeatGenerator"
@@ -207,17 +206,13 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Construct the stratified domestic-hot-water cylinder and declare its channels and default connections."""
-        self.my_simulation_parameters = my_simulation_parameters
-        self.config = config
-        component_name = self.get_component_name()
         super().__init__(
-            name=component_name,
+            name=config.component_id.key,
             my_simulation_parameters=my_simulation_parameters,
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.seconds_per_timestep = my_simulation_parameters.seconds_per_timestep
-        self.waterstorageconfig = config
+        self.config: StratifiedDHWStorageConfig = config
 
         self.build()
 
@@ -237,7 +232,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         self.water_consumption_channel: ComponentInput = self.add_input(
             self.component_name, self.WaterConsumption, lt.LoadTypes.WARM_WATER, lt.Units.LITER, True
         )
-        self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
+        self.installation_location: lt.InstallationLocation = concrete(self.config.installation_location)
         self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
             self.installation_location
         )
@@ -416,14 +411,14 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description="The upper sensor pocket's end-of-step temperature without the primary charging circuit, in °C.",
+            output_description="The upper sensor pocket's end temperature with the primary charging circuit at 0 flow, °C; the end temperature without part load.",
         )
         self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
             self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description="The lower sensor pocket's end-of-step temperature without the secondary charging circuit, in °C.",
+            output_description="The lower sensor pocket's end temperature with the secondary charging circuit at 0 flow, °C; the end temperature without part load.",
         )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -589,9 +584,24 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         ]
 
     def build(self) -> None:
-        """Build the immutable N-layer geometry and validate all build-time invariants (§4.7, D6)."""
-        cfg = self.waterstorageconfig
+        """Build the immutable N-layer geometry and validate all build-time invariants (§4.7, D6).
+
+        Raises:
+            InvertedSensorPocketsError: If the upper sensor pocket lies below the lower one. The backup would then read
+                the cold bottom and the collector the hot top.
+            StratifiedTankConfigError: If a layer count, a height or the conduction is refused by the layers.
+            HydronicsError: If the volume, the wall or the conductivity is refused by the layers.
+        """
+        cfg = self.config
         volume_in_liter = concrete(cfg.volume_heating_water_storage_in_liter)
+        #: Whether the run's steps are long enough for part load, whose controllers read the end temperatures without a coil.
+        self.runs_part_load: bool = self.my_simulation_parameters.runs_part_load()
+        if cfg.upper_sensor_height_as_fraction_of_height < cfg.lower_sensor_height_as_fraction_of_height:
+            raise InvertedSensorPocketsError(
+                f"The hot-water tank {self.component_name} has its upper sensor pocket at "
+                f"{cfg.upper_sensor_height_as_fraction_of_height!r} of its height, below its lower one at "
+                f"{cfg.lower_sensor_height_as_fraction_of_height!r}."
+            )
         warm_water_demand = HouseholdWarmWaterDemandConfig
         self.layers: StratifiedLayers = StratifiedLayers.from_tank_geometry(
             volume_in_liter=volume_in_liter,
@@ -628,7 +638,6 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         for layer, weight in zone_weights:
             cc_accum[layer] = cc_accum.get(layer, 0.0) + 0.5 * weight
         self.charge_control_weights: LayerWeights = tuple(sorted(cc_accum.items()))
-        self.water_mass_in_storage_in_kg: float = self.layers.layer_mass_kg * self.layers.number_of_layers
         self.total_heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
@@ -644,16 +653,22 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         return StratifiedLayers.weighted_temperature(layer_temperatures_in_celsius, self.charge_control_weights)
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a secondary charging coil that is wired by half, before the first step."""
-        self.refuse_a_coil_wired_by_half(
-            component_name=self.component_name,
-            mass_flow_input=self.water_mass_flow_rate_secondary_heat_generator_input_channel,
-            temperature_input=self.water_temperature_secondary_heat_generator_input_channel,
-        )
+        """Refuse a charging coil that is wired by half, before the first step.
+
+        Raises:
+            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
+        """
+        for mass_flow_input, temperature_input in (
+            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
+            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
+        ):
+            self.refuse_a_coil_wired_by_half(
+                component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input
+            )
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
-        return self.waterstorageconfig.get_string_dict()
+        return self.config.get_string_dict()
 
     def i_save_state(self) -> None:
         """Save the layer temperatures at the start of a new step and reset the step's running maximum ``n_max`` to 1."""
@@ -692,49 +707,30 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         start_temperatures = self.state.layer_temperatures_in_celsius
         surrounding_c = stsv.get_input_value(self.surrounding_temperature_channel)
 
-        layer_step = self.layers.step(
+        step_with_streams = partial(
+            self.layers.step,
             t0_c_per_layer=start_temperatures,
-            coil_streams=coil_streams,
             demand_kg_per_s=demand_in_kg_per_second,
             t_amb_c=surrounding_c,
-            largest_earlier_number_of_substeps=self.largest_number_of_substeps_in_step,
+        )
+        layer_step = step_with_streams(
+            coil_streams=coil_streams, largest_earlier_number_of_substeps=self.largest_number_of_substeps_in_step
         )
         self.largest_number_of_substeps_in_step = max(
             self.largest_number_of_substeps_in_step, layer_step.number_of_substeps
         )
 
-        end_layers_without_primary = (
-            layer_step.t_end_c_per_layer
-            if primary.mass_flow_kg_per_s <= 0.0
-            else self.layers.step(
-                t0_c_per_layer=start_temperatures,
-                coil_streams=(hydronics.Inflow(0.0, primary.temperature_c), secondary),
-                demand_kg_per_s=demand_in_kg_per_second,
-                t_amb_c=surrounding_c,
-                largest_earlier_number_of_substeps=1,
-            ).t_end_c_per_layer
+        end_layers_without_primary = self.end_temperatures_without_coil_in_celsius(
+            0, layer_step, coil_streams, step_with_streams
         )
-        end_without_primary_c = StratifiedLayers.weighted_temperature(
-            end_layers_without_primary, self.upper_sensor_weights
+        end_layers_without_secondary = self.end_temperatures_without_coil_in_celsius(
+            1, layer_step, coil_streams, step_with_streams
         )
-        charge_control_end_without_primary_c = self.charge_control_temperature_in_celsius(end_layers_without_primary)
-        end_layers_without_secondary = (
-            layer_step.t_end_c_per_layer
-            if secondary.mass_flow_kg_per_s <= 0.0
-            else self.layers.step(
-                t0_c_per_layer=start_temperatures,
-                coil_streams=(primary, hydronics.Inflow(0.0, secondary.temperature_c)),
-                demand_kg_per_s=demand_in_kg_per_second,
-                t_amb_c=surrounding_c,
-                largest_earlier_number_of_substeps=1,
-            ).t_end_c_per_layer
-        )
-        end_without_secondary_c = StratifiedLayers.weighted_temperature(
-            end_layers_without_secondary, self.lower_sensor_weights
-        )
+        end_without_primary_c = StratifiedLayers.weighted_temperature(end_layers_without_primary, self.upper_sensor_weights)
+        end_without_secondary_c = StratifiedLayers.weighted_temperature(end_layers_without_secondary, self.lower_sensor_weights)
         stsv.set_output_value(
             self.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
-            charge_control_end_without_primary_c,
+            self.charge_control_temperature_in_celsius(end_layers_without_primary),
         )
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(
@@ -743,6 +739,39 @@ class StratifiedDHWStorage(SimpleWaterStorage):
 
         self._publish_step(stsv, start_temperatures, coil_streams, demand_in_kg_per_second, surrounding_c, layer_step)
         self.state = StratifiedTankState(layer_temperatures_in_celsius=layer_step.t_end_c_per_layer)
+
+    def end_temperatures_without_coil_in_celsius(
+        self,
+        coil: int,
+        layer_step: LayerStep,
+        coil_streams: Sequence[hydronics.Inflow],
+        step_with_streams: Callable[..., LayerStep],
+    ) -> Tuple[float, ...]:
+        """Return the layer temperatures the tank would end the step at with one charging coil's flow at 0.
+
+        Everything else stays as in this pass: the other coil, the demand, the surroundings and the number of sub-steps.
+        A part-load controller compares the result with the step's own end temperature, so both have to be computed in
+        sub-steps of the same length; only a step in which no water is left to move takes one, as every flow-free pass
+        does. At and below the part-load threshold nothing reads the result, so there, and for a coil without flow, it
+        is the step's own end temperatures and nothing is computed again.
+
+        Args:
+            coil: The coil's place in ``coil_streams``: 0 the primary one, 1 the secondary one.
+            layer_step: This pass's step with both coils.
+            coil_streams: The supply of each coil in this pass.
+            step_with_streams: :meth:`StratifiedLayers.step` of this pass, open for its ``coil_streams`` and its
+                ``largest_earlier_number_of_substeps``.
+
+        Returns:
+            The end temperature of each layer without the coil, bottom to top, in °C.
+        """
+        if not self.runs_part_load or coil_streams[coil].mass_flow_kg_per_s <= 0.0:
+            return layer_step.t_end_c_per_layer
+        streams = list(coil_streams)
+        streams[coil] = hydronics.Inflow(0.0, streams[coil].temperature_c)
+        return step_with_streams(
+            coil_streams=streams, largest_earlier_number_of_substeps=layer_step.number_of_substeps
+        ).t_end_c_per_layer
 
     def _publish_step(
         self,

@@ -6,6 +6,7 @@ import datetime
 import math
 import os
 import time
+import traceback
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -17,7 +18,7 @@ from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressCallback, ProgressEvent, SimulationProgress
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
-from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
+from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError, LifecycleCostStep
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
@@ -48,7 +49,7 @@ class Simulator:
     after the timestep loop finishes, :meth:`run_all_timesteps` freezes
     :class:`~hisim.contracts.run_record.PostProcessingInput`, invokes AFTER_RUN hooks,
     runs :class:`~hisim.postprocessing.postprocessing_main.PostProcessor` (which returns
-    the frozen :class:`~hisim.contracts.port_energies.PortEnergies`), and then—when
+    the run's energy balance), and then—when
     lifecycle costs were requested—freezes :class:`~hisim.contracts.economics_input.EconomicsInput`
     and invokes the lifecycle cost engine directly via :meth:`compute_lifecycle_costs`.
     """
@@ -694,21 +695,19 @@ class Simulator:
         from hisim.postprocessing import postprocessing_main as pp  # pylint: disable=import-outside-toplevel
 
         my_post_processor = pp.PostProcessor()
-        port_energies = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        energy_balance = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
         if postprocessingoptions.PostProcessingOptions.requests_lifecycle_costs(
             self._simulation_parameters.post_processing_options
         ):
             try:
                 economics_input = self.freeze_economics_input(
                     run_record=postprocessing_datatransfer.run_record,
-                    port_energies=port_energies,
+                    port_energies=energy_balance.port_energies(),
                 )
-            except CostDataError:
-                raise
             except Exception as err:  # pylint: disable=broad-except
-                if postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required:
-                    raise LifecycleCostEngineError(err) from err
-                log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
+                self._raise_or_log_lifecycle_cost_failure(
+                    err, LifecycleCostStep.INPUT, postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required
+                )
             else:
                 self.compute_lifecycle_costs(economics_input)
                 if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
@@ -954,11 +953,19 @@ class Simulator:
         *,
         run_record: PostProcessingInput,
         port_energies: PortEnergies,
-        simulation_parameters: Optional[SimulationParameters] = None,
     ) -> EconomicsInput:
-        """Freeze the finished run's component cost declarations, meter flows, and parameters into :class:`EconomicsInput`."""
-        params = simulation_parameters if simulation_parameters is not None else self._simulation_parameters
-        options = params.post_processing_options
+        """Freeze the finished run's component cost declarations, meter flows, and parameters into :class:`EconomicsInput`.
+
+        Args:
+            run_record: The run's frozen record. Its results, outputs and run parameters are taken over, and its options
+                decide whether the report and the audit heatmap are written.
+            port_energies: The energies of the run's energy balance.
+
+        Returns:
+            The record the lifecycle cost engine prices.
+        """
+        params = self._simulation_parameters
+        options = run_record.run_parameters.post_processing_options
         return EconomicsInput(
             results=run_record.results,
             outputs=run_record.outputs,
@@ -971,6 +978,34 @@ class Simulator:
             economic_context=getattr(params, "economic_context", None),
             generate_report=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_REPORT in options,
             audit_heatmap=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in options,
+        )
+
+    @staticmethod
+    def _raise_or_log_lifecycle_cost_failure(err: Exception, step: LifecycleCostStep, costs_required: bool) -> None:
+        """Decide what the failure of a lifecycle cost step means for the run. Called while the error is handled.
+
+        A :class:`~hisim.contracts.cost_errors.CostDataError` and any failure of a run that requires the costs end the
+        run. Every other failure is an accident that must not cost the user the simulation results: it is logged with
+        its type and traceback. For example, a ``KeyError`` in a component's cost hook ends a RenoVisor run and is
+        logged in a plain one.
+
+        Args:
+            err: What the step raised.
+            step: The step that failed.
+            costs_required: Whether the run cannot finish without its costs
+                (``SimulationParameters.require_lifecycle_costs``).
+
+        Raises:
+            CostDataError: ``err`` itself, when it is one.
+            LifecycleCostEngineError: When the run requires the costs.
+        """
+        if isinstance(err, CostDataError):
+            raise err
+        if costs_required:
+            raise LifecycleCostEngineError(err, step) from err
+        log.error(
+            f"No lifecycle costs, {step.value} failed (every other result is written): {type(err).__name__}: {err}\n"
+            f"{traceback.format_exc()}"
         )
 
     @staticmethod
@@ -988,12 +1023,11 @@ class Simulator:
             from hisim.economics import bridge as economics_bridge  # pylint: disable=import-outside-toplevel
 
             economics_bridge.compute_lifecycle_costs(economics_input)
-        except CostDataError:
-            raise
         except Exception as err:  # pylint: disable=broad-except
-            if economics_input.run_parameters.lifecycle_costs_required:
-                raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
+            Simulator._raise_or_log_lifecycle_cost_failure(
+                err, LifecycleCostStep.ENGINE, economics_input.run_parameters.lifecycle_costs_required
+            )
+            return
         duration = time.perf_counter() - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
 

@@ -144,13 +144,15 @@ def test_the_bracketed_solve_fails_instead_of_returning_a_guess() -> None:
     [
         ({"t_warm_c": 40.0, "t_cold_c": 40.0}, ValveTemperatureOrderError),
         ({"t_warm_c": 10.0, "t_cold_c": 40.0}, ValveTemperatureOrderError),
+        ({"t_warm_c": math.nan}, ValveTemperatureOrderError),
+        ({"t_cold_c": math.nan}, ValveTemperatureOrderError),
         ({"demand_kg_per_s": -0.1}, NegativeDemandError),
         ({"demand_kg_per_s": math.nan}, NegativeDemandError),
         ({"t_tank_c": math.nan}, hydronics.HydronicsError),
     ],
 )
 def test_valve_refusals(changes: dict, error: type) -> None:
-    """A valve that accepted ``T_warm <= T_cold`` or a negative demand, or read a NaN tank as a cold one, would draw a finite wrong amount."""
+    """A valve that accepted ``T_warm <= T_cold``, a negative demand or a NaN would report a wrong draw or a wrong shortfall."""
     arguments = dict({"t_tank_c": 50.0, "t_warm_c": 40.0, "t_cold_c": 10.0, "demand_kg_per_s": 0.1}, **changes)
     with pytest.raises(error):
         hydronics.mixing_valve_draw(**arguments)

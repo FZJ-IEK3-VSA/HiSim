@@ -20,7 +20,6 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.dual_circuit_system import DiverterValve, HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
     BoilerFiring,
@@ -39,6 +38,7 @@ from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint

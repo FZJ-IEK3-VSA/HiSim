@@ -19,9 +19,9 @@ import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.check import RoleTotals
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts, LoopColumns, Peer, PeerKind, Wiring

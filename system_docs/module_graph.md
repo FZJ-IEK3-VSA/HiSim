@@ -16,7 +16,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | group | holds | may import |
 |---|---|---|
 | leaves | loadtypes, units, log, utils, hydronics, calculation_state, window_offset | nothing |
-| physics_constants | `hisim.physics_constants` (empty: PhysicsConfig moves there) | nothing |
+| physics_constants | `hisim.physics_constants` (`PhysicsConfig`) | leaves |
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
 | config | `hisim.config` | leaves |

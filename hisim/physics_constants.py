@@ -66,12 +66,11 @@ class PhysicsConfig:
     higher_heating_value_in_joule_per_kg: float = field(init=False)
     specific_heat_capacity_in_watthour_per_kg_per_kelvin: float = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Post init function.
 
         These variables are calculated automatically based on init values.
         """
-
         self.specific_volume_in_m3_per_kg = 1 / self.density_in_kg_per_m3
         self.lower_heating_value_in_joule_per_kg = self.lower_heating_value_in_joule_per_m3 / self.density_in_kg_per_m3
         self.higher_heating_value_in_joule_per_kg = (

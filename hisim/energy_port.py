@@ -56,7 +56,7 @@ Ports on mass-flow channels
 A fuel that one component hands to another travels as a mass flow in kg/s: an electrolyzer publishes the hydrogen it
 produces, a tank reads it. Its energy port sits on that channel (owner decision of 2026-10-28 on bead
 hisim-hydrogen-transfer-links-m4tx): the balance converts the kilograms with the carrier's lower heating value, which
-:class:`hisim.components.configuration.PhysicsConfig` states once per fuel (:meth:`EnergyPort.lower_heating_value_in_joule_per_kg`).
+:class:`hisim.physics_constants.PhysicsConfig` states once per fuel (:meth:`EnergyPort.lower_heating_value_in_joule_per_kg`).
 The input that reads the flow carries the paired port, so the transfer links and is checked through the wire that
 carries the fuel, as electricity or heat is. A metered carrier is otherwise booked on the output a meter reads; a fuel
 handed over between two components passes no meter, so its input port is allowed on a mass flow and nowhere else. The
@@ -135,7 +135,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from hisim import hydronics, loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.physics_constants import PhysicsConfig
 
 
 @dataclass(frozen=True)
@@ -174,7 +174,7 @@ class EnergyPort:
     #: Kilograms per second of one unit of a fuel's mass-flow output.
     MASS_FLOW_UNITS_IN_KG_PER_SECOND: ClassVar[Dict[lt.Units, float]] = {lt.Units.KG_PER_SEC: 1.0}
     #: The fuels a port may count as a mass flow, each with the load type under which
-    #: :class:`~hisim.components.configuration.PhysicsConfig` states its lower heating value, the one source of the
+    #: :class:`~hisim.physics_constants.PhysicsConfig` states its lower heating value, the one source of the
     #: energy a kilogram of it carries (read-only). A fuel joins with a ``PhysicsConfig`` entry and a line here.
     MASS_FLOW_FUELS: ClassVar[Mapping[lt.EnergyBalanceCarrier, lt.LoadTypes]] = MappingProxyType(
         {

@@ -19,8 +19,8 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
-from hisim.components.configuration import PhysicsConfig
 from hisim.hydronics import Inflow, MixedNode, NodeStep, Water
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base

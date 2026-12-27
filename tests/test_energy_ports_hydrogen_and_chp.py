@@ -23,7 +23,6 @@ import pytest
 from hisim import component as cp, loadtypes as lt
 from hisim.component import Component
 from hisim.components.advanced_fuel_cell import CHP, CHPConfig
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.generic_chp.chp import CHPConfig as SimpleCHPConfig, SimpleCHP
 from hisim.components.generic_electrolyzer_and_h2_storage import (
     AdvancedElectrolyzer,
@@ -36,6 +35,7 @@ from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_port import EnergyPort
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind, Wiring
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

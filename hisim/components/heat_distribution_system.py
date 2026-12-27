@@ -685,8 +685,6 @@ class HeatDistribution(cp.PhysicsComponent):
             requested_ratio_input_name=self.RequestedPartLoadRatio,
             actual_ratio_output_name=self.ActualPartLoadRatio,
             device_description="the heat distribution system's circuit",
-            delivered_power_channel=self.thermal_power_delivered_channel,
-            inlet_temperature_channel=self.water_temperature_inlet_channel,
         )
 
         self.add_default_connections(self.get_default_connections_from_heat_distribution_controller())
@@ -828,7 +826,9 @@ class HeatDistribution(cp.PhysicsComponent):
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``).
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the valve still moves between passes, it runs
+        the fraction that draws the power the controller allows instead
+        (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`).
 
         Raises:
             ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it, or a
@@ -927,11 +927,14 @@ class HeatDistribution(cp.PhysicsComponent):
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.is_behind_buffer and mass_flow_drawn_in_kg_per_second > 0:
-            # the circuit runs the requested ratio its controller commands, rescaled if the valve moved on a buffer floor
+            # the requested ratio, or with the buffer at its floor and a moved valve the one that draws what the controller
+            # allows; until the outputs are set below they hold the previous pass
             actual_ratio = self.part_load_command.requested_ratio_for_draw(
                 stsv,
-                full_power_in_watt=thermal_power_delivered_in_watt,
+                whole_step_power_in_watt=thermal_power_delivered_in_watt,
+                previous_power_in_watt=stsv.get_output_value(self.thermal_power_delivered_channel),
                 inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
                 force_convergence=force_convergence,
             )
             mass_flow_drawn_in_kg_per_second *= actual_ratio

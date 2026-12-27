@@ -1087,9 +1087,9 @@ Errors (red), in this order within a component:
 
 1. the component is undeclared (it has a residual by construction);
 2. the component's balance does not close (verdict `does_not_close` in the report);
-3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red stub arrow out
-   of the tank's N side labelled "not delivered ⚠n" with its kWh (the prototype's `draw_unmet`), an obstacle and a
-   label like any other (the arrow and its text are one box); a future unmet space-heating KPI joins the same rule;
+3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red arrow
+   above the tank's trunk and title with the text "not delivered ⚠n" and its kWh over it, an obstacle and a label like
+   any other (the arrow and its text are one box, which stands up to 3 u higher where labels are in its way); a future unmet space-heating KPI joins the same rule;
 4. a loop ran above its design supply: `hours_above_design_supply` > 0.
 
 Plausibility warnings (orange): a metric of §7.1 outside its applicable range of §7.3. A metric without a range

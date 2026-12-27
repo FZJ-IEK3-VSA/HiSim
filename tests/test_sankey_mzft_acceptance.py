@@ -61,7 +61,7 @@ def test_twin_writes_complete_sankeys_with_no_undeclared_nodes_and_zero_layout_f
     run_energy_system(es_path, sp_path, result_directory=str(out_dir))
 
     report: Dict[str, Any] = json.loads((out_dir / "balance_report.json").read_text(encoding="utf-8"))
-    assert report["schema"] == "hisim.energy_balance/7"
+    assert report["schema"] == "hisim.energy_balance/8"
     assert report["verdict"] == "closes"
     assert report["undeclared"] == []
     assert all(entry["verdict"] == "closes" for entry in report["components"])

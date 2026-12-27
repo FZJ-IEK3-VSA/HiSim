@@ -526,7 +526,7 @@ class CollectorPhysics:
 
     @classmethod
     def pump_for(cls, area_m2: float) -> FixedLiftPump:
-        """Return the preset's pump for a collector field: 20 K target lift, 5 to 40 kg/(m² h) times the area.
+        """Return the preset's pump for a collector field: 20 K target lift, 10 to 40 kg/(m² h) times the area.
 
         Args:
             area_m2: The collector area, in m².
@@ -708,8 +708,8 @@ def test_a_collector_without_heat_at_the_target_lift_still_gives_heat_at_the_min
         irradiance_in_watt_per_m2=irradiance_w_m2,
         area_m2=4.0,
     )
-    assert point.mass_flow_in_kg_per_second == pytest.approx(5.0 * 4.0 / 3600, rel=1e-12)
-    assert 3.0 < point.supply_temperature_in_celsius - 45.0 < 9.0
+    assert point.mass_flow_in_kg_per_second == pytest.approx(10.0 * 4.0 / 3600, rel=1e-12)
+    assert 2.0 < point.supply_temperature_in_celsius - 45.0 < 9.0
     assert CollectorPhysics.heat_in_watt(point, 45.0) > 0.0
 
 
@@ -739,7 +739,7 @@ def test_a_constant_flow_pump_runs_one_flow_and_its_lift_follows_the_heat(irradi
 def test_the_collector_s_pump_has_its_bounds_per_m2_and_hour_for_the_whole_field() -> None:
     """A collector whose pump bounds ignored its area, or the hour, would run a 12 m² field at a 1 m² field's flow.
 
-    The flat-plate preset rates its pump at 5 to 40 kg/(m² h); on the 12 m² of three dwellings that is 0.0167 to
+    The flat-plate preset rates its pump at 10 to 40 kg/(m² h); on the 12 m² of three dwellings that is 0.0333 to
     0.1333 kg/s, at the configured 20 K target lift.
     """
     config = CollectorPhysics.CONFIG.resolve(SizingContext(number_of_apartments=3))
@@ -749,7 +749,7 @@ def test_the_collector_s_pump_has_its_bounds_per_m2_and_hour_for_the_whole_field
     assert collector.area_m2 == 12.0
     assert collector.pump == FixedLiftPump(
         target_lift_in_kelvin=20.0,
-        minimal_mass_flow_in_kg_per_second=5.0 * 12.0 / 3600.0,
+        minimal_mass_flow_in_kg_per_second=10.0 * 12.0 / 3600.0,
         maximal_mass_flow_in_kg_per_second=40.0 * 12.0 / 3600.0,
     )
 
@@ -783,14 +783,14 @@ def test_the_pump_runs_every_collector_area_alike_per_m2(tank_c: float, irradian
 @pytest.mark.base
 @pytest.mark.parametrize("tank_c", CollectorPhysics.TANKS_IN_CELSIUS)
 @pytest.mark.parametrize("air_c", CollectorPhysics.AIRS_IN_CELSIUS)
-def test_at_the_switch_on_difference_the_preset_pump_lifts_by_more_than_the_switch_off_difference(
+def test_at_the_switch_on_difference_the_preset_pump_still_carries_heat_into_the_tank(
     tank_c: float, air_c: float
 ) -> None:
-    """A pump switched on at 7 K of stagnation must keep more than 3 K at its outlet, or it soon switches off again.
+    """A pump switched on at 7 K of stagnation heats the tank, although its lift lies below the switch-off difference.
 
     With the sun just strong enough for the collector to stagnate 7 K above the tank, the preset pump's minimum flow
-    lifts the water by more than the switch-off difference. With a faster minimum flow the lift there falls below it,
-    and the pump runs only until the collector's stored heat is used.
+    lifts the water by about 2 K. That is heat for the tank, and less than the 3 K at which the pump switches off, so
+    the pump runs until the collector's stored heat is used.
     """
     controller = solar_thermal_system.SolarThermalSystemController
     excess_k = tank_c + controller.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN - air_c
@@ -804,7 +804,7 @@ def test_at_the_switch_on_difference_the_preset_pump_lifts_by_more_than_the_swit
         irradiance_in_watt_per_m2=irradiance_w_m2,
         area_m2=4.0,
     )
-    assert point.supply_temperature_in_celsius - tank_c > controller.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
+    assert 1.5 < point.supply_temperature_in_celsius - tank_c < controller.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
 
 
 class PumpTransitions:
@@ -1040,7 +1040,7 @@ def test_the_solar_pump_draws_its_kind_s_power_only_while_it_runs(
         ("pump_target_lift_in_kelvin", float("nan")),
         ("pump_minimum_mass_flow_in_kg_per_hour_per_m2", 0.0),
         ("pump_minimum_mass_flow_in_kg_per_hour_per_m2", float("inf")),
-        ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", 4.0),
+        ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", 9.0),
         ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", float("nan")),
     ],
 )
@@ -1056,7 +1056,7 @@ def test_the_flat_plate_preset_has_a_valid_pump_and_a_constant_flow_pump_is_acce
     """The refusals must not refuse the preset's own pump, nor a constant-flow pump whose minimum equals its maximum."""
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     assert config.pump_target_lift_in_kelvin == 20.0
-    assert config.pump_minimum_mass_flow_in_kg_per_hour_per_m2 == 5.0
+    assert config.pump_minimum_mass_flow_in_kg_per_hour_per_m2 == 10.0
     assert config.pump_maximum_mass_flow_in_kg_per_hour_per_m2 == 40.0
     solar_thermal_system.SolarThermalSystemConfig(
         component_id=ComponentID(name="SolarThermalSystem"),

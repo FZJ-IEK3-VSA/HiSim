@@ -29,6 +29,9 @@ from hisim.component_system import SimulationHooks
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.executor import build_energy_system, run_energy_system
+from hisim.postprocessing.energy_balance import EnergyBalanceReport
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
+from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.setup_rules.results import NonFiniteResultsError
 from hisim.setup_rules.rule import SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
@@ -205,13 +208,38 @@ class TestSimulationHooksContract:
         unchecked.run_all_timesteps()
 
 
+class TestOneEnergyBalance:
+    """The rules after the run and the post-processing read the same energy balance."""
+
+    def test_a_run_works_its_energy_balance_out_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Catches a simulator that drops the balance the rules judged, so that the post-processing computes a second one."""
+        calls: List[PostProcessingDataTransfer] = []
+        original = PostProcessor.check_energy_balance
+
+        def _counted(ppdt: PostProcessingDataTransfer) -> EnergyBalanceReport:
+            calls.append(ppdt)
+            report: EnergyBalanceReport = original(ppdt)
+            return report
+
+        monkeypatch.setattr(PostProcessor, "check_energy_balance", staticmethod(_counted))
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+        parameters.result_directory = str(tmp_path / "results")
+        simulator = Simulator(str(tmp_path), "one_balance", parameters)
+        simulator.declare_setup_kind(SetupKind.DEMO)
+        simulator.add_component(SeamProbe(parameters, SeamProbeConfig.preset_clean("Probe")))
+
+        simulator.run_all_timesteps()
+
+        assert len(calls) == 1
+
+
 class TestRulesFireAcrossAllBuildPaths:
     """Both BUILD (CB-06) and AFTER_RUN (AR-01) rules fire via energy_system, hisim_main, and direct Simulator."""
 
     def test_energy_system_driver_fires_build_and_after_run_rules_even_without_postprocessing_options(
         self, tmp_path: Path
     ) -> None:
-        """``build_energy_system`` and ``run_energy_system`` enforce BUILD and AFTER_RUN rules with empty options."""
+        """A system of ``build_energy_system`` refuses a BUILD fault when it runs, and ``run_energy_system`` an AFTER_RUN fault, with empty options."""
         params_file = _write_no_options_parameters(tmp_path / "no_pp.simulation.yaml")
 
         build_yaml = _write_probe_energy_system(tmp_path / "bad_build.energy_system.yaml", "unfed_mandatory")

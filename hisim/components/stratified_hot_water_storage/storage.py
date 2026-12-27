@@ -181,7 +181,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
     WaterMassFlowRateFromSecondaryHeatGenerator = "WaterMassFlowRateFromSecondaryHeatGenerator"
     WaterMassFlowRateFromHeatGenerator = "WaterMassFlowRateFromHeatGenerator"
     WaterMassFlowRateFromHeatDistributionSystem = "WaterMassFlowRateFromHeatDistributionSystem"
-    State = "State"
 
     # Outputs (exact shared interface with SimpleHotWaterStorage)
     WaterTemperatureToHeatGenerator = "WaterTemperatureToHeatGenerator"
@@ -324,9 +323,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 False,
                 fluid_loop=self.secondary_generator_loop.flow_in,
             )
-        self.state_channel: ComponentInput = self.add_input(
-            self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, False
-        )
         self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
         self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
             self.installation_location

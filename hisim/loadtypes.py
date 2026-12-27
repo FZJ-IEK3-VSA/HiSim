@@ -457,7 +457,8 @@ class StatisticRole(str, enum.Enum):
     #: The heat a generator gives to its water, in W. A generator with an output per circuit tags each of them with
     #: its whole rating; the report adds them up.
     THERMAL_OUTPUT_POWER = "thermal_output_power"
-    #: The AC power of an electricity generator, in W.
+    #: The AC power of an electricity generator, in W. The rating of a PV array is the peak power of its modules, a DC
+    #: power, so behind an inverter smaller than the modules its peak stays below the rating.
     ELECTRIC_OUTPUT_POWER = "electric_output_power"
     #: A counter that grows by one with every start of a device.
     START_COUNTER = "start_counter"

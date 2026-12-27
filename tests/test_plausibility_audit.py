@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -24,6 +24,8 @@ from scripts.plausibility_audit import (
     render_markdown_report,
     write_audit_json,
 )
+from scripts.plausibility_audit_lib.checks_p0 import check_cross_file_consistency
+from scripts.plausibility_audit_lib.models import Finding
 
 
 def _write_clean_fixture(base_dir: Path, *, csv_dir: Optional[Path] = None) -> Path:
@@ -582,3 +584,25 @@ def test_discover_shipped_and_lifecycle_eligibility(tmp_path: Path) -> None:
     md = render_markdown_report([res])
     assert "Lifecycle Cost Skips" in md
     assert toy_reason in md
+
+
+@pytest.mark.base
+def test_the_losses_of_two_batteries_are_each_compared_with_their_own_balance(tmp_path: Path) -> None:
+    """Catches every battery compared with the first one, and the standby draw, a loss only in the balance, seen as a fault."""
+    balance: Dict[str, Any] = {"components": [{"component": f"Battery{number}", "class": "Battery", "loss_kwh": loss} for number, loss in ((1, 110.0), (2, 220.0))]}
+    flat_kpis: Dict[str, Tuple[Optional[float], str, str, str]] = {
+        "Battery losses": (300.0, "kWh", "Battery", "Battery losses"),
+        "Battery losses (Battery1)": (100.0, "kWh", "Battery", "Battery losses"),
+        "Battery losses (Battery2)": (200.0, "kWh", "Battery", "Battery losses"),
+        "Battery standby energy (Battery1)": (10.0, "kWh", "Battery", "Battery standby energy"),
+        "Battery standby energy (Battery2)": (20.0, "kWh", "Battery", "Battery standby energy"),
+    }
+
+    def mismatches() -> List[str]:
+        findings: List[Finding] = []
+        check_cross_file_consistency("two_batteries", tmp_path, flat_kpis, balance, None, None, findings, {}, {})
+        return [finding.detail for finding in findings if finding.check_id == "battery_loss_mismatch"]
+
+    assert not mismatches()
+    flat_kpis["Battery losses (Battery2)"] = (100.0, "kWh", "Battery", "Battery losses")
+    assert len(mismatches()) == 1 and "Battery2" in mismatches()[0]

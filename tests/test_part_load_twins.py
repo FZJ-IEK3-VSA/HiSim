@@ -7,7 +7,7 @@ Each case runs one week of 2021 of a twin with the shipped predefined occupancy 
   convergence ends the tank, at the sensor the controller aims with, in its target band, from the published target to the target plus
   ``PartLoadRule.TARGET_BAND_IN_KELVIN``. Two cases: the gas boiler's hot-water charge in the gas twin's first week,
   and the solar pump in the gas + solar twin's first week of June, where the default 4 m² collector fills the layered tank until
-  its lower sensor reads the 80 °C maximum storage temperature (hisim-hydronics-fxix.11);
+  its upper sensor reads the 80 °C maximum storage temperature (hisim-hydronics-fxix.11);
 * at 900 s with the threshold at 900 s the twin is refused when it is built, since its space-heating buffer is a
   start-of-step node that cannot take whole steps above 600 s
   (``tests/test_space_heating_buffer_whole_step_refusal.py``); that a threshold at the step length keeps every
@@ -49,7 +49,7 @@ class PartLoadTwins:
     #: 2026-10-12), ending 0.02 to 0.05 K above the target. Solar pump: the default 4 m² collector first runs on
     #: 20 January, so the case takes the first week of June, which mid-year windows read with the window's own weather,
     #: sun and occupancy (#988, #1031, #1032); there the pump runs part load on its way to the 80 °C maximum, and
-    #: every partial step converges (3 of 3, measured 2026-12-26), the lower sensor ending 0.020 to 0.025 K above the target.
+    #: every partial step converges (4 of 4, measured 2026-12-27), the upper sensor ending 0.014 to 0.025 K above the target.
     CASES: ClassVar[Dict[str, Tuple[str, str, str, str, Tuple[str, str]]]] = {
         "gas_boiler_first_week": (
             "household_gas_building_sizer",
@@ -62,7 +62,7 @@ class PartLoadTwins:
             "household_gas_solar_thermal_building_sizer",
             f"solar-Controller - {SolarThermalSystemController.RequestedPartLoadRatio} [",
             f"solar-Controller - {SolarThermalSystemController.TargetTemperatureInCelsius} [",
-            StratifiedDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
+            StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
             ("2021-06-01T00:00:00", "2021-06-08T00:00:00"),
         ),
     }

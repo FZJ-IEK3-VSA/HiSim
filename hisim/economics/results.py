@@ -14,7 +14,9 @@ import math
 import re
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+
+from pydantic import BaseModel, Field, PlainSerializer, PlainValidator
 
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterProvenance
@@ -22,6 +24,18 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import build_breakdowns, derive_heat_cost, levelized_cost_of_heat
 from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCostNpvResult
+from hisim.economics.codec import (
+    ContractCodecs,
+    DataclassCodec,
+    FiniteFloat,
+    OptionalUncertainField,
+    PerSlotSpec,
+    SchemaVersions,
+    StrictInt,
+    UncertainField,
+    create_codec_model,
+    enum_annotated,
+)
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
@@ -130,13 +144,7 @@ class ModernizationLevySummary:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return {
-            "annual_amount_in_euro": self.annual_amount_in_euro.to_json(),
-            "general_leg_in_euro": self.general_leg_in_euro.to_json(),
-            "heating_leg_in_euro": self.heating_leg_in_euro.to_json(),
-            "cap_in_euro_per_m2_per_month": self.cap_in_euro_per_m2_per_month,
-            "binding_mechanism_by_slot": self.binding_mechanism_by_slot.to_stored(omit_none=True),
-        }
+        return _ResultCodecs.MODERNIZATION_LEVY.to_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
@@ -147,17 +155,7 @@ class ModernizationLevySummary:
         """
         if not raw:
             return None
-        return ModernizationLevySummary(
-            annual_amount_in_euro=UncertainValue.from_json(raw["annual_amount_in_euro"]),
-            general_leg_in_euro=UncertainValue.from_json(raw["general_leg_in_euro"]),
-            heating_leg_in_euro=UncertainValue.from_json(raw["heating_leg_in_euro"]),
-            cap_in_euro_per_m2_per_month=raw.get("cap_in_euro_per_m2_per_month"),
-            binding_mechanism_by_slot=PerSlot.from_stored(
-                raw.get("binding_mechanism_by_slot", {}),
-                context="ModernizationLevySummary.binding_mechanism_by_slot",
-                default=None,
-            ),
-        )
+        return _ResultCodecs.MODERNIZATION_LEVY.from_json(raw)
 
 
 class RateOrigin(str, enum.Enum):
@@ -187,7 +185,7 @@ class ResolvedRate:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return {"rate": self.rate, "origin": self.origin.value, "source_ids": list(self.source_ids)}
+        return _ResultCodecs.RESOLVED_RATE.to_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "ResolvedRate":
@@ -196,20 +194,7 @@ class ResolvedRate:
         Raises:
             ValueError: If `origin` is not a step of the escalation fallback chain.
         """
-        origin = raw.get("origin", RateOrigin.CONFIGURATION.value)
-        try:
-            resolved_origin = RateOrigin(origin)
-        except ValueError:
-            raise ValueError(
-                f"ResolvedRate.origin {origin!r} is not a step of the escalation fallback chain "
-                f"({', '.join(step.value for step in RateOrigin)}); the assumptions table cites "
-                "the step, so an unknown one would be published as a source it is not."
-            ) from None
-        return ResolvedRate(
-            rate=float(raw["rate"]),
-            origin=resolved_origin,
-            source_ids=list(raw.get("source_ids", [])),
-        )
+        return _ResultCodecs.RESOLVED_RATE.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -275,20 +260,7 @@ class TariffAssumption:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return {
-            "carrier": self.carrier,
-            "contract_id": self.contract_id,
-            "working_price_in_euro_per_kwh": self.working_price_in_euro_per_kwh.to_json(),
-            "standing_charge_in_euro_per_year": self.standing_charge_in_euro_per_year.to_json(),
-            "feed_in_kind": self.feed_in_kind.value,
-            "feed_in_rate_in_euro_per_kwh": (
-                self.feed_in_rate_in_euro_per_kwh.to_json()
-                if self.feed_in_rate_in_euro_per_kwh is not None
-                else None
-            ),
-            "is_default_contract": self.is_default_contract,
-            "source_ids": list(self.source_ids),
-        }
+        return _ResultCodecs.TARIFF_ASSUMPTION.to_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "TariffAssumption":
@@ -297,26 +269,7 @@ class TariffAssumption:
         Raises:
             ValueError: If `feed_in_kind` is not a `FeedInKind`, or the kind and the rate disagree.
         """
-        feed_in = raw.get("feed_in_rate_in_euro_per_kwh")
-        kind = raw.get("feed_in_kind", FeedInKind.NONE.value)
-        try:
-            feed_in_kind = FeedInKind(kind)
-        except ValueError:
-            raise ValueError(
-                f"TariffAssumption.feed_in_kind {kind!r} is not a feed-in remuneration structure "
-                f"({', '.join(item.value for item in FeedInKind)}); the kind selects how the "
-                "export revenue was computed, so an unknown one cannot be republished as a fact."
-            ) from None
-        return TariffAssumption(
-            carrier=raw["carrier"],
-            contract_id=raw.get("contract_id", ""),
-            working_price_in_euro_per_kwh=UncertainValue.from_json(raw["working_price_in_euro_per_kwh"]),
-            standing_charge_in_euro_per_year=UncertainValue.from_json(raw["standing_charge_in_euro_per_year"]),
-            feed_in_kind=feed_in_kind,
-            feed_in_rate_in_euro_per_kwh=UncertainValue.from_json(feed_in) if feed_in is not None else None,
-            is_default_contract=bool(raw.get("is_default_contract", False)),
-            source_ids=list(raw.get("source_ids", [])),
-        )
+        return _ResultCodecs.TARIFF_ASSUMPTION.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -341,26 +294,14 @@ class EconomicAssumptions:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return {
-            "escalation_rates": {label: rate.to_json() for label, rate in self.escalation_rates.items()},
-            "tariffs": {carrier: tariff.to_json() for carrier, tariff in self.tariffs.items()},
-            "annual_heat_demand_in_kwh": self.annual_heat_demand_in_kwh,
-        }
+        return _ResultCodecs.ECONOMIC_ASSUMPTIONS.to_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
         """Inverse of `to_json`; `None` stays `None` (a result without the field)."""
         if not raw:
             return None
-        return EconomicAssumptions(
-            escalation_rates={
-                label: ResolvedRate.from_json(value) for label, value in raw.get("escalation_rates", {}).items()
-            },
-            tariffs={
-                carrier: TariffAssumption.from_json(value) for carrier, value in raw.get("tariffs", {}).items()
-            },
-            annual_heat_demand_in_kwh=raw.get("annual_heat_demand_in_kwh"),
-        )
+        return _ResultCodecs.ECONOMIC_ASSUMPTIONS.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -380,10 +321,14 @@ class ReferenceAreas:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return {
-            "heated_floor_area_in_m2": self.heated_floor_area_in_m2,
-            "living_area_in_m2": self.living_area_in_m2,
-        }
+        return _ResultCodecs.REFERENCE_AREAS.to_json(self)
+
+    @classmethod
+    def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "ReferenceAreas":
+        """Rebuild :class:`ReferenceAreas` from its ``lifecycle_costs.json`` mapping."""
+        if not raw:
+            return cls()
+        return _ResultCodecs.REFERENCE_AREAS.from_json(raw)
 
 
 class AnywayBasisKinds:
@@ -517,9 +462,9 @@ class LifecycleCostResult:
     """
 
     #: Schema version written into ``lifecycle_costs.json`` and each serialized perspective entry.
-    SCHEMA_VERSION: ClassVar[int] = 1
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
     #: Top-level key carrying the schema version in ``lifecycle_costs.json`` and serialized results.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     #: Months per year: the one divisor behind every monthly figure the engine publishes — the
     #: "monthly cost" display figures, the monthly burden view and the warm-rent change.
@@ -843,72 +788,11 @@ class LifecycleCostResult:
         """Serialize for lifecycle_costs.json, without the ledger and the timeline.
 
         The ledger goes to `cost_provenance.json` and the timeline to `cash_flow_timeline.csv`, which keeps the KPI
-        payload small. Fields have only been added over time, so consumers of older files keep working.
+        payload small.
         """
-        anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
-        return {
-            self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
-            "perspective": self.perspective_id,
-            "parameters": self.parameters.to_dict(),
-            "total_npv_in_euro": self.total_npv_in_euro.to_json(),
-            "equivalent_annual_cost_in_euro": self.equivalent_annual_cost_in_euro.to_json(),
-            "monthly_equivalent_cost_in_euro": self.monthly_equivalent_cost_in_euro.to_json(),
-            "npv_by_category": {category.value: value.to_json() for category, value in self.npv_by_category.items()},
-            "npv_by_component": {subject: value.to_json() for subject, value in self.npv_by_component.items()},
-            "npv_by_payer": {actor.value: value.to_json() for actor, value in self.npv_by_payer.items()},
-            "annual_cost_series_nominal_in_euro": [
-                value.to_json() for value in self.annual_cost_series_nominal_in_euro
-            ],
-            "monthly_cost_year1_in_euro": self.monthly_cost_year1_in_euro.to_json()
-            if self.monthly_cost_year1_in_euro
-            else None,
-            "levelized_cost_of_heat_in_euro_per_kwh": self.levelized_cost_of_heat_in_euro_per_kwh.to_json()
-            if self.levelized_cost_of_heat_in_euro_per_kwh
-            else None,
-            "heat_cost_npv_in_euro": (
-                self.heat_cost_npv_in_euro.to_json() if self.heat_cost_npv_in_euro is not None else None
-            ),
-            "heat_cost_subjects": list(self.heat_cost_subjects),
-            "heat_subjects": sorted(self.heat_subjects),
-            "heat_cost_basis": self.heat_cost_basis.to_json(),
-            "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
-            # The ledger ids behind the two figures above that no cash-flow entry carries.
-            "sunk_cost_provenance_ids_by_subject": {
-                subject: list(ids) for subject, ids in self.sunk_cost_provenance_ids_by_subject.items()
-            },
-            "delivered_heat_provenance_ids": list(self.delivered_heat_provenance_ids),
-            "lifecycle_co2": self.lifecycle_co2_result.to_json(),
-            "subsidy_decisions": [decision.to_json() for decision in self.subsidy_decisions],
-            "component_breakdowns": {
-                subject: breakdown.to_json() for subject, breakdown in self.component_breakdowns.items()
-            },
-            # The physical quantities the derived views and the plausibility report are computed
-            # from:
-            "annual_energy_quantities_by_carrier": {
-                carrier: quantities.to_json()
-                for carrier, quantities in self.annual_energy_quantities_by_carrier.items()
-            },
-            "reference_areas": self.reference_areas.to_json(),
-            "simulated_period_fraction": self.simulated_period_fraction,
-            # The annualized port energies the household electricity balance reads.
-            "annual_port_energies": (
-                None if self.annual_port_energies is None else self.annual_port_energies.to_json()
-            ),
-            # The Sowieso share behind every anyway credit on the timeline, and the cost that share
-            # was applied to, written as the legacy three maps until the result format changes.
-            **anyway_fields,
-            # The levy the landlord statement reports on.
-            "modernization_levy": self.modernization_levy.to_json() if self.modernization_levy else None,
-            # The resolved assumptions the assumptions section publishes.
-            "assumptions": self.assumptions.to_json() if self.assumptions else None,
-            # The scope and the simulation year presentation needs to render from a stored
-            # result alone.
-            "scope_payer": self.scope_payer.value,
-            "simulation_year": self.simulation_year,
-            # Diagnostics travelling with the result so a stored evaluation can be re-checked
-            # without re-pricing it:
-            "raw_flexibility_value_by_carrier": dict(self.raw_flexibility_value_by_carrier),
-        }
+        payload = _ResultCodecs.LIFECYCLE_RESULT.model_validate(self).model_dump(mode="json", by_alias=True)
+        payload.update(AnywayCredit.to_json_fields(self.anyway_credits))
+        return {self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION, **payload}
 
 
 @dataclass
@@ -984,25 +868,7 @@ class VariantComparison:
             )
         if self.warm_rent_change_per_month_in_euro is not None:
             self.require_warm_rent_neutral_per_slot()
-        return {
-            "reference": self.reference_id,
-            "variant": self.variant_id,
-            "perspective": self.perspective_id,
-            "npv_delta_in_euro": self.npv_delta_in_euro.to_json(),
-            "equivalent_annual_cost_delta_in_euro": self.equivalent_annual_cost_delta_in_euro.to_json(),
-            "monthly_equivalent_cost_delta_in_euro": self.monthly_equivalent_cost_delta_in_euro.to_json(),
-            "npv_delta_by_subject": {subject: value.to_json() for subject, value in self.npv_delta_by_subject.items()},
-            "discounted_payback_years": self.discounted_payback_years.to_stored(),
-            "warm_rent_change_per_month_in_euro": self.warm_rent_change_per_month_in_euro.to_json()
-            if self.warm_rent_change_per_month_in_euro
-            else None,
-            "warm_rent_neutral_per_slot": (
-                self.warm_rent_neutral_per_slot.to_stored()
-                if self.warm_rent_neutral_per_slot is not None
-                else {}
-            ),
-            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro.to_stored(),
-        }
+        return _ResultCodecs.VARIANT_COMPARISON.to_json(self)
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
@@ -1213,3 +1079,111 @@ def compare(
             lambda value: value <= 0
         )
     return comparison
+
+
+# ---------------------------------------------------------------------- declarative Pydantic codecs
+
+
+class _ResultCodecs:
+    """Declarative Pydantic v2 codecs for the result disclosure and comparison records."""
+
+    MODERNIZATION_LEVY: ClassVar[DataclassCodec[ModernizationLevySummary]] = DataclassCodec.for_dataclass(
+        ModernizationLevySummary,
+        per_slot_fields={
+            "binding_mechanism_by_slot": PerSlotSpec(
+                context="ModernizationLevySummary.binding_mechanism_by_slot",
+                omit_none=True,
+                default=None,
+            ),
+        },
+    )
+    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec.for_dataclass(
+        ResolvedRate,
+        enum_error_messages={
+            RateOrigin: (
+                "ResolvedRate.origin {value!r} is not a step of the escalation fallback chain "
+                f"({', '.join(step.value for step in RateOrigin)}); the assumptions table cites "
+                "the step, so an unknown one would be published as a source it is not."
+            ),
+        },
+        json_defaults={"origin": RateOrigin.CONFIGURATION},
+    )
+    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec.for_dataclass(
+        TariffAssumption,
+        enum_error_messages={
+            FeedInKind: (
+                "TariffAssumption.feed_in_kind {value!r} is not a feed-in remuneration structure "
+                f"({', '.join(item.value for item in FeedInKind)}); the kind selects how the "
+                "export revenue was computed, so an unknown one cannot be republished as a fact."
+            ),
+        },
+        json_defaults={"contract_id": ""},
+    )
+    ECONOMIC_ASSUMPTIONS: ClassVar[DataclassCodec[EconomicAssumptions]] = DataclassCodec.for_dataclass(
+        EconomicAssumptions,
+        nested_codecs={ResolvedRate: RESOLVED_RATE, TariffAssumption: TARIFF_ASSUMPTION},
+    )
+    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec.for_dataclass(ReferenceAreas)
+    VARIANT_COMPARISON: ClassVar[DataclassCodec[VariantComparison]] = DataclassCodec.for_dataclass(
+        VariantComparison,
+        json_aliases={"reference_id": "reference", "variant_id": "variant", "perspective_id": "perspective"},
+        per_slot_fields={
+            "discounted_payback_years": PerSlotSpec(context="VariantComparison.discounted_payback_years"),
+            "warm_rent_neutral_per_slot": PerSlotSpec(
+                context="VariantComparison.warm_rent_neutral_per_slot",
+                empty_as_none=True,
+                none_as_empty_dict=True,
+            ),
+            "cumulative_discounted_savings_in_euro": PerSlotSpec(
+                context="VariantComparison.cumulative_discounted_savings_in_euro"
+            ),
+        },
+    )
+
+    LIFECYCLE_RESULT: ClassVar[Type[BaseModel]] = create_codec_model(
+        "LifecycleCostResultCodec",
+        {
+            "perspective_id": (str, Field(serialization_alias="perspective")),
+            "parameters": (Annotated[EconomicParameters, PlainSerializer(lambda p: p.to_dict(), when_used="json")], ...),
+            "total_npv_in_euro": (UncertainField, ...),
+            "equivalent_annual_cost_in_euro": (UncertainField, ...),
+            "monthly_equivalent_cost_in_euro": (UncertainField, ...),
+            "npv_by_category": (Dict[enum_annotated(CostCategory), UncertainField], ...),  # type: ignore[misc]
+            "npv_by_component": (Dict[str, UncertainField], ...),
+            "npv_by_payer": (Dict[enum_annotated(Actor), UncertainField], ...),  # type: ignore[misc]
+            "annual_cost_series_nominal_in_euro": (List[UncertainField], ...),
+            "monthly_cost_year1_in_euro": (OptionalUncertainField, None),
+            "levelized_cost_of_heat_in_euro_per_kwh": (OptionalUncertainField, None),
+            "heat_cost_npv_in_euro": (OptionalUncertainField, None),
+            "heat_cost_subjects": (List[str], Field(default_factory=list)),
+            "heat_subjects": (Annotated[List[str], PlainValidator(sorted)], Field(default_factory=list)),
+            "heat_cost_basis": (Annotated[HeatCostBasis, PlainSerializer(lambda b: b.to_json(), when_used="json")], ...),
+            "sunk_cost_written_off_in_euro": (UncertainField, ...),
+            "sunk_cost_provenance_ids_by_subject": (Dict[str, List[StrictInt]], Field(default_factory=dict)),
+            "delivered_heat_provenance_ids": (List[StrictInt], Field(default_factory=list)),
+            "lifecycle_co2_result": (
+                Annotated[LifecycleCo2Result, PlainSerializer(lambda c: c.to_json(), when_used="json")],
+                Field(serialization_alias="lifecycle_co2"),
+            ),
+            "subsidy_decisions": (
+                List[Annotated[SubsidyDecision, PlainSerializer(lambda d: d.to_json(), when_used="json")]],
+                Field(default_factory=list),
+            ),
+            "component_breakdowns": (
+                Dict[str, Annotated[ComponentCostBreakdown, PlainSerializer(lambda b: b.to_json(), when_used="json")]],
+                Field(default_factory=dict),
+            ),
+            "annual_energy_quantities_by_carrier": (
+                Dict[str, Annotated[AnnualEnergyQuantities, PlainSerializer(lambda q: q.to_json(), when_used="json")]],
+                Field(default_factory=dict),
+            ),
+            "reference_areas": (REFERENCE_AREAS.as_field(), ...),
+            "simulated_period_fraction": (FiniteFloat, 1.0),
+            "annual_port_energies": (Optional[ContractCodecs.PORT_ENERGIES.as_field()], None),
+            "modernization_levy": (Optional[MODERNIZATION_LEVY.as_field()], None),
+            "assumptions": (Optional[ECONOMIC_ASSUMPTIONS.as_field()], None),
+            "scope_payer": (enum_annotated(Actor), Actor.SYSTEM),
+            "simulation_year": (Optional[StrictInt], None),
+            "raw_flexibility_value_by_carrier": (Dict[str, FiniteFloat], Field(default_factory=dict)),
+        },
+    )

@@ -14,11 +14,12 @@ from __future__ import annotations
 import contextlib
 import json
 from dataclasses import dataclass, field, replace
-from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from hisim.contracts.evidence_vocabulary import EvidenceAuthor
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.codec import ContractCodecs, DataclassCodec
 
 
 class ProvenanceLedger:
@@ -167,20 +168,20 @@ class ProvenanceLedger:
 
     def to_json(self) -> dict:
         """Serialize the ledger for `cost_provenance.json`, records in id order so the id is the array index."""
-        return {"records": [record.to_json() for record in self._records]}
+        return {"records": [ContractCodecs.PARAMETER_PROVENANCE.to_json(record) for record in self._records]}
 
     @classmethod
-    def from_json(cls, data: dict) -> "ProvenanceLedger":
+    def from_json(cls, data: Mapping[str, Any]) -> "ProvenanceLedger":
         """Rebuild a stored ledger, e.g. for an offline `explain` on archived results.
 
-        Records are read in file order (`ParameterProvenance.from_json`) so stored ids keep pointing at the same
-        records; a ledger archived before records carried their unit and evidence loads with those fields None.
-        Records are appended directly, without `record`'s checks, so ids cannot be renumbered. The interning index is
-        rebuilt (first occurrence wins), so a later `record` of an existing datapoint still reuses its id.
+        Records are read in file order through :attr:`ContractCodecs.PARAMETER_PROVENANCE` so stored ids keep pointing
+        at the same records. Records are appended directly, without `record`'s checks, so ids cannot be renumbered.
+        The interning index is rebuilt (first occurrence wins), so a later `record` of an existing datapoint still
+        reuses its id.
         """
         ledger = cls()
         for raw in data.get("records", []):
-            record = ParameterProvenance.from_json(raw)
+            record = ContractCodecs.PARAMETER_PROVENANCE.from_json(raw)
             ledger._index.setdefault(record, len(ledger._records))  # controlled rehydration
             ledger._records.append(record)  # controlled rehydration
         return ledger
@@ -277,31 +278,30 @@ class ProvenanceReport:
 
         Source objects use the key `"id"` here, while `input_audit` writes `"source_id"` for the same field.
         """
-        return {
-            "value_path": self.value_path,
-            "value": self.value.to_json() if self.value else None,
-            "entries": [
-                {
-                    "year": entry.year,
-                    "category": entry.category,
-                    "subject": entry.subject,
-                    "amount": entry.amount.to_json(),
-                    "parameters": [parameter.to_json() for parameter in entry.parameters],
-                }
-                for entry in self.entries
-            ],
-            "discounting_parameters": [parameter.to_json() for parameter in self.discounting_parameters],
-            "divisor_parameters": [parameter.to_json() for parameter in self.divisor_parameters],
-            "sources": [
-                {
-                    "id": source.source_id,
-                    "citation": source.citation,
-                    "url": source.url,
-                    "publication_year": source.publication_year,
-                    "retrieved": source.retrieved,
-                    "kind": source.kind,
-                    "notes": source.notes,
-                }
-                for source in self.sources
-            ],
-        }
+        return ProvenanceCodecs.REPORT.to_json(self)
+
+
+class ProvenanceCodecs:
+    """Declarative Pydantic v2 codecs for :class:`ResolvedSource`, :class:`ProvenanceReportEntry` and :class:`ProvenanceReport`."""
+
+    RESOLVED_SOURCE: ClassVar[DataclassCodec[ResolvedSource]] = DataclassCodec.for_dataclass(
+        ResolvedSource,
+        exclude_fields=("author",),
+    )
+    REPORT_SOURCE: ClassVar[DataclassCodec[ResolvedSource]] = DataclassCodec.for_dataclass(
+        ResolvedSource,
+        exclude_fields=("author",),
+        json_aliases={"source_id": "id"},
+    )
+    REPORT_ENTRY: ClassVar[DataclassCodec[ProvenanceReportEntry]] = DataclassCodec.for_dataclass(
+        ProvenanceReportEntry,
+        nested_codecs={ParameterProvenance: ContractCodecs.PARAMETER_PROVENANCE},
+    )
+    REPORT: ClassVar[DataclassCodec[ProvenanceReport]] = DataclassCodec.for_dataclass(
+        ProvenanceReport,
+        nested_codecs={
+            ProvenanceReportEntry: REPORT_ENTRY,
+            ParameterProvenance: ContractCodecs.PARAMETER_PROVENANCE,
+            ResolvedSource: REPORT_SOURCE,
+        },
+    )

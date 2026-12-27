@@ -630,14 +630,15 @@ class TestSerializationRoundtrip:
         assert written["tariff_contracts"]["ELECTRICITY"]["id"] == default_contract.id
         assert read_inputs(str(tmp_path)).tariff_contracts == {}
 
-    def test_old_format_with_contract_ids_still_reads(self):
-        """Files written before contracts were embedded resolve their ids as before."""
+    def test_contracts_from_json_reads_embedded_contracts_and_ignores_legacy_ids(self):
+        """Versioned extracts embed full contracts; retired ``tariff_contract_ids`` is no longer loaded."""
         from hisim.economics.serialization import contracts_from_json
+        from hisim.economics.tariffs import contract_to_json
 
-        by_id = contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DYNAMIC_SYNTHETIC_2024"}})
-        assert by_id[EnergyCarrier.ELECTRICITY].id == "DE_DYNAMIC_SYNTHETIC_2024"
-        # DEFAULT ids stay regenerated from the price entries.
-        assert not contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DEFAULT_ELECTRICITY_2024"}})
+        contract = self._in_memory_contract()
+        restored = contracts_from_json({"tariff_contracts": {"ELECTRICITY": contract_to_json(contract)}})
+        assert restored == {EnergyCarrier.ELECTRICITY: contract}
+        assert contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DYNAMIC_SYNTHETIC_2024"}}) == {}
 
     def test_embedded_contract_is_a_valid_catalog_file(self, tmp_path):
         """contract_to_json emits the §8.2 catalog schema, so one parser serves both.
@@ -689,46 +690,33 @@ class TestSerializationRoundtrip:
         assert result.annual_port_energies.meters[0].import_of_simulated_period_in_kwh == pytest.approx(5000.0)
         assert result.annual_port_energies.meters[0].export_of_simulated_period_in_kwh == pytest.approx(200.0)
 
-    def test_an_extract_with_legacy_attribution_key_still_reads(self):
-        """An older archive carrying the retired attribution key still loads with `port_energies=None`."""
+    def test_pre_versioned_or_unknown_key_extract_is_refused(self):
+        """Missing ``schema_version`` raises ``CostDataError`` and retired keys are refused in v1."""
+        from hisim.contracts.cost_errors import CostDataError
         from hisim.economics.serialization import inputs_from_json
 
-        restored = inputs_from_json(
-            {"simulation_year": 2024, "simulated_period_fraction": 1.0, "energy_attribution_by_subject_in_kwh": {"PVSystem": {"PV_GENERATION": 4200.0}}}
-        )
-        assert restored.port_energies is None
+        with pytest.raises(CostDataError, match="missing 'schema_version'"):
+            inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0})
+        retired = {"schema_version": 1, "simulation_year": 2024, "simulated_period_fraction": 1.0, "energy_attribution_by_subject_in_kwh": {}}
+        with pytest.raises(ValueError, match="energy_attribution_by_subject_in_kwh"):
+            inputs_from_json(retired)
 
-    def test_the_port_energies_round_trip_and_an_older_file_reads_them_as_none(self, tmp_path):
-        """Catches `economic_inputs.json` losing the port energies, or an archive written before them failing to load.
-
-        A re-priced archive must read the same per-port kWh the run's energy balance computed; the steps stay in
-        memory, so the record read back equals the original apart from them. An older file has no such key and reads
-        as None, which says "not recorded", not "nothing declared".
-        """
+    def test_the_port_energies_round_trip_and_an_omitted_key_reads_as_none(self, tmp_path):
+        """Catches `economic_inputs.json` losing the port energies, or an omitted key failing to default to None."""
         from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
         from hisim.economics.serialization import inputs_from_json, read_inputs, write_inputs
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
         inputs = self._inputs()
+        port = PortEnergy("HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 2400)
+        meter = MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "ElectricityFromGridInWatt", "ElectricityToGridInWatt", 2500.0, 100.0, agrees=True)
         inputs.port_energies = PortEnergies(
-            ports=(
-                PortEnergy(
-                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None,
-                    "ElectricityMeter", PeerKind.METER, 2400.0,
-                ),
-            ),
-            loop_tags=(LoopTag("HeatPump", "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True),),
-            meters=(
-                MeterEnergy(
-                    "ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "ElectricityFromGridInWatt", "ElectricityToGridInWatt",
-                    2500.0, 100.0, agrees=True,
-                ),
-            ),
+            ports=(port,), loop_tags=(LoopTag("HeatPump", "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True),), meters=(meter,),
         )
         write_inputs(inputs, str(tmp_path))
 
         assert read_inputs(str(tmp_path)).port_energies == inputs.port_energies
-        assert inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0}).port_energies is None
+        assert inputs_from_json({"schema_version": 1, "simulation_year": 2024, "simulated_period_fraction": 1.0}).port_energies is None
 
     def test_result_roundtrip_preserves_the_additive_result_fields(self, tmp_path):
         """The result fields the report reads survive `lifecycle_costs.json` unchanged.

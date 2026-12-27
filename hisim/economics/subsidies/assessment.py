@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import DataclassCodec, PerSlotSpec
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.subsidies.catalog import Condition, PayoutKind, Question, SubsidyCatalog, SubsidyScheme, scheme_context_fields
 from hisim.economics.subsidies.context import ApplicantProfile, SubsidyBuildingContext, SubsidyContextFields, SubsidyDataError, SubsidyPackageContext, question_targets
@@ -456,51 +457,42 @@ class SubsidyDecision:
         written regardless of payout kind, so the schema is stable and two runs diff field by field.
         ``maximum_by_scheme`` is not written.
         """
-        return {
-            "measure_subject": self.measure_subject,
-            "applied": [
-                {
-                    "scheme_id": award.scheme_id,
-                    "display_name": award.display_name,
-                    "payout_kind": award.payout_kind.value,
-                    "upfront_amount": award.upfront_amount.to_json(),
-                    "schedule_amounts": [amount.to_json() for amount in award.schedule_amounts],
-                    "operational_rate_per_kwh": award.operational_rate_per_kwh,
-                    "operational_carrier": award.operational_carrier.value if award.operational_carrier else None,
-                    "operational_duration_years": award.operational_duration_years,
-                    "loan_interest_rate": award.loan_interest_rate,
-                    "loan_term_in_years": award.loan_term_in_years,
-                    "loan_repayment_grant_share": award.loan_repayment_grant_share,
-                    "reduced_vat_rate": award.reduced_vat_rate,
-                    "caps_binding_per_slot": (
-                        award.caps_binding_per_slot.to_stored()
-                        if award.caps_binding_per_slot is not None
-                        else {}
-                    ),
-                    # The arithmetic behind the amount, so a report rendered from a
-                    # stored result can show `rate x basis = amount` and the cap verdict.
-                    "benefit_rate": award.benefit_rate,
-                    "benefit_rate_before_group_cap": award.benefit_rate_before_group_cap,
-                    "benefit_rate_before_overall_cap": award.benefit_rate_before_overall_cap,
-                    "eligible_basis_in_euro": (
-                        award.eligible_basis_in_euro.to_json()
-                        if award.eligible_basis_in_euro is not None
-                        else None
-                    ),
-                    "eligible_basis_cap_in_euro": award.eligible_basis_cap_in_euro,
-                }
-                for award in self.applied
-            ],
-            "rejected": self.rejected,
-            "undetermined": self.undetermined,
-            "undetermined_upper_bound_in_euro": self.undetermined_upper_bound_in_euro,
-            "other_slot_optimal_combination": (
-                self.other_slot_optimal_combination.to_stored(exclude=(Slot.BEST_ESTIMATE,))
-                if self.other_slot_optimal_combination is not None
-                else {}
+        return SubsidyCodecs.DECISION.to_json(self)
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "SubsidyDecision":
+        """Rebuild one measure's :class:`SubsidyDecision` from its stored JSON mapping."""
+        return SubsidyCodecs.DECISION.from_json(raw)
+
+
+class SubsidyCodecs:
+    """Declarative Pydantic v2 codecs for :class:`SubsidyAward` and :class:`SubsidyDecision`."""
+
+    AWARD: ClassVar[DataclassCodec[SubsidyAward]] = DataclassCodec.for_dataclass(
+        SubsidyAward,
+        per_slot_fields={
+            "caps_binding_per_slot": PerSlotSpec(
+                context="SubsidyAward.caps_binding_per_slot",
+                empty_as_none=True,
+                none_as_empty_dict=True,
             ),
-            "discounted_support_in_euro": self.discounted_support_in_euro,
-        }
+        },
+        null_as_default_fields=("display_name",),
+    )
+    DECISION: ClassVar[DataclassCodec[SubsidyDecision]] = DataclassCodec.for_dataclass(
+        SubsidyDecision,
+        exclude_fields=("maximum_by_scheme",),
+        nested_codecs={SubsidyAward: AWARD},
+        per_slot_fields={
+            "other_slot_optimal_combination": PerSlotSpec(
+                context="SubsidyDecision.other_slot_optimal_combination",
+                exclude=(Slot.BEST_ESTIMATE,),
+                default=None,
+                empty_as_none=True,
+                none_as_empty_dict=True,
+            ),
+        },
+    )
 
 
 def assess_schemes(

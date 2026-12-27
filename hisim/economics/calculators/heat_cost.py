@@ -31,6 +31,7 @@ from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.port_energies import MeterEnergy, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
+from hisim.economics.codec import DataclassCodec
 from hisim.economics.heat_flows import HeatFlowRules
 from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind, discount_factor
 
@@ -97,40 +98,14 @@ class HeatCostBasis:
 
     def to_json(self) -> Dict[str, Any]:
         """Serialize the heat-cost basis for ``lifecycle_costs.json`` so LCOH recomputes identically on reload."""
-        return {
-            "annual_heat_demand_in_kwh": self.annual_heat_demand_in_kwh,
-            "subject_weights_by_year": (
-                None if self.subject_weights_by_year is None else [dict(year) for year in self.subject_weights_by_year]
-            ),
-            "carrier_shares_by_year": (
-                None if self.carrier_shares_by_year is None else [dict(year) for year in self.carrier_shares_by_year]
-            ),
-            "fallback_subject_weights": dict(self.fallback_subject_weights),
-        }
+        return _HeatCostCodecs.BASIS.to_json(self)
 
     @classmethod
     def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "HeatCostBasis":
         """Rebuild a `HeatCostBasis` from its stored JSON form; None yields an unknown basis."""
         if raw is None:
             return cls.unknown()
-        demand = raw.get("annual_heat_demand_in_kwh")
-        raw_subjects = raw.get("subject_weights_by_year")
-        raw_carriers = raw.get("carrier_shares_by_year")
-        raw_fallback = raw.get("fallback_subject_weights") or {}
-        return cls(
-            annual_heat_demand_in_kwh=None if demand is None else float(demand),
-            subject_weights_by_year=(
-                None
-                if raw_subjects is None
-                else tuple({str(subject): float(weight) for subject, weight in year.items()} for year in raw_subjects)
-            ),
-            carrier_shares_by_year=(
-                None
-                if raw_carriers is None
-                else tuple({str(carrier): float(share) for carrier, share in year.items()} for year in raw_carriers)
-            ),
-            fallback_subject_weights={str(subject): float(weight) for subject, weight in raw_fallback.items()},
-        )
+        return _HeatCostCodecs.BASIS.from_json(raw)
 
     @classmethod
     def for_single_stage(
@@ -207,6 +182,20 @@ class HeatCostBasis:
             carrier_shares_by_year=tuple(carrier_shares_by_year),
             fallback_subject_weights=fallback,
         )
+
+
+class _HeatCostCodecs:
+    """Declarative Pydantic v2 codec for :class:`HeatCostBasis`."""
+
+    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec.for_dataclass(
+        HeatCostBasis,
+        json_defaults={
+            "annual_heat_demand_in_kwh": None,
+            "subject_weights_by_year": None,
+            "carrier_shares_by_year": None,
+        },
+        null_as_default_fields=("fallback_subject_weights",),
+    )
 
 
 @dataclass(frozen=True)

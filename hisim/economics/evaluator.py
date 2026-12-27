@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.contracts.cost_facts import ComponentCostFacts
@@ -41,6 +41,7 @@ from hisim.economics.calculators.timeline_calculators import (
 )
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase
@@ -161,6 +162,11 @@ class EvaluationInputs:
     `unresolved_subjects` lists components the extraction could not describe. Energy quantities are as simulated; the
     engine annualizes them with `simulated_period_fraction`.
     """
+
+    #: Schema version written into ``economic_inputs.json``.
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
+    #: Top-level key carrying the schema version in ``economic_inputs.json``.
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     simulation_year: int
     simulated_period_fraction: float  # simulated seconds / seconds of a full year

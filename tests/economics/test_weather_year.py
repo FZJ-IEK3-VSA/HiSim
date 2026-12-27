@@ -254,9 +254,11 @@ class TestSerializationRoundTrip:
         assert restored.simulation_year == 2026
         assert restored.weather_year == weather_year
 
-    def test_legacy_economic_inputs_without_weather_year_key_reads_as_none(self) -> None:
-        """Catches backwards-compatibility breakage on archived ``economic_inputs.json`` files lacking ``weather_year``."""
-        restored = serialization.inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0})
+    def test_versioned_economic_inputs_without_weather_year_key_reads_as_none(self) -> None:
+        """Catches omitted ``weather_year`` in a v1 ``economic_inputs.json`` failing to default to ``None``."""
+        restored = serialization.inputs_from_json(
+            {"schema_version": EvaluationInputs.SCHEMA_VERSION, "simulation_year": 2024, "simulated_period_fraction": 1.0}
+        )
         assert restored.simulation_year == 2024
         assert restored.weather_year is None
 
@@ -265,7 +267,12 @@ class TestSerializationRoundTrip:
         """Catches corrupted ``weather_year`` values in ``economic_inputs.json`` slipping through silently."""
         with pytest.raises(ValueError, match="weather_year"):
             serialization.inputs_from_json(
-                {"simulation_year": 2024, "simulated_period_fraction": 1.0, "weather_year": bad_value}
+                {
+                    "schema_version": EvaluationInputs.SCHEMA_VERSION,
+                    "simulation_year": 2024,
+                    "simulated_period_fraction": 1.0,
+                    "weather_year": bad_value,
+                }
             )
 
 

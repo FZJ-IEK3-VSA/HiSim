@@ -273,7 +273,8 @@ class SelectsNothing:
         "what this value states; the value selects nothing"
     )
 
-    #: The note on a planned ``solar_thermal_system`` measure entry in ``mapping_report.json`` (spec D12).
+    #: The note on a planned ``solar_thermal_system`` in the report's ``measures``. Unlike the other sentences here it belongs to
+    #: the whole measure: what the package installs besides the collector.
     SOLAR_THERMAL_BIVALENT_CYLINDER_NOTE: ClassVar[str] = (
         "includes the bivalent stratified hot-water cylinder (StratifiedDHWStorage), replacing the existing cylinder"
     )

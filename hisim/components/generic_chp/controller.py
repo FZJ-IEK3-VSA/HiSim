@@ -412,22 +412,22 @@ class L1CHPController(cp.L1ControllerComponent):
         )
 
         self.add_default_connections(self.get_default_connections_simple_water_storage())
-        self.add_default_connections(self.get_default_connections_stratified_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_simple_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_building())
 
-    def get_default_connections_simple_water_storage(self, boiler_classname: str = "SimpleHotWaterStorage"):
-        """Sets default connections for the space-heating buffer."""
+    def get_default_connections_simple_water_storage(self, storage_classname: str = "SimpleHotWaterStorage"):
+        """Return the connection of the buffer's temperature at the start of the step.
+
+        No pass of the step moves that temperature, so the on/off decision cannot cycle with the temperatures the buffer
+        publishes to its circuits.
+        """
         return [
             cp.ComponentConnection(
                 L1CHPController.HotWaterStorageTemperature,
-                boiler_classname,
+                storage_classname,
                 "WaterTemperatureAtStartOfStepInCelsius",
             )
         ]
-
-    def get_default_connections_stratified_hot_water_storage(self):
-        """Sets default connections for the stratified space-heating buffer."""
-        return self.get_default_connections_simple_water_storage("StratifiedHotWaterStorage")
 
     def get_default_connections_from_building(self):
         """Sets default connections for the boiler."""

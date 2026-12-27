@@ -392,7 +392,7 @@ def test_generator_collector_storage_cooler_lines() -> None:
     assert Metrics.generator_line(heater) is None
     assert Metrics.collector_line(collector) == "collector efficiency 25 %"
     assert Metrics.cooler_line(cooler) == "EER 3.0"
-    assert Metrics.storage_line(battery) == "round trip 80 %"
+    assert Metrics.storage_line(battery, SankeySystems.inputs({}, [])) == "round trip 80 %"
     standby_inputs = SankeySystems.inputs(
         {}, [], kpis=[("BUI1", KpiTagEnumClass.BATTERY, Metrics.BATTERY_STANDBY_KPI, "Bat", 1.0, "kWh")]
     )

@@ -31,10 +31,11 @@ lists every resolved fluid loop's flow-weighted temperatures and the hours above
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
 ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
-pure ``COOLING`` filter, when the run has hydrogen or CHP devices the explicit multi-carrier
-``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, and when the run has mobility links the
-explicit multi-carrier ``mobility`` view of :meth:`~.sankey.SankeyDiagram.mobility_links`) and one plotly HTML per
-per-carrier or subsystem view with a flow to draw, which share one
+pure ``COOLING`` filter, and, when the run has hydrogen or CHP devices, the explicit multi-carrier
+``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, which keeps electricity, fuel, hydrogen
+storage, heat, losses and residuals of those devices while the ``hydrogen`` key stays the pure ``HYDROGEN`` filter,
+and, when the run has a car, the ``mobility`` view of :meth:`~.sankey.SankeyDiagram.mobility_links` with every flow of
+the car and its battery) and one plotly HTML per per-carrier or subsystem view with a flow to draw, which share one
 ``plotly.min.js``. The ``overall`` view is drawn as a matplotlib figure (``overall.png``, ``overall.pdf``,
 ``overall.svg``, ``overall.layout.json``) under ``PLOT_SANKEY`` (owner decision D13 of
 ``roadmap/sankey_matplotlib_layout_spec.md``), so no plotly ``overall.html`` is written; ``energy_sankey.json`` keeps
@@ -58,11 +59,14 @@ from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBal
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
-from hisim.postprocessing.energy_balance.statistics import LoopStatistics, StateStatistics
+from hisim.postprocessing.energy_balance.statistics import CoolingStatisticsEntry, LoopStatistics, StateStatistics
 
 
 class LoopStatisticsEntry(TypedDict):
-    """The flow-weighted statistics of one fluid loop, as ``balance_report.json`` writes them."""
+    """The statistics of one fluid loop, as ``balance_report.json`` writes them.
+
+    The steps and hours with flow, the flow-weighted means and the 99th percentile are those of the steps that do not cool.
+    """
 
     supplier: str
     receiver: str
@@ -77,12 +81,12 @@ class LoopStatisticsEntry(TypedDict):
 
 
 class LoopStatisticsEntryWithLimit(LoopStatisticsEntry, total=False):
-    """A loop statistics entry with optional emitter design-limit keys and cooling-step breakdown."""
+    """A loop statistics entry with the keys only some loops have: the emitter's design supply limit and the cooling steps."""
 
     design_supply_limit_in_celsius: float
     design_limit_source: str
     hours_above_design_supply: float
-    cooling: Dict[str, Any]
+    cooling: CoolingStatisticsEntry
 
 
 class EnergyBalanceReport:
@@ -103,7 +107,8 @@ class EnergyBalanceReport:
     #: ``consumption_kwh`` and ``production_kwh``; 4 drops each port's ``peer_input`` and ``peer_output`` and adds
     #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``); 5 names the fluid
     #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop;
-    #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs.
+    #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs, and gives a loop's cooling
+    #: steps an entry ``cooling`` of their own.
     REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/7"
 
     def __init__(
@@ -272,7 +277,8 @@ class EnergyBalanceReport:
         added; every heat generator's peak on the coldest day refers to it.
 
         Returns:
-            ``states``, one entry per component and tagged output, and ``site``, empty without an outdoor temperature.
+            ``states``, by component one entry per series of :meth:`tagged_series`, so a boiler's two circuits are one entry
+            under their joined name; and ``site``, empty without an outdoor temperature.
         """
         tagged = self.tagged_series()
         coldest_day: Optional[str] = None
@@ -347,8 +353,14 @@ class EnergyBalanceReport:
 
         Each entry names the two ends, the carrier and the three columns the statistics are computed from. A loop
         whose receiving end declares a design supply limit also states the limit, its source and the hours with flow
-        above it; a loop without one has none of those three keys. A loop without a flowing step has ``None`` in every
-        temperature field. The numbers are written unrounded, as every other number of this report is.
+        above it; a loop without one has none of those three keys. The numbers are written unrounded, as every other number of this report is.
+
+        The step counts, the flow-weighted means and the 99th percentile leave out the steps the balance books as cooling
+        (:meth:`~.ports.DeclaredPorts.cooling_steps_of`), so that water of 35 °C and water of 18 °C are not averaged; a loop
+        with such steps states them under ``cooling``. For example, the loop of a heat pump into its buffer has them when the
+        heat pump defrosts. A loop that only cools has 0 steps and ``None`` in those temperatures. The time average of the
+        supply is over all steps, and the hours above the limit count every step with flow, whatever its direction. A loop
+        without a flowing step has ``None`` in every temperature field.
 
         Returns:
             One entry per resolved loop, keyed by ``loop <component>.<mass flow output>``.
@@ -358,11 +370,7 @@ class EnergyBalanceReport:
             mass_flow = loop.mass_flow_in_kg_per_second
             supply = loop.supply_temperature_in_celsius
             returned = loop.return_temperature_in_celsius
-            heating_flow = LoopStatistics.heating_mass_flow(
-                mass_flow_in_kg_per_second=mass_flow,
-                supply_temperature_in_celsius=supply,
-                return_temperature_in_celsius=returned,
-            )
+            heating_flow = np.where(loop.cooling_steps, 0.0, mass_flow)
             entry: LoopStatisticsEntryWithLimit = {
                 "supplier": loop.supplier,
                 "receiver": loop.receiver,
@@ -380,7 +388,7 @@ class EnergyBalanceReport:
                     supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "supply_mean_time_average_in_celsius": LoopStatistics.supply_mean_time_average_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
                 ),
             }
             limit = loop.design_supply_temperature_in_celsius
@@ -391,12 +399,12 @@ class EnergyBalanceReport:
                 entry["design_limit_source"] = source
                 entry["hours_above_design_supply"] = LoopStatistics.hours_above_design_supply(
                     supply_temperature_in_celsius=supply,
-                    mass_flow_in_kg_per_second=heating_flow,
+                    mass_flow_in_kg_per_second=mass_flow,
                     design_supply_limit_in_celsius=limit,
                     seconds_per_timestep=self.seconds_per_timestep,
                 )
             cooling = LoopStatistics.cooling_summary(
-                mass_flow_in_kg_per_second=mass_flow,
+                cooling_mass_flow_in_kg_per_second=np.where(loop.cooling_steps, mass_flow, 0.0),
                 supply_temperature_in_celsius=supply,
                 return_temperature_in_celsius=returned,
                 seconds_per_timestep=self.seconds_per_timestep,

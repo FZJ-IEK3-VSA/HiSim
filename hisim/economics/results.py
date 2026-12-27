@@ -25,13 +25,7 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCostNpvResu
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
-from hisim.economics.result_records import EmbodiedCo2Basis as EmbodiedCo2Basis  # noqa: F401  # re-exported from result_records
-from hisim.economics.result_records import (
-    AnnualEnergyQuantities as AnnualEnergyQuantities,
-    ComponentCostBreakdown as ComponentCostBreakdown,
-    LifecycleCo2Result as LifecycleCo2Result,
-    SubjectMetadata as SubjectMetadata,
-)
+from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.subsidies import SubsidyDecision
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, discount_factor
 
@@ -505,21 +499,15 @@ class LifecycleCostResult:
     """The evaluation of one variant under one perspective.
 
     A perspective is one accounting frame, such as the tenant's view with subsidies. Every euro figure is a
-    LOW/BEST_ESTIMATE/HIGH band. The result stores the full `timeline` plus its context (perspective, parameters,
-    `scope_payer`, subject metadata, `heat_cost_basis`, CO2 masses, subsidy decisions, provenance `ledger` and
-    `source_resolver`, physical context) and derives every aggregate KPI (`total_npv_in_euro`,
-    `equivalent_annual_cost_in_euro`, `monthly_equivalent_cost_in_euro`, `npv_by_category`, `npv_by_component`,
-    `npv_by_payer`, `component_breakdowns`, `annual_cost_series_nominal_in_euro`, `monthly_cost_year1_in_euro`,
-    `heat_cost_npv_in_euro`, `levelized_cost_of_heat_in_euro_per_kwh`, `heat_cost_subjects`, `heat_subjects`) lazily
-    as cached properties from `timeline` and context. `sunk_cost_written_off_in_euro` is reported but excluded from NPV,
-    since a sunk cost must not distort a forward-looking comparison. `timeline` holds the full allocated timeline so
-    the zero-sum check stays possible; the perspective's figures use `scoped_timeline()`, filtered to `scope_payer`.
+    LOW/BEST_ESTIMATE/HIGH band. The result stores the full `timeline` and its context: what a timeline does not say,
+    such as the parameters, the CO2 masses, the subsidy decisions, the provenance `ledger` and the energy volumes.
+    Every KPI (`DERIVED_AGGREGATE_KEYS`) is a cached property, calculated from the two at its first read, so a KPI
+    always matches the cash flows behind it. The timeline and the context must therefore not change once the result
+    exists; `dataclasses.replace` gives a new result with KPIs of its own. `sunk_cost_written_off_in_euro` is reported
+    but excluded from NPV, since a sunk cost must not distort a forward-looking comparison. `timeline` holds the full
+    allocated timeline so the zero-sum check stays possible; the perspective's figures use `scoped_timeline()`, filtered
+    to `scope_payer`.
     """
-
-    #: Schema version written into ``lifecycle_costs.json`` and each serialized perspective entry.
-    SCHEMA_VERSION: ClassVar[int] = 1
-    #: Top-level key carrying the schema version in ``lifecycle_costs.json`` and serialized results.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
 
     #: Months per year: the one divisor behind every monthly figure the engine publishes — the
     #: "monthly cost" display figures, the monthly burden view and the warm-rent change.
@@ -527,7 +515,8 @@ class LifecycleCostResult:
     #: and never a statement about seasonal profiles.
     MONTHS_PER_YEAR: ClassVar[float] = 12.0
 
-    #: Keys in `to_json()` that are pure derived aggregates of `timeline` and context, verified on reload.
+    #: The keys of `to_json()` derived from `timeline` and context. They are written for readers of the file; a reload
+    #: calculates them again and only compares (`serialization.result_from_json`).
     DERIVED_AGGREGATE_KEYS: ClassVar[Tuple[str, ...]] = (
         "total_npv_in_euro",
         "equivalent_annual_cost_in_euro",
@@ -644,7 +633,11 @@ class LifecycleCostResult:
 
     @cached_property
     def monthly_equivalent_cost_in_euro(self) -> UncertainValue:
-        """Return the equivalent annual cost divided by `MONTHS_PER_YEAR`, in EUR/month."""
+        """Return the equivalent annual cost divided by `MONTHS_PER_YEAR`, in EUR/month: the headline monthly figure.
+
+        It is an even monthly spread of the yearly payment, not a monthly annuity, and not `monthly_cost_year1_in_euro`,
+        which is year 1's cash and carries whatever that year replaces.
+        """
         return self.equivalent_annual_cost_in_euro.scale(1.0 / self.MONTHS_PER_YEAR)
 
     @cached_property
@@ -791,9 +784,8 @@ class LifecycleCostResult:
     def _entries_for_path(self, value_path: str) -> List[CashFlowEntry]:
         """Return the entries a result value is made of, scoped as the value itself is.
 
-        Every KPI except `npv_by_payer` comes from the scoped timeline (`calculators/aggregation.aggregate_timeline`),
-        so its entries are filtered the same way. `npv_by_payer` is taken over all payers to show the split, so it uses
-        the full timeline.
+        Every KPI except `npv_by_payer` comes from the scoped timeline, so its entries are filtered the same way.
+        `npv_by_payer` is taken over all payers to show the split, so it uses the full timeline.
         """
         scoped = self.scoped_timeline()
         bracket = re.match(r"(\w+)\[(.+)\]$", value_path)
@@ -843,11 +835,10 @@ class LifecycleCostResult:
         """Serialize for lifecycle_costs.json, without the ledger and the timeline.
 
         The ledger goes to `cost_provenance.json` and the timeline to `cash_flow_timeline.csv`, which keeps the KPI
-        payload small. Fields have only been added over time, so consumers of older files keep working.
+        payload small. The schema version stands once, at the top of the file (`EvaluationMatrix.to_json`).
         """
         anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
         return {
-            self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
             "perspective": self.perspective_id,
             "parameters": self.parameters.to_dict(),
             "total_npv_in_euro": self.total_npv_in_euro.to_json(),
@@ -919,13 +910,18 @@ class EvaluationMatrix:
     reports render it. Rows compare accounting frames of the same building; comparing two buildings is `compare()`.
     """
 
-    SCHEMA_VERSION: ClassVar[int] = LifecycleCostResult.SCHEMA_VERSION
-    SCHEMA_VERSION_KEY: ClassVar[str] = LifecycleCostResult.SCHEMA_VERSION_KEY
+    #: The version of the layout of ``lifecycle_costs.json``; `serialization.read_results` refuses every other one.
+    SCHEMA_VERSION: ClassVar[int] = 1
+    #: The key that carries it. It stands at the top of the file beside the perspective ids and is not one of them.
+    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
 
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
 
     def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json, in bundle order, so report tables and charts are stable across runs."""
+        """Serialize for lifecycle_costs.json: the schema version, then one entry per perspective id.
+
+        The perspectives keep the bundle order, so report tables and charts are stable across runs.
+        """
         return {
             self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
             **{perspective: result.to_json() for perspective, result in self.results.items()},

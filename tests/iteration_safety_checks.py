@@ -1,4 +1,4 @@
-"""State-snapshot comparison, iteration-safety checks, forced-pass checks and allowlist ratchet.
+"""State-snapshot comparison, iteration-safety checks and forced-pass checks.
 
 Provides the reusable property-checking algorithms driven by ``tests/test_component_iteration_safety.py``:
 
@@ -7,8 +7,6 @@ Provides the reusable property-checking algorithms driven by ``tests/test_compon
 * :class:`IterationSafetyChecks`: verifies ``save; dirty passes...; restore; simulate(X); save`` against a fresh
   ``save; simulate(X); save``, repeated unforced and forced pass repeatability, and forced-pass behaviour with
   same inputs ``X`` and different inputs ``Y``.
-* :class:`ExpectedFailureRatchet`: enforces that an expected-failure allowlist may only shrink and never masks a
-  newly failing class.
 """
 
 from __future__ import annotations
@@ -56,6 +54,9 @@ class StateSnapshot:
             "outputs",
         }
     )
+    #: Attributes of nested objects that are written before every use, so what a pass leaves in them has no effect: the
+    #: normalized power of bslib's battery model.
+    SCRATCH_ATTRIBUTES: ClassVar[frozenset[str]] = frozenset({"p_bs_norm"})
 
     @classmethod
     def capture(cls, component: cp.Component) -> Dict[str, Any]:
@@ -170,7 +171,10 @@ class StateSnapshot:
                 result = True
             else:
                 active_seen.add(pair)
-                result = cls.equal(vars(first), vars(second), active_seen)
+                first_attributes, second_attributes = (
+                    {name: value for name, value in vars(item).items() if name not in cls.SCRATCH_ATTRIBUTES} for item in (first, second)
+                )
+                result = cls.equal(first_attributes, second_attributes, active_seen)
         else:
             result = bool(first == second)
         return result
@@ -210,6 +214,9 @@ class IterationSafetyChecks:
             "RoomThermostat",
         }
     )
+    #: Start of the names of the outputs that an :class:`ExplicitStateController` may move in a forced pass: above the
+    #: part-load threshold they follow the inputs of the forced pass (``publish_forced``). All others hold.
+    FORCED_RATIO_PREFIX: ClassVar[str] = "RequestedPartLoadRatio"
 
     @classmethod
     def check_iteration_safety(
@@ -427,7 +434,7 @@ class IterationSafetyChecks:
         ref_inst.component.i_save_state()
 
         expected_same_x = (
-            cls._expected_publish_forced_outputs(ref_inst, vec_x) if is_explicit_controller else out_unforced_x
+            cls._expected_forced_outputs(ref_inst, vec_x, out_unforced_x) if is_explicit_controller else out_unforced_x
         )
         failures: List[str] = []
         same_out_diff = StateSnapshot.diffs(out_forced_x, expected_same_x)
@@ -483,7 +490,7 @@ class IterationSafetyChecks:
             expected_y = out_ref_y
             expected_state = StateSnapshot.capture(ref_y.component)
         elif is_controller:
-            expected_y = cls._expected_publish_forced_outputs(ref_x, vec_y) if is_explicit_controller else out_ref_x
+            expected_y = cls._expected_forced_outputs(ref_x, vec_y, out_ref_x) if is_explicit_controller else out_ref_x
             expected_state = StateSnapshot.capture(ref_x.component)
         else:
             expected_y = out_ref_y
@@ -498,11 +505,23 @@ class IterationSafetyChecks:
             failures.append(f"t={timestep} forced(Y) saved state differs (seed={seed}): {diff_state[:3]}")
         return failures
 
-    @staticmethod
-    def _expected_publish_forced_outputs(
-        reference: IsolatedComponent, forced_inputs: Sequence[float]
+    @classmethod
+    def _expected_forced_outputs(
+        cls, reference: IsolatedComponent, forced_inputs: Sequence[float], held_outputs: Mapping[str, float]
     ) -> Dict[str, float]:
-        """Return the outputs ``reference.component.publish_forced`` writes for ``reference``'s committed state."""
+        """Return the held outputs, with the requested part-load ratios as ``publish_forced`` writes them.
+
+        Only the ratios (:attr:`FORCED_RATIO_PREFIX`) are taken from the controller's own code. If all outputs were, a
+        controller that publishes a wrong command in a forced pass would be compared with itself.
+
+        Args:
+            reference: The instance whose last unforced pass decided the held outputs.
+            forced_inputs: The inputs of the forced pass.
+            held_outputs: The outputs of that unforced pass.
+
+        Returns:
+            The expected outputs of the forced pass by field name.
+        """
         controller = reference.component
         assert isinstance(controller, ExplicitStateController)
         stsv_copy = reference.stsv.clone()
@@ -511,31 +530,11 @@ class IterationSafetyChecks:
         for output in controller.outputs:
             stsv_copy.values[output.global_index] = math.nan
         controller.publish_forced(stsv=stsv_copy, state=controller.state_of_last_free_pass)
-        return {output.field_name: float(stsv_copy.values[output.global_index]) for output in controller.outputs}
-
-
-class ExpectedFailureRatchet:
-    """Enforces that an expected-failure allowlist may only shrink and never hides a new failure."""
-
-    @staticmethod
-    def verify(class_name: str, failures: Sequence[str], allowlist: Mapping[str, str]) -> None:
-        """Raise ``AssertionError`` if ``class_name`` violates the allowlist ratchet.
-
-        * Unlisted class that fails -> raises naming the failure.
-        * Listed class that now passes -> raises demanding its removal from the allowlist.
-        * Listed class that still fails -> returns cleanly.
-
-        Args:
-            class_name: Name of the component class under test.
-            failures: Failure descriptions returned by the property check.
-            allowlist: Mapping of ``class_name -> bead_id``.
-        """
-        bead_id = allowlist.get(class_name)
-        if bead_id is None:
-            if failures:
-                raise AssertionError(f"{class_name} failed iteration safety:\n" + "\n".join(failures))
-            return
-        if not failures:
-            raise AssertionError(
-                f"{class_name} is on the expected-failure list ({bead_id}) but now passes; remove it from the list."
+        return {
+            output.field_name: (
+                float(stsv_copy.values[output.global_index])
+                if output.field_name.startswith(cls.FORCED_RATIO_PREFIX)
+                else held_outputs[output.field_name]
             )
+            for output in controller.outputs
+        }

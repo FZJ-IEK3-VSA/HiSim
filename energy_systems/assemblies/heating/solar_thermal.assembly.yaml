@@ -1,7 +1,7 @@
 # Flat-plate solar thermal collectors with their differential-thermostat pump controller, charging a DHW cylinder
 # through its solar coil, the `solar_dhw` circuit. Control is hardcoded here (D21): the Controller starts the solar pump
 # when the collector's sensor reads 7 K above the cylinder's start-of-step temperature and stops it at 3 K. The
-# collector's speed-controlled pump runs 5 to 40 kg/(m² h). The energy manager ranks the pump's electricity
+# collector's speed-controlled pump runs 10 to 40 kg/(m² h). The energy manager ranks the pump's electricity
 # from its own declaration (SOLAR_THERMAL_SYSTEM, weight 4, dispatch {}) and has no modifier for it (rank-only, dry run
 # G18), so the assembly offers no `ems_modifier`.
 #
@@ -60,28 +60,30 @@ interface:
       partner: [SimpleDHWStorage, StratifiedDHWStorage]
       wires:
         StorageTemperatureAtStartOfStepInCelsius: LowerSensorWaterTemperatureAtStartOfStepInCelsius
-        StorageTemperatureAtEndOfStepInCelsius: LowerSensorWaterTemperatureAtEndOfStepInCelsius
+        UpperStorageTemperatureAtStartOfStepInCelsius: WaterTemperatureAtStartOfStepInCelsius
+        StorageTemperatureAtEndOfStepInCelsius: WaterTemperatureAtEndOfStepInCelsius
         StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius
                       # the controller's measured variables: the cylinder's lower-pocket start-of-step temperature for
-                      # the differential thermostat and full-storage stop, and its lower-pocket end-of-step temperatures
-                      # (with and without the collector) for the part-load ratio: a need, not a circuit end
+                      # the differential thermostat, and its upper-pocket temperatures at the start of the step for the
+                      # full-storage stop and at its end (with and without the collector) for the part-load ratio: a
+                      # need, not a circuit end
     electricity:      {carrier: electricity, outputs: [Collector.ElectricityConsumptionOutput]}
   provides:
     solar_coil:       {circuit: solar_dhw, member: Collector}
                       # the collector owns pump and supply leg, the cylinder's solar coil the return leg
 
 tests:
-  # What this contract tests: the assembly's build and its bounds, not collection. Its isolation run is
-  # the fixed test day, 1 January in Aachen, on which the solar pump never starts (see the monotone entry), so the
-  # collector delivers no heat and no entry can fail on the collector's physics. A sunny July day in the composed
-  # solar-thermal houses — pump startup, delivery to the DHW cylinder, collector-area monotonicity, orientation and
-  # area sensitivity, and the closed energy balance — is tested in tests/assemblies/test_devices_at_work.py.
+  # The run is a day in March with some sun: the collector heats the cylinder, but does not reach its 80 °C stop, so the
+  # heat grows with the area over the whole range. In July every area above some 30 m² fills the cylinder and delivers
+  # the same; on 1 January the solar pump never starts.
+  # The composed houses on a sunny July day are tested in tests/assemblies/test_devices_at_work.py.
   #
   # One day at 900 s on the test weather beside a DHW cylinder at the other end of the solar_dhw circuit. The bounds
   # are sized for the physical ceiling, not for the test day: irradiance on the collector plane is at most about
   # 1200 W/m², so over the box's 100 m² at most 120 kW, of which a flat plate delivers at most about 80 %; per-step
   # energies are those powers x 0.25 h. The new solar pump draws 10 W while it runs (an old one 35 W). The
   # Controller's pump signal is binary; its target and part-load ratio have bounds listed below.
+  day: "2021-03-15"
   bounds:
     - {output: Collector.ThermalPowerOutput, unit: WATT, min: 0, max: 280000}
       # 100 m² x 1200 W/m² x 0.8 ≈ 96 kW, and 700 kJ/K that cool from about 205 °C to a cold tank within one step,
@@ -113,9 +115,7 @@ tests:
       # solar pump starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
   monotone:
     - {parameter: area_in_m2, kpi: Total thermal energy delivered, member: Collector, direction: increasing}
-      # a larger collector never delivers less heat; on the test day every area of the range delivers 0 kWh: unlike the
-      # 1200 W/m² ceiling the bounds are sized for, the day measures at most 53 W/m² on the collector plane, at which
-      # the collector stagnates far below the cylinder and the pump never starts
+      # a larger collector delivers more heat: 0.0, 7.8, 9.9 and 10.8 kWh measured at 0.01, 33, 67 and 100 m²
   expect:
-    - {kpi: Total thermal energy delivered, member: Collector, min: 0, max: 0.5}
-      # 0.0 kWh measured at the defaults (4 m², one apartment) on the test day: the pump never starts
+    - {kpi: Total thermal energy delivered, member: Collector, min: 1.5, max: 3}
+      # 2.3 kWh measured at the defaults (4 m², one apartment) on the test day

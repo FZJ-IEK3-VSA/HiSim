@@ -13,6 +13,7 @@ read it. The check now runs in ``i_doublecheck``, on the converged value only.
 
 import copy
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,6 +24,7 @@ from hisim.components import simple_water_storage
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
+from tests.part_load_rigs import AllInputsRig
 
 
 def dhw_storage_with_fake_inputs(seconds_per_timestep: int) -> Any:
@@ -99,6 +101,21 @@ def test_the_space_heating_storage_checks_its_converged_temperature_too() -> Non
 
     with pytest.raises(ValueError, match="water storage is with 95.0"):
         storage.i_doublecheck(0, cp.SingleTimeStepValues(1))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("volume_in_liter, is_refused", [(60.0, True), (800.0, False)])
+def test_a_buffer_too_small_for_the_step_is_refused_with_advice(volume_in_liter: float, is_refused: bool) -> None:
+    """A draw of 720 kg within one 900 s step takes 60 l from 35 °C to -61 °C and stops the run; 800 l end at 28 °C."""
+    config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer("Buffer")
+    config.volume_heating_water_storage_in_liter = volume_in_liter
+    config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    buffer = simple_water_storage.SimpleHotWaterStorage(SimulationParameters.one_day_only(2021, 900), config)
+    draw = {buffer.WaterMassFlowRateFromHeatDistributionSystem: 0.8, buffer.WaterTemperatureFromHeatDistribution: 27.0}
+    AllInputsRig.step_once(buffer, draw)
+
+    with pytest.raises(ValueError, match="Use shorter steps or a larger buffer") if is_refused else nullcontext():
+        buffer.i_doublecheck(0, cp.SingleTimeStepValues(1))
 
 
 def irish_1950s_gas_house() -> Dict[str, Any]:

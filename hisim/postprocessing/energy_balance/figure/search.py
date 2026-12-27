@@ -70,6 +70,8 @@ class Layout:
         canvas: The axes limits (x0, x1, y0, y1), in u.
         caption: The caption lines.
         rounds: How many rounds the search ran.
+        warnings: The numbered warnings.
+        panel_sections: The sections of the data panel.
     """
 
     title: str

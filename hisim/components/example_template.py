@@ -194,12 +194,12 @@ class ComponentNameConfig(ConfigBase):
 # A component that is a *source* of facts declares that next to its config class:
 #
 #     ComponentNameConfig.SIZING_CONTRIBUTIONS = (
-#         FactContribution(facts=("<fact name>",), compute=ComponentNameConfig.<method>),
+#         FactContribution.with_provenance({"<fact name>": ("<field it is computed from>",)}, compute=ComponentNameConfig.<method>),
 #     )
 #
 # ``compute`` receives the (by then resolved) config and the context, and returns exactly
 # the declared facts; the engine then hands them to whichever sibling config declares a law
-# reading them. ``weather.py`` and ``lpg_household.py`` hold the two
+# reading them, and the realized audit names the fields. ``weather.py`` and ``lpg_household.py`` hold the two
 # smallest real examples, ``building/config.py`` the largest.
 #
 # The template declares no contribution of its own, because a contributed fact name must

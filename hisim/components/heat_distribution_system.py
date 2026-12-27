@@ -810,18 +810,18 @@ class HeatDistribution(cp.PhysicsComponent):
         """Simulate the heat distribution system.
 
         Where the system pumps its own design flow (a buffer in front of it, or a boiler or district-heating substation
-        without a pump), the pump stops while the controller's valve is shut: the circuit then moves no water and
-        carries no heat. Behind a buffer it returns its effective supply, the inlet capped at the emitters' maximal
-        supply, as the water standing in the emitters; without a buffer it returns its pipe water's temperature, which
-        falls towards the room's. Before, it went on pumping the design flow with the valve shut and
-        returned the inlet cooled by a hundredth of its difference to the room, so the buffer booked heat into a
-        circuit that delivered none to the building.
+        without a pump), the pump stops while the controller's valve is shut and the circuit moves no water. Behind a
+        buffer it then carries no heat and returns its effective supply, the inlet capped at the emitters' maximal supply,
+        as the water standing in the emitters. Without a buffer it returns its pipe water's temperature: warmer than the
+        room, the water cools towards it and gives the rooms its heat; colder, it warms only where cooling is enabled. Before,
+        the circuit went on pumping the design flow with the valve shut and returned the inlet cooled by a hundredth of its
+        difference to the room, so the buffer booked heat into a circuit that delivered none to the building.
 
         Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
         values. Without a buffer the drawn flow runs through the pipe water
-        (:meth:`hisim.subcomponents.pipe_water_node.PipeWaterNode.step`): the circuit returns the water's step mean and
+        (:meth:`hisim.subcomponents.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
         publishes what the water stores, both this step's as well, and it always runs whole steps. Only a circuit with
         its own pump mixes; one without passes its generator's flow on at the inlet temperature
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows

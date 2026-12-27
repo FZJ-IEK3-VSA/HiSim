@@ -25,6 +25,7 @@ target(
         "hisim/components/more_advanced_heat_pump",
         "hisim/components/shared",
         "hisim/components/stratified_dhw_storage",
+        "hisim/components/stratified_hot_water_storage",
         "hisim/components/weather",
         "hisim/inputs:photovoltaic",
         "hisim/inputs:smart_devices",

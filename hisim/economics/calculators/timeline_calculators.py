@@ -1,17 +1,8 @@
-"""Ordered timeline calculators and build record for one perspective's cash-flow timeline.
+"""The calculators that build one perspective's cash-flow timeline, and the order they run in.
 
-`TimelinePipeline.run` orchestrates two ordered sequences of strategy calculators that write
-cash-flow entries onto a timeline and side outputs onto a single mutable `TimelineBuildResult`:
-
-1. Per subject (`TimelinePipeline.SUBJECT_CALCULATORS`), in `inputs.cost_facts` order:
-   `InvestmentYearZeroCalculator`, `ReplacedAssetCalculator`, `InvestmentRenewalCalculator`,
-   `MaintenanceCalculator`, `SubsidyCalculator`.
-2. Whole system (`TimelinePipeline.SYSTEM_CALCULATORS`):
-   `QuotedPurchaseCalculator`, `EnergyCalculator`, `YearZeroPriceLevelShift`,
-   `ReplacementReserveCalculator`, `Co2DamageCalculator`, `FinancingCalculator`.
-
-Entry order is preserved strictly because `CashFlowTimeline.npv` accumulates floats in
-insertion order and provenance ledger IDs follow first-write order.
+Each calculator covers one cost mechanism (the purchase, the maintenance, the energy bills, the loan, ...): it returns
+its cash-flow entries and writes what else it finds out, such as CO2 masses and subsidy decisions, to the shared
+`TimelineBuildResult`. `TimelinePipeline` holds the order, says why it matters, and runs them.
 """
 
 from __future__ import annotations
@@ -24,29 +15,11 @@ from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import ModernizationLevySubjectBasis
 from hisim.economics.calculators.categories import nominal_support_from_entries
-from hisim.economics.calculators.co2 import (
-    accumulate_embodied_co2,
-    accumulate_operational_emissions,
-    build_co2_damage_entries,
-    finalize_total_co2,
-)
-from hisim.economics.calculators.context_resolution import (
-    CostingInput,
-    DeviceCosting,
-    resolve_device,
-    resolve_replaced_asset,
-)
+from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
+from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import CarrierEmissions, build_energy_flows
-from hisim.economics.calculators.escalation import (
-    EscalationRecords,
-    RecordedRate,
-    resolve_investment_escalation_rate,
-)
-from hisim.economics.calculators.financing_application import (
-    LoanTermRecords,
-    build_financing_flows,
-    compute_year0_net_investment,
-)
+from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate, resolve_investment_escalation_rate
+from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.calculators.investment import InvestmentSchedule, build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
@@ -133,12 +106,11 @@ def _levy_basis_by_subject(
 
 @dataclass
 class TimelineBuildResult:
-    """Mutable build record holding one perspective's cash-flow timeline and all non-cash side outputs.
+    """One perspective's cash-flow timeline and everything else its calculators find out.
 
-    The timeline calculators append entries to `timeline` and write their side outputs (subsidy `decisions`,
-    `co2_result`, `sunk_cost`, modernization-levy `basis`, `anyway_credits`, `tariffs_applied`, `replacement_flows`,
-    and inter-calculator state) into this single record. Calling `finalize()` after the last calculator closes CO2
-    totals and completes `basis` from the finished timeline.
+    Filled step by step while `TimelinePipeline` runs, and complete only after `finalize`: until then the CO2 total is
+    open and `basis` holds the running sums of the modernization cost and the avoided maintenance, but no support. The
+    last three fields only pass figures from one calculator to a later one.
     """
 
     timeline: CashFlowTimeline
@@ -172,13 +144,10 @@ class TimelineBuildResult:
 
     @classmethod
     def empty(cls, horizon: int) -> "TimelineBuildResult":
-        """Return a fresh build record initialized for an evaluation of `horizon` years.
+        """Return the record before the first calculator: no entry, every sum zero.
 
         Args:
-            horizon: Observation period in years; sizes the operational CO2 per-year array (0..horizon).
-
-        Returns:
-            An empty `TimelineBuildResult` with zeroed euro bands and an empty timeline.
+            horizon: Observation period in years; the operational CO2 gets one figure for each of the years 0..horizon.
         """
         zero = UncertainValue.exact(0.0)
         return cls(
@@ -195,7 +164,7 @@ class TimelineBuildResult:
         )
 
     def get_or_create_levy_subject(self, subject: str) -> ModernizationLevySubjectBasis:
-        """Return the per-subject modernization-levy accumulator for `subject`, creating it if absent."""
+        """Return the levy record of `subject`, adding an empty one if there is none yet."""
         record = self.levy_subjects.get(subject)
         if record is None:
             record = ModernizationLevySubjectBasis(subject=subject)
@@ -203,16 +172,16 @@ class TimelineBuildResult:
         return record
 
     def record_modernization_cost(self, subject: str, addend: UncertainValue) -> None:
-        """Add one nominal euro band to both the aggregate and per-subject modernization cost."""
+        """Add a nominal euro band to the modernization cost of `subject` and to the total."""
         self.basis.modernization_cost = self.basis.modernization_cost + addend
         levy_subject = self.get_or_create_levy_subject(subject)
         levy_subject.modernization_cost_in_euro = levy_subject.modernization_cost_in_euro + addend
 
     def finalize(self) -> None:
-        """Close CO2 totals and derive the modernization-levy basis from the finished timeline.
+        """Add up the CO2 total and complete the levy basis with the support read off the finished timeline.
 
-        Must run after every calculator, including financing, so that any repayment grant emitted as a
-        SUBSIDY entry is included in the modernization-levy support deduction.
+        Runs after the last calculator: a loan's repayment grant is a SUBSIDY entry of `FinancingCalculator` and counts
+        as support, in nominal euros received.
         """
         finalize_total_co2(self.co2_result)
         avoided_ids = [
@@ -231,11 +200,11 @@ class TimelineBuildResult:
 
 @dataclass(frozen=True)
 class TimelineEvaluationContext:
-    """Shared evaluation context passed to every timeline calculator.
+    """What every timeline calculator of one evaluation reads: prices, parameters, perspective, bills and plan facts.
 
-    Bundles the cost database, economic parameters, perspective, provenance ledger, escalation rate
-    cache, year-0 price-level shifter, billing inputs, subsidy context, pre-solved once-per-dwelling
-    decisions, and staged-plan overrides so every calculator takes one immutable context object.
+    No field is ever exchanged, but three of the objects collect data while the calculators run: `ledger` and `rates`
+    record the inputs that are read, and `level` learns each subject's and each carrier's rate, which it needs to move
+    the entries into the money of year 0.
     """
 
     database: CostDatabase
@@ -253,11 +222,13 @@ class TimelineEvaluationContext:
     simulated_period_fraction: float
     subsidy_context: SubsidyContext
     stage_purchases: StagePurchases
-    dwelling_decisions: Mapping[int, SubsidyDecision]
     quoted_purchases: Sequence[QuotedPurchase]
     booked_price_levels: Mapping[str, float]
     replacement_year: int
     book_anyway_credit: bool
+    #: Index of a subject in the cost facts -> its subsidy decision, for the grants a dwelling gets only once. They are
+    #: decided over all subjects together before the first calculator runs; empty when no subsidy is booked.
+    dwelling_decisions: Mapping[int, SubsidyDecision] = field(default_factory=dict)
 
     @property
     def horizon(self) -> int:
@@ -280,27 +251,35 @@ class TimelineEvaluationContext:
         return self.perspective.accounting == Accounting.MACROECONOMIC
 
     @property
+    def books_subsidies(self) -> bool:
+        """Whether a new purchase can get a subsidy: not without investments, in macroeconomic accounting or in mode NONE.
+
+        A subsidy is a transfer and no cost to society, so macroeconomic accounting leaves it out.
+        """
+        return self.include_investment and not self.is_macroeconomic and self.perspective.subsidy_mode.kind != SubsidyModeKind.NONE
+
+    @property
     def financed_share(self) -> float:
-        """Share of year-0 net investment financed by a loan (1.0 without a financing plan)."""
+        """Share of the year-0 net investment a loan pays, on which the solver values a repayment grant (1.0 without a plan)."""
         return self.perspective.financing.financed_share if self.perspective.financing is not None else 1.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class SubjectCostingContext:
-    """One resolved subject handed to every per-subject timeline calculator.
+    """One costed subject as every per-subject calculator reads it.
 
-    Carries the resolved device costing, its recorded investment escalation rate, its index in
-    `inputs.cost_facts`, the caller's booked price level, and the `InvestmentSchedule` produced by
-    `InvestmentYearZeroCalculator` so `InvestmentRenewalCalculator` can emit replacements and
-    residual value after the anyway credit.
+    `subject_index` is its position in the cost facts. `booked_price_level` is the price level, relative to year 0, at
+    which a staged plan books the purchase (1.0 in year 0), and `is_booked_later` says whether the plan states one.
+    `schedule` holds the purchase, the replacements and the residual value; two calculators book it, because the anyway
+    credit goes between the purchase and the rest.
     """
 
     subject_index: int
     costing: DeviceCosting
     asset_rate: RecordedRate
+    schedule: InvestmentSchedule
     booked_price_level: float
     is_booked_later: bool
-    schedule: Optional[InvestmentSchedule] = None
 
 
 def resolve_subject(
@@ -309,20 +288,19 @@ def resolve_subject(
     context: TimelineEvaluationContext,
     build: TimelineBuildResult,
 ) -> SubjectCostingContext:
-    """Resolve one subject's costing, record its investment rate and register its levy subject.
+    """Price one subject and schedule its investment, before the per-subject calculators run on it.
 
-    Runs once per subject before the per-subject calculators so every calculator reads the same
-    resolved `DeviceCosting` and `RecordedRate`, and the subject's asset class is recorded on the
-    modernization-levy accumulator in costing order.
+    Also enters the subject's rate in `context.level`, which every later shift of its amounts reads, and its asset class
+    in the levy basis of `build`, so that the levy records stand in the order of the cost facts.
 
     Args:
-        subject_index: Zero-based index of the subject in `inputs.cost_facts`.
-        subject_facts: Subject name and component cost facts.
-        context: Shared evaluation context.
-        build: Mutable build record updated with the subject's levy asset class.
+        subject_index: Position of the subject in the cost facts, from 0.
+        subject_facts: The subject's name and cost facts.
+        context: The evaluation's context; its `ledger`, `rates` and `level` record the subject.
+        build: The build record; gets the subject's levy record.
 
     Returns:
-        The resolved `SubjectCostingContext`.
+        The costed subject with its investment schedule.
     """
     costing = resolve_device(
         subject=subject_facts.subject,
@@ -336,23 +314,25 @@ def resolve_subject(
         ageing_reference_year=context.ageing_reference_year,
     )
     asset_rate = context.rates.investment(costing.facts.asset_class)
+    schedule = build_investment_schedule(costing, costing.gross_investment, asset_rate, context.horizon, context.include_investment)
+    context.level.add_subject(costing, asset_rate, replaced=bool(schedule.reserve_flows))
     levy_subject = build.get_or_create_levy_subject(costing.subject)
     levy_subject.asset_class_name = costing.facts.asset_class.name
     return SubjectCostingContext(
         subject_index=subject_index,
         costing=costing,
         asset_rate=asset_rate,
+        schedule=schedule,
         booked_price_level=context.booked_price_levels.get(costing.subject, 1.0),
         is_booked_later=costing.subject in context.booked_price_levels,
     )
 
 
 class SubjectTimelineCalculator(Protocol):
-    """Strategy protocol for one per-subject calculator in timeline construction.
+    """Strategy for one cost mechanism of a single subject, such as its maintenance or its subsidies.
 
-    Each calculator takes one resolved subject, the shared evaluation context and the mutable build
-    record, records its side outputs on `build`, and returns the cash-flow entries to append to the
-    timeline in order.
+    A calculator keeps no state of its own: it returns its cash-flow entries, which `TimelinePipeline` appends in the
+    order given, and writes everything else it finds out to the build record.
     """
 
     def calculate(
@@ -365,11 +345,9 @@ class SubjectTimelineCalculator(Protocol):
 
 
 class SystemTimelineCalculator(Protocol):
-    """Strategy protocol for one whole-system calculator in timeline construction.
+    """Strategy for one cost mechanism of the whole house, such as the energy bills or the loan.
 
-    Runs after the per-subject loop, receives the shared evaluation context and the mutable build
-    record, records its side outputs on `build`, and returns the cash-flow entries to append to the
-    timeline in order.
+    Runs once, after every subject is costed; otherwise the same contract as `SubjectTimelineCalculator`.
     """
 
     def calculate(
@@ -381,12 +359,10 @@ class SystemTimelineCalculator(Protocol):
 
 
 class InvestmentYearZeroCalculator:
-    """Strategy for one subject's investment schedule, year-0 entries, embodied CO2 and reserve flows.
+    """Strategy for one subject's purchase in year 0 and for what its investment schedule means besides cash flows.
 
-    Computes the full `InvestmentSchedule` once, registers the subject with `YearZeroPriceLevel`,
-    records modernization cost, embodied CO2 and dated replacement flows onto `build`, stores the
-    schedule on `subject_ctx` for `InvestmentRenewalCalculator`, and returns only the year-0
-    entries so `ReplacedAssetCalculator` can place the anyway credit between them and the renewals.
+    Records the modernization cost, the embodied CO2 of every installation and the dated replacement amounts on the
+    build record. The entries of the replacements themselves come from `InvestmentRenewalCalculator`.
     """
 
     def calculate(
@@ -395,20 +371,11 @@ class InvestmentYearZeroCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Build the subject's investment schedule, record side outputs and return year-0 entries."""
+        """Record the schedule's cost, CO2 and replacement amounts and return the subject's year-0 entries."""
         costing = subject_ctx.costing
         subject = costing.subject
         asset_rate = subject_ctx.asset_rate
-        schedule = build_investment_schedule(
-            costing,
-            costing.gross_investment,
-            asset_rate,
-            context.horizon,
-            context.include_investment,
-        )
-        subject_ctx.schedule = schedule
-        context.level.add_subject(costing, asset_rate, replaced=bool(schedule.reserve_flows))
-
+        schedule = subject_ctx.schedule
         for raw_addend in schedule.modernization_cost_addends:
             addend = raw_addend
             if context.level.shifts:
@@ -429,7 +396,9 @@ class InvestmentYearZeroCalculator:
             ]
         size = costing.facts.size * costing.facts.count
         if schedule.embodied_co2_addends and size:
-            # Factor and size behind the embodied mass so the CO2 report can state `factor x size = kg`.
+            # The factor and size behind the mass, so the CO2 report can state `factor x size = kg`. The factor is the
+            # quotient of the installation's mass and its size; a size of zero has none, so no basis record is written
+            # and the report prints the bare mass.
             build.co2_result.embodied_basis_by_subject[subject] = EmbodiedCo2Basis(
                 factor_in_kg_per_unit=costing.embodied_co2_kg / size,
                 size=size,
@@ -452,9 +421,8 @@ class InvestmentYearZeroCalculator:
 class ReplacedAssetCalculator:
     """Strategy for a replaced existing asset's sunk cost and anyway-cost credit.
 
-    Runs immediately after `InvestmentYearZeroCalculator` so the anyway credit sits on the timeline
-    between the year-0 purchase entries and the replacement and residual entries. Records sunk cost,
-    anyway-credit metadata and the modernization-levy avoided-maintenance deduction onto `build`.
+    The anyway credit is the avoided cost of a replacement that was due anyway. Records the written-off sunk cost, the
+    share and basis behind the credit, and the avoided maintenance the modernization levy deducts on the build record.
     """
 
     def calculate(
@@ -470,8 +438,8 @@ class ReplacedAssetCalculator:
         subject = costing.subject
         replaced_outcome = resolve_replaced_asset(
             costing=costing,
-            # The coupled-cost credit is a share of what this measure costs; a stated purchase price
-            # is that cost. The like-for-like credit reads the replaced asset's own price instead.
+            # The coupled-cost credit is a share of what this measure costs; a stated purchase price (a reader's
+            # quote) is that cost. The like-for-like credit reads the replaced asset's own price and is not touched by it.
             gross=costing.purchased_gross,
             database=context.database,
             parameters=context.parameters,
@@ -509,11 +477,13 @@ class ReplacedAssetCalculator:
         if context.book_anyway_credit:
             build.anyway_credits[subject] = AnywayCredit(
                 share=replaced_outcome.anyway_share,
+                # The cost the share was applied to and what that cost is: the like-for-like and the coupled-cost
+                # branch credit different quantities.
                 basis_in_euro=replaced_outcome.credit_basis_in_euro,
                 basis_kind=replaced_outcome.credit_basis_kind,
             )
-        # The levy basis keeps the avoided-maintenance deduction whether or not the evaluation books
-        # the anyway credit on the timeline.
+        # The levy basis keeps the credit whether or not the evaluation books it: the avoided maintenance share is a
+        # deduction of the law, not a flow of the plan.
         levy_credit = replaced_outcome.credit_amount
         if subject_ctx.booked_price_level != 1.0:
             levy_credit = levy_credit.scale(subject_ctx.booked_price_level)
@@ -525,10 +495,9 @@ class ReplacedAssetCalculator:
 
 
 class InvestmentRenewalCalculator:
-    """Strategy emitting a subject's replacement and residual-value entries after the anyway credit.
+    """Strategy for one subject's replacements inside the horizon and its residual value at the end.
 
-    Reads the `InvestmentSchedule` stored on `subject_ctx` by `InvestmentYearZeroCalculator` so
-    replacements and residual value appear in their canonical position after any anyway credit.
+    A calculator of its own because the anyway credit goes between the year-0 purchase and these entries.
     """
 
     def calculate(
@@ -537,21 +506,11 @@ class InvestmentRenewalCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Return replacement entries followed by the optional residual-value entry for one subject.
-
-        Raises:
-            RuntimeError: If `InvestmentYearZeroCalculator` has not populated `subject_ctx.schedule`.
-        """
-        _ = (context, build)
+        """Return the replacement entries by year, then the residual value if there is one."""
+        del context, build
         schedule = subject_ctx.schedule
-        if schedule is None:
-            raise RuntimeError(
-                f"InvestmentRenewalCalculator requires InvestmentYearZeroCalculator to run first for subject {subject_ctx.costing.subject!r}."
-            )
-        entries = list(schedule.replacement_entries)
-        if schedule.residual_entry is not None:
-            entries.append(schedule.residual_entry)
-        return entries
+        residual = [] if schedule.residual_entry is None else [schedule.residual_entry]
+        return [*schedule.replacement_entries, *residual]
 
 
 class MaintenanceCalculator:
@@ -563,8 +522,8 @@ class MaintenanceCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Return maintenance and fixed-operation entries for one subject."""
-        _ = build
+        """Return the subject's maintenance and fixed operation entries, year by year."""
+        del build
         return build_maintenance_entries(
             subject_ctx.costing,
             subject_ctx.costing.gross_investment,
@@ -574,11 +533,10 @@ class MaintenanceCalculator:
 
 
 class SubsidyCalculator:
-    """Strategy for one subject's subsidy awards and SUBSIDY timeline entries.
+    """Strategy for the subsidies one new purchase gets; a kept existing asset gets none.
 
-    Suppressed under macroeconomic accounting (subsidies are transfers, not resource costs), under
-    OPERATING_ONLY, for kept existing assets, and when the perspective disables subsidies. Records
-    the solver decision and loan-term input provenance ids onto `build` for `FinancingCalculator`.
+    Records the solver's decision, and the inputs behind a subsidized loan's terms, on the build record, where
+    `FinancingCalculator` reads both.
     """
 
     def calculate(
@@ -589,12 +547,7 @@ class SubsidyCalculator:
     ) -> Sequence[CashFlowEntry]:
         """Evaluate and book subsidies for one subject, recording decisions and loan-term input ids."""
         costing = subject_ctx.costing
-        if not (
-            context.include_investment
-            and costing.is_new_investment
-            and not context.is_macroeconomic
-            and context.perspective.subsidy_mode.kind != SubsidyModeKind.NONE
-        ):
+        if not (context.books_subsidies and costing.is_new_investment):
             return ()
         subject = costing.subject
         subsidy_result = build_subsidy_flows(
@@ -625,11 +578,10 @@ class SubsidyCalculator:
 
 
 class QuotedPurchaseCalculator:
-    """Strategy for whole-sum quoted purchases that have no component cost facts behind them.
+    """Strategy for purchases stated as one amount, with no cost facts behind them, such as the quote for an energy audit.
 
-    Books one year-0 INVESTMENT entry per quoted purchase, marks the subject as stated on
-    `YearZeroPriceLevel` so it is not price-shifted, and adds its amount to the modernization-levy
-    basis before financing runs.
+    A quote is already in the money of year 0, so the subject is marked as stated and `YearZeroPriceLevelShift` leaves
+    its entry alone.
     """
 
     def calculate(
@@ -667,11 +619,10 @@ class QuotedPurchaseCalculator:
 
 
 class EnergyCalculator:
-    """Strategy for carrier energy bills, feed-in revenue and operational CO2 emissions.
+    """Strategy for the energy bills and feed-in revenues of every carrier over the horizon.
 
-    Projects every billed carrier over the horizon, accumulates operational emissions onto
-    `build.co2_result`, and records tariffs applied, flexibility diagnostics and per-carrier
-    emission records on `build`.
+    Records the operational CO2, the tariffs billed under, the flexibility value per carrier and the emissions per
+    carrier on the build record; the price-level shift and the CO2 damage read them there.
     """
 
     def calculate(
@@ -699,11 +650,10 @@ class EnergyCalculator:
 
 
 class YearZeroPriceLevelShift:
-    """Strategy that shifts all entries booked so far from price-basis-year money into year-0 money.
+    """Strategy that moves every entry booked so far from the money of the price basis year into that of year 0.
 
-    Runs right after `EnergyCalculator` and before `ReplacementReserveCalculator`,
-    `Co2DamageCalculator` and `FinancingCalculator`, whose flows are constructed directly in
-    year-0 money from already-shifted figures.
+    The one calculator that adds no entry: it puts a shifted timeline in the place of the old one. The reserve, the CO2
+    damage and the loan come after it, because they are computed from figures already in year-0 money.
     """
 
     def calculate(
@@ -711,17 +661,16 @@ class YearZeroPriceLevelShift:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Register billed carrier rates on the price shifter and shift `build.timeline` in place."""
+        """Enter the billed carriers' rates in `context.level`, replace `build.timeline` by the shifted one and return no entry."""
         context.level.add_energy(build.tariffs_applied, build.raw_flexibility_value_by_carrier)
         build.timeline = context.level.timeline(build.timeline)
         return ()
 
 
 class ReplacementReserveCalculator:
-    """Strategy for the OPERATING_ONLY sinking-fund replacement reserve.
+    """Strategy for the replacement reserve, which stands for the investments in the operating view.
 
-    Levelizes all subjects' escalated replacement flows (collected on `build.replacement_flows`)
-    into equal annual REPLACEMENT_RESERVE entries over years 1..T.
+    Spreads the replacement amounts of all subjects into equal yearly payments over years 1..T, like a sinking fund.
     """
 
     def calculate(
@@ -729,8 +678,8 @@ class ReplacementReserveCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Return annual replacement-reserve entries under OPERATING_ONLY when replacements exist."""
-        if context.installation_context != InstallationContext.OPERATING_ONLY or not build.replacement_flows:
+        """Return the yearly reserve entries; none outside the operating view or without a replacement."""
+        if context.include_investment or not build.replacement_flows:
             return ()
         reserve_flows = [(year, amount) for _, year, amount in build.replacement_flows]
         reserve_provenance_ids = ProvenanceLedger.union_of_ids(build.replacement_flow_provenance_ids.values())
@@ -744,10 +693,9 @@ class ReplacementReserveCalculator:
 
 
 class Co2DamageCalculator:
-    """Strategy for macroeconomic CO2 shadow-price damage entries over years 1..T.
+    """Strategy for the damage cost of the CO2 the house emits in operation, over years 1..T.
 
-    Active only under macroeconomic accounting; prices the operational emissions recorded by
-    `EnergyCalculator` at `parameters.co2_damage_cost_in_euro_per_ton`.
+    Prices the emissions `EnergyCalculator` recorded at `parameters.co2_damage_cost_in_euro_per_ton`.
     """
 
     def calculate(
@@ -755,7 +703,7 @@ class Co2DamageCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Return macroeconomic CO2 damage entries when macroeconomic accounting is active."""
+        """Return the yearly CO2 damage entries; none outside macroeconomic accounting."""
         if not context.is_macroeconomic:
             return ()
         return build_co2_damage_entries(
@@ -768,11 +716,10 @@ class Co2DamageCalculator:
 
 
 class FinancingCalculator:
-    """Strategy for loan disbursement, repayment grant, interest and principal entries.
+    """Strategy for the loan: disbursement, repayment grant, interest and principal.
 
-    Runs last so the loan principal nets every year-0 investment and upfront subsidy entry already
-    on `build.timeline` (in year-0 money) and applies any LOAN_TERMS subsidy award in
-    `build.decisions`.
+    Its principal is a share of the year-0 investments less the upfront grants on the timeline, and a subsidized loan
+    takes its terms from the decisions `SubsidyCalculator` recorded.
     """
 
     def calculate(
@@ -780,7 +727,7 @@ class FinancingCalculator:
         context: TimelineEvaluationContext,
         build: TimelineBuildResult,
     ) -> Sequence[CashFlowEntry]:
-        """Record loan terms and return financing cash flows when the perspective uses a loan."""
+        """Record the loan's terms and return its entries; none without a loan or without investments."""
         if context.perspective.financing is None or not context.include_investment:
             return ()
         loan = LoanTermRecords.record(
@@ -794,14 +741,21 @@ class FinancingCalculator:
 
 
 class TimelinePipeline:
-    """Ordered calculator pipeline constructing one perspective's `TimelineBuildResult`.
+    """The timeline calculators in the order they run: each subject through all of its own, then those of the house.
 
-    Runs every per-subject calculator in `SUBJECT_CALCULATORS` for each subject in `cost_facts`
-    order, then every whole-system calculator in `SYSTEM_CALCULATORS`, then finalizes CO2 totals
-    and the modernization-levy basis on the build record.
+    The order is part of the result. Sums over the timeline add up in entry order, so another order changes the last
+    digits of a net present value; and a calculator reads what earlier ones left on the build record:
+
+    - The anyway credit stands between a subject's year-0 purchase and its replacements and residual value.
+    - The price-level shift comes after the last entry in price-basis-year money, the energy bills, and before the
+      reserve, the CO2 damage and the loan, which are computed in year-0 money.
+    - The reserve needs the replacements of every subject, and the CO2 damage the emissions of the energy bills.
+    - The loan comes last: it finances the investments, quoted purchases included, less the upfront grants.
+    - The levy basis is read off the finished timeline (`TimelineBuildResult.finalize`), so the loan's repayment grant
+      counts as support.
     """
 
-    #: Per-subject calculators in canonical entry-order sequence.
+    #: Run for one subject after the other, in the order of the cost facts.
     SUBJECT_CALCULATORS: ClassVar[Tuple[SubjectTimelineCalculator, ...]] = (
         InvestmentYearZeroCalculator(),
         ReplacedAssetCalculator(),
@@ -810,7 +764,7 @@ class TimelinePipeline:
         SubsidyCalculator(),
     )
 
-    #: Whole-system calculators in canonical entry-order sequence.
+    #: Run once each, after the last subject.
     SYSTEM_CALCULATORS: ClassVar[Tuple[SystemTimelineCalculator, ...]] = (
         QuotedPurchaseCalculator(),
         EnergyCalculator(),
@@ -821,30 +775,24 @@ class TimelinePipeline:
     )
 
     @classmethod
-    def run(
-        cls,
-        cost_facts: Sequence["SubjectCostFacts"],
-        context: TimelineEvaluationContext,
-        subject_calculators: Sequence[SubjectTimelineCalculator] = SUBJECT_CALCULATORS,
-        system_calculators: Sequence[SystemTimelineCalculator] = SYSTEM_CALCULATORS,
-    ) -> TimelineBuildResult:
-        """Execute the ordered subject and system calculators and return the finalized build record.
+    def run(cls, cost_facts: Sequence["SubjectCostFacts"], context: TimelineEvaluationContext) -> TimelineBuildResult:
+        """Run every calculator and return the finished build record.
 
         Args:
-            cost_facts: Costed subjects in evaluation order.
-            context: Shared evaluation context.
-            subject_calculators: Ordered per-subject calculators; defaults to `SUBJECT_CALCULATORS`.
-            system_calculators: Ordered whole-system calculators; defaults to `SYSTEM_CALCULATORS`.
+            cost_facts: The subjects to cost, in the order they appear on the timeline.
+            context: What the calculators read.
 
         Returns:
-            The finalized `TimelineBuildResult` containing the timeline and all side outputs.
+            The timeline with its side outputs, CO2 totals and levy basis closed.
         """
         build = TimelineBuildResult.empty(context.horizon)
         for subject_index, subject_facts in enumerate(cost_facts):
             subject_ctx = resolve_subject(subject_index, subject_facts, context, build)
-            for subject_calculator in subject_calculators:
+            for subject_calculator in cls.SUBJECT_CALCULATORS:
                 build.timeline.extend(subject_calculator.calculate(subject_ctx, context, build))
-        for system_calculator in system_calculators:
-            build.timeline.extend(system_calculator.calculate(context, build))
+        for system_calculator in cls.SYSTEM_CALCULATORS:
+            # Called before `build.timeline` is read, because the price-level shift puts another timeline in its place.
+            entries = system_calculator.calculate(context, build)
+            build.timeline.extend(entries)
         build.finalize()
         return build

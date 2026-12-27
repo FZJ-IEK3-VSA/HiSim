@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar, NamedTuple, Tuple
+from typing import NamedTuple, Tuple
 
 import numpy as np
 
@@ -193,28 +193,79 @@ class CollectorThermalStep(NamedTuple):
     stored_change_j: float
 
 
-@dataclass(frozen=True)
-class SolarCollectorThermalNode(Subcomponent):
-    """Exact analytical lumped thermal-capacitance node for a flat-plate solar collector (EN ISO 9806).
+class CollectorTemperatureCourse(NamedTuple):
+    """How the collector's temperature runs on while the sun, the air, the inlet and the flow stay as they are.
 
-    Integrates the collector temperature state ``T(t)`` analytically over a step of duration ``dt_s`` with effective
-    thermal capacity ``C'`` per m² of aperture area (total ``C = C' * A``):
+    With ``u`` the distance from the temperature the collector settles at, its balance per m² is the Riccati equation
+    ``C' du/dt = -k_1 u - k_2 u^2``. Its solution ``u(t) = u_0 e^(-a) / (1 + b (1 - e^(-a)))``, with ``a = k_1 t / C'``
+    and ``b = k_2 u_0 / k_1``, holds for a time of any length, so a long step needs no sub-steps. For example, the
+    preset collector (``C'`` 7000 J/(m² K)) standing in 20 °C air without sun has ``k_1`` = 3.2 W/(m² K) and settles
+    at 20 °C: from 50 °C it is at 39.0 °C after 900 s.
 
-    * While standing (``m = 0``), the collector is isothermal at ``T`` and solves
-      ``C' dT/dt = eta_0 G - a_1 (T - T_a) - a_2 (T - T_a)^2``, relaxing analytically toward stagnation.
-    * While flowing (``m > 0``), fluid enters at ``T_in`` and leaves at ``T``, with EN ISO 9806 thermal loss at the
-      mean fluid temperature ``T_m = (T_in + T) / 2``:
-      ``C' dT/dt = eta_0 G - a_1 (T_m - T_a) - a_2 (T_m - T_a)^2 - (m / A) c_p (T - T_in)``.
-
-    Both regimes are constant-coefficient Riccati equations in ``u = T - T_inf``, ``C' du/dt = -k_1 u - k_2 u^2``,
-    whose closed-form solution gives exact step-end and step-mean temperatures at any timestep without Euler overshoot
-    or splitting error. A flowing step stops its flow at the exact analytical crossing time if the collector cools to
-    ``T_in`` (and warms passively until ``T_in`` if started colder than ``T_in``), so the collector never cools the
-    storage on a ``may_cool=False`` loop and closes its energy balance identically.
+    Attributes:
+        settles_at_c: The temperature the collector approaches (°C).
+        k1_w_per_m2_k: The linear coefficient at that temperature (W/(m² K)), above 0.
+        k2_w_per_m2_k2: The quadratic coefficient (W/(m² K²)), 0 or more.
+        cap_j_per_m2_k: The collector's heat capacity per m² (J/(m² K)).
     """
 
-    #: Threshold below which ``log1p(x) / x`` uses its 4-term Taylor polynomial (remainder < 2e-17).
-    SMALL_X_THRESHOLD: ClassVar[float] = 1e-4
+    settles_at_c: float
+    k1_w_per_m2_k: float
+    k2_w_per_m2_k2: float
+    cap_j_per_m2_k: float
+
+    def mean_and_end_in_celsius(self, *, start_c: float, duration_s: float) -> Tuple[float, float]:
+        """Return the mean temperature over a time and the temperature at its end, in °C.
+
+        Args:
+            start_c: The collector's temperature at the start of the time, in °C.
+            duration_s: The length of the time, in s, 0 or more.
+
+        Returns:
+            The mean and the end temperature, in °C; both are the start for a time of 0 s.
+        """
+        distance_k = start_c - self.settles_at_c
+        exponent = self.k1_w_per_m2_k * duration_s / self.cap_j_per_m2_k
+        mean_factor = hydronics.MixedNode.relaxation_mean_factor(exponent)
+        decayed = exponent * mean_factor  # 1 - exp(-exponent), exact for a small exponent too
+        bend = self.k2_w_per_m2_k2 * distance_k / self.k1_w_per_m2_k
+        end_c = start_c - distance_k * (1.0 + bend) * decayed / (1.0 + bend * decayed)
+        bend_factor = math.log1p(bend * decayed) / (bend * decayed) if bend * decayed != 0.0 else 1.0
+        return self.settles_at_c + distance_k * mean_factor * bend_factor, end_c
+
+    def seconds_until(self, *, start_c: float, target_c: float) -> float:
+        """Return the time after which the collector reaches a temperature strictly between its start and where it settles.
+
+        Args:
+            start_c: The collector's temperature now, in °C.
+            target_c: The temperature to reach, in °C.
+
+        Returns:
+            The time, in s.
+        """
+        start_k, target_k = start_c - self.settles_at_c, target_c - self.settles_at_c
+        k1, k2 = self.k1_w_per_m2_k, self.k2_w_per_m2_k2
+        return self.cap_j_per_m2_k / k1 * math.log(start_k * (k1 + k2 * target_k) / (target_k * (k1 + k2 * start_k)))
+
+
+@dataclass(frozen=True)
+class SolarCollectorThermalNode(Subcomponent):
+    """Lumped thermal-capacitance node of a flat-plate solar collector, integrated analytically over a step.
+
+    The collector has one temperature ``T``, the one its water leaves at, and the effective thermal capacity ``C'`` per
+    m² of collector (EN ISO 9806), so ``C = C' * A`` in total:
+
+    * While standing, the whole collector is at ``T``:
+      ``C' dT/dt = eta_0 G - a_1 (T - T_a) - a_2 (T - T_a)^2``. It approaches the stagnation temperature.
+    * While flowing, water enters at ``T_in`` and leaves at ``T``, and the collector loses heat at the mean of the two,
+      ``T_m = (T_in + T) / 2``:
+      ``C' dT/dt = eta_0 G - a_1 (T_m - T_a) - a_2 (T_m - T_a)^2 - (m / A) c_p (T - T_in)``.
+
+    Both have constant coefficients within a step and one closed solution (:class:`CollectorTemperatureCourse`). The
+    pump moves water only while the collector is warmer than the inlet: from a colder start it waits until the sun has
+    warmed the collector to ``T_in``, and it stops when a cooling collector reaches ``T_in``. So the collector never
+    cools the storage.
+    """
 
     curve: FlatPlateCollectorCurve
     area_m2: float
@@ -239,130 +290,52 @@ class SolarCollectorThermalNode(Subcomponent):
         """Total effective thermal capacity of the collector field ``C = C' * A``, in J/K."""
         return self.area_m2 * self.heat_capacity_per_area_in_joule_per_m2_kelvin
 
-    @classmethod
-    def _log1p_over_x(cls, x: float) -> float:
-        """Return ``ln(1 + x) / x``, evaluated via Taylor series near zero to avoid cancellation."""
-        if abs(x) < cls.SMALL_X_THRESHOLD:
-            return 1.0 - x * (0.5 - x * (1.0 / 3.0 - x * 0.25))
-        return math.log1p(x) / x
-
-    @classmethod
-    def _riccati_step(
-        cls,
-        *,
-        t0_c: float,
-        t_inf_c: float,
-        k1_w_per_m2_k: float,
-        k2_w_per_m2_k2: float,
-        cap_j_per_m2_k: float,
-        dt_s: float,
-    ) -> Tuple[float, float]:
-        """Solve ``C' du/dt = -k_1 u - k_2 u^2`` analytically over ``dt_s`` for ``u = T - T_inf``.
-
-        Returns:
-            ``(t_mean_c, t_end_c)`` over the interval ``[0, dt_s]``.
-        """
-        u0 = t0_c - t_inf_c
-        if dt_s <= 0.0 or u0 == 0.0:
-            return t0_c, t0_c
-        a = k1_w_per_m2_k * dt_s / cap_j_per_m2_k
-        phi = hydronics.MixedNode.relaxation_mean_factor(a)
-        exp_decay = a * phi  # 1 - exp(-a), cancellation-free for small a
-        beta = (k2_w_per_m2_k2 * u0 / k1_w_per_m2_k) if k1_w_per_m2_k > 0.0 else 0.0
-        beta_e = beta * exp_decay
-        denom = 1.0 + beta_e
-        delta_t_c = -u0 * (1.0 + beta) * exp_decay / denom
-        t_end_c = t0_c + delta_t_c
-        t_mean_c = t_inf_c + u0 * phi * cls._log1p_over_x(beta_e)
-        return t_mean_c, t_end_c
-
-    @staticmethod
-    def _riccati_cross_time(
-        *,
-        t0_c: float,
-        t_target_c: float,
-        t_inf_c: float,
-        k1_w_per_m2_k: float,
-        k2_w_per_m2_k2: float,
-        cap_j_per_m2_k: float,
-    ) -> float:
-        """Return the exact time in s at which ``T(t)`` crosses ``t_target_c`` lying strictly between ``t0_c`` and ``t_inf_c``."""
-        u0 = t0_c - t_inf_c
-        u_target = t_target_c - t_inf_c
-        ratio = (u0 * (k1_w_per_m2_k + k2_w_per_m2_k2 * u_target)) / (
-            u_target * (k1_w_per_m2_k + k2_w_per_m2_k2 * u0)
-        )
-        return (cap_j_per_m2_k / k1_w_per_m2_k) * math.log(ratio)
-
-    def _standing_parameters(
+    def _standing_course(
         self, *, ambient_temperature_in_celsius: float, irradiance_in_watt_per_m2: float
-    ) -> Tuple[float, float, float]:
-        """Return ``(t_inf_c, k1_w_per_m2_k, k2_w_per_m2_k2)`` for a standing collector (zero mass flow)."""
-        t_inf_c = self.curve.stagnation_temperature_in_celsius(
+    ) -> CollectorTemperatureCourse:
+        """Return the course of a collector without flow: it approaches its stagnation temperature."""
+        stagnation_c = self.curve.stagnation_temperature_in_celsius(
             ambient_temperature_in_celsius=ambient_temperature_in_celsius,
             irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
         )
         a_1 = self.curve.a_1_in_watt_per_m2_per_kelvin
         a_2 = self.curve.a_2_in_watt_per_m2_per_kelvin_squared
-        k1 = a_1 + 2.0 * a_2 * (t_inf_c - ambient_temperature_in_celsius)
-        return t_inf_c, k1, a_2
+        return CollectorTemperatureCourse(
+            stagnation_c,
+            a_1 + 2.0 * a_2 * (stagnation_c - ambient_temperature_in_celsius),
+            a_2,
+            self.heat_capacity_per_area_in_joule_per_m2_kelvin,
+        )
 
-    def _flowing_parameters(
+    def _flowing_course(
         self,
         *,
         inlet_temperature_in_celsius: float,
         ambient_temperature_in_celsius: float,
         irradiance_in_watt_per_m2: float,
-        mass_flow_per_area_kg_per_s_m2: float,
-    ) -> Tuple[float, float, float]:
-        """Return ``(t_inf_c, k1_w_per_m2_k, k2_w_per_m2_k2)`` for a flowing collector at constant mass flow per m²."""
-        inlet_above_air = inlet_temperature_in_celsius - ambient_temperature_in_celsius
+        mass_flow_kg_per_s: float,
+    ) -> CollectorTemperatureCourse:
+        """Return the course of a collector with a constant flow: it approaches its steady outlet at that flow.
+
+        With ``L`` the lift from inlet to outlet the balance is ``C' dL/dt = q - k L - (a_2 / 4) L^2``, ``q`` the heat
+        per m² at a mean temperature equal to the inlet, below 0 for a tank too hot for the sun.
+        """
         a_1 = self.curve.a_1_in_watt_per_m2_per_kelvin
         a_2 = self.curve.a_2_in_watt_per_m2_per_kelvin_squared
-        q_at_inlet = (
-            self.curve.eta_0 * max(irradiance_in_watt_per_m2, 0.0)
-            - a_1 * inlet_above_air
-            - a_2 * inlet_above_air * inlet_above_air
+        inlet_above_air_k = inlet_temperature_in_celsius - ambient_temperature_in_celsius
+        heat_at_inlet_w_per_m2 = (
+            self.curve.eta_0 * max(irradiance_in_watt_per_m2, 0.0) - (a_1 + a_2 * inlet_above_air_k) * inlet_above_air_k
         )
-        mc_per_area = mass_flow_per_area_kg_per_s_m2 * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
-        linear = mc_per_area + 0.5 * a_1 + a_2 * inlet_above_air
-        if a_2 > 0.0:
-            discriminant = linear * linear + a_2 * q_at_inlet
-            # positive physical root of (a_2/4) L^2 + linear * L - q_at_inlet = 0
-            sqrt_disc = math.sqrt(max(discriminant, 0.0))
-            lift_eq = (2.0 * q_at_inlet / (linear + sqrt_disc)) if q_at_inlet >= 0.0 else ((-linear + sqrt_disc) / (0.5 * a_2))
-        else:
-            lift_eq = q_at_inlet / linear
-        t_inf_c = inlet_temperature_in_celsius + lift_eq
-        t_mean_inf_above_air = inlet_above_air + 0.5 * lift_eq
-        k1 = mc_per_area + 0.5 * a_1 + a_2 * t_mean_inf_above_air
-        return t_inf_c, k1, 0.25 * a_2
-
-    def step_standing(
-        self, *, t0_c: float, ambient_temperature_in_celsius: float, irradiance_in_watt_per_m2: float, dt_s: float
-    ) -> Tuple[float, float]:
-        """Integrate the standing collector temperature analytically over ``dt_s`` seconds.
-
-        Args:
-            t0_c: Collector temperature at the start of the interval, in °C.
-            ambient_temperature_in_celsius: Outside air temperature, in °C.
-            irradiance_in_watt_per_m2: Plane-of-array irradiance, in W/m².
-            dt_s: Duration of the interval, in s.
-
-        Returns:
-            ``(t_mean_c, t_end_c)`` over ``dt_s``.
-        """
-        t_inf_c, k1, k2 = self._standing_parameters(
-            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-            irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
+        linear_w_per_m2_k = (
+            mass_flow_kg_per_s / self.area_m2 * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K + 0.5 * a_1 + a_2 * inlet_above_air_k
         )
-        return self._riccati_step(
-            t0_c=t0_c,
-            t_inf_c=t_inf_c,
-            k1_w_per_m2_k=k1,
-            k2_w_per_m2_k2=k2,
-            cap_j_per_m2_k=self.heat_capacity_per_area_in_joule_per_m2_kelvin,
-            dt_s=dt_s,
+        root_w_per_m2_k = math.sqrt(linear_w_per_m2_k * linear_w_per_m2_k + a_2 * heat_at_inlet_w_per_m2)
+        return CollectorTemperatureCourse(
+            # the steady lift in the form that stays exact for a_2 = 0
+            inlet_temperature_in_celsius + 2.0 * heat_at_inlet_w_per_m2 / (linear_w_per_m2_k + root_w_per_m2_k),
+            root_w_per_m2_k,
+            0.25 * a_2,
+            self.heat_capacity_per_area_in_joule_per_m2_kelvin,
         )
 
     def step(
@@ -378,6 +351,11 @@ class SolarCollectorThermalNode(Subcomponent):
     ) -> CollectorThermalStep:
         """Integrate the collector temperature and fluid heat delivery analytically over one timestep.
 
+        The step has up to three parts: a wait at the start while the collector is colder than the inlet, the flow, and
+        a rest at the end in which the collector stands. The pump's command covers the first ``requested_ratio`` of the
+        step; the wait counts towards it. For example, the preset collector of 4 m² that starts a 900 s step at 20 °C
+        with a 45 °C inlet, 20 °C air and 800 W/m² warms for 302 s, and then a flow of 0.0111 kg/s runs for 598 s.
+
         Args:
             t0_c: Collector temperature at the start of the step, in °C.
             inlet_temperature_in_celsius: Return fluid temperature entering from the storage, in °C.
@@ -391,159 +369,41 @@ class SolarCollectorThermalNode(Subcomponent):
             :class:`CollectorThermalStep` with flowing mean temperature, end temperature, averaged flow,
             active flow fraction, and stored thermal energy change ``C * (t_end - t0)``.
         """
-        cap_total = self.heat_capacity_in_joule_per_kelvin
-        cap_area = self.heat_capacity_per_area_in_joule_per_m2_kelvin
-        if requested_ratio <= 0.0 or full_mass_flow_kg_per_s <= 0.0:
-            _, t_end_c = self.step_standing(
-                t0_c=t0_c,
-                ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                dt_s=dt_s,
-            )
-            return CollectorThermalStep(
-                t_mean_flowing_c=inlet_temperature_in_celsius,
-                t_end_c=t_end_c,
-                effective_mass_flow_kg_per_s=0.0,
-                active_flow_fraction=0.0,
-                stored_change_j=cap_total * (t_end_c - t0_c),
-            )
-
-        t_run = requested_ratio * dt_s
-        t_idle_after = dt_s - t_run
-        t_inf_flow, k1_flow, k2_flow = self._flowing_parameters(
-            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+        standing = self._standing_course(
             ambient_temperature_in_celsius=ambient_temperature_in_celsius,
             irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-            mass_flow_per_area_kg_per_s_m2=full_mass_flow_kg_per_s / self.area_m2,
         )
-
-        # Case D: neither initial stored heat nor irradiance can heat fluid above inlet
-        if t0_c <= inlet_temperature_in_celsius and t_inf_flow <= inlet_temperature_in_celsius:
-            _, t_end_c = self.step_standing(
-                t0_c=t0_c,
+        waiting_fraction = flowing_fraction = 0.0
+        supply_c, end_c = inlet_temperature_in_celsius, t0_c
+        if requested_ratio > 0.0 and full_mass_flow_kg_per_s > 0.0:
+            flowing = self._flowing_course(
+                inlet_temperature_in_celsius=inlet_temperature_in_celsius,
                 ambient_temperature_in_celsius=ambient_temperature_in_celsius,
                 irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                dt_s=dt_s,
+                mass_flow_kg_per_s=full_mass_flow_kg_per_s,
             )
-            return CollectorThermalStep(
-                t_mean_flowing_c=inlet_temperature_in_celsius,
-                t_end_c=t_end_c,
-                effective_mass_flow_kg_per_s=0.0,
-                active_flow_fraction=0.0,
-                stored_change_j=cap_total * (t_end_c - t0_c),
-            )
-
-        # Case C: collector starts below inlet while irradiance can heat above inlet (warm passively to inlet first)
-        if t0_c < inlet_temperature_in_celsius < t_inf_flow:
-            t_stag, k1_stag, k2_stag = self._standing_parameters(
-                ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-            )
-            t_warm = self._riccati_cross_time(
-                t0_c=t0_c,
-                t_target_c=inlet_temperature_in_celsius,
-                t_inf_c=t_stag,
-                k1_w_per_m2_k=k1_stag,
-                k2_w_per_m2_k2=k2_stag,
-                cap_j_per_m2_k=cap_area,
-            )
-            if t_warm >= t_run:
-                _, t_end_c = self.step_standing(
-                    t0_c=t0_c,
-                    ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                    irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                    dt_s=dt_s,
+            sun_heats_the_water = min(standing.settles_at_c, flowing.settles_at_c) > inlet_temperature_in_celsius
+            if t0_c > inlet_temperature_in_celsius:
+                flowing_fraction = requested_ratio
+                if flowing.settles_at_c < inlet_temperature_in_celsius:
+                    cooled_after_s = flowing.seconds_until(start_c=t0_c, target_c=inlet_temperature_in_celsius)
+                    flowing_fraction = min(requested_ratio, cooled_after_s / dt_s)
+            elif sun_heats_the_water:
+                warm_after_s = standing.seconds_until(start_c=t0_c, target_c=inlet_temperature_in_celsius)
+                if warm_after_s < requested_ratio * dt_s:
+                    waiting_fraction = warm_after_s / dt_s
+                    flowing_fraction = requested_ratio - waiting_fraction
+            if flowing_fraction > 0.0:
+                supply_c, end_c = flowing.mean_and_end_in_celsius(
+                    start_c=max(t0_c, inlet_temperature_in_celsius), duration_s=flowing_fraction * dt_s
                 )
-                return CollectorThermalStep(
-                    t_mean_flowing_c=inlet_temperature_in_celsius,
-                    t_end_c=t_end_c,
-                    effective_mass_flow_kg_per_s=0.0,
-                    active_flow_fraction=0.0,
-                    stored_change_j=cap_total * (t_end_c - t0_c),
-                )
-            t_flow = t_run - t_warm
-            t_mean_flow, t_after_run = self._riccati_step(
-                t0_c=inlet_temperature_in_celsius,
-                t_inf_c=t_inf_flow,
-                k1_w_per_m2_k=k1_flow,
-                k2_w_per_m2_k2=k2_flow,
-                cap_j_per_m2_k=cap_area,
-                dt_s=t_flow,
-            )
-            if t_idle_after > 0.0:
-                _, t_end_c = self.step_standing(
-                    t0_c=t_after_run,
-                    ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                    irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                    dt_s=t_idle_after,
-                )
-            else:
-                t_end_c = t_after_run
-            active_fraction = t_flow / dt_s
-            return CollectorThermalStep(
-                t_mean_flowing_c=t_mean_flow,
-                t_end_c=t_end_c,
-                effective_mass_flow_kg_per_s=active_fraction * full_mass_flow_kg_per_s,
-                active_flow_fraction=active_fraction,
-                stored_change_j=cap_total * (t_end_c - t0_c),
-            )
-
-        # Case B: collector starts hotter than inlet, but equilibrium lies below inlet (stops flowing at inlet crossing)
-        if t0_c > inlet_temperature_in_celsius > t_inf_flow:
-            t_cross = self._riccati_cross_time(
-                t0_c=t0_c,
-                t_target_c=inlet_temperature_in_celsius,
-                t_inf_c=t_inf_flow,
-                k1_w_per_m2_k=k1_flow,
-                k2_w_per_m2_k2=k2_flow,
-                cap_j_per_m2_k=cap_area,
-            )
-            if t_cross < t_run:
-                t_mean_flow, _ = self._riccati_step(
-                    t0_c=t0_c,
-                    t_inf_c=t_inf_flow,
-                    k1_w_per_m2_k=k1_flow,
-                    k2_w_per_m2_k2=k2_flow,
-                    cap_j_per_m2_k=cap_area,
-                    dt_s=t_cross,
-                )
-                _, t_end_c = self.step_standing(
-                    t0_c=inlet_temperature_in_celsius,
-                    ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                    irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                    dt_s=dt_s - t_cross,
-                )
-                active_fraction = t_cross / dt_s
-                return CollectorThermalStep(
-                    t_mean_flowing_c=t_mean_flow,
-                    t_end_c=t_end_c,
-                    effective_mass_flow_kg_per_s=active_fraction * full_mass_flow_kg_per_s,
-                    active_flow_fraction=active_fraction,
-                    stored_change_j=cap_total * (t_end_c - t0_c),
-                )
-
-        # Case A (and Case B with t_cross >= t_run): collector stays >= inlet throughout t_run
-        t_mean_flow, t_after_run = self._riccati_step(
-            t0_c=t0_c,
-            t_inf_c=t_inf_flow,
-            k1_w_per_m2_k=k1_flow,
-            k2_w_per_m2_k2=k2_flow,
-            cap_j_per_m2_k=cap_area,
-            dt_s=t_run,
-        )
-        if t_idle_after > 0.0:
-            _, t_end_c = self.step_standing(
-                t0_c=t_after_run,
-                ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
-                dt_s=t_idle_after,
-            )
-        else:
-            t_end_c = t_after_run
+        resting_fraction = 1.0 - waiting_fraction - flowing_fraction
+        if resting_fraction > 0.0:
+            _, end_c = standing.mean_and_end_in_celsius(start_c=end_c, duration_s=resting_fraction * dt_s)
         return CollectorThermalStep(
-            t_mean_flowing_c=t_mean_flow,
-            t_end_c=t_end_c,
-            effective_mass_flow_kg_per_s=requested_ratio * full_mass_flow_kg_per_s,
-            active_flow_fraction=requested_ratio,
-            stored_change_j=cap_total * (t_end_c - t0_c),
+            t_mean_flowing_c=supply_c,
+            t_end_c=end_c,
+            effective_mass_flow_kg_per_s=flowing_fraction * full_mass_flow_kg_per_s,
+            active_flow_fraction=flowing_fraction,
+            stored_change_j=self.heat_capacity_in_joule_per_kelvin * (end_c - t0_c),
         )

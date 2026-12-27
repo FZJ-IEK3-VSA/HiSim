@@ -21,7 +21,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure, FigureBase
 
 from hisim import log
-from hisim.postprocessing.overview_charts.columns import get_house_load_in_kw
+from hisim.postprocessing.overview_charts.columns import get_house_load_in_kw, refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     OverviewChartContext,
     OverviewChartResult,
@@ -128,9 +128,7 @@ class LoadCurves:
             "grid_export_in_kw": get_grid_export_in_kw(results, timestep_in_hours),
             "net_import_in_kw": None if net_export_in_kw is None else -net_export_in_kw,
         }
-        not_finite = [name for name, values in series.items() if values is not None and not np.isfinite(values.to_numpy(dtype=float)).all()]
-        if not_finite:
-            raise ValueError(f"The results have values that are not finite in {', '.join(not_finite)}.")
+        refuse_not_finite(series)
         return cls(generator_label="" if generator is None else generator.label, **series)
 
     @property

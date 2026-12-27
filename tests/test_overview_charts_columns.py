@@ -44,6 +44,14 @@ def test_a_cell_that_is_no_number_is_an_error() -> None:
         columns.numeric_series(pd.Series(["1.0", "n/a"]))
 
 
+def test_a_value_that_is_not_finite_is_refused_by_name() -> None:
+    """A gap and an infinite value are errors that name their series; a series the run does not have is none."""
+    whole = pd.Series([1.0, 2.0])
+    columns.refuse_not_finite({"load": whole, "household": None})
+    with pytest.raises(ValueError, match="not finite in export, import."):
+        columns.refuse_not_finite({"load": whole, "export": pd.Series([1.0, np.nan]), "import": pd.Series([np.inf, 1.0])})
+
+
 def test_pv_arrays_are_summed_and_nothing_else_is_taken_for_pv() -> None:
     """Two arrays in W and kW add up; the simple heat pump also has an ElectricityOutput, which is what it consumes."""
     frame = _frame({"east-PVSystem - ElectricityOutput [Electricity - W]": 500.0, "west-PVSystem - ElectricityOutput [Electricity - kW]": 2.0})

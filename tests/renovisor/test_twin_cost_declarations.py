@@ -90,10 +90,11 @@ def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter()
 
     Each row's primary ``component_class`` is the name of a ``Component`` subclass one of the
     selectable twins wires, and a key of the cost adapter's table the register reads its facts
-    through. Any ``additional_component_classes`` (such as opt-in stratified storage variants
-    replacing a simple storage class) must likewise resolve to a declared ``Component`` subclass
-    and a key of the cost adapter's table.
+    through. So is each of its ``additional_component_classes``, except the classes no twin wires yet: those are
+    named here one by one, are component classes and keys of the adapter's table too, and leave the list with the first
+    twin that wires them.
     """
+    wired_by_no_twin_yet = {"StratifiedHotWaterStorage"}
     twin_classes = {
         component_class.__name__: component_class
         for house in ComposedHouses.every_house()
@@ -102,14 +103,12 @@ def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter()
     known_component_classes = {
         component_class.__name__: component_class for component_class in ComponentClassScan.collect()
     }
+    assert not wired_by_no_twin_yet & set(twin_classes)
     for equipment in TwinEquipment.ALL:
-        primary = equipment.component_class
-        assert primary in twin_classes, (equipment, primary)
-        assert issubclass(twin_classes[primary], Component), (equipment, primary)
-        assert primary in FactsExtractors.BY_CLASS_NAME, (equipment, primary)
-        for class_name in equipment.additional_component_classes:
-            assert class_name in known_component_classes, (equipment, class_name)
-            assert issubclass(known_component_classes[class_name], Component), (equipment, class_name)
+        for class_name in equipment.all_component_classes():
+            classes = known_component_classes if class_name in wired_by_no_twin_yet else twin_classes
+            assert class_name in classes, (equipment, class_name)
+            assert issubclass(classes[class_name], Component), (equipment, class_name)
             assert class_name in FactsExtractors.BY_CLASS_NAME, (equipment, class_name)
 
 

@@ -484,7 +484,8 @@ class TestHotWater:
         assert hot_water_op.outlet_temperature_hot_water_in_celsius == pytest.approx(55.0, abs=0.01)
         assert hot_water_op.cop == pytest.approx(space_heating_op.cop, rel=1e-4)
         assert hot_water_op.cop == pytest.approx(
-            CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0) * heat_pump.scop_calibration.factor(55.0),
+            CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0)
+            * heat_pump.scop_calibration.factor(outlet_temperature_in_celsius=55.0),
             rel=1e-4,
         )
 

@@ -16,7 +16,7 @@ the system (:class:`PositionHotWaterStorageInSystemSetup`).
 import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, assert_never
+from typing import ClassVar, Dict, List, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
@@ -1832,7 +1832,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     MAXIMUM_STANDARDIZED_SCOP: ClassVar[float] = 10.0
 
     @classmethod
-    def calibration_of(cls, config: MoreAdvancedHeatPumpHPLibConfig, heatpump: Any) -> ScopCalibration:
+    def calibration_of(cls, config: MoreAdvancedHeatPumpHPLibConfig, heatpump: CarnotCopHeatPump) -> ScopCalibration:
         """Return the SCOP calibration a configuration asks for, refusing an impossible one.
 
         Raises:
@@ -1847,7 +1847,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         given = {"standardized_scop_en14825_w35": w35, "standardized_scop_en14825_w55": w55}
         stated: Dict[str, float] = {name: value for name, value in given.items() if value is not None}
         if not stated:
-            return ScopCalibration({})
+            return ScopCalibration.uncalibrated()
         for name, value in stated.items():
             if not 1.0 < value <= cls.MAXIMUM_STANDARDIZED_SCOP:
                 raise ValueError(
@@ -1866,7 +1866,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             )
         machine = f"the {StandardizedSeasonalCop.RATED_GROUPS[int(heatpump.group_id)]} Carnot-efficiency COP"
         try:
-            return ScopCalibration.of(heatpump, w35, w55, machine=machine, part_load=PartLoadRating.of_config(config))
+            return ScopCalibration.of(heatpump=heatpump, scop_w35=w35, scop_w55=w55, machine=machine, part_load=PartLoadRating.of_config(config))
         except ValueError as error:
             raise ValueError(f"{config.component_id.name}: {error}") from error
 
@@ -1992,7 +1992,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """
         return CarnotEfficiencyCop.cop(
             self.heatpump.source_type, source_temperature_in_celsius, outlet_temperature_in_celsius
-        ) * self.scop_calibration.factor(outlet_temperature_in_celsius)
+        ) * self.scop_calibration.factor(outlet_temperature_in_celsius=outlet_temperature_in_celsius)
 
     @staticmethod
     def cooling_outlet_temperature_in_celsius(
@@ -2822,7 +2822,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """
         if mode == 1:
             return self.scop_calibration.apply(
-                self.heatpump.heating(
+                result=self.heatpump.heating(
                     source_temperature_in_celsius=conditions.source_temperature_in_celsius,
                     outlet_temperature_in_celsius=outlet_temperature_in_celsius,
                 )

@@ -1612,7 +1612,7 @@ def _heat_pump_scop_of(config: Any, option: str) -> float:
     )
     calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, machine)
     application = ScopApplication.W35 if option.endswith("w35") else ScopApplication.W55
-    return StandardizedSeasonalCop.of(machine, application, calibration, part_load=PartLoadRating.of_config(config))
+    return StandardizedSeasonalCop.of(heatpump=machine, application=application, calibration=calibration, part_load=PartLoadRating.of_config(config))
 
 
 def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator) -> None:

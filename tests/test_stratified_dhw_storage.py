@@ -13,8 +13,8 @@ Covers tests **T9**, **T12**, **T13** (and the component-level T7 save/restore d
   the next step, and close the published energy balance on a flowing and on a flow-free pass.
 * **T9 (balance report at 60 s and 900 s)**: switching ``DHWStorage`` to ``StratifiedDHWStorage`` in a full solar
   household closes the energy balance on every step (``verdict: closes``) and passes every fluid-loop check at both
-  60 s and 900 s; the two pockets' start-of-step outputs match their layers. The pockets' end-of-step outputs, the end
-  temperatures without a coil and the KPIs are checked on single passes, for both cylinder classes where they share them.
+  60 s and 900 s; the two pockets' start-of-step outputs match their layers. Single passes and the KPIs of both
+  cylinder classes are checked in ``tests/test_hot_water_cylinder_passes.py``.
 * **T13 (refusals, preset/sizing/economics & coarse-step twin run)**: build-time refusals (``N < 2``, out-of-range
   heights, inverted coil ports or sensor pockets, unstable conduction at ``dt``, non-positive volume, half-wired
   secondary coil), temperature check on coldest and hottest layers, ``preset_standard`` / sizing law checks, and a
@@ -29,15 +29,15 @@ import dataclasses
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Tuple, Union, get_type_hints
+from typing import Any, Dict, List, Mapping, Tuple, get_type_hints
 
 import pandas as pd
 import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig, SimpleWaterStorage
+from hisim.component import Component, ComponentInput, ComponentOutput
+from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.stratified_dhw_storage import (
     ConductionStabilityError,
     InvalidNumberOfLayersError,
@@ -48,9 +48,8 @@ from hisim.components.stratified_dhw_storage import (
     StratifiedDHWStorageConfig,
     StratifiedTankState,
 )
-from hisim.config import ComponentID, SizingContext, concrete, presets_of
+from hisim.config import SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.economics.adapter import extract_cost_facts
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader
@@ -58,8 +57,8 @@ from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.simulationparameters import SimulationParameters
-from tests import functions_for_testing as fft
 from tests.component_sweep import BuiltComponent, ComponentSweep
+from tests.hot_water_cylinder_rig import build_layered_cylinder, build_mixed_cylinder, output_value, set_inputs, wire_inputs
 
 pytestmark = pytest.mark.base
 
@@ -107,89 +106,6 @@ class ClassOverrideExecutor(EnergySystemExecutor):
         for name, class_path in self.class_overrides.items():
             components[name] = components[name].model_copy(update={"class_path": class_path})
         return expanded.model_copy(update={"components": components}), expansion, imports
-
-
-def _build_storage(
-    seconds_per_timestep: int = 900,
-    volume_in_liter: float = 250.0,
-    number_of_layers: int = 10,
-    **overrides: Any,
-) -> StratifiedDHWStorage:
-    """Build a standalone :class:`StratifiedDHWStorage` for unit-level component tests."""
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
-    config = StratifiedDHWStorageConfig(
-        component_id=ComponentID(name="DHWStorage"),
-        volume_heating_water_storage_in_liter=volume_in_liter,
-        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        number_of_layers=number_of_layers,
-        **overrides,
-    )
-    storage: StratifiedDHWStorage = StratifiedDHWStorage(my_simulation_parameters=parameters, config=config)
-    return storage
-
-
-def _build_mixed_storage(seconds_per_timestep: int = 900) -> SimpleDHWStorage:
-    """Build a standalone 250 l :class:`SimpleDHWStorage`."""
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
-    config = SimpleDHWStorageConfig(
-        component_id=ComponentID(name="DHWStorage"),
-        volume_heating_water_storage_in_liter=250.0,
-        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-    )
-    mixed: SimpleDHWStorage = SimpleDHWStorage(my_simulation_parameters=parameters, config=config)
-    return mixed
-
-
-def _wire_standalone_inputs(storage: SimpleWaterStorage) -> Tuple[SingleTimeStepValues, Dict[str, ComponentOutput]]:
-    """Attach fake outputs to every input of a DHW storage and return ``(stsv, fake_outputs_by_field)``."""
-    fakes: Dict[str, ComponentOutput] = {}
-    for idx, inp in enumerate(storage.inputs):
-        fake = ComponentOutput(
-            f"Fake{idx}",
-            inp.field_name,
-            inp.loadtype,
-            inp.unit,
-            component_id=ComponentID(f"Fake{idx}"),
-        )
-        inp.source_output = fake
-        inp.src_object_name = fake.component_name
-        inp.src_field_name = fake.field_name
-        fakes[inp.field_name] = fake
-    items: List[Any] = [*fakes.values(), storage]
-    stsv = SingleTimeStepValues(fft.get_number_of_outputs(items))
-    fft.add_global_index_of_components(items)
-    return stsv, fakes
-
-
-def _set_storage_inputs(
-    stsv: SingleTimeStepValues,
-    fakes: Mapping[str, ComponentOutput],
-    *,
-    primary_flow_kg_per_s: float = 0.0,
-    primary_temp_c: float = 65.0,
-    secondary_flow_kg_per_s: float = 0.0,
-    secondary_temp_c: float = 60.0,
-    water_consumption_liter: float = 0.0,
-    ambient_temp_c: float = 15.0,
-) -> None:
-    """Populate all inputs of a wired DHW storage on ``stsv``."""
-    values = {
-        StratifiedDHWStorage.WaterMassFlowRateFromHeatGenerator: primary_flow_kg_per_s,
-        StratifiedDHWStorage.WaterTemperatureFromHeatGenerator: primary_temp_c,
-        StratifiedDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator: secondary_flow_kg_per_s,
-        StratifiedDHWStorage.WaterTemperatureFromSecondaryHeatGenerator: secondary_temp_c,
-        StratifiedDHWStorage.WaterConsumption: water_consumption_liter,
-        StratifiedDHWStorage.IndoorAirTemperatureInCelsius: ambient_temp_c,
-        StratifiedDHWStorage.UnheatedCellarTemperatureInCelsius: ambient_temp_c,
-        StratifiedDHWStorage.OutsideAirTemperatureInCelsius: ambient_temp_c,
-    }
-    for field_name, value in values.items():
-        stsv.set_output_value(fakes[field_name], value)
-
-
-def _output_value(stsv: SingleTimeStepValues, channel: ComponentOutput) -> float:
-    """Return the scalar value written to ``channel`` in ``stsv``."""
-    return float(stsv.values[channel.global_index])
 
 
 def _column(frame: pd.DataFrame, component: str, field: str) -> pd.Series:
@@ -400,8 +316,8 @@ def test_t12_shared_interface_parity(swept: List[BuiltComponent]) -> None:
 
 def test_t7_component_save_restore_running_maximum_and_pass_closure() -> None:
     """T7 component driver: ``n_max`` survives ``i_restore_state`` and flow-free passes, resets in ``i_save_state``."""
-    storage = _build_storage(seconds_per_timestep=900, volume_in_liter=250.0, number_of_layers=20)
-    stsv, sources = _wire_standalone_inputs(storage)
+    storage = build_layered_cylinder(seconds_per_timestep=900, volume_in_liter=250.0, number_of_layers=20)
+    stsv, sources = wire_inputs(storage)
     storage.i_prepare_simulation()
 
     t0_profile = tuple(20.0 + 2.0 * i for i in range(20))
@@ -411,9 +327,9 @@ def test_t7_component_save_restore_running_maximum_and_pass_closure() -> None:
 
     # Pass 1: 1.0 kg/s at 900 s on N=20 (M_k = 12.4 kg) -> Co = 900/12.4 = 72.58 -> n = 73.
     storage.i_restore_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=1.0, primary_temp_c=65.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=1.0, primary_temp_c=65.0)
     storage.i_simulate(0, stsv, False)
-    n_pass_1 = int(_output_value(stsv, storage.number_of_substeps_channel))
+    n_pass_1 = int(output_value(stsv, storage.number_of_substeps_channel))
     assert n_pass_1 == 73
     assert storage.largest_number_of_substeps_in_step == n_pass_1
     assert storage.state.layer_temperatures_in_celsius != t0_profile
@@ -422,152 +338,60 @@ def test_t7_component_save_restore_running_maximum_and_pass_closure() -> None:
     storage.i_restore_state()
     assert storage.state.layer_temperatures_in_celsius == t0_profile
     assert storage.largest_number_of_substeps_in_step == n_pass_1
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0, water_consumption_liter=2.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0, water_consumption_liter=2.0)
     storage.i_simulate(0, stsv, False)
-    assert int(_output_value(stsv, storage.number_of_substeps_channel)) == n_pass_1
+    assert int(output_value(stsv, storage.number_of_substeps_channel)) == n_pass_1
     # Check per-pass energy balance closes on this raised pass.
-    q_in = _output_value(stsv, storage.thermal_energy_from_heat_generator_channel) + _output_value(
+    q_in = output_value(stsv, storage.thermal_energy_from_heat_generator_channel) + output_value(
         stsv, storage.thermal_energy_from_secondary_heat_generator_channel
     )
-    q_tap = _output_value(stsv, storage.thermal_energy_dhw_channel)
+    q_tap = output_value(stsv, storage.thermal_energy_dhw_channel)
     q_loss = (
-        _output_value(stsv, storage.heat_loss_channel) + _output_value(stsv, storage.heat_to_heated_zone_channel)
+        output_value(stsv, storage.heat_loss_channel) + output_value(stsv, storage.heat_to_heated_zone_channel)
     ) * (900.0 / 3600.0)
-    delta_u = _output_value(stsv, storage.thermal_energy_increase_in_storage_channel)
+    delta_u = output_value(stsv, storage.thermal_energy_increase_in_storage_channel)
     assert q_in - q_tap - q_loss == pytest.approx(delta_u, abs=1e-9)
 
     # Pass 3: flow-free pass executes n = 1, closes balance, and preserves n_max.
     storage.i_restore_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.0, secondary_flow_kg_per_s=0.0, water_consumption_liter=0.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=0.0, secondary_flow_kg_per_s=0.0, water_consumption_liter=0.0)
     storage.i_simulate(0, stsv, False)
-    assert int(_output_value(stsv, storage.number_of_substeps_channel)) == 1
+    assert int(output_value(stsv, storage.number_of_substeps_channel)) == 1
     assert storage.largest_number_of_substeps_in_step == n_pass_1
-    q_loss_ff = _output_value(stsv, storage.heat_loss_channel) * (900.0 / 3600.0)
-    delta_u_ff = _output_value(stsv, storage.thermal_energy_increase_in_storage_channel)
+    q_loss_ff = output_value(stsv, storage.heat_loss_channel) * (900.0 / 3600.0)
+    delta_u_ff = output_value(stsv, storage.thermal_energy_increase_in_storage_channel)
     assert -q_loss_ff == pytest.approx(delta_u_ff, abs=1e-9)
 
     # Pass 4: flowing pass again resumes at n_max.
     storage.i_restore_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0)
     storage.i_simulate(0, stsv, False)
-    assert int(_output_value(stsv, storage.number_of_substeps_channel)) == n_pass_1
+    assert int(output_value(stsv, storage.number_of_substeps_channel)) == n_pass_1
 
     # Next step: i_save_state resets n_max to 1; a small flow uses the 60 s floor (n = 15 at 900 s).
     storage.i_save_state()
     assert storage.largest_number_of_substeps_in_step == 1
     storage.i_restore_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=0.05, primary_temp_c=65.0)
     storage.i_simulate(1, stsv, False)
-    assert int(_output_value(stsv, storage.number_of_substeps_channel)) == 15
+    assert int(output_value(stsv, storage.number_of_substeps_channel)) == 15
 
 
 def test_mixed_dhw_storage_lower_pocket_repeats_single_node_temperatures() -> None:
     """On ``SimpleDHWStorage``, the two lower-pocket outputs repeat ``T0`` and ``T_end`` bit-for-bit."""
-    mixed = _build_mixed_storage()
-    stsv, sources = _wire_standalone_inputs(mixed)
+    mixed = build_mixed_cylinder()
+    stsv, sources = wire_inputs(mixed)
     mixed.i_prepare_simulation()
     mixed.i_save_state()
     mixed.i_restore_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.1, primary_temp_c=65.0, water_consumption_liter=5.0)
+    set_inputs(stsv, sources, primary_flow_kg_per_s=0.1, primary_temp_c=65.0, water_consumption_liter=5.0)
     mixed.i_simulate(0, stsv, False)
-    assert _output_value(stsv, mixed.lower_sensor_water_temperature_at_start_of_step_channel) == _output_value(
+    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_start_of_step_channel) == output_value(
         stsv, mixed.water_temperature_at_start_of_step_channel
     )
-    assert _output_value(stsv, mixed.lower_sensor_water_temperature_at_end_of_step_channel) == _output_value(
+    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_end_of_step_channel) == output_value(
         stsv, mixed.water_temperature_at_end_of_step_in_celsius_channel
     )
-
-
-@pytest.mark.parametrize("build", [_build_mixed_storage, _build_storage], ids=["mixed", "stratified"])
-@pytest.mark.parametrize("without_primary", [True, False], ids=["without_primary", "without_secondary"])
-def test_a_pass_without_a_coil_ends_where_the_pass_before_said(
-    build: Callable[..., Union[SimpleDHWStorage, StratifiedDHWStorage]], without_primary: bool
-) -> None:
-    """Above the part-load threshold, switching a coil off lands on the end temperature published for it one pass before.
-
-    The heat pump charges at 0.59 kg/s, so the stratified tank takes more sub-steps than the 15 of its 60 s floor, and
-    the other coil and a draw keep water moving without it. Fails if the end temperature without a coil is computed for
-    the wrong coil or pocket, or in sub-steps of another length than the step it is compared with.
-    """
-    storage = build(seconds_per_timestep=900)
-    stsv, sources = _wire_standalone_inputs(storage)
-    storage.i_prepare_simulation()
-    if isinstance(storage, StratifiedDHWStorage):
-        storage.state = StratifiedTankState(layer_temperatures_in_celsius=tuple(15.0 + 4.0 * layer for layer in range(10)))
-    storage.i_save_state()
-    storage.i_restore_state()
-    flows_in_kg_per_s = {"primary_flow_kg_per_s": 0.59, "secondary_flow_kg_per_s": 0.04}
-    _set_storage_inputs(stsv, sources, secondary_temp_c=80.0, water_consumption_liter=20.0, **flows_in_kg_per_s)
-    storage.i_simulate(0, stsv, False)
-    if isinstance(storage, StratifiedDHWStorage):
-        assert _output_value(stsv, storage.number_of_substeps_channel) > 15.0
-    announced_channel, end_channel = (
-        (storage.water_temperature_at_end_of_step_without_heat_generator_channel, storage.water_temperature_at_end_of_step_in_celsius_channel)
-        if without_primary
-        else (
-            storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel,
-            storage.lower_sensor_water_temperature_at_end_of_step_channel,
-        )
-    )
-    announced_c, end_with_both_c = _output_value(stsv, announced_channel), _output_value(stsv, end_channel)
-
-    storage.i_restore_state()
-    flows_in_kg_per_s["primary_flow_kg_per_s" if without_primary else "secondary_flow_kg_per_s"] = 0.0
-    _set_storage_inputs(stsv, sources, secondary_temp_c=80.0, water_consumption_liter=20.0, **flows_in_kg_per_s)
-    storage.i_simulate(0, stsv, False)
-    assert _output_value(stsv, end_channel) == announced_c
-    assert abs(announced_c - end_with_both_c) > 0.1
-
-
-@pytest.mark.parametrize("build", [_build_mixed_storage, _build_storage], ids=["mixed", "stratified"])
-def test_at_the_part_load_threshold_the_end_temperatures_without_a_coil_are_the_end_temperatures(
-    build: Callable[..., Union[SimpleDHWStorage, StratifiedDHWStorage]],
-) -> None:
-    """At 600 s no controller runs part load, so nothing is computed twice and each pocket repeats its end temperature."""
-    storage = build(seconds_per_timestep=600)
-    stsv, sources = _wire_standalone_inputs(storage)
-    storage.i_save_state()
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.2, secondary_flow_kg_per_s=0.04, water_consumption_liter=20.0)
-    storage.i_simulate(0, stsv, False)
-    assert _output_value(stsv, storage.water_temperature_at_end_of_step_without_heat_generator_channel) == _output_value(
-        stsv, storage.water_temperature_at_end_of_step_in_celsius_channel
-    )
-    assert _output_value(stsv, storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel) == _output_value(
-        stsv, storage.lower_sensor_water_temperature_at_end_of_step_channel
-    )
-
-
-def test_each_pocket_starts_a_step_at_the_end_temperature_of_the_step_before() -> None:
-    """Fails if a pocket's end-of-step output reads another height than its start-of-step output."""
-    storage = _build_storage()
-    stsv, sources = _wire_standalone_inputs(storage)
-    pockets = (
-        (storage.water_temperature_at_start_of_step_channel, storage.water_temperature_at_end_of_step_in_celsius_channel),
-        (storage.lower_sensor_water_temperature_at_start_of_step_channel, storage.lower_sensor_water_temperature_at_end_of_step_channel),
-    )
-    _set_storage_inputs(stsv, sources, primary_flow_kg_per_s=0.1, water_consumption_liter=60.0)
-    storage.i_save_state()
-    storage.i_simulate(0, stsv, False)
-    ends_c = [_output_value(stsv, end_channel) for _, end_channel in pockets]
-    storage.i_save_state()
-    storage.i_simulate(1, stsv, False)
-    assert [_output_value(stsv, start_channel) for start_channel, _ in pockets] == ends_c
-    assert ends_c[0] > ends_c[1] + 1.0
-
-
-@pytest.mark.parametrize("build", [_build_mixed_storage, _build_storage], ids=["mixed", "stratified"])
-def test_the_cylinder_reports_its_unmet_hot_water_and_its_standby_loss(
-    build: Callable[..., Union[SimpleDHWStorage, StratifiedDHWStorage]],
-) -> None:
-    """Two hours with 1.5 and 0.5 kWh unmet and 100 W of loss are 2.0 kWh and 0.2 kWh, under the same names for both classes."""
-    storage = build(seconds_per_timestep=3600)
-    values = {storage.ThermalEnergyUnmetDHWInWattHour: [1500.0, 500.0], storage.HeatLossInWatt: [100.0, 100.0]}
-    results = pd.concat([pd.Series(values.get(output.field_name, [0.0, 0.0])) for output in storage.outputs], axis=1)
-    entries = storage.get_component_kpi_entries(list(storage.outputs), results)
-    assert {(entry.name, entry.unit, entry.value, entry.tag) for entry in entries} == {
-        ("Unmet DHW heat demand", "kWh", 2.0, KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER),
-        ("Standby heat loss of DHW storage", "kWh", 0.2, KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER),
-    }
 
 
 # ======================================================================================================================
@@ -645,7 +469,7 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
     # Build-time refusals.
     for bad_n in (0, 1, -3, True, 3.5):
         with pytest.raises(InvalidNumberOfLayersError):
-            _build_storage(number_of_layers=bad_n)  # type: ignore[arg-type]
+            build_layered_cylinder(number_of_layers=bad_n)  # type: ignore[arg-type]
 
     bad_height_cases: Tuple[Dict[str, Any], ...] = (
         {"primary_coil_inlet_height_as_fraction_of_height": 1.1},
@@ -655,39 +479,39 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
     )
     for bad_height_kwargs in bad_height_cases:
         with pytest.raises(PortHeightOutOfRangeError):
-            _build_storage(**bad_height_kwargs)
+            build_layered_cylinder(**bad_height_kwargs)
 
     with pytest.raises(InvertedCoilPortsError):
-        _build_storage(
+        build_layered_cylinder(
             primary_coil_inlet_height_as_fraction_of_height=0.4,
             primary_coil_outlet_height_as_fraction_of_height=0.8,
         )
 
     with pytest.raises(InvertedSensorPocketsError):
-        _build_storage(upper_sensor_height_as_fraction_of_height=0.1, lower_sensor_height_as_fraction_of_height=0.7)
-    _build_storage(upper_sensor_height_as_fraction_of_height=0.4, lower_sensor_height_as_fraction_of_height=0.4)
+        build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.1, lower_sensor_height_as_fraction_of_height=0.7)
+    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.4, lower_sensor_height_as_fraction_of_height=0.4)
 
     with pytest.raises(ConductionStabilityError):
-        _build_storage(seconds_per_timestep=3600, number_of_layers=40)
+        build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=40)
 
     # N=20 at 3600 s is stable and accepted (D6).
-    accepted = _build_storage(seconds_per_timestep=3600, number_of_layers=20)
+    accepted = build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=20)
     assert accepted.layers.number_of_layers == 20
 
     # Non-positive volume refused.
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):
-        _build_storage(volume_in_liter=0.0)
+        build_layered_cylinder(volume_in_liter=0.0)
 
     # Half-wired secondary coil refused in i_prepare_simulation.
-    half_wired = _build_storage()
+    half_wired = build_layered_cylinder()
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "SolarThermalSystem"
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "WaterTemperatureOutput"
     with pytest.raises(CoilWiredByHalfError):
         half_wired.i_prepare_simulation()
 
     # Temperature check (i_doublecheck) covers both coldest and hottest layers (§4.6).
-    checked = _build_storage(number_of_layers=4)
-    stsv, _ = _wire_standalone_inputs(checked)
+    checked = build_layered_cylinder(number_of_layers=4)
+    stsv, _ = wire_inputs(checked)
     checked.state = StratifiedTankState(layer_temperatures_in_celsius=(-0.5, 40.0, 50.0, 60.0))
     with pytest.raises(ValueError, match="way too high or too low"):
         checked.i_doublecheck(0, stsv)

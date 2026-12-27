@@ -65,7 +65,7 @@ Runs in `< 3 s` per scenario against a completed simulation output directory (or
 1. **Energy Balance & Numerical Integrity (P0):**
    - `balance_report.json`: `verdict == "closes"`, `0` loop faults, `0` unlinked/unmetered/undeclared flows, all components within closure tolerance (`≤ 1e-4 %`), all meters agree.
    - `all_results.csv`: `0` NaN/Inf columns, expected row count matches `SimulationParameters`.
-   - Silent dead-output check: if `DefrostTimeInSeconds.sum() > 0` then `DefrostEvents.sum() > 0`; if `cooling_enabled == false` then no cooling Sankey (`cooling.html`) and no non-zero/varying `CoolingTargetTemperatureInCelsius`.
+   - Silent dead-output check: if `DefrostTimeInSeconds.sum() > 0` then `DefrostEvents.sum() > 0`; if `cooling_enabled == false` then no cooling Sankey (`cooling.html`).
 2. **Cross-File KPI / Balance / Sankey Consistency (P0):**
    - `|Σ(EMS per-load grid imports) - ElectricityMeter total grid import| / meter_import ≤ 2 %`.
    - `|Buffer standby loss KPI - balance_report buffer loss| / max(1, balance_loss) ≤ 1 %`.

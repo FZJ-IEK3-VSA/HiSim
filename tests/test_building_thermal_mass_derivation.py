@@ -374,7 +374,7 @@ class TestDeriveIso13790ThermalMass:
 
     def test_overflowing_thermal_capacity_is_refused(self) -> None:
         """Fails if C_m = sum(kappa_j * A_j) overflowing to inf is not refused."""
-        with pytest.raises(ValueError, match="C_m > 0"):
+        with pytest.raises(ValueError, match="must be a finite number"):
             derive_iso_13790_thermal_mass((ZoneSurfaceHeatCapacity(area_in_m2=1e200, internal_heat_capacity_in_joule_per_m2_per_kelvin=1e200),))
 
 

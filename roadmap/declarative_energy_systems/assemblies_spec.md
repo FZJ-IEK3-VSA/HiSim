@@ -797,7 +797,7 @@ feed checks, the energy-balance report, economics (a subject without a catalogue
 ### 9.4 Testing an assembly
 
 "Tested fragments" means more than one run at the defaults (owner, 2026-10-03). Every assembly carries its **test
-contract in its own file**, structured data the generic harness in `hisim/energy_system/assemblies/testing/` executes,
+contract in its own file**, structured data the generic harness in `tests/assemblies/` executes,
 run by pytest (v1, D26; not in v1: the standalone `hisim energy-system test-assemblies` with its JSON report); nothing
 is written per assembly in Python (decided, D24: contract in the
 assembly file, not a sibling file or hand-written tests, so the
@@ -1365,7 +1365,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
 - **D24 — Tested fragments (owner, 2026-10-03):** every assembly carries its test contract in its own file: a
   `default` on every parameter, `range` on every numeric parameter, `tests.bounds` on every energy-carrying or
   temperature output, at least one `tests.monotone` when the assembly has a numeric parameter, optional `tests.expect` per preset; a generic harness
-  (`hisim/energy_system/assemblies/testing/`, `hisim energy-system test-assemblies`) runs each sample for one day at
+  (`tests/assemblies/`, `hisim energy-system test-assemblies`) runs each sample for one day at
   900 s beside test partners read from each library's `test_partners.yaml`, and samples presets, boundaries, values
   and variants on every PR and a seeded Latin hypercube sample of the parameter box in the nightly tier (one
   hypercube per constraint branch, discrete parameters and variants

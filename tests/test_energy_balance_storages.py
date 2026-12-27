@@ -7,8 +7,8 @@ both of its members tag on their channels, and the balance derives its heat once
 temperatures both members read, ``m c (T_sup - T_ret) dt``: the generator's loop into the buffer and into the hot-water tank, the
 buffer's loop to the heat distribution system. The buffer (``SimpleHotWaterStorage``) takes its generators'
 loops in, gives the distribution loop out, loses its standby heat outdoors (owner decision Q-F) and stores the
-change of its heat; the tank (``SimpleDHWStorage``) takes its charging loops in, gives the hot water drawn at the
-taps to that boundary node, loses its standby heat outdoors and stores the change; the distribution system
+change of its heat; the tank (``SimpleDHWStorage``, or ``StratifiedDHWStorage`` in the two solar houses) takes its
+charging loops in, gives the hot water drawn at the taps to that boundary node, loses its standby heat outdoors and stores the change; the distribution system
 (``HeatDistribution``) takes the buffer's loop in and gives its heat to the building, space-heating heat up to the
 building's input, which the building books as received (PR 4 of the spec).
 

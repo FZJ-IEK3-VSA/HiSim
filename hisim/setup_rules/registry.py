@@ -299,7 +299,7 @@ class SetupRuleRegistry:
 
         Raises:
             UndeclaredSetupKindError: If the setup declares no kind.
-            TypeError: If the subject belongs to another stage.
+            TypeError: If the object is no setup-rule subject, or the subject of another stage.
         """
         if kind is None:
             raise UndeclaredSetupKindError()
@@ -361,6 +361,7 @@ class SetupRuleRegistry:
         Raises:
             SetupRuleViolation: Listing every fault of the enforced rules and every skip, when there is a fault.
             UndeclaredSetupKindError: If the setup declares no kind.
+            TypeError: If the object is no setup-rule subject, or the subject of another stage.
         """
         findings = self.findings(stage, subject, kind)
         for fault in findings.logged:

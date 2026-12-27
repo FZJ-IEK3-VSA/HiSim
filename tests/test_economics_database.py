@@ -432,10 +432,9 @@ class TestSpotSeriesProvenance:
     """The shipped synthetic spot CSV is the documented formula's output, and nothing else.
 
     PR-2 review asked where the series comes from: it is the closed-form daily sine of
-    `tariffs.synthetic_reference_spot_series` (spec Q16 fallback — real EPEX series cannot be
-    redistributed), authored as a fixture and rounded to six decimals. The formula is deliberately
-    *re-stated here* instead of imported (the tariff engine ships with a later PR of this stack,
-    and an independent restatement is the stronger provenance check anyway): if the CSV drifts
+    `hisim.contracts.tariffs.synthetic_reference_spot_series` (spec Q16 fallback — real EPEX series
+    cannot be redistributed), authored as a fixture and rounded to six decimals. The formula is
+    deliberately *re-stated here* instead of imported, which is the stronger check: if the CSV drifts
     from the formula, or the formula drifts from this pin, the file's claimed origin is false and
     this fails.
     """

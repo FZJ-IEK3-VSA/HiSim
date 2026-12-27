@@ -20,7 +20,7 @@ from hisim.subcomponents.base import Subcomponent
 class BackupRodReleaseState(NamedTuple):
     """The shortfall timer and release signal the space-heating L1 controller holds for the backup heating rod.
 
-    For example, after 600 s of heating below the unraised switch-on point with a 600 s minimum running time, the next
+    For example, after 600 s of heating below the unraised switch-on point with a 600 s release delay, the next
     60 s step holds ``BackupRodReleaseState(shortfall_time_in_seconds=660.0, backup_rod_released=True)``.
     """
 
@@ -33,68 +33,56 @@ class BackupRodReleaseState(NamedTuple):
 def next_backup_rod_release(
     *,
     shortfall_time_in_seconds: float,
-    backup_rod_released: bool,
     heating_without_raise: bool,
     heat_pump_heating_space: bool,
     water_temperature_in_celsius: float,
     unraised_switch_on_in_celsius: float,
-    minimum_running_time_in_seconds: float,
+    release_delay_in_seconds: float,
     seconds_per_timestep: float,
 ) -> BackupRodReleaseState:
     """Return the updated shortfall timer and backup-rod release flag for one pass of the space-heating L1 controller.
 
     While the controller heats on its own unraised need, the heat pump is actually heating the space-heating circuit
     (not charging hot water or locked in its minimum idle time) and the buffer's start-of-step temperature stays below
-    the unraised switch-on point, the shortfall timer accumulates ``seconds_per_timestep``. Once the buffer has already
-    stayed below the unraised switch-on point for at least ``minimum_running_time_in_seconds`` of prior heating
-    (strictly positive elapsed time, so a single coarse step on a cold return after a hot-water charge never fires the
-    rod on step 0), the controller releases the backup rod. As soon as heating ends, hot water takes over or the
-    buffer reaches the unraised switch-on point, the timer resets to 0 s and the release ends.
+    the unraised switch-on point, the shortfall timer accumulates ``seconds_per_timestep``. The rod is released in a
+    step that starts with at least ``release_delay_in_seconds`` on the timer. As soon as heating ends, hot water takes
+    over or the buffer reaches the unraised switch-on point, the timer resets to 0 s and the release ends.
 
-    For example, with a 600 s minimum running time:
+    For example, with a 600 s delay:
     - at 60 s, ten steps below the unraised switch-on point accumulate 600 s without releasing, and the eleventh step
-      releases the rod (entering elapsed time beyond 600 s);
-    - at 900 s, the first step below the unraised switch-on point runs the compressor alone (0 s prior shortfall), and
-      only if the buffer still starts below the switch-on point on the next step (900 s >= 600 s) is the rod released.
+      releases the rod;
+    - at 900 s, the first step below the unraised switch-on point runs the compressor alone, and only if the buffer
+      still starts below the switch-on point on the next step (900 s >= 600 s) is the rod released.
+
+    Why a delay: a hot-water charge leaves the buffer cold, and the compressor gets the delay's time to warm it again
+    before the rod may help. A buffer that is still too cold after it gets the rod, also when hot water was the cause.
 
     Args:
         shortfall_time_in_seconds: Elapsed shortfall time committed at the start of the step, in s, 0 or more.
-        backup_rod_released: Whether the release was already active at the start of the step.
         heating_without_raise: Whether the controller is heating on its own unraised need (excludes PV-only raises).
         heat_pump_heating_space: Whether the heat pump is actually running space heating (not DHW or idle lockout).
         water_temperature_in_celsius: Buffer temperature at the start of the step, in °C.
         unraised_switch_on_in_celsius: Space-heating switch-on temperature without any energy-manager raise, in °C.
-        minimum_running_time_in_seconds: Heat pump minimum running time, in s, 0 or more.
+        release_delay_in_seconds: How long the shortfall lasts before the rod is released, in s, above 0.
         seconds_per_timestep: Simulation step length, in s, above 0.
 
     Returns:
         The next shortfall timer and release signal.
 
     Raises:
-        ValueError: If the shortfall timer or minimum running time is negative or non-finite, or the step length is not
-            finite and positive.
+        ValueError: If the release delay is not above 0 s, which would release the rod in the first step of a shortfall.
     """
-    if not shortfall_time_in_seconds >= 0.0:
-        raise ValueError(f"Shortfall time must be a finite duration of 0 s or more, got {shortfall_time_in_seconds!r} s.")
-    if not minimum_running_time_in_seconds >= 0.0:
-        raise ValueError(
-            f"Minimum running time must be a finite duration of 0 s or more, got {minimum_running_time_in_seconds!r} s."
-        )
-    if not seconds_per_timestep > 0.0:
-        raise ValueError(f"Step length must be a finite duration above 0 s, got {seconds_per_timestep!r} s.")
-    below_unraised_switch_on = (
+    if not release_delay_in_seconds > 0.0:
+        raise ValueError(f"The backup rod's release delay must be above 0 s, got {release_delay_in_seconds!r} s.")
+    if not (
         heating_without_raise
         and heat_pump_heating_space
         and water_temperature_in_celsius < unraised_switch_on_in_celsius
-    )
-    if not below_unraised_switch_on:
+    ):
         return BackupRodReleaseState(shortfall_time_in_seconds=0.0, backup_rod_released=False)
-    sustained_beyond_minimum_running_time = (
-        shortfall_time_in_seconds > 0.0 and shortfall_time_in_seconds >= minimum_running_time_in_seconds
-    )
     return BackupRodReleaseState(
         shortfall_time_in_seconds=shortfall_time_in_seconds + seconds_per_timestep,
-        backup_rod_released=backup_rod_released or sustained_beyond_minimum_running_time,
+        backup_rod_released=shortfall_time_in_seconds >= release_delay_in_seconds,
     )
 
 
@@ -177,24 +165,23 @@ class BackupHeatingRod(Subcomponent):
     """The electric backup heating rod inside the heat pump: it adds the heat the compressor cannot, at a COP of 1.
 
     Real air/water and brine/water units ship with an electric heating element for the coldest days. The rod heats the
-    same water as the compressor and runs only where the outlet required without the energy manager's raise exceeds the
-    compressor's maximal outlet: the heat pump's configured maximal space-heating supply temperature in space heating,
+    same water as the compressor. On its own it runs only where the outlet required without the energy manager's raise
+    exceeds the compressor's maximal outlet: the heat pump's configured maximal supply temperature in space heating,
     and the compressor's hot-water outlet ceiling in hot water. The compressor lifts the circuit's flow to its maximal
     outlet, and the rod lifts it on to that unraised outlet, ``m c (T_unraised - T_max)``. A raise the compressor
     cannot reach is capped at its maximal outlet instead.
 
     By default the rod does not fill a request above the compressor's capacity (owner decision D11 of 2026-11-26): the
     heat pump holds its outlet at a set point, so a cold return after a hot-water charge asks for far more than the
-    house needs, and filling that transient gap would run the rod where no real unit's rod runs. When the L1
-    space-heating controller detects a sustained shortfall below the unraised switch-on point longer than the minimum
-    running time (:func:`next_backup_rod_release`, beads hisim-heat-pump-rod-release-12c3 and
-    hisim-heat-pump-model-rework-fpqz.8), it releases the capacity-shortfall trigger (``capacity_shortfall_released``),
-    and the rod adds ``min(max(Q_unraised - Q_compressor, 0), P_rod)`` up to its rated power. Without that release,
-    what the compressor cannot deliver below its maximal outlet is not delivered, and the circuit's outlet falls short.
+    house needs, and filling that transient gap would run the rod where no real unit's rod runs. When the buffer stays
+    below the unraised switch-on point for the release delay, the L1 space-heating controller releases the rod for a
+    capacity shortfall too (:func:`next_backup_rod_release`, ``capacity_shortfall_released``), and the rod adds
+    ``min(max(Q_unraised - Q_compressor, 0), P_rod)`` up to its rated power. Without that release, what the compressor
+    cannot deliver below its maximal outlet is not delivered, and the circuit's outlet falls short.
 
     The decision is one of energy over the whole step (:meth:`heating`): the compressor runs at its full output for as
-    much of the step as the raised request needs, and the rod covers only the part of the unraised request the
-    compressor could not deliver even at unlimited capacity, the heat beyond its maximal outlet,
+    much of the step as the raised request needs, and the rod, unless released, covers only the part of the unraised
+    request the compressor could not deliver even at unlimited capacity, the heat beyond its maximal outlet,
     ``E_rod = min(Q_unraised - m c (T_max - T_return) dt, P_rod dt)``. What the rod cannot cover either is not
     delivered. Its electricity is the heat pump's output ``ElectricalInputPowerHeatingRod`` with its own energy port;
     the rod is no part of the EN 14825 rating or the SCOP calibration.

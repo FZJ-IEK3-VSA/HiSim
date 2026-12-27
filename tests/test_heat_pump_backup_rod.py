@@ -1,10 +1,11 @@
-"""The heat pump's backup heating rod: it runs only on the compressor's outlet limit and adds only the lift beyond it.
+"""The heat pump's backup heating rod while its controller has not released it: it adds only the lift beyond the outlet limit.
 
 The rod sits inside the heat pump, its rated power is the sized field ``heating_rod_rated_electrical_power_in_watt``
 (9 kW, at most the machine's rated thermal power), and it heats at a COP of 1 where the required outlet exceeds the
 compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C in these tests) or the
 hot-water compressor ceiling; a request above the
-compressor's capacity is not filled by it (owner decision of 2026-11-26). Its electricity is the
+compressor's capacity is not filled by it (owner decision of 2026-11-26) until the space-heating controller releases it,
+which tests/test_heat_pump_backup_rod_release.py checks. Its electricity is the
 output ``ElectricalInputPowerHeatingRod`` with its own energy port and part of the heat pump's total. The tests check the
 pure share between compressor and rod (:meth:`BackupHeatingRod.heating`), the compressor's maximal outlet, the heat pump
 in one step at 60 s and at 900 s, the sizing law, the KPI split and that the SCOP rating knows no rod.
@@ -60,6 +61,8 @@ class RodCase:
         maximal_outlet_in_celsius: float = 75.0,
         required_outlet_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
         required_outlet_without_raise_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
+        return_in_celsius: float = RETURN_IN_CELSIUS,
+        released: bool = False,
     ) -> RodAssistedHeating:
         """Return the circuit's step shared between a compressor and a rod.
 
@@ -70,6 +73,8 @@ class RodCase:
             maximal_outlet_in_celsius: The compressor's maximal outlet, in °C.
             required_outlet_in_celsius: The raised outlet the step asks for, in °C.
             required_outlet_without_raise_in_celsius: The outlet the step needs without a raise, in °C.
+            return_in_celsius: The circuit's return temperature, in °C.
+            released: Whether the space-heating controller released the rod for a capacity shortfall.
 
         Returns:
             The step.
@@ -78,13 +83,14 @@ class RodCase:
             RodHeatingCircuit(
                 part_load_ratio=part_load_ratio,
                 mass_flow_in_kg_per_second=cls.MASS_FLOW_IN_KG_PER_SECOND,
-                return_temperature_in_celsius=cls.RETURN_IN_CELSIUS,
+                return_temperature_in_celsius=return_in_celsius,
                 required_outlet_temperature_in_celsius=required_outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=required_outlet_without_raise_in_celsius,
             ),
             compressor_thermal_capacity_in_watt=capacity_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=2.5,
+            capacity_shortfall_released=released,
         )
 
 
@@ -101,10 +107,10 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.compressor_share_of_full_output == pytest.approx(1.0)
 
     def test_a_request_above_the_capacity_below_the_maximal_outlet_runs_no_rod(self) -> None:
-        """8360 W asked of a 6 kW compressor that reaches 75 °C: the rod stays off and the outlet falls short.
+        """8360 W asked of a 6 kW compressor that reaches 75 °C without controller release: rod stays off, outlet falls short.
 
-        Catches a rod that fills a request above the capacity, which under outlet control is a control target: a cold
-        return after a hot-water charge would run the rod where no real unit's rod runs.
+        Catches a rod that fills a transient request above the capacity when ``capacity_shortfall_released`` is false:
+        a cold return after a hot-water charge would otherwise run the rod where no real unit's rod runs.
         """
         heating = RodCase.heating(capacity_in_watt=6000.0)
         assert heating.compressor_thermal_power_in_watt == pytest.approx(6000.0)

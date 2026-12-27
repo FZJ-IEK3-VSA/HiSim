@@ -69,6 +69,8 @@ class HeatPumpStepConditions:
     #: Start-of-step and end-of-step DHW tank temperatures, in °C, when wired (for coarse-step trajectory COP).
     hot_water_tank_start_temperature_in_celsius: Optional[float] = None
     hot_water_tank_end_temperature_in_celsius: Optional[float] = None
+    #: Whether the space-heating L1 controller released the backup heating rod to cover a sustained capacity shortfall.
+    backup_rod_released: bool = False
 
     def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
         """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.

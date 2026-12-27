@@ -11,16 +11,18 @@ The CLI's own behaviour (exit codes, ``problems.json``, the written document) is
 """
 
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any, Dict, List
 
 import pytest
+from pydantic import ValidationError
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode, SubsidyModeKind
-from hisim.economics.staged_parameters import FinancingKindName, ParameterKeys, ParameterProblem, PlanYearBounds, StagedParameters, SubsidyModeName
+from hisim.economics.staged_parameters import Band, FinancingKindName, ParameterKeys, ParameterProblem, PlanYearBounds, StagedParameters, SubsidyModeName
 
 pytestmark = pytest.mark.base
 
@@ -792,3 +794,136 @@ class TestTheEnergyEchoWithoutAPricedPlan:
         assert parsed.parameters is not None
         assert parsed.parameters.energy_prices == self._stated().energy_prices
         assert parsed.parameters.energy_price_escalation_rates == {EnergyCarrier.NATURAL_GAS: 0.04}
+
+
+class TestBandModel:
+    """The reusable Pydantic ``Band`` helper: bare numbers, ``{min, best, max}`` bands, ordering and bounds."""
+
+    def test_bare_number_and_band_dict_convert_to_and_from_uncertain_value(self):
+        """Bare numbers expand to exact bands; bands round-trip through ``UncertainValue``."""
+        exact = Band.model_validate(0.31)
+        assert exact.to_uncertain_value() == UncertainValue.exact(0.31)
+        band = Band.model_validate({"min": 0.28, "best": 0.31, "max": 0.35})
+        uncertain = band.to_uncertain_value()
+        assert uncertain == UncertainValue(best_estimate=0.31, minimum=0.28, maximum=0.35)
+        assert Band.from_uncertain_value(uncertain) == band
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            True,
+            False,
+            "0.31",
+            None,
+            float("nan"),
+            float("inf"),
+            {"min": 0.28, "best": 0.31},
+            {"min": 0.28, "best": 0.31, "max": 0.35, "extra": 1.0},
+            {"min": 0.35, "best": 0.31, "max": 0.28},
+            {"min": True, "best": 0.31, "max": 0.35},
+        ],
+    )
+    def test_invalid_inputs_are_refused(self, raw):
+        """Booleans, strings, non-finite floats, wrong keys and unordered slots all raise ``ValidationError``."""
+        with pytest.raises(ValidationError):
+            Band.model_validate(raw)
+
+    def test_check_bounds_accepts_in_range_and_refuses_out_of_range(self):
+        """Every slot is checked against exclusive/inclusive lower and inclusive upper bounds."""
+        band = Band(min=0.1, best=0.2, max=0.5)
+        assert band.check_bounds(above=0.0, at_most=2.0) == band
+        with pytest.raises(ValueError, match="greater than 0.0"):
+            Band(min=0.0, best=0.2, max=0.5).check_bounds(above=0.0, at_most=2.0)
+        with pytest.raises(ValueError, match="less than or equal to 0.4"):
+            band.check_bounds(at_least=0.0, at_most=0.4)
+
+
+class TestPydanticStrictEdgeCases:
+    """Strict typing, null refusal, band slot collapsing and multi-error collection on the Pydantic schema."""
+
+    @pytest.mark.parametrize(
+        "block, expected_code",
+        [
+            ({"interest_rate": True}, "parameters.interest_rate.invalid"),
+            ({"price_basis_year": True}, "parameters.price_basis_year.invalid"),
+            ({"financing": {"kind": "loan", "financed_share": True}}, "parameters.financing.financed_share.invalid"),
+            ({"financing": {"kind": "loan", "nominal_interest_rate": False}}, "parameters.financing.nominal_interest_rate.invalid"),
+            ({"financing": {"kind": "loan", "term_in_years": True}}, "parameters.financing.term_in_years.invalid"),
+            ({"escalation": {"general": True}}, "parameters.escalation.general.invalid"),
+            ({"escalation": {"energy": {"ELECTRICITY": True}}}, "parameters.escalation.energy.ELECTRICITY.invalid"),
+            ({"horizon_years": None}, "parameters.horizon_years.invalid"),
+            ({"interest_rate": None}, "parameters.interest_rate.invalid"),
+            ({"country": None}, "parameters.country.invalid"),
+            ({"perspective_id": None}, "parameters.perspective_id.invalid"),
+            ({"subsidy_mode": None}, "parameters.subsidy_mode.invalid"),
+            ({"financing": None}, "parameters.financing.invalid"),
+            ({"escalation": None}, "parameters.escalation.invalid"),
+            ({"escalation": {"energy": None}}, "parameters.escalation.energy.invalid"),
+            ({"energy_prices": None}, "parameters.energy_prices.invalid"),
+            ({"investment_overrides": None}, "parameters.investment_overrides.invalid"),
+        ],
+    )
+    def test_booleans_and_explicit_nulls_are_strictly_refused(self, block, expected_code):
+        """Booleans are never coerced to numbers, and explicit nulls are refused on non-nullable keys."""
+        parsed = StagedParameters.from_mapping(block, _stored())
+        assert _codes(parsed) == [expected_code]
+        assert parsed.parameters is None
+
+    def test_band_slot_type_errors_collapse_to_the_price_field_path(self):
+        """Multiple bad slot types inside one band report one problem at the field path."""
+        parsed = StagedParameters.from_mapping(
+            {ParameterKeys.ENERGY_PRICES: {"ELECTRICITY": {"working_price_in_euro_per_kwh": {"min": True, "best": "x", "max": 0.4}}}},
+            _stored(),
+        )
+        assert _codes(parsed) == ["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh.invalid"]
+        assert parsed.problems[0].path == "parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh"
+        assert "min:" in parsed.problems[0].message and "best:" in parsed.problems[0].message
+
+    def test_band_with_wrong_keys_reports_accepted_band_keys(self):
+        """A band mapping missing a slot names the three accepted band keys."""
+        parsed = StagedParameters.from_mapping(
+            {ParameterKeys.ENERGY_PRICES: {"ELECTRICITY": {"working_price_in_euro_per_kwh": {"min": 0.2, "best": 0.3}}}},
+            _stored(),
+        )
+        assert _codes(parsed) == ["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh.invalid"]
+        assert parsed.problems[0].accepted == ParameterKeys.BAND_KEYS
+
+    def test_empty_feed_in_carrier_reports_only_working_price_as_accepted(self):
+        """Feed-in has no standing charge, so its missing-term refusal lists only the working price."""
+        parsed = StagedParameters.from_mapping({ParameterKeys.ENERGY_PRICES: {"ELECTRICITY_FEED_IN": {}}}, _stored())
+        assert _codes(parsed) == ["parameters.energy_prices.ELECTRICITY_FEED_IN.missing"]
+        assert parsed.problems[0].accepted == (ParameterKeys.PRICE_WORKING,)
+
+    def test_multiple_loan_fields_on_cash_and_unknown_key_with_missing_kind(self):
+        """Every financing fault in one block is reported in a single pass with exact accepted tuples."""
+        cash_parsed = StagedParameters.from_mapping(
+            {ParameterKeys.FINANCING: {"kind": "cash", "financed_share": 0.5, "term_in_years": 10}}, _stored()
+        )
+        assert set(_codes(cash_parsed)) == {
+            "parameters.financing.financed_share.invalid",
+            "parameters.financing.term_in_years.invalid",
+        }
+        missing_kind = StagedParameters.from_mapping({ParameterKeys.FINANCING: {"foo": 1}}, _stored())
+        by_code = {problem.code: problem for problem in missing_kind.problems}
+        assert set(by_code) == {"parameters.financing.unknown_key", "parameters.financing.kind.missing"}
+        assert by_code["parameters.financing.unknown_key"].accepted == ParameterKeys.ACCEPTED_FINANCING
+        assert by_code["parameters.financing.kind.missing"].accepted == tuple(m.value for m in FinancingKindName)
+
+    def test_unknown_and_feed_in_escalation_carriers_do_not_double_report(self):
+        """An invalid value under an unknown carrier or ELECTRICITY_FEED_IN produces one problem per key."""
+        parsed = StagedParameters.from_mapping(
+            {ParameterKeys.ESCALATION: {"energy": {"COAL": "bad", "ELECTRICITY_FEED_IN": -5.0}}}, _stored()
+        )
+        assert sorted(_codes(parsed)) == [
+            "parameters.escalation.energy.ELECTRICITY_FEED_IN.invalid",
+            "parameters.escalation.energy.unknown_key",
+        ]
+
+    def test_non_dict_mapping_inputs_are_accepted(self):
+        """Read-only ``MappingProxyType`` inputs validate identically to plain dicts."""
+        raw = MappingProxyType({ParameterKeys.HORIZON_YEARS: 25, ParameterKeys.FINANCING: MappingProxyType({"kind": "cash"})})
+        parsed = StagedParameters.from_mapping(raw, _stored())
+        assert not parsed.problems
+        assert parsed.parameters is not None
+        assert parsed.parameters.observation_period_in_years == 25
+        assert parsed.financing_given and parsed.financing is None

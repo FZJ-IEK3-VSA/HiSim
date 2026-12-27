@@ -579,8 +579,9 @@ has stayed below the unraised switch-on point for the heat pump's minimum runnin
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
 realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod runs only while the space-heating
-controller releases it for a shortfall of capacity. A default by
-refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+controller releases it for a shortfall of capacity. An existing heat pump with a stated installation year takes the
+limit of that year's typical refrigerant: 55 °C before 2019 (R410A), 60 °C from 2019 to 2022 (R32), 75 °C from 2023 on
+(R290; bead hisim-heat-pump-limit-by-refrigerant-h7qx), and is flagged above it.
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
 supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating

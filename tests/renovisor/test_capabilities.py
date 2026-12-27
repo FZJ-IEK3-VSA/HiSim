@@ -856,6 +856,16 @@ class TestAnUnsupportedValueIsRefusedInEveryRequest:
         assert not _validated(probe).refused
 
     @pytest.mark.base
+    def test_a_house_whose_row_has_an_unclear_roof_is_refused_at_its_type(self, row_with_unclear_roof: str) -> None:
+        """The probe of the house type carries the refusal and its reason, so the document can list it instead of failing on a crash."""
+        refused = _bare_field_probe("home_inventory.building_config.general.tabula_building_type", "SFH")
+
+        problem = Refusals.own(refused)
+        assert problem is not None
+        assert problem[0] == ProblemCode.TABULA_UNRESOLVABLE.value
+        assert row_with_unclear_roof in problem[1]
+
+    @pytest.mark.base
     def test_a_value_refused_beside_every_other_change_passes(self) -> None:
         """``ES`` stays refused beside another typology, so it remains ``unsupported``."""
         refused = _bare_field_probe("home_inventory.location.country_code", "ES")

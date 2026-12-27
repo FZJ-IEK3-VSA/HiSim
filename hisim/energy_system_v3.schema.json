@@ -955,6 +955,55 @@
                               ]
                             }
                           },
+                          "sky_facing_surfaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "u_value_in_watt_per_m2_per_kelvin": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "external_shading_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "solar_absorptance": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "u_value_in_watt_per_m2_per_kelvin",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "external_shading_reduction_factor",
+                                "solar_absorptance"
+                              ]
+                            }
+                          },
                           "use_air_change_rate_per_hour": {
                             "type": "number"
                           },
@@ -989,6 +1038,7 @@
                           "window",
                           "door",
                           "solar_windows",
+                          "sky_facing_surfaces",
                           "use_air_change_rate_per_hour",
                           "infiltration_air_change_rate_per_hour",
                           "conditioned_air_volume_in_m3",
@@ -1180,6 +1230,55 @@
                               ]
                             }
                           },
+                          "sky_facing_surfaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "u_value_in_watt_per_m2_per_kelvin": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "external_shading_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "solar_absorptance": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "u_value_in_watt_per_m2_per_kelvin",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "external_shading_reduction_factor",
+                                "solar_absorptance"
+                              ]
+                            }
+                          },
                           "use_air_change_rate_per_hour": {
                             "type": "number"
                           },
@@ -1214,6 +1313,7 @@
                           "window",
                           "door",
                           "solar_windows",
+                          "sky_facing_surfaces",
                           "use_air_change_rate_per_hour",
                           "infiltration_air_change_rate_per_hour",
                           "conditioned_air_volume_in_m3",

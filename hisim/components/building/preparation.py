@@ -104,6 +104,7 @@ class SolarGainsStep:
         Raises:
             WindowOffsetError: if the weather does not cover the run's window.
             ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
+            UnclearRoofError: if the TABULA row does not say how its roof lies.
         """
         [weather] = upstream[PreparedKind.WEATHER_SERIES]
         offset = weather.result.run_window_offset(simulation_parameters)

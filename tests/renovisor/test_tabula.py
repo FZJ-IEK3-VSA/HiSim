@@ -17,7 +17,7 @@ import pytest
 
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.tabula import AgeBand, ArchetypeEnvelope, BuildingCode, BuildingCodeSelector, TabulaIndex, TabulaUnresolvable
-from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
+from hisim.renovisor.vocabulary import Country, RetrofitStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.weather_regions import WeatherRegions
 
 
@@ -322,6 +322,19 @@ class TestTheArchetypeEnvelope:
             ArchetypeEnvelope.of(code, 140)
         with pytest.raises(TabulaUnresolvable, match=code.replace(".", r"\.")):
             ArchetypeEnvelope.for_code(BuildingCode(code=code, typology="SFH", notes=()), 140)
+
+    def test_a_row_with_an_unclear_roof_is_refused_by_name(self) -> None:
+        """Hungary's SFH band 03 is one of the 21 rows no building can be made of; the reason comes from the building model."""
+        with pytest.raises(TabulaUnresolvable, match=r"^TABULA building HU\.N\.SFH\.03\.Gen\.ReEx\.001\.001: the tilt of its roof is unknown"):
+            ArchetypeEnvelope.of("HU.N.SFH.03.Gen.ReEx.001.001", 140)
+
+    @pytest.mark.parametrize("country", [member.value for member in Country])
+    def test_no_country_of_the_contract_has_a_row_no_building_can_be_made_of(self, country: str) -> None:
+        """Fails if a country a request may name gets houses HiSim refuses, whatever type, age and refurbishment they have."""
+        codes = [code for code in sorted(TabulaIndex.codes()) if code.startswith(f"{country}.")]
+        assert codes
+        for code in codes:
+            ArchetypeEnvelope.of(code, 140)
 
     def test_a_written_u_value_switches_to_the_fixed_factor_whatever_the_rows(self) -> None:
         """AT.N.SFH.01's floor row factor is the weighted ~0.5851; a stated or insulated floor uses the fixed 0.5.

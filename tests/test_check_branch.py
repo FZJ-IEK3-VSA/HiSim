@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Sequence, Set
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Set
 
 import pytest
 
@@ -45,7 +45,7 @@ class Repository:
             self.git("add", name)
         self.git("commit", "-q", "-m", message)
 
-    def check(self, pull_request: PullRequestText = PullRequestText("feature", "main", GOOD_TEXT)) -> Dict[str, List[str]]:
+    def check(self, pull_request: Optional[PullRequestText] = PullRequestText("feature", "main", GOOD_TEXT)) -> Dict[str, List[str]]:
         """Check the branch against ``main``."""
         return check_branch(Checkout(self.root), "main", Tools(self.root / "tools", self.root), pull_request)
 
@@ -199,7 +199,7 @@ class TestTheBranch:
     def test_a_good_branch_has_no_faults(self, repository: Repository) -> None:
         """Every check that ran is listed."""
         repository.commit({"kept.md": "c\n"}, "change")
-        assert repository.check() == {"base": [], "pull request text": [], "commit messages": [], "release history": []}
+        assert repository.check() == {"pull request text": [], "commit messages": [], "release history": []}
 
     def test_the_faults_of_the_commits_reach_the_result(self, repository: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
         """A session link in one message and an entry in the release history; the linters are left out."""
@@ -217,7 +217,7 @@ class TestTheBranch:
         """The linters here would read it, the CI would not have it; a file outside the code is nobody's concern."""
         repository.commit({"kept.md": "c\n"}, "change")
         (repository.root / "notes.txt").write_text("mine\n", encoding="utf-8")
-        assert not repository.check()["base"]
+        assert "working folder" not in repository.check()
         (repository.root / "hisim" / "new").mkdir(parents=True)
         (repository.root / "hisim" / "new" / "helper.py").touch()
         assert repository.check() == {"working folder": ["not added to git: hisim/new/helper.py"]}
@@ -228,15 +228,28 @@ class TestTheBranch:
             "working folder": ["'feature' is checked out, not 'other', the branch of the pull request"]
         }
 
-    def test_a_branch_behind_its_base_is_a_fault(self, repository: Repository) -> None:
-        """The base got a commit the branch does not contain; only the remote knows it."""
+    def test_a_correction_on_top_of_the_pull_request_needs_no_branch(self, repository: Repository) -> None:
+        """A worktree without a branch passes on top of the pull request's last commit, and not below it."""
+        repository.commit({"kept.md": "c\n"}, "change")
+        repository.git("push", "-q", "origin", "feature")
+        repository.git("switch", "-q", "--detach")
+        repository.commit({"kept.md": "d\n"}, "correction")
+        assert "working folder" not in repository.check()
+        repository.git("switch", "-q", "--detach", "HEAD~2")
+        assert repository.check() == {
+            "working folder": ["what is checked out does not contain the last commit of 'feature', the branch of the pull request"]
+        }
+
+    def test_a_branch_behind_its_base_is_a_fault_before_it_has_a_pull_request(self, repository: Repository) -> None:
+        """The base got a commit the branch does not contain; only the remote knows it. Later Seneschal merges it in."""
         repository.commit({"kept.md": "c\n"}, "change")
         repository.git("switch", "-q", "main")
         repository.commit({"other.md": "e\n"}, "meanwhile")
         repository.git("push", "-q", "origin", "main")
         repository.git("reset", "-q", "--hard", "HEAD~1")
         repository.git("switch", "-q", "feature")
-        assert repository.check()["base"] == ["the branch does not contain the last commit of main"]
+        assert repository.check(None)["base"] == ["the branch does not contain the last commit of main"]
+        assert "base" not in repository.check()
 
 
 class TestRunning:

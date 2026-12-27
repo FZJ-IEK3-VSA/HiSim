@@ -6,7 +6,8 @@ It applies to people and agents alike.
 The program **Seneschal** carries out the rules for the stack: it merges each pull request into the next one, starts the CI,
 sets the labels and names what needs a person. It is the repository `seneschal` in the group `urbanmodels` on jugit, whose
 `docs/spec.md` states every rule in full. It runs once, on a computer of the owner, with a web page and an API in the
-owner's network; its commands (`seneschal --help`) ask that program. The commands that change something need its admin key.
+owner's network. Its commands (`seneschal --help`, in `target/release/` of its repository) ask that program and work only on
+that computer; elsewhere there is the web page. Those that change something, and `findings <number>` and `log`, need its admin key.
 
 ## 1. The order
 
@@ -18,29 +19,31 @@ owner's network; its commands (`seneschal --help`) ask that program. The command
    the first review. A person can set it on any other pull request, for example on one that changes what CI tests.
 3. **The CI.** The pull request that targets `main` gets it from GitHub. The others get it from
    Seneschal, which starts the lowest pull request that is reviewed, is through with the panel and
-   changes code. It does so only when runners are free and no job of the repository waits for one: a pull request has more
-   jobs than there are runners, so an earlier start only delays those below. One whose CI failed holds those above it, since
+   changes code. It starts the next one while fewer than about two whole CIs (80 jobs) wait for the runners, so that no
+   runner stands idle between two. One whose CI failed holds those above it, since
    they contain the same fault. `seneschal status` and the main page show for each stack, in merge order, what happens next
    and why a pull request gets no run.
 
-   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. While runners are free, Seneschal goes
+   Before a run the pull request below is merged in, so that the CI tests what `main` will hold. Seneschal goes
    up the whole stack this way, up to the first pull request that is not reviewed or whose CI failed. Above that one, only a pull request that changes
-   the program and never had a CI gets one. When a new commit below touches a file one of them
-   changes itself, its CI runs again; a change of texts or beads does not count. Otherwise only the two Pants workflows run,
-   if they have not run on it yet: they must succeed before a merge as well. After the merge the next one holds the same
+   the program and never had a CI gets one. A workflow runs again when a file it reads has changed and no run has tested that
+   content, also when the change comes from below; a change of texts or beads does not count (`docs/spec.md`, section 4.6). After the merge the next one holds the same
    files, so it needs no other run, and a run that is not finished yet goes on and counts. Its last commit then says
    `[skip ci]`, and the status `CI of this content` links to the run that tested it.
 
    Special cases:
-   - A pull request to `main` gets `main` merged in, and its CI runs again, when both changed the same file. The label
-     `ready to merge` waits for that.
+   - A pull request to `main` gets `main` merged in when both changed the same file. The label `ready to merge` waits for
+     that, and for the CI where a workflow has to run again.
+   - After a merge of the one below, Seneschal runs the test files both sides changed before it pushes. When they fail, a
+     person has to look.
    - One that was built on a merged pull request waits until Seneschal has prepared it. GitHub lets it target `main` at once,
      but a plain merge of `main` could bring back lines the merged one had taken out.
    - One whose CI failed is tested once more when the one below it changed the program and succeeded: that may have been the
      correction.
    - A cancelled run is started a second time. When it is cancelled again, or GitHub refuses the start, a person has to look.
-   - A conflict only in the generated `roadmap/renovisor/translation_map.html` needs nobody: Seneschal writes the page anew from the
-     merged files, which takes about a minute, and the CI runs on it. With a second file in conflict a person settles both.
+   - A conflict in `.beads/issues.jsonl`, `tests/BUILD`, `.github/file_size_allowlist.txt` or the generated
+     `roadmap/renovisor/translation_map.html` needs nobody: Seneschal joins the first two entry by entry and writes the others
+     anew. A person settles it when both sides changed the same entry in different ways, or when another file is in conflict.
    - While new reference results wait to be merged into a pull request (section 4a), neither it nor one above it gets a CI: the
      comparison with the old ones can only fail.
    - A pull request somebody works on is held (`seneschal hold <number> --reason …`): nothing is pushed to it and no CI starts
@@ -50,10 +53,11 @@ owner's network; its commands (`seneschal --help`) ask that program. The command
      get no CI.
 
    A failed CI, a conflict, a run that did not start or was cancelled twice, and a finished report of the panel stand on the
-   main page and in `seneschal problems --wait <seconds>`, which returns as soon as there is a new one; an agent that waits
-   for it is woken by it.
-4. **Ready.** When the panel's findings are handled, `seneschal settle` records the verdicts and takes
-   the label `review: panel` off and sets `reviewed: panel`. Seneschal then sets `ready to merge` if nothing else is missing. Only the owner merges.
+   main page and in `seneschal problems`. With `--after <highest number seen> --wait <seconds>` it returns as soon as there is a
+   new one, which wakes an agent that waits for it.
+4. **Ready.** When the panel's findings are handled, `seneschal settle` records the verdicts and
+   sets `reviewed: panel`. The label `review: panel` is gone before that: Seneschal takes it off when the round has begun, so
+   that a later push starts no second one. Seneschal then sets `ready to merge` if nothing else is missing. Only the owner merges.
 
 ## 2. The first review
 
@@ -86,7 +90,8 @@ seneschal findings 1623     # what the panel found on this one, numbered
 - Seneschal fetches the reports. They lie in the folder its settings name, outside the repository, because the panel's
   project is private: nothing of them is quoted on GitHub.
 - **Only a report without repetitions is judged.** The panel first posts what every lens found, and later the list in which the
-  same fault stands once; its header has the line `- **Dedupe:** …`. Seneschal fetches a report only with that line. The
+  same fault stands once; its header has the line `- **Dedupe:** …`. Seneschal waits for it. Only when the panel writes no second list within ten
+  minutes after the round does it take the first one, and then the owner is asked before anybody judges it. The
   first list costs about a third more work for the same faults, so nobody judges it or builds a report from it.
 - When a report is about an older version, the pull request has moved since. Check which findings still apply. If it is about a
   state that was corrected so much that judging it is no use, `seneschal settle <number> --outdated --reason …` sets it aside,
@@ -117,7 +122,7 @@ seneschal findings 1623     # what the panel found on this one, numbered
 
 - **Corrections** in one or more pull requests of a stack are commits on top of each one's last commit. `seneschal carry begin
   1865=<commit> 1870=<commit> --reason …` merges them up through every pull request above, `seneschal carry` shows how far it
-  is and which conflict needs a person, and `seneschal carry push` pushes all branches at once after the top was tested.
+  is and which conflict needs a person, `seneschal carry solve <number> <commit>` hands in its solution, and `seneschal carry push` pushes all branches at once after the top was tested.
 - **Reference results** (`golden_references/`) are calculated for a pull request with `seneschal references start <number>
   --reason …`. `seneschal references show <number>` compares old and new values. `accept` merges them into the pull request's
   branch, `reject` drops them. Only the expected houses may move, no KPI may appear or vanish unasked, and each large change
@@ -132,6 +137,6 @@ seneschal settle 1623 --verdicts verdicts.csv --acted 3 7   # findings 3 and 7 l
 seneschal lenses                                            # per lens: findings, verdicts, useful ones, those only it found
 ```
 
-`settle` refuses while a finding has no verdict. Why: the label comes off only through the table, so no round is
+`settle` refuses while a finding has no verdict, and the round holds the pull request back until then, so no round is
 forgotten. The label is not taken off by hand to skip a first round. A lens is dropped on the numbers of this table, not on one bad round,
 and only by the owner.

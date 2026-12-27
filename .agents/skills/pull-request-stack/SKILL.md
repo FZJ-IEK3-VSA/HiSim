@@ -26,10 +26,11 @@ The commands are `seneschal <command>`; `--help` describes each. They ask the ru
 3. Review as section 2 of the guideline says. Two reviewers at once at most, each with pull requests of its own.
 4. Ask the owner about each change of behaviour or results: the situation, the measured effect, the options and a
    recommendation, in plain words, so that it can be answered without the report. Small faults are fixed without asking.
-5. Fix in new commits on top of the pull request's last commit and run `python -m scripts.check_branch --pr <number>`. Set
+5. Fix in new commits on top of the pull request's last commit and run `python -m scripts.check_branch --pr <number>`; the
+   worktree needs no branch for that. Set
    `reviewed: <who>` when the obvious faults are fixed.
 6. Hand the commits of all pull requests you corrected to `carry begin`. It takes them up through the stack; you solve the
-   conflicts it names, test the top and say `carry push`. Do not merge or push branches of the stack by hand.
+   conflicts it names (`carry solve`), test the top and say `carry push`. Do not merge or push branches of the stack by hand.
 7. Large ones go to the review panel by themselves. `findings` shows the reports, `settle` ends a round.
 
 Never widen a tolerance, skip a test or loosen a physical check to get a green run. Find the cause and ask the owner.
@@ -37,7 +38,7 @@ Never widen a tolerance, skip a test or loosen a physical check to get a green r
 ## 3. Golden references
 
 1. `references start <number> --reason …`, once the pull request holds the ones below it and its report is judged.
-   `system_docs/results_and_interfaces.md` says when `--rewrite` is needed.
+   `system_docs/results_and_interfaces.md` says when `--rewrite` is needed; the workflow calls it `force_rewrite`.
 2. `references show <number>` compares old and new values. Only the expected houses may move, no KPI may appear or vanish
    unasked, and each large change needs an explanation.
 3. If that holds, `references accept <number> --reason …` and write the changes into the description. If not, ask the owner.

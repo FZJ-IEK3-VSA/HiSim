@@ -373,9 +373,12 @@ class WorkingFolder:
     def faults(cls, checkout: Checkout, branch: Optional[str]) -> List[str]:
         """Return the changed files that are not committed, the new code files not added, and a wrong branch.
 
+        A worktree without a branch is fine when it stands on top of the pull request's last commit, as a correction does
+        that Seneschal carries up the stack.
+
         Args:
             checkout: The working folder.
-            branch: The branch that has to be checked out, if it is known.
+            branch: The branch of the pull request, if there is one.
         """
         faults = []
         for line in checkout.git("status", "--porcelain", "--untracked-files=all").stdout.splitlines():
@@ -385,13 +388,21 @@ class WorkingFolder:
             elif name.startswith(cls.CODE):
                 faults.append(f"not added to git: {name}")
         checked_out = checkout.read("branch", "--show-current")
-        if branch is not None and checked_out != branch:
-            faults.append(f"'{checked_out}' is checked out, not '{branch}', the branch of the pull request")
+        if branch is None or checked_out == branch:
+            return faults
+        if checked_out:
+            return [*faults, f"'{checked_out}' is checked out, not '{branch}', the branch of the pull request"]
+        checkout.git("fetch", "--quiet", "origin", branch)
+        if not checkout.contains("HEAD", checkout.read("rev-parse", "FETCH_HEAD")):
+            faults.append(f"what is checked out does not contain the last commit of '{branch}', the branch of the pull request")
         return faults
 
 
 def check_branch(checkout: Checkout, base: str, tools: Tools, pull_request: Optional[PullRequestText] = None) -> Dict[str, List[str]]:
     """Check the branch checked out.
+
+    Whether it contains the last commit of its base is asked only before it has a pull request; afterwards Seneschal
+    merges the base in.
 
     Args:
         checkout: The working folder. Changes that are not committed are a fault: the checks would judge another state than the push.
@@ -407,9 +418,10 @@ def check_branch(checkout: Checkout, base: str, tools: Tools, pull_request: Opti
     other_state = WorkingFolder.faults(checkout, pull_request.branch if pull_request else None)
     if other_state:
         return {"working folder": other_state}
-    faults = {"base": [] if checkout.contains("HEAD", base_commit) else [f"the branch does not contain the last commit of {base}"]}
     if pull_request is not None:
-        faults["pull request text"] = TextRules.pull_request_text(pull_request.text)
+        faults = {"pull request text": TextRules.pull_request_text(pull_request.text)}
+    else:
+        faults = {"base": [] if checkout.contains("HEAD", base_commit) else [f"the branch does not contain the last commit of {base}"]}
     return {**faults, **Checks(Branch.of_checkout(checkout, base_commit), tools).run()}
 
 

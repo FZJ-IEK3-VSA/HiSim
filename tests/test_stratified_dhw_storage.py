@@ -15,8 +15,9 @@ Covers tests **T9**, **T11**, **T12**, **T13** (and the component-level T7 save/
   household closes the energy balance on every step (``verdict: closes``) and passes every fluid-loop check at both
   60 s and 900 s; the two pockets' start-of-step outputs match their layers. Single passes and the KPIs of both
   cylinder classes are checked in ``tests/test_hot_water_cylinder_passes.py``.
-* **T11 (sensor wiring)**: the backups' controllers read the upper sensor and the solar controller and the collector
-  the lower one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
+* **T11 (sensor wiring)**: the backups' controllers start and stop at the upper sensor and set their part load by the
+  charge-control temperature, the solar pump starts at the lower sensor, which the collector reads too, and stops at the
+  upper one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
   sun warms a cold lower half under a hot upper half; on the mixed cylinder both sensors give the same run.
 * **T13 (refusals, preset/sizing/economics & coarse-step twin run)**: build-time refusals (``N < 2``, out-of-range
   heights, inverted coil ports or sensor pockets, unstable conduction at ``dt``, non-positive volume, half-wired
@@ -235,16 +236,13 @@ def test_t12_shared_interface_parity(swept: List[BuiltComponent]) -> None:
         layer_numbers.append(int(match.group(1)))
     assert sorted(layer_numbers) == list(range(1, stratified.layers.number_of_layers + 1))
 
-    # Both classes expose the two lower-pocket outputs and the three smooth charge-control outputs.
-    for shared_output in (
+    # Both classes expose the two lower-pocket outputs.
+    for pocket_output in (
         SimpleDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius,
         SimpleDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
     ):
-        assert shared_output in mixed_outputs
-        assert shared_output in stratified_outputs
+        assert pocket_output in mixed_outputs
+        assert pocket_output in stratified_outputs
 
     # 3. Fluid loops: identical declarations.
     mixed_loops = [(ps.loop.name, ps.loop.carrier, ps.loop.fluid, ps.loop.supplies, ps.loop.pumps, ps.loop.may_cool) for ps in mixed.port_sets()]
@@ -574,12 +572,18 @@ def test_t13_coarse_900s_heatpump_solar_twin_run(tmp_path: Path) -> None:
 
 
 # ======================================================================================================================
-# T11: Sensor pocket wiring (backups -> upper pocket, solar -> lower pocket), assembly need, bit-identical mixed run
+# T11: Sensor wiring (backups: upper pocket and charge-control temperature, solar: lower pocket), assembly need,
+# bit-identical mixed run
 # ======================================================================================================================
 
 
 def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
-    """T11: backups read the upper pocket, solar controller & collector read the lower pocket on both DHW classes."""
+    """T11: which sensors the default connections read, on both DHW classes.
+
+    The backups' controllers start and stop at the upper pocket, and their part-load controls and the heat pump's COP in a
+    long step read the charge-control temperature. The solar controller starts its pump at the lower pocket, which the
+    collector reads too, and stops it at the upper one.
+    """
     by_class: Dict[str, List[Component]] = {}
     for entry in swept:
         by_class.setdefault(entry.component_class.__name__, []).append(entry.component)

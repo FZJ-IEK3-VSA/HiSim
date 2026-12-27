@@ -34,10 +34,5 @@ imports:
 type_checking_imports:
 - {importer: "hisim.config.context", imported: "hisim.components.building.config", name: "BuildingConfig", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 string_imports:
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "<dynamic>", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.economics.bridge", name: "*", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.economics.catalog_entries", name: "*", count: 1, bead: "hisim-seam-economics-input-5d07"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.chart_singleday", name: "*", count: 2, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.charts", name: "*", count: 3, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.kpi_computation.compute_kpis", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.postprocessing.system_chart", name: "*", count: 1, bead: "hisim-seam-run-record-8c2e"}

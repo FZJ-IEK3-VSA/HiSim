@@ -5,12 +5,13 @@ Verifies:
 2. Importing ``hisim.setup_rules.components`` in a clean subprocess loads no ``hisim.economics`` module.
 3. ``EconomicsInput`` frozen by ``Simulator.freeze_economics_input`` holds no live ``Component``,
    ``ComponentWrapper``, or ``ConfigBase`` instances.
-4. ``ADAPTER_PRICED_CLASS_NAMES`` in ``hisim.contracts.cost_facts`` matches ``FactsExtractors.BY_CLASS_NAME``.
-5. End-to-end simulation with lifecycle costs and KPIs writes ``economic_inputs.json``, ``lifecycle_costs.json``,
+4. End-to-end simulation with lifecycle costs and KPIs writes ``economic_inputs.json``, ``lifecycle_costs.json``,
    and ``all_kpis.json``, with the frozen ``EconomicsInput`` path producing byte-identical ``economic_inputs.json``
    to legacy live-wrapper extraction.
-6. ``lifecycle_costs_required=True`` raises ``LifecycleCostEngineError`` on non-``CostDataError`` failure,
-   ``CostDataError`` propagates regardless, and ``lifecycle_costs_required=False`` logs and continues.
+5. ``lifecycle_costs_required=True`` raises ``LifecycleCostEngineError`` on non-``CostDataError`` failure,
+   ``CostDataError`` propagates regardless, and ``lifecycle_costs_required=False`` logs and continues; the same holds for a
+   failure while the input is frozen.
+6. The billing interval, the country and the declared facts reach the evaluation from the frozen record alone.
 """
 
 from __future__ import annotations
@@ -33,14 +34,15 @@ from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig
 from hisim.components.sumbuilder import SumBuilderConfig, SumBuilderForTwoInputs
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
-from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.port_energies import LoopTag, PortEnergies
 from hisim.contracts.run_record import RunParameters
 from hisim.contracts.setup_kind import SetupKind
+from hisim.contracts.tariffs import CapacityCharge
 from hisim.economics import bridge, serialization
-from hisim.economics.adapter import FactsExtractors
+from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -105,11 +107,6 @@ def test_importing_setup_rules_components_loads_no_economics_module() -> None:
     loaded = _loaded_modules_after_import("hisim.setup_rules.components")
     offending = [mod for mod in loaded if mod == "hisim.economics" or mod.startswith("hisim.economics.")]
     assert not offending, f"Importing setup_rules.components loaded hisim.economics modules: {offending}"
-
-
-def test_adapter_priced_class_names_equals_facts_extractors_keys() -> None:
-    """The contract set ``ADAPTER_PRICED_CLASS_NAMES`` stays in lockstep with ``FactsExtractors.BY_CLASS_NAME``."""
-    assert ADAPTER_PRICED_CLASS_NAMES == frozenset(FactsExtractors.BY_CLASS_NAME.keys())
 
 
 @dataclasses.dataclass
@@ -200,16 +197,12 @@ def test_a_frozen_configuration_keeps_plain_fields_and_plain_properties() -> Non
     assert not ComponentWrapper._freeze_config_scalars(None)  # pylint: disable=protected-access
 
 
-def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract(tmp_path: Path) -> None:
-    """Frozen ``EconomicsInput`` contains zero live objects and yields byte-identical ``economic_inputs.json``."""
+def _probe_simulator(tmp_path: Path, options: list[PostProcessingOptions]) -> Simulator:
+    """Return a one-day demo run of a random source, a priced probe and their sum, writing to ``tmp_path / "run_out"``."""
     params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=3600)
     params.result_directory = str(tmp_path / "run_out")
-    params.post_processing_options = [
-        PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
-        PostProcessingOptions.COMPUTE_KPIS,
-        PostProcessingOptions.WRITE_KPIS_TO_JSON,
-    ]
-    simulator = Simulator(
+    params.post_processing_options = list(options)
+    simulator: Simulator = Simulator(
         module_directory=str(tmp_path),
         module_filename="test_economics_input_e2e",
         my_simulation_parameters=params,
@@ -238,6 +231,22 @@ def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract
     simulator.add_component(source)
     simulator.add_component(priced)
     simulator.add_component(sum_builder)
+    return simulator
+
+
+def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract(tmp_path: Path) -> None:
+    """Frozen ``EconomicsInput`` contains zero live objects and yields byte-identical ``economic_inputs.json``."""
+    simulator = _probe_simulator(
+        tmp_path,
+        [
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.COMPUTE_KPIS,
+            PostProcessingOptions.WRITE_KPIS_TO_JSON,
+        ],
+    )
+    params = simulator._simulation_parameters  # pylint: disable=protected-access
+    # No component of this run declares a port, so the balance is given a record that can be recognised.
+    of_the_balance = PortEnergies(loop_tags=(LoopTag("SumAB", "space_heating", lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=False),))
 
     captured_inputs: list[EconomicsInput] = []
     legacy_extract_json: list[str] = []
@@ -257,9 +266,11 @@ def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract
         real_compute(economics_input)
 
     with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=_spy_compute):
-        simulator.run_all_timesteps()
+        with mock.patch.object(EnergyBalanceReport, "port_energies", return_value=of_the_balance):
+            simulator.run_all_timesteps()
 
     assert len(captured_inputs) == 1
+    assert captured_inputs[0].port_energies == of_the_balance
     result_dir = Path(params.result_directory)
     for filename in ("economic_inputs.json", "lifecycle_costs.json", "all_kpis.json"):
         assert (result_dir / filename).is_file(), f"Missing expected output {filename}"
@@ -271,8 +282,89 @@ def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract
     lifecycle = json.loads((result_dir / "lifecycle_costs.json").read_text(encoding="utf-8"))
     assert "greenfield_gross" in lifecycle
     assert "ProbePV" in lifecycle["greenfield_gross"]["npv_by_component"]
+    assert [(facts.subject, facts.facts.size) for facts in frozen_eval.cost_facts] == [("ProbePV", 6.0)]
     kpis = json.loads((result_dir / "all_kpis.json").read_text(encoding="utf-8"))
-    assert isinstance(kpis, dict)
+    assert "Total electricity consumption" in kpis["BUI1"]["General"]
+
+
+def test_a_failure_while_the_input_is_frozen_follows_the_same_policy(tmp_path: Path) -> None:
+    """Catches a fault in a component's cost hook that is swallowed, or reported as one of the engine."""
+    hook = mock.patch.object(_PricedProbeComponent, "get_cost_facts", side_effect=KeyError("rated_power"))
+    options = [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS]
+
+    plain_run = _probe_simulator(tmp_path / "plain", options)
+    with hook, mock.patch("hisim.log.error") as logged:
+        plain_run.run_all_timesteps()
+    message = logged.call_args.args[0]
+    assert "collecting the input of the lifecycle cost engine failed" in message
+    assert "KeyError: 'rated_power'" in message
+    assert "economics_record" in message, "the traceback leads to the hook"
+    assert (tmp_path / "plain" / "run_out" / "finished.flag").is_file()
+    assert not (tmp_path / "plain" / "run_out" / "economic_inputs.json").exists()
+
+    requiring_run = _probe_simulator(tmp_path / "required", options)
+    requiring_run._simulation_parameters.require_lifecycle_costs()  # pylint: disable=protected-access
+    with hook, pytest.raises(LifecycleCostEngineError, match="collecting the input of the lifecycle cost engine failed: KeyError"):
+        requiring_run.run_all_timesteps()
+
+
+def test_a_run_without_costs_does_not_work_out_the_port_energies(tmp_path: Path) -> None:
+    """Catches every plain run summing each port's steps for a record nobody reads."""
+    with mock.patch.object(EnergyBalanceReport, "port_energies") as port_energies:
+        _probe_simulator(tmp_path, []).run_all_timesteps()
+    port_energies.assert_not_called()
+
+
+def test_the_frozen_record_bills_the_peak_over_the_interval_of_the_contract() -> None:
+    """Catches a frozen run billed on 15 minutes, or in the country Germany, whatever the run says.
+
+    The meter draws 4, 8, 4 and 4 kW in four quarter hours. A contract with a 60-minute interval bills their mean, 5 kW; the
+    default of 15 minutes would bill 8 kW.
+    """
+    from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+    from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
+
+    params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+    params.country = "AT"
+    meter = ElectricityMeter(my_simulation_parameters=params, config=ElectricityMeterConfig.preset_standard("ElectricityMeter"))
+    provider = TariffProvider(my_simulation_parameters=params, config=TariffProviderConfig.get_default_config())
+    provider.contract = dataclasses.replace(
+        provider.contract, capacity_charge=CapacityCharge(billing_interval_in_minutes=60)
+    )
+    outputs = list(meter.outputs)
+    drawn_in_watt = [4000.0, 8000.0, 4000.0, 4000.0]
+    series_by_output = {meter.ElectricityFromGridInWatt: drawn_in_watt, meter.ElectricityFromGrid: [power / 4 for power in drawn_in_watt]}
+    frame = pd.DataFrame({column: series_by_output.get(output.field_name, [0.0] * 4) for column, output in enumerate(outputs)})
+    wrappers = [ComponentWrapper(component, is_cachable=False, connect_automatically=False) for component in (meter, provider)]
+    frozen = EconomicsInput(
+        results=frame,
+        outputs=tuple(output.to_record() for output in outputs),
+        components=tuple(wrapper.economics_record(outputs, frame) for wrapper in wrappers),
+        run_parameters=RunParameters.from_simulation_parameters(params),
+        port_energies=PortEnergies(),
+    )
+
+    assert [billing.annual_peak_in_kw for billing in bridge.build_evaluation_inputs(frozen).billing] == [pytest.approx(5.0)]
+    assert bridge._resolve_economic_parameters(frozen).country == "AT"  # pylint: disable=protected-access
+
+
+def test_a_frozen_input_takes_no_other_argument_beside_it() -> None:
+    """Catches an argument that is ignored without a word because the frozen input states it too."""
+    params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=3600)
+    frozen = EconomicsInput(
+        results=pd.DataFrame(),
+        outputs=(),
+        components=(),
+        run_parameters=RunParameters.from_simulation_parameters(params),
+        port_energies=PortEnergies(),
+    )
+    with pytest.raises(TypeError, match="port_energies"):
+        bridge.build_evaluation_inputs(frozen, port_energies=PortEnergies())
+    with pytest.raises(TypeError, match="generate_report"):
+        bridge.compute_lifecycle_costs(frozen, generate_report=True)
+    with pytest.raises(TypeError, match="Wrapped components need"):
+        bridge.build_evaluation_inputs([], [], pd.DataFrame(), params)
+    bridge._refuse_live_arguments(port_energies=None, audit_heatmap=False)  # pylint: disable=protected-access
 
 
 def test_lifecycle_costs_failure_policy_for_required_and_optional_runs() -> None:
@@ -303,7 +395,11 @@ def test_lifecycle_costs_failure_policy_for_required_and_optional_runs() -> None
         port_energies=PortEnergies(),
     )
     with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=RuntimeError("engine exploded")):
-        Simulator.compute_lifecycle_costs(optional_input)
+        with mock.patch("hisim.log.error") as logged:
+            Simulator.compute_lifecycle_costs(optional_input)
+    message = logged.call_args.args[0]
+    assert "the lifecycle cost engine failed" in message
+    assert "RuntimeError: engine exploded" in message
 
     with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=CostDataError("bad catalog")):
         with pytest.raises(CostDataError, match="bad catalog"):

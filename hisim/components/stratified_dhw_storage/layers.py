@@ -44,7 +44,7 @@ class InvertedCoilPortsError(StratifiedTankConfigError):
 
 
 class InvertedSensorPocketsError(StratifiedTankConfigError):
-    """A tank's sensor pockets are not in the order of their names from top to bottom, or the backup's lies below its coil's outlet."""
+    """A tank's sensor pockets are not in the order of their names from top to bottom, or one lies below the outlet of its coil."""
 
 
 class ConductionStabilityError(StratifiedTankConfigError):

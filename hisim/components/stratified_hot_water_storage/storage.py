@@ -201,6 +201,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
     # Outputs (exact shared interface with SimpleHotWaterStorage)
     WaterTemperatureToHeatGenerator = "WaterTemperatureToHeatGenerator"
     WaterTemperatureToSecondaryHeatGenerator = "WaterTemperatureToSecondaryHeatGenerator"
+    #: Return temperature of the heat distribution circuit entering the buffer, in °C (generator return when idle).
     HeatDistributionReturnTemperatureInCelsius = "HeatDistributionReturnTemperatureInCelsius"
     WaterMassFlowRateToHeatGenerator = "WaterMassFlowRateToHeatGenerator"
     WaterMassFlowRateToSecondaryHeatGenerator = "WaterMassFlowRateToSecondaryHeatGenerator"
@@ -811,7 +812,9 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             mean_end_c=mean_end_c,
             number_of_substeps=layer_step.number_of_substeps,
         )
-        self._publish_step(stsv, start_temperatures, surrounding_c, layer_step, mean_end_c, end_without_circuits)
+        self._publish_step(
+            stsv, start_temperatures, surrounding_c, layer_step, mean_end_c, end_without_circuits, distribution=streams[2]
+        )
         self.state = StratifiedBufferState(layer_temperatures_in_celsius=layer_step.t_end_c_per_layer)
 
     def _publish_step(
@@ -822,8 +825,14 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         layer_step: LayerStep,
         mean_end_c: float,
         end_without_circuits: Tuple[float, float, float],
+        *,
+        distribution: hydronics.Inflow,
     ) -> None:
-        """Publish all buffer temperatures, energies, powers, surroundings and diagnostics from one ``LayerStep``."""
+        """Publish all buffer temperatures, energies, powers, surroundings and diagnostics from one ``LayerStep``.
+
+        The return temperature of the heat distribution is passed on as it arrives (``distribution``); while its water
+        stands still, the port carries the generator's return temperature.
+        """
         dt_s = float(self.seconds_per_timestep)
         j_per_wh = hydronics.UnitConversion.JOULES_PER_WATT_HOUR
         t_ret_primary_c, t_ret_secondary_c, t_sup_distribution_c = layer_step.coil_return_c_per_coil
@@ -833,13 +842,9 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_heat_distribution_system_output_channel, t_sup_distribution_c)
         stsv.set_output_value(self.water_temperature_heat_generator_output_channel, t_ret_primary_c)
         stsv.set_output_value(self.water_temperature_secondary_heat_generator_output_channel, t_ret_secondary_c)
-        hds_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_distribution_system_input_channel)
-        hds_ret_c = (
-            stsv.get_input_value(self.water_temperature_heat_distribution_system_input_channel)
-            if hds_flow > 0.0
-            else t_ret_primary_c
+        stsv.set_output_value(
+            self.heat_distribution_return_temperature_channel, distribution.temperature_or_idle_c(t_ret_primary_c)
         )
-        stsv.set_output_value(self.heat_distribution_return_temperature_channel, hds_ret_c)
         stsv.set_output_value(self.water_temperature_mean_channel, mean_start_c)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, mean_start_c)
         stsv.set_output_value(self.water_temperature_at_end_of_step_channel, mean_end_c)

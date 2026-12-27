@@ -391,7 +391,7 @@ class EndTemperatures:
             The three published temperatures.
         """
         storage, stsv, fakes = Tank.with_fake_inputs(seconds_per_timestep)
-        for fake, value in zip(fakes, (45.0, 70.0, primary_kg_per_s, 82.0, secondary_kg_per_s), strict=False):
+        for fake, value in zip(fakes[:-1], (45.0, 70.0, primary_kg_per_s, 82.0, secondary_kg_per_s), strict=True):
             stsv.set_output_value(fake, value)
         storage.state = simple_water_storage.DhwTankState(temperature_at_start_of_step_in_celsius=55.0)
         storage.i_simulate(0, stsv, False)

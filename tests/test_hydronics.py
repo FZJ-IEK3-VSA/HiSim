@@ -121,6 +121,13 @@ def test_water_specific_heat_is_the_one_physics_config_states() -> None:
     assert water.specific_heat_capacity_in_joule_per_kg_per_kelvin == Water.SPECIFIC_HEAT_J_PER_KG_K
 
 
+def test_a_standing_stream_has_the_idle_temperature() -> None:
+    """A flowing stream keeps its own temperature, 0 °C included, and one without flow takes the temperature given."""
+    assert Inflow(0.2, 30.0).temperature_or_idle_c(50.0) == 30.0
+    assert Inflow(0.2, 0.0).temperature_or_idle_c(50.0) == 0.0
+    assert Inflow(0.0, 30.0).temperature_or_idle_c(50.0) == 50.0
+
+
 def test_water_density_is_the_storages_value_at_40_degrees() -> None:
     """A storage or ``PhysicsConfig`` with its own water density would give two masses for one volume.
 

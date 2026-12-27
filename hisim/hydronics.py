@@ -456,6 +456,20 @@ class Inflow(NamedTuple):
     #: The stream's temperature, in °C.
     temperature_c: float
 
+    def temperature_or_idle_c(self, idle_temperature_c: float) -> float:
+        """Return the stream's temperature, or the given one while nothing flows, in °C.
+
+        A standing circuit has no return: its last temperature says nothing about the node. For example,
+        ``Inflow(0.2, 30.0).temperature_or_idle_c(50.0)`` is 30 °C and ``Inflow(0.0, 30.0)`` gives 50 °C.
+
+        Args:
+            idle_temperature_c: The temperature to give for a stream without flow, usually the node's own, in °C.
+
+        Returns:
+            The temperature, in °C.
+        """
+        return self.temperature_c if self.mass_flow_kg_per_s > 0.0 else idle_temperature_c
+
 
 @dataclass(frozen=True)
 class NodeStep:

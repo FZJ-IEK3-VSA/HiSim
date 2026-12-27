@@ -1,11 +1,10 @@
 """Stratified space-heating buffer storage component: N explicit layers, interchangeable with ``SimpleHotWaterStorage``.
 
-Implements :class:`StratifiedHotWaterStorageConfig` and :class:`StratifiedHotWaterStorage` from
-``roadmap/stratified_buffer_spec.md``. The component exposes exact interface parity with
+Holds :class:`StratifiedHotWaterStorageConfig` and :class:`StratifiedHotWaterStorage`. The component exposes exact interface parity with
 :class:`~hisim.components.simple_water_storage.SimpleHotWaterStorage` (inputs, outputs, fluid loops, energy ports,
 default connections, sizing laws and economics), while integrating ``N >= 2`` equal-volume horizontal water layers
-through :class:`~hisim.components.stratified_dhw_storage.layers.StratifiedLayers` under the D1 combined sub-stepping
-rule with direct (no-coil) hydraulic ports for the generator and heat-distribution circuits.
+through :class:`~hisim.components.stratified_dhw_storage.layers.StratifiedLayers`, several sub-steps
+per step where water flows, with direct (no-coil) hydraulic ports for the generator and heat-distribution circuits.
 """
 
 from __future__ import annotations
@@ -22,12 +21,16 @@ import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, PositionHotWaterStorageInSystemSetup, SimpleHotWaterStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, LayerStep, LayerWeights, StratifiedLayers
+from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.simulationparameters import SimulationParameters
+
+
+class WholeStepsTooLongError(ValueError):
+    """The run's steps are longer than 600 s, but its part-load threshold makes every circuit of the buffer run whole steps."""
 
 
 @dataclass_json
@@ -53,7 +56,8 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     VOLUME_LAW: ClassVar[SizingLaw] = SimpleHotWaterStorageConfig.VOLUME_LAW
 
     component_id: ComponentID
-    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference.
+    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference: the value of the
+    #: mixed buffer, whose source stands at :attr:`SimpleHotWaterStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`.
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
         default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
     )
@@ -74,8 +78,10 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     installation_location: Sizable[lt.InstallationLocation] = sized_field(
         rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
     )
-    #: Number of equal-volume horizontal water layers ``N >= 2`` (default 10, matching ``StratifiedDHWStorage``).
+    #: Number of equal-volume horizontal water layers ``N >= 2``. The default is that of ``StratifiedDHWStorage``,
+    #: whose layers this buffer uses.
     number_of_layers: int = 10
+    # The six port heights are estimates: a buffer with four pipes, connected at the top and at the bottom of the tank.
     #: Primary generator supply port height as a fraction of tank height from the bottom (direct top inlet).
     primary_generator_inlet_height_as_fraction_of_height: float = 1.0
     #: Primary generator return port height as a fraction of tank height from the bottom (direct bottom return).
@@ -88,13 +94,16 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     heat_distribution_outlet_height_as_fraction_of_height: float = 1.0
     #: Heat-distribution return port height as a fraction of tank height from the bottom (direct bottom return).
     heat_distribution_inlet_height_as_fraction_of_height: float = 0.0
+    # The three sensor pockets are diagnostic; no controller reads them. Their heights are estimates: the middle of the
+    # tank and one fifth of its height from either end.
     #: Upper sensor pocket height as a fraction of tank height from the bottom (diagnostic pocket).
     upper_sensor_height_as_fraction_of_height: float = 0.8
     #: Mid sensor pocket height as a fraction of tank height from the bottom (diagnostic pocket).
     mid_sensor_height_as_fraction_of_height: float = 0.5
     #: Lower sensor pocket height as a fraction of tank height from the bottom (diagnostic pocket).
     lower_sensor_height_as_fraction_of_height: float = 0.2
-    #: Effective vertical conductivity (water + steel wall) in W/(m K) (estimate, matching ``StratifiedDHWStorage``).
+    #: Effective vertical conductivity (water + steel wall) in W/(m K): an estimate, the one ``StratifiedDHWStorage``
+    #: started with, within the range of 0.6 to 2.0 it names from EN 12977-3.
     effective_vertical_conductivity_in_watt_per_meter_kelvin: float = 1.0
 
     @staticmethod
@@ -151,7 +160,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
     """N-layer stratified space-heating buffer, interchangeable with ``SimpleHotWaterStorage``.
 
     Integrates ``N >= 2`` equal-volume horizontal water layers over each simulation step with
-    :class:`~hisim.components.stratified_dhw_storage.layers.StratifiedLayers` using the D1 combined sub-stepping rule:
+    :class:`~hisim.components.stratified_dhw_storage.layers.StratifiedLayers` in ``n`` sub-steps:
 
     * ``n = 1`` in a flow-free pass (all circuit flows are zero);
     * otherwise ``n = max(ceil(dt / 60 s), ceil(max_k Co_k), n_max)``, where ``n_max`` is the step's running maximum
@@ -164,14 +173,21 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
 
     Control and coarse-step part-load outputs (``WaterTemperatureAtStartOfStepInCelsius``,
     ``WaterTemperatureAtEndOfStepInCelsius`` and the three ``Without...`` counterfactual end temperatures) publish the
-    capacity-weighted mean across all layers so that part-load control above 600 s remains smooth across buoyancy
-    merges and consistent with the hysteresis sensor and total buffer heat capacity.
+    capacity-weighted mean across all layers so that part-load control above the run's part-load threshold (600 s by
+    default) remains smooth across buoyancy merges and consistent with the hysteresis sensor and total buffer heat
+    capacity. The mean end temperature is not exactly linear in a circuit's part-load ratio, because the circuits read
+    their own layers and not the mean, so a part-load rule that lands the mixed buffer in one pass needs a few here.
     """
 
     cost_relevance = CostRelevance.PRICED
 
     #: Initial uniform water temperature of every layer before step 0, in °C (matching ``SimpleHotWaterStorage``).
     INITIAL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 35.0
+
+    #: Longest step in which the buffer's circuits may run whole steps, in s. In longer ones they overshoot: with whole
+    #: steps the heat-pump house's buffer ended up to 2.8 K above its target at 900 s and 4.1 K at 3600 s, and its
+    #: space-heating electricity left the 60 s run by up to 1.0 % and 2.3 % (a week in January and one in April 2021).
+    LONGEST_WHOLE_STEP_IN_SECONDS: ClassVar[float] = 600.0
 
     # Inputs (exact shared interface with SimpleHotWaterStorage)
     WaterTemperatureToHeatDistribution = "WaterTemperatureToHeatDistribution"
@@ -229,7 +245,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Construct the stratified space-heating buffer and declare its channels and default connections."""
-        self.my_simulation_parameters = my_simulation_parameters
         self.config = config
         component_name = self.get_component_name()
         super().__init__(
@@ -238,7 +253,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.seconds_per_timestep = my_simulation_parameters.seconds_per_timestep
         self.waterstorageconfig = config
         self.position_hot_water_storage_in_system = config.position_hot_water_storage_in_system
 
@@ -248,7 +262,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self.state = StratifiedBufferState(layer_temperatures_in_celsius=initial_layers)
         self.previous_state = dataclasses.replace(self.state)
         #: Running maximum sub-step count ``n_max`` of the current simulation step (reset in ``i_save_state``, survives
-        #: ``i_restore_state``; D1).
+        #: ``i_restore_state``).
         self.largest_number_of_substeps_in_step: int = 1
 
         self._declare_inputs()
@@ -338,8 +352,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the heat-distribution outlet layer (top), the supply temperature sent "
-                "to the heat distribution system."
+                "Sub-step mean temperature of the layer at the heat distribution's outlet height (the top one by "
+                "default), the supply temperature sent to the heat distribution system."
             ),
             fluid_loop=self.distribution_loop.temperature_out,
         )
@@ -349,8 +363,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the primary generator outlet layer (bottom), the return temperature sent "
-                "back to the primary heat generator."
+                "Sub-step mean temperature of the layer at the primary generator's outlet height (the bottom one by "
+                "default), the return temperature sent back to the primary heat generator."
             ),
             fluid_loop=self.generator_loop.temperature_out if parallel else None,
         )
@@ -360,8 +374,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the secondary generator outlet layer (bottom), the return temperature "
-                "sent back to the secondary heat generator."
+                "Sub-step mean temperature of the layer at the secondary generator's outlet height (the bottom one by "
+                "default), the return temperature sent back to the secondary heat generator."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
         )
@@ -457,7 +471,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             self.ThermalEnergyInStorage,
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
-            output_description="Total heat stored in all buffer layers at the end of the step, sum_k C_k T_end,k, Wh.",
+            output_description="Total heat stored in all buffer layers at the end of the step, sum_k C_k T_end,k / 3600, Wh, with C_k in J/K.",
             aggregation=lt.OutputAggregation.MEAN,
         )
         self.thermal_energy_from_heat_generator_channel: ComponentOutput = self.add_output(
@@ -486,7 +500,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             self.ThermalEnergyIncreaseInStorage,
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
-            output_description="Change of stored heat across all buffer layers over the step, sum_k C_k (T_end,k - T0_k), Wh.",
+            output_description="Change of stored heat across all buffer layers over the step, sum_k C_k (T_end,k - T0_k) / 3600, Wh, with C_k in J/K.",
             energy_port=EnergyPort(lt.EnergyRole.STORED_CHANGE, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
         (
@@ -583,8 +597,26 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         ]
 
     def build(self) -> None:
-        """Build the immutable N-layer geometry and validate all build-time invariants."""
+        """Build the immutable N-layer geometry and validate all build-time invariants.
+
+        Raises:
+            WholeStepsTooLongError: If a step is longer than :attr:`LONGEST_WHOLE_STEP_IN_SECONDS` and the run's part-load
+                threshold is at or above it, so that every circuit would run whole steps.
+            InvertedCoilPortsError: If a generator's return lies above its supply, or the distribution's return above
+                its supply.
+            InvertedSensorPocketsError: If the three sensor pockets are not in the order of their names.
+            StratifiedTankConfigError: If a layer count, a height or the conduction is refused by the layers.
+            HydronicsError: If the volume, the wall or the conductivity is refused by the layers.
+        """
         cfg = self.waterstorageconfig
+        parameters = self.my_simulation_parameters
+        if self.seconds_per_timestep > self.LONGEST_WHOLE_STEP_IN_SECONDS and not parameters.runs_part_load():
+            raise WholeStepsTooLongError(
+                f"The space-heating buffer {self.component_name!r} cannot run {self.seconds_per_timestep:g} s steps with "
+                f"part_load_above_seconds = {parameters.part_load_above_seconds:g} s: every circuit would run whole steps, "
+                f"and above {self.LONGEST_WHOLE_STEP_IN_SECONDS:g} s those overshoot the buffer's target. Lower "
+                f"part_load_above_seconds below {self.seconds_per_timestep:g} s, or run with shorter steps."
+            )
         volume_in_liter = float(concrete(cfg.volume_heating_water_storage_in_liter))
         if cfg.primary_generator_outlet_height_as_fraction_of_height > cfg.primary_generator_inlet_height_as_fraction_of_height:
             raise InvertedCoilPortsError(
@@ -601,6 +633,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 f"Heat-distribution return inlet height ({cfg.heat_distribution_inlet_height_as_fraction_of_height!r}) "
                 f"lies above supply draw outlet height ({cfg.heat_distribution_outlet_height_as_fraction_of_height!r})."
             )
+        # The buffer has no tap. The layers ask for a tap and a mains temperature all the same; a demand of 0 uses neither.
         self.layers: StratifiedLayers = StratifiedLayers.from_tank_geometry(
             volume_in_liter=volume_in_liter,
             number_of_layers=cfg.number_of_layers,
@@ -611,6 +644,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 (cfg.secondary_generator_inlet_height_as_fraction_of_height, cfg.secondary_generator_outlet_height_as_fraction_of_height),
                 (cfg.heat_distribution_inlet_height_as_fraction_of_height, cfg.heat_distribution_outlet_height_as_fraction_of_height),
             ),
+            tap_temperature_c=40.0,
+            mains_water_temperature_c=10.0,
             dt_s=float(self.seconds_per_timestep),
             allow_upward_circuits=True,
         )
@@ -623,7 +658,16 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self.lower_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.water_mass_in_storage_in_kg: float = self.layers.layer_mass_kg * self.layers.number_of_layers
+        sensor_heights = (
+            cfg.upper_sensor_height_as_fraction_of_height,
+            cfg.mid_sensor_height_as_fraction_of_height,
+            cfg.lower_sensor_height_as_fraction_of_height,
+        )
+        if not sensor_heights[0] >= sensor_heights[1] >= sensor_heights[2]:
+            raise InvertedSensorPocketsError(
+                f"The buffer {self.component_name!r} has its upper, mid and lower sensor pockets at {sensor_heights} of its "
+                "height; none may lie above the one named before it."
+            )
         self.heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
@@ -651,11 +695,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self.state = dataclasses.replace(self.previous_state)
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
-        """Check that both the coldest and hottest converged layer temperatures lie in the plausible range."""
+        """Check that the converged temperature of every layer lies in the plausible range; NaN lies outside it.
+
+        Each layer is checked by itself, because the smallest and the largest of a list pass over a NaN inside it.
+        """
         del timestep, stsv
-        temperatures = self.state.layer_temperatures_in_celsius
-        self.check_converged_mean_water_temperature(min(temperatures), "stratified water storage")
-        self.check_converged_mean_water_temperature(max(temperatures), "stratified water storage")
+        for temperature_in_celsius in self.state.layer_temperatures_in_celsius:
+            self.check_converged_mean_water_temperature(temperature_in_celsius, "stratified water storage")
 
     def _pass_flows_on(self, stsv: SingleTimeStepValues) -> Tuple[float, float, float]:
         """Publish each loop's flow unchanged and return ``(primary_flow, secondary_flow, distribution_flow)``."""
@@ -740,7 +786,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         return (results[0], results[1], results[2])
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Integrate the N layers under the D1 combined sub-stepping rule and publish all buffer ports."""
+        """Integrate the N layers in sub-steps and publish all buffer ports."""
         del timestep, force_convergence
         primary_flow, secondary_flow, distribution_flow = self._pass_flows_on(stsv)
         streams = self._circuit_streams(stsv, primary_flow, secondary_flow, distribution_flow)
@@ -838,19 +884,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
-        """Calculate standby heat loss KPI for the stratified space-heating buffer."""
-        list_of_kpi_entries: List[KpiEntry] = []
-        heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(
-            all_outputs, postprocessing_results
-        )
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of Hot water storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-                    description=self.component_name,
-                )
+        """Return the standby heat loss of the buffer over the run."""
+        return [
+            KpiEntry(
+                name="Standby heat loss of Hot water storage",
+                unit="kWh",
+                value=self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results),
+                tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
+                description=self.component_name,
             )
-        return list_of_kpi_entries
+        ]

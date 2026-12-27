@@ -13,13 +13,13 @@ from dataclasses import dataclass
 from typing import ClassVar, Dict, FrozenSet, List, Optional, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import MeterEnergy, PortEnergies, PortEnergy
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.calculators.heat_cost import HeatCostAttribution, HeatCostBasis
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
-from hisim.economics.carriers import validate_energy_attribution
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
@@ -162,34 +162,66 @@ def annual_energy_quantities(
     return quantities
 
 
-def annual_energy_attribution(
-    attribution: Dict[str, Dict[str, float]], simulated_period_fraction: float
-) -> Dict[str, Dict[str, float]]:
-    """Return the per-subject energy attribution in kWh per year, annualized like the carrier totals.
+def annual_port_energies(
+    port_energies: Optional[PortEnergies], simulated_period_fraction: float
+) -> Optional[PortEnergies]:
+    """Return the port record with every port and meter energy scaled to kWh per year, or None.
 
-    The household energy balance compares device columns against the metered carrier quantities, so both must use the
-    same divisor.
+    The household electricity balance compares device ports and meter exchanges against the billed carrier
+    quantities, so both use the identical annualization divisor (`guard_zero` of `calculators/annualization.py`).
+    Per-step series stay out of the annualized record.
 
     Args:
-        attribution: Subject -> energy-balance role -> kWh over the simulated period, from `EvaluationInputs`.
+        port_energies: Declared ports, fluid-loop tags and meter exchanges over the simulated period, or None.
         simulated_period_fraction: Simulated share of a year, dimensionless.
 
     Returns:
-        The same shape in kWh per year; an empty map when the run has no per-component attribution.
-
-    Raises:
-        ValueError: If the map carries a negative quantity.
+        A `PortEnergies` record in kWh per year, or None when `port_energies` is None.
     """
-    validate_energy_attribution(
-        attribution, "annual_energy_attribution(EvaluationInputs.energy_attribution_by_subject_in_kwh)"
+    if port_energies is None:
+        return None
+    return PortEnergies(
+        ports=tuple(
+            PortEnergy(
+                subject=port.subject,
+                port=port.port,
+                role=port.role,
+                carrier=port.carrier,
+                environment=port.environment,
+                peer=port.peer,
+                peer_kind=port.peer_kind,
+                energy_of_simulated_period_in_kwh=annualize(
+                    port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
+                ),
+                energy_per_step_in_kwh=None,
+                heat_energy_of_simulated_period_in_kwh=(
+                    None
+                    if port.heat_energy_of_simulated_period_in_kwh is None
+                    else annualize(
+                        port.heat_energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
+                    )
+                ),
+            )
+            for port in port_energies.ports
+        ),
+        loop_tags=port_energies.loop_tags,
+        meters=tuple(
+            MeterEnergy(
+                meter=meter.meter,
+                carrier=meter.carrier,
+                import_output=meter.import_output,
+                export_output=meter.export_output,
+                import_of_simulated_period_in_kwh=annualize(
+                    meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
+                ),
+                export_of_simulated_period_in_kwh=annualize(
+                    meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
+                ),
+                agrees=meter.agrees,
+            )
+            for meter in port_energies.meters
+        ),
     )
-    return {
-        subject: {
-            role: annualize(value, simulated_period_fraction, guard_zero=True)
-            for role, value in by_role.items()
-        }
-        for subject, by_role in attribution.items()
-    }
 
 
 def build_breakdowns(

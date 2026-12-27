@@ -1330,18 +1330,20 @@ def _energy_balance_section_html(result: LifecycleCostResult, context: _ChapterC
         return context.skip(
             ReportSections.ENERGY_BALANCE,
             f"Perspective {result.perspective_id!r} carries fewer than two device energy flows "
-            "(a run from before the field existed, or a component set whose classes the adapter "
-            "does not know); the meter's own grid import and export are not device flows.",
+            "in `annual_port_energies` (a run from before port energies were recorded, or a record "
+            "missing one side of the balance); the meter's own grid import and export are not device flows.",
         )
     flows = views.energy_balance_flows(result)
     house = "house"
+    source_keys = [f"src:{node.kind.value}:{node.label}" for node in flows.sources]
+    sink_keys = [f"snk:{node.kind.value}:{node.label}" for node in flows.sinks]
     ribbons: List[Tuple[str, str, float, str, bool]] = [
-        (f"src:{node.label}", house, node.quantity_in_kwh, "var(--g5)", False)
-        for node in flows.sources
+        (key, house, node.quantity_in_kwh, "var(--g5)", False)
+        for key, node in zip(source_keys, flows.sources, strict=True)
     ]
     ribbons += [
-        (house, f"snk:{node.label}", node.quantity_in_kwh, "var(--g5)", False)
-        for node in flows.sinks
+        (house, key, node.quantity_in_kwh, "var(--g5)", False)
+        for key, node in zip(sink_keys, flows.sinks, strict=True)
     ]
     labels = {
         house: (
@@ -1349,17 +1351,17 @@ def _energy_balance_section_html(result: LifecycleCostResult, context: _ChapterC
             f"({flows.house_electricity_total_in_kwh:,.0f} kWh/a)"
         )
     }
-    for prefix, nodes in (("src", flows.sources), ("snk", flows.sinks)):
-        for node in nodes:
+    for keys, nodes in ((source_keys, flows.sources), (sink_keys, flows.sinks)):
+        for key, node in zip(keys, nodes, strict=True):
             money = (
                 f" = {_fmt(node.annotation_in_euro)} EUR"
                 if node.annotation_in_euro is not None else ""
             )
-            labels[f"{prefix}:{node.label}"] = f"{node.label} {node.quantity_in_kwh:,.0f} kWh/a{money}"
+            labels[key] = f"{node.label} {node.quantity_in_kwh:,.0f} kWh/a{money}"
     columns = [
-        [f"src:{node.label}" for node in flows.sources],
+        source_keys,
         [house],
-        [f"snk:{node.label}" for node in flows.sinks],
+        sink_keys,
     ]
     return (
         _section_open(ReportSections.ENERGY_BALANCE, context, result.perspective_id)
@@ -1370,10 +1372,10 @@ def _energy_balance_section_html(result: LifecycleCostResult, context: _ChapterC
 
 
 def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
-    """Return the derived figures of the energy balance and everything the diagram could not place.
+    """Return the derived figures of the energy balance and any meter residual terminal.
 
-    States self-consumption, self-sufficiency and the battery's round-trip loss, the residual terminal, and the energy
-    in `unattributed_roles_in_kwh` whose role name has no side of the balance and is therefore not drawn.
+    States self-consumption, self-sufficiency, the battery's round-trip loss, and the residual terminal when the two
+    sides disagree.
 
     Args:
         flows: The balance `views.energy_balance_flows` returned.
@@ -1383,7 +1385,7 @@ def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
     """
     shares = []
     if flows.self_consumption_share is not None:
-        shares.append(f"self-consumption {flows.self_consumption_share:.0%} of the PV generation")
+        shares.append(f"self-consumption {flows.self_consumption_share:.0%} of own generation")
     if flows.self_sufficiency_share is not None:
         shares.append(f"self-sufficiency {flows.self_sufficiency_share:.0%} of what the house used")
     battery = (
@@ -1400,15 +1402,8 @@ def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
         "and are shown as their own node rather than quietly balanced away."
         if residual is not None else ""
     )
-    unplaced = flows.unattributed_roles_in_kwh
-    unplaced_prose = (
-        f" A further {sum(unplaced.values()):,.0f} kWh/a carry role name(s) this balance has no "
-        f"side for ({', '.join(sorted(unplaced))}) and are outside the diagram altogether, not "
-        "inside the node above."
-        if unplaced else ""
-    )
     stated = "; ".join(shares)
-    text = (f"{stated}." if stated else "") + battery + residual_prose + unplaced_prose
+    text = (f"{stated}." if stated else "") + battery + residual_prose
     return f"<p class='sub'>{_esc(text.lstrip())}</p>" if text.strip() else ""
 
 

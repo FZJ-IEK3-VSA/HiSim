@@ -176,8 +176,14 @@ class ArrayRun:
         Returns:
             The generation in kWh per year, extrapolated from the simulated day.
         """
-        by_subject = self.lifecycle_costs["greenfield_gross"]["annual_energy_attribution_by_subject_in_kwh"]
-        return float(by_subject[subject]["PV_GENERATION"])
+        ports = self.lifecycle_costs["greenfield_gross"]["annual_port_energies"]["ports"]
+        return sum(
+            float(port["energy_of_simulated_period_in_kwh"])
+            for port in ports
+            if port["subject"] == subject
+            and port["role"] == "PRODUCTION"
+            and port["carrier"] == "ELECTRICITY"
+        )
 
 
 class TwoArrays:

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
@@ -736,16 +737,12 @@ class LifecycleCostResult:
     #: year" and the fallback price basis of the degenerate-band note. Carried here so
     #: presentation needs no `EvaluationInputs`.
     simulation_year: Optional[int] = None
-    #: Per-subject **annualized** energy attribution: subject -> energy-balance role
-    #: (`EnergyFlowRole.value`) -> kWh per year as a positive magnitude. The name says
-    #: `annual_` because the field of the same shape on `EvaluationInputs` holds the *simulated
-    #: period*, which differs by the annualization divisor.
-    #: Optional: it is filled from the component output columns
-    #: `adapter.DeviceEnergySpecs` names and stays empty everywhere else, including for results
-    #: serialized before it existed. Only the household energy balance reads it, and that chart
-    #: skips itself rather than drawing a partial picture when the map carries fewer than two
-    #: device flows — no KPI, export or invariant depends on it.
-    annual_energy_attribution_by_subject_in_kwh: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    #: **Annualized** port energies of the run: every declared port, fluid-loop tag and metered
+    #: exchange scaled from the simulated period to kWh per year using the same divisor as
+    #: `annual_energy_quantities_by_carrier`. None for inputs built without a port record and for
+    #: results serialized before this field existed; the household electricity balance skips itself
+    #: when absent or when fewer than two device electricity flows are present.
+    annual_port_energies: Optional[PortEnergies] = None
     #: Per-carrier flexibility value of the year-1 bill *before* the clamp the projection
     #: applies (key = `EnergyCarrier.value`). Diagnostics, not a published figure: a negative
     #: entry means the load was timed worse than a flat profile and is what the plausibility
@@ -970,12 +967,10 @@ class LifecycleCostResult:
             },
             "reference_areas": self.reference_areas.to_json(),
             "simulated_period_fraction": self.simulated_period_fraction,
-            # The per-subject energy attribution the household energy balance needs. Written even
-            # when empty so the schema is stable.
-            "annual_energy_attribution_by_subject_in_kwh": {
-                subject: dict(by_role)
-                for subject, by_role in self.annual_energy_attribution_by_subject_in_kwh.items()
-            },
+            # The annualized port energies the household electricity balance reads.
+            "annual_port_energies": (
+                None if self.annual_port_energies is None else self.annual_port_energies.to_json()
+            ),
             # The Sowieso share behind every anyway credit on the timeline, and the cost that share
             # was applied to, written as the legacy three maps until the result format changes.
             **anyway_fields,

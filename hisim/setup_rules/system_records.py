@@ -374,9 +374,8 @@ class SystemRecords:
         RuleRecord(
             rule_id="run.economics", nature=RuleNature.RESIDENTIAL, when="post-processing", enforcement="E",
             checks=(
-                "DeviceEnergySpecs rows for every electricity publisher; useful-heat sources are Building.TheoreticalHeatingEnergyDemand and "
-                "SimpleDHWStorage.ThermalEnergyConsumptionDHW; EconomicContext (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy "
-                "context (dwelling units, household size)"
+                "declared energy ports and metered exchanges for electricity balance and delivered heat; EconomicContext (tenancy, envelope), perspectives "
+                "(owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size)"
             ),
             lives="hisim/economics/bridge.py, adapter.py, perspectives.py, subsidies/context.py",
             note="the cost engine is a household's; scoped when the engine runs for a commercial case",

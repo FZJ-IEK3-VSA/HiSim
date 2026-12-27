@@ -23,7 +23,15 @@ from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
-from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole, bill_subjects
+from hisim.economics.carriers import EnergyCarrier, bill_subjects
+from hisim.economics.electricity_balance import (  # noqa: F401 # re-exported as part of the views API
+    EnergyBalanceFlows,
+    EnergyBalanceLayout,
+    EnergyBalanceNode,
+    EnergyBalanceNodeKind,
+    build_energy_balance_flows,
+    has_energy_balance,
+)
 from hisim.economics.numerics import bisect_root
 from hisim.economics.results import (
     EvaluationMatrix,
@@ -2854,288 +2862,41 @@ def subject_flow_margins(flows: Sequence[SubjectGroupFlow]) -> SubjectFlowMargin
 
 # ============================================================================ energy balance
 
-class EnergyBalanceLayout:
-    """Node vocabulary and tolerances of the household electricity balance.
-
-    Sources on the left, the house's electricity in the middle (one node, the total both sides sum to), sinks on the
-    right, with the battery on both sides (discharging into the house, charging from it); charge and discharge are not
-    attributed to particular sources or loads, as the simulation does not. `MINIMUM_DEVICE_FLOWS` is the skip
-    threshold: the two grid roles come from the meter in every run, so a balance needs device flows beyond them.
-    """
-
-    SOURCE_ROLES = (
-        EnergyFlowRole.PV_GENERATION,
-        EnergyFlowRole.GRID_IMPORT,
-        EnergyFlowRole.BATTERY_DISCHARGE,
-    )
-    SINK_ROLES = (
-        EnergyFlowRole.HEAT_PUMP_ELECTRICITY,
-        EnergyFlowRole.HOUSEHOLD_ELECTRICITY,
-        EnergyFlowRole.GRID_EXPORT,
-        EnergyFlowRole.BATTERY_CHARGE,
-    )
-    #: The roles the meter contributes; they do not count towards `MINIMUM_DEVICE_FLOWS`.
-    METER_ROLES = (EnergyFlowRole.GRID_IMPORT, EnergyFlowRole.GRID_EXPORT)
-    #: Roles that are consumption in the self-sufficiency sense — what the house actually used.
-    CONSUMPTION_ROLES = (EnergyFlowRole.HEAT_PUMP_ELECTRICITY, EnergyFlowRole.HOUSEHOLD_ELECTRICITY)
-    MINIMUM_DEVICE_FLOWS = 2
-
-    LABELS: ClassVar = {
-        EnergyFlowRole.PV_GENERATION: "PV generation",
-        EnergyFlowRole.GRID_IMPORT: "grid import",
-        EnergyFlowRole.BATTERY_DISCHARGE: "battery discharge",
-        EnergyFlowRole.HEAT_PUMP_ELECTRICITY: "heat pump",
-        EnergyFlowRole.HOUSEHOLD_ELECTRICITY: "household",
-        EnergyFlowRole.GRID_EXPORT: "grid export",
-        EnergyFlowRole.BATTERY_CHARGE: "battery charge",
-    }
-    #: The middle node: the house's electricity, labelled with the total both sides sum to.
-    HOUSE_ELECTRICITY_LABEL = "house electricity"
-    #: Where an imbalance between the two sides is booked. It is a node, not a rounding: losses
-    #: and unattributed loads are real energy, and hiding them would make the balance close by
-    #: construction and therefore prove nothing.
-    RESIDUAL_LABEL = "losses / unattributed"
-    #: An imbalance below this share of the larger side is float noise rather than a missing flow.
-    BALANCE_RELATIVE_EPSILON = 1e-9
-
-
-@dataclass(frozen=True)
-class EnergyBalanceNode:
-    """One terminal of the household energy balance: a quantity in kWh per year, a label and its money annotation.
-
-    `annotation_in_euro` is the year-1 cost or revenue, set only on the two nodes that cross a billing boundary (grid
-    import and export) and None elsewhere.
-    """
-
-    role: Optional[EnergyFlowRole]
-    label: str
-    quantity_in_kwh: float
-    annotation_in_euro: Optional[float] = None
-
-
-@dataclass(frozen=True)
-class EnergyBalanceFlows:
-    """The year-1 household electricity balance: sources, the house's electricity and sinks, in kWh.
-
-    The middle node carries `house_electricity_total_in_kwh`, the total both sides sum to once the explicit `losses /
-    unattributed` terminal pads the shorter side (the larger of the two sides' sums). `self_consumption_share` is the
-    share of PV generation used in the house and `self_sufficiency_share` the share of consumption not from the grid;
-    both are None when their denominator is zero. `battery_round_trip_loss_in_kwh` is charge minus discharge, clamped at
-    zero (more discharge than charge means charge carried over from the previous year). `unattributed_roles_in_kwh`
-    lists role names this reader's `EnergyFlowRole` does not know; they have no side of the balance and are reported
-    instead of dropped.
-    """
-
-    sources: List[EnergyBalanceNode]
-    sinks: List[EnergyBalanceNode]
-    house_electricity_total_in_kwh: float
-    self_consumption_share: Optional[float]
-    self_sufficiency_share: Optional[float]
-    battery_round_trip_loss_in_kwh: Optional[float]
-    #: Role name -> annual kWh for every attribution role the balance vocabulary does not know.
-    unattributed_roles_in_kwh: Dict[str, float] = field(default_factory=dict)
-
-
-def _read_energy_attribution(
-    result: LifecycleCostResult,
-) -> Tuple[Dict[EnergyFlowRole, float], Dict[str, float]]:
-    """Read the energy attribution record once, returning the placeable roles and the rest.
-
-    One pass keeps the two halves exhaustive and disjoint; `energy_balance_quantities` and
-    `_unattributed_energy_roles_in_kwh` are its two projections.
-
-    Args:
-        result: The evaluated perspective.
-
-    Returns:
-        `(placeable, unplaceable)`: role -> annual kWh for roles `EnergyFlowRole` knows, and role name -> annual kWh
-            for the rest. Zero quantities are dropped from both.
-    """
-    totals: Dict[EnergyFlowRole, float] = {}
-    unknown: Dict[str, float] = {}
-    for by_role in result.annual_energy_attribution_by_subject_in_kwh.values():
-        for role_name, quantity in by_role.items():
-            try:
-                role = EnergyFlowRole(role_name)
-            except ValueError:
-                unknown[role_name] = unknown.get(role_name, 0.0) + quantity
-                continue
-            totals[role] = totals.get(role, 0.0) + quantity
-    return (
-        {role: value for role, value in totals.items() if value},
-        {name: value for name, value in unknown.items() if value},
-    )
-
-
-def energy_balance_quantities(result: LifecycleCostResult) -> Dict[EnergyFlowRole, float]:
-    """Return the result's per-subject energy record summed per balance role, in annual kWh.
-
-    The subject dimension is dropped here (two PV arrays make one PV node). Only roles `EnergyFlowRole` knows appear;
-    others are returned by `_unattributed_energy_roles_in_kwh` and carried on
-    `EnergyBalanceFlows.unattributed_roles_in_kwh`, not absorbed into the residual node.
-    """
-    return _read_energy_attribution(result)[0]
-
-
-def _unattributed_energy_roles_in_kwh(result: LifecycleCostResult) -> Dict[str, float]:
-    """Return every attribution role name the balance cannot place, with its annual kWh.
-
-    The complement of `energy_balance_quantities`. An unknown role has no known direction, so it cannot be a terminal,
-    but it is reported rather than dropped.
-    """
-    return _read_energy_attribution(result)[1]
-
-
-def has_energy_balance(result: LifecycleCostResult) -> bool:
-    """Return whether the result has enough device flows to draw the household energy balance.
-
-    Requires at least `MINIMUM_DEVICE_FLOWS` placeable device flows (the meter's own grid import and export do not
-    count), and at least one placeable role from `EnergyBalanceLayout.SOURCE_ROLES` and one from `SINK_ROLES`, where
-    the grid roles do count. A balance fed by nothing, or a meter feeding itself, is not drawn.
-    """
-    quantities = energy_balance_quantities(result)
-    devices = [role for role in quantities if role not in EnergyBalanceLayout.METER_ROLES]
-    if len(devices) < EnergyBalanceLayout.MINIMUM_DEVICE_FLOWS:
-        return False
-    return any(role in EnergyBalanceLayout.SOURCE_ROLES for role in quantities) and any(
-        role in EnergyBalanceLayout.SINK_ROLES for role in quantities
-    )
-
 
 def energy_balance_flows(result: LifecycleCostResult) -> EnergyBalanceFlows:
-    """Return where the house's electricity came from and where it went, in year-1 kWh.
+    """Return where the house's electricity came from and where it went, in year-1 kWh, read from declared ports.
 
-    Sources (PV generation, grid import, battery discharge), the house's electricity, and sinks (heat pump, household,
-    grid export, battery charge). Money appears only as annotations on the two grid nodes, read from
-    `carrier_year_one_bills`. The view checks that the grid nodes equal the bought and sold quantities of
-    `annual_energy_quantities_by_carrier` (the meter the bills come from); the two sides balance because any remainder
-    becomes a `losses / unattributed` terminal on the shorter side. Unknown roles go to `unattributed_roles_in_kwh`
-    for the renderers to print.
+    Delegates node construction and meter reconciliation to :func:`electricity_balance.build_energy_balance_flows`
+    after reading the year-1 electricity bill and feed-in revenue from :func:`carrier_year_one_bills`.
 
     Args:
-        result: The evaluated perspective; quantities come from `annual_energy_attribution_by_subject_in_kwh`, and
-            callers check `has_energy_balance` first.
+        result: The evaluated perspective; quantities come from `annual_port_energies`, and callers check
+            `has_energy_balance` first.
 
     Returns:
-        The terminals, the house's electricity total, the three derived figures the caption states and the roles
-            that could not be placed.
+        The terminals, the house's electricity total, and the three derived figures the caption states.
 
     Raises:
-        CostDataError: If the result carries no usable device flows, or if a grid node disagrees with the metered
-            quantity.
+        CostDataError: If the result carries no usable device electricity flows, or if a grid node disagrees with the
+            metered quantity.
     """
-    if not has_energy_balance(result):
-        raise CostDataError(
-            "The household energy balance needs at least "
-            f"{EnergyBalanceLayout.MINIMUM_DEVICE_FLOWS} device flows in `LifecycleCostResult."
-            "annual_energy_attribution_by_subject_in_kwh`, one of them a source and one a sink, "
-            "which this result does not carry (a run serialized before the field existed, a "
-            "component set whose classes the adapter's `DeviceEnergySpecs` table does not know, "
-            "or a record with nothing on one side of the electricity balance). Check "
-            "`views.has_energy_balance` first."
-        )
-    quantities, unattributed = _read_energy_attribution(result)
-    _check_grid_nodes_against_the_meter(result, quantities)
     bills = carrier_year_one_bills(result)
     electricity = bills.get(EnergyCarrier.ELECTRICITY.value)
-    annotations: Dict[EnergyFlowRole, Optional[float]] = {
-        EnergyFlowRole.GRID_IMPORT: (
-            electricity.total_excluding_feed_in_in_euro if electricity else None
-        ),
-        EnergyFlowRole.GRID_EXPORT: (
-            -sum(
-                value
-                for category, value in (electricity.by_category_in_euro.items() if electricity else [])
-                if category == CostCategory.FEED_IN_REVENUE
-            )
-            if electricity else None
-        ),
-    }
-    sources = [
-        EnergyBalanceNode(
-            role=role,
-            label=EnergyBalanceLayout.LABELS[role],
-            quantity_in_kwh=quantities[role],
-            annotation_in_euro=annotations.get(role),
+    import_euro = electricity.total_excluding_feed_in_in_euro if electricity else None
+    export_euro = (
+        -sum(
+            value
+            for category, value in electricity.by_category_in_euro.items()
+            if category == CostCategory.FEED_IN_REVENUE
         )
-        for role in EnergyBalanceLayout.SOURCE_ROLES if quantities.get(role)
-    ]
-    sinks = [
-        EnergyBalanceNode(
-            role=role,
-            label=EnergyBalanceLayout.LABELS[role],
-            quantity_in_kwh=quantities[role],
-            annotation_in_euro=annotations.get(role),
-        )
-        for role in EnergyBalanceLayout.SINK_ROLES if quantities.get(role)
-    ]
-    source_total = sum(node.quantity_in_kwh for node in sources)
-    sink_total = sum(node.quantity_in_kwh for node in sinks)
-    residual = source_total - sink_total
-    if abs(residual) > max(source_total, sink_total) * EnergyBalanceLayout.BALANCE_RELATIVE_EPSILON:
-        node = EnergyBalanceNode(
-            role=None, label=EnergyBalanceLayout.RESIDUAL_LABEL, quantity_in_kwh=abs(residual)
-        )
-        (sinks if residual > 0 else sources).append(node)
-    generation = quantities.get(EnergyFlowRole.PV_GENERATION, 0.0)
-    exported = quantities.get(EnergyFlowRole.GRID_EXPORT, 0.0)
-    consumption = sum(quantities.get(role, 0.0) for role in EnergyBalanceLayout.CONSUMPTION_ROLES)
-    imported = quantities.get(EnergyFlowRole.GRID_IMPORT, 0.0)
-    charged = quantities.get(EnergyFlowRole.BATTERY_CHARGE, 0.0)
-    discharged = quantities.get(EnergyFlowRole.BATTERY_DISCHARGE, 0.0)
-    return EnergyBalanceFlows(
-        sources=sources,
-        sinks=sinks,
-        house_electricity_total_in_kwh=max(source_total, sink_total),
-        self_consumption_share=((generation - exported) / generation if generation > 0.0 else None),
-        self_sufficiency_share=((consumption - imported) / consumption if consumption > 0.0 else None),
-        battery_round_trip_loss_in_kwh=max(charged - discharged, 0.0) if charged or discharged else None,
-        unattributed_roles_in_kwh=unattributed,
+        if electricity
+        else None
     )
-
-
-def _check_grid_nodes_against_the_meter(
-    result: LifecycleCostResult, quantities: Dict[EnergyFlowRole, float]
-) -> None:
-    """Raise unless the balance's two grid nodes equal the metered carrier quantities.
-
-    The import node is annotated with the year-1 electricity bill and the export node with the feed-in revenue, both
-    computed from `annual_energy_quantities_by_carrier`; they must price the same quantity. Both figures come from the
-    same meter columns and conversion, so the tolerance `QUANTITY_RELATIVE_EPSILON` (one millionth) only allows float
-    residue. A record without grid nodes (an off-grid house) returns.
-
-    Raises:
-        CostDataError: If a grid node disagrees with the meter, or if grid nodes would be drawn for a result with no
-            ELECTRICITY quantities.
-    """
-    metered = result.annual_energy_quantities_by_carrier.get(EnergyCarrier.ELECTRICITY.value)
-    if metered is None:
-        drawn = [role for role in EnergyBalanceLayout.METER_ROLES if quantities.get(role)]
-        if drawn:
-            raise CostDataError(
-                "The energy balance would draw "
-                + ", ".join(f"{role.value} ({quantities[role]:,.1f} kWh)" for role in drawn)
-                + f", but the result carries no {EnergyCarrier.ELECTRICITY.value} entry in "
-                "`annual_energy_quantities_by_carrier` to reconcile those nodes against, so the "
-                "euro annotation beside each of them would price a quantity nothing checked "
-                "(D25)."
-            )
-        return
-    for role, expected, name in (
-        (EnergyFlowRole.GRID_IMPORT, metered.bought_in_kwh, "bought"),
-        (EnergyFlowRole.GRID_EXPORT, metered.sold_in_kwh, "sold"),
-    ):
-        actual = quantities.get(role, 0.0)
-        tolerance = max(
-            ViewTolerances.RECONCILIATION_EPSILON,
-            abs(expected) * ViewTolerances.QUANTITY_RELATIVE_EPSILON,
-        )
-        if abs(actual - expected) > tolerance:
-            raise CostDataError(
-                f"The energy balance's {role.value} node is {actual:,.1f} kWh but the meter "
-                f"{name} {expected:,.1f} kWh of electricity; the euro annotation beside that node "
-                "would price a quantity the diagram does not show."
-            )
+    return build_energy_balance_flows(
+        result,
+        import_cost_in_euro=import_euro,
+        export_revenue_in_euro=export_euro,
+    )
 
 
 # ============================================================================ wealth benchmark

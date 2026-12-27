@@ -14,6 +14,7 @@ import pytest
 
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.port_energies import LoopTag, PeerKind, PortEnergies, PortEnergy
 from hisim.economics.__main__ import main
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAssetRegister
@@ -24,7 +25,7 @@ from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.economics.subsidies import BenefitKind, PayoutKind, ShareBenefit, SubsidyCatalog
-from hisim.loadtypes import ComponentType
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, always_eligible_scheme, inventory_register, state_inputs, synthetic_catalog, write_database
 
 pytestmark = pytest.mark.base
@@ -216,14 +217,24 @@ class TestTheNames:
         beside = replace(boiler, subject="flue", facts=replace(boiler.facts, share_is_beside_subject=BoilerPlans.PLACE))
         inputs = replace(
             stage.inputs, cost_facts=[boiler, beside], existing_assets=ExistingAssetRegister(assets=[asset, replace(asset, subject=BoilerPlans.PLACE)]),
-            energy_attribution_by_subject_in_kwh={BoilerPlans.PLACE: {"FUEL": 3.0}, "Meter": {"FUEL": 1.0}},
+            port_energies=PortEnergies(
+                ports=(
+                    PortEnergy(
+                        BoilerPlans.PLACE, "FuelIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.PELLETS,
+                        None, "FuelMeter", PeerKind.METER, 3.0,
+                    ),
+                ),
+                loop_tags=(LoopTag(BoilerPlans.PLACE, "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, True),),
+            ),
         )
 
         [renamed] = ExchangedSubjects.in_stages([replace(stage, inputs=inputs)], [{BoilerPlans.PLACE: BoilerPlans.STAGE_1}])
 
         assert [item.subject for item in renamed.inputs.cost_facts] == [BoilerPlans.STAGE_1, "flue"]
         assert renamed.inputs.cost_facts[1].facts.share_is_beside_subject == BoilerPlans.STAGE_1
-        assert renamed.inputs.energy_attribution_by_subject_in_kwh == {BoilerPlans.STAGE_1: {"FUEL": 3.0}, "Meter": {"FUEL": 1.0}}
+        assert renamed.inputs.port_energies is not None
+        assert renamed.inputs.port_energies.ports[0].subject == BoilerPlans.STAGE_1
+        assert renamed.inputs.port_energies.loop_tags[0].subject == BoilerPlans.STAGE_1
         assert renamed.inputs.existing_assets is not None
         assert [entry.subject for entry in renamed.inputs.existing_assets.assets] == [None, BoilerPlans.STAGE_1]
         assert renamed.inputs.component_sources == {BoilerPlans.STAGE_1: BoilerPlans.source(ComponentType.PELLET_HEATER)}

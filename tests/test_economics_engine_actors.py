@@ -13,6 +13,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import Slot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -21,7 +22,7 @@ from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -694,23 +695,34 @@ class TestResultQuantities:
                     carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=500.0
                 )
             ],
-            energy_attribution_by_subject_in_kwh={
-                "ElectricityMeter": {"GRID_IMPORT": 500.0, "GRID_EXPORT": 120.0},
-                "PVSystem": {"PV_GENERATION": 900.0},
-            },
+            port_energies=PortEnergies(
+                ports=(
+                    PortEnergy(
+                        "PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
+                        None, "ElectricityMeter", PeerKind.METER, 900.0,
+                    ),
+                ),
+                meters=(
+                    MeterEnergy(
+                        "ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY,
+                        "ElectricityFromGridInWatt", "ElectricityToGridInWatt", 500.0, 120.0, agrees=True,
+                    ),
+                ),
+            ),
         )
         result = evaluator.evaluate(inputs, GREENFIELD_GROSS)
-        attribution = result.annual_energy_attribution_by_subject_in_kwh
-        assert attribution["ElectricityMeter"]["GRID_IMPORT"] == pytest.approx(2000.0)
-        assert attribution["ElectricityMeter"]["GRID_EXPORT"] == pytest.approx(480.0)
-        assert attribution["PVSystem"]["PV_GENERATION"] == pytest.approx(3600.0)
-        # The metered carrier total and the meter's own role scale by the identical divisor.
+        annual_ports = result.annual_port_energies
+        assert annual_ports is not None
+        assert annual_ports.meters[0].import_of_simulated_period_in_kwh == pytest.approx(2000.0)
+        assert annual_ports.meters[0].export_of_simulated_period_in_kwh == pytest.approx(480.0)
+        assert annual_ports.ports[0].energy_of_simulated_period_in_kwh == pytest.approx(3600.0)
+        # The metered carrier total and the meter's own exchange scale by the identical divisor.
         assert result.annual_energy_quantities_by_carrier["ELECTRICITY"].bought_in_kwh == pytest.approx(
-            attribution["ElectricityMeter"]["GRID_IMPORT"]
+            annual_ports.meters[0].import_of_simulated_period_in_kwh
         )
 
-    def test_a_run_without_an_energy_attribution_reports_an_empty_map(self, database):
-        """The field is additive: an extract that carries none yields none, never a guess."""
+    def test_a_run_without_port_energies_reports_none(self, database):
+        """The field is additive: an extract that carries none yields None, never a guess."""
         params = zero_rate_parameters(horizon=10)
         evaluator = EconomicEvaluator(database, params)
         inputs = EvaluationInputs(
@@ -719,8 +731,8 @@ class TestResultQuantities:
             cost_facts=[SubjectCostFacts("Device", make_facts(1000.0, 10.0))],
         )
         result = evaluator.evaluate(inputs, GREENFIELD_GROSS)
-        assert result.annual_energy_attribution_by_subject_in_kwh == {}
-        assert result.to_json()["annual_energy_attribution_by_subject_in_kwh"] == {}
+        assert result.annual_port_energies is None
+        assert result.to_json()["annual_port_energies"] is None
 
     def test_quantities_are_serialized_additively(self, database):
         """lifecycle_costs.json gains the new fields without losing any existing one."""

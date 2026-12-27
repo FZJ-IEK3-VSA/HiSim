@@ -39,7 +39,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -195,24 +195,54 @@ PERSPECTIVES = [
     ),
 ]
 
-#: The year-1 device energy record the household energy balance is drawn from, hand-written
-#: because it is the one input of the report that no in-memory fixture produces: `bridge.py`
-#: collects it from the simulation's own output columns. A PV roof over the meter, a battery that
+#: The year-1 port record the household energy balance is drawn from, hand-written because this
+#: in-memory golden fixture does not run a simulation: a PV roof over the meter, a battery that
 #: gives back less than it took, a heat pump and the household under it.
 #:
-#: The two grid roles are **not** free: `views.energy_balance_flows` reconciles them against the
+#: The meter exchange is **not** free: `views.energy_balance_flows` reconciles it against the
 #: metered `annual_energy_quantities_by_carrier` of `make_inputs` and refuses the diagram if they
-#: disagree, so they are that fixture's bought and sold quantities exactly. The rest are chosen so
-#: that the two sides of the balance do *not* close by construction — 15,200 kWh/a in against 14,700
-#: out — because the residual terminal the balance books for the difference is part of what the
-#: golden is there to pin.
-DEVICE_ENERGY_FLOWS = {
-    "PVSystem": {"PV_GENERATION": 9000.0},
-    "Battery": {"BATTERY_CHARGE": 1400.0, "BATTERY_DISCHARGE": 1200.0},
-    "ElectricityMeter": {"GRID_IMPORT": 5200.0, "GRID_EXPORT": 2500.0},
-    "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "Household": {"HOUSEHOLD_ELECTRICITY": 4800.0},
-}
+#: disagree, so it carries that fixture's bought and sold quantities exactly. The rest are chosen
+#: so that the two sides of the balance do *not* close by construction — 15,400 kWh/a in against
+#: 14,700 out — because the residual terminal the balance books for the difference is part of what
+#: the golden is there to pin.
+DEVICE_PORT_ENERGIES = PortEnergies(
+    ports=(
+        PortEnergy(
+            "PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
+            None, "ElectricityMeter", PeerKind.METER, 9000.0,
+        ),
+        PortEnergy(
+            "Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+            None, "ElectricityMeter", PeerKind.METER, 1400.0,
+        ),
+        PortEnergy(
+            "Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
+            None, "ElectricityMeter", PeerKind.METER, 1200.0,
+        ),
+        PortEnergy(
+            "Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY,
+            None, "Battery", PeerKind.STORE, 0.0,
+        ),
+        PortEnergy(
+            "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+            None, "ElectricityMeter", PeerKind.METER, 6000.0,
+        ),
+        PortEnergy(
+            "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+            None, "Building", PeerKind.COMPONENT, 15000.0,
+        ),
+        PortEnergy(
+            "Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+            None, "ElectricityMeter", PeerKind.METER, 4800.0,
+        ),
+    ),
+    meters=(
+        MeterEnergy(
+            "ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY,
+            "ElectricityFromGridInWatt", "ElectricityToGridInWatt", 5200.0, 2500.0, agrees=False,
+        ),
+    ),
+)
 
 #: The smallest scenario set that still renders section 9 (tornado + robustness): one axis, two
 #: levels, ONE_AT_A_TIME — three evaluations. Interest rate is chosen because it moves every
@@ -262,13 +292,10 @@ def fixture_rendered() -> RenderedReports:
     matrix = EvaluationMatrix()
     for perspective in PERSPECTIVES:
         result = evaluator.evaluate(inputs, perspective)
-        # The one field the evaluator cannot fill from `EvaluationInputs` here: it is collected
-        # from the simulation's output columns, which this fixture does not run. Attaching it to
-        # a freshly evaluated (and therefore unshared) result is the whole of what the bridge
-        # would have done, and it is what puts the energy balance in the golden at all.
-        result.annual_energy_attribution_by_subject_in_kwh = {
-            subject: dict(by_role) for subject, by_role in DEVICE_ENERGY_FLOWS.items()
-        }
+        # Attach the rich PV/battery/meter/load port record onto the evaluated result so the
+        # golden pins the full household electricity balance without changing the fixture's 70/30
+        # LCOH heat share in `make_inputs()`.
+        result.annual_port_energies = DEVICE_PORT_ENERGIES
         matrix.results[perspective.id] = result
 
     reference_inputs = make_inputs(energy_kwh=15000.0, investment=2000.0)

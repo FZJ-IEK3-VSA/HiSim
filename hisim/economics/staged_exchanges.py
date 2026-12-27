@@ -91,7 +91,6 @@ class ExchangedSubjects:
         return replace(
             inputs,
             cost_facts=[SubjectCostFacts(names.get(item.subject, item.subject), cls._in_facts(item.facts, names)) for item in inputs.cost_facts],
-            energy_attribution_by_subject_in_kwh=cls._with_keys(inputs.energy_attribution_by_subject_in_kwh, names),
             existing_assets=None if register is None else ExistingAssetRegister(
                 assets=[asset if asset.subject is None else replace(asset, subject=names.get(asset.subject, asset.subject)) for asset in register.assets]
             ),

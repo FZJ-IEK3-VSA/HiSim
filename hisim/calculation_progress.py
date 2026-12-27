@@ -31,6 +31,9 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Optional, TextI
 if TYPE_CHECKING:  # Imported at call time in `on_simulation_progress`; see the module docstring.
     from hisim.simulator import SimulationProgress
 
+#: What :meth:`hisim.simulator.Simulator.add_progress_callback` accepts: anything that takes one progress report.
+ProgressCallback = Callable[["SimulationProgress"], None]
+
 
 class Phase(str, enum.Enum):
     """The phases of a calculation, in the order it passes through them."""

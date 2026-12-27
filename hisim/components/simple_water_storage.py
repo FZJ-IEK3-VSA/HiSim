@@ -1848,11 +1848,14 @@ class SimpleDHWStorage(SimpleWaterStorage):
     LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
     #: The lower sensor pocket's end-of-step temperature; on the mixed cylinder it repeats ``T_end``.
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
-    #: Smooth charge-control signal for backup part-load and trajectory COP; on the mixed cylinder it repeats ``T0``, ``T_end`` and ``T_end`` without primary.
+    #: The temperature by which a backup ends its charge inside a long step, and along which a heat pump's COP follows the
+    #: tank: at the start of the step, at its end, and at its end had the primary charging circuit brought nothing. The mixed
+    #: cylinder has one temperature, so here the three repeat ``T0``, ``T_end`` and ``T_end`` without the primary circuit.
     ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
     ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
     ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
-    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for its part-load control.
+    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for a control wired to the sensor
+    #: itself; the backups' controllers read ``ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`` by default.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
     #: threshold, where no controller reads them, both carry the end temperature itself.
@@ -2002,102 +2005,65 @@ class SimpleDHWStorage(SimpleWaterStorage):
             fluid_loop=self.secondary_generator_loop.flow_out,
         )
         self.water_temperature_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Supply temperature [°C] of the primary charging circuit, as the tank received it.",
         )
         self.water_temperature_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromSecondaryHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromSecondaryHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Water temperature [°C] from secondary DHW heat generator",
         )
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtStartOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the start of the step, T0, the end temperature of the step before. It does not change while the step iterates.",
         )
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtEndOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the end of the step, T_end: the next step's T0.",
             statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
         )
-        (
-            self.lower_sensor_water_temperature_at_start_of_step_channel,
-            self.lower_sensor_water_temperature_at_end_of_step_channel,
-            self.charge_control_temperature_at_start_of_step_channel,
-            self.charge_control_temperature_at_end_of_step_channel,
-            self.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
-            self.water_temperature_at_end_of_step_without_heat_generator_channel,
-            self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel,
-        ) = (
-            self.add_output(self.component_name, field_name, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description=description)
-            for field_name, description in (
-                (
-                    self.LowerSensorWaterTemperatureAtStartOfStepInCelsius,
-                    "The lower sensor pocket's temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
-                ),
-                (
-                    self.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
-                    "The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
-                ),
-                (
-                    self.ChargeControlTemperatureAtStartOfStepInCelsius,
-                    "Smooth charge-control temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
-                ),
-                (
-                    self.ChargeControlTemperatureAtEndOfStepInCelsius,
-                    "Smooth charge-control temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
-                ),
-                (
-                    self.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
-                    "As above, without the primary charging circuit, in °C; here the same as WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius.",
-                ),
-                (
-                    self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
-                    "The tank's end-of-step temperature with the primary charging circuit at 0 flow, °C; the end temperature itself without part load.",
-                ),
-                (
-                    self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,
-                    "The tank's end-of-step temperature with the secondary charging circuit at 0 flow, °C; the end temperature itself without part load.",
-                ),
-            )
+        self.lower_sensor_water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.lower_sensor_water_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="As above, without the primary charging circuit, in °C; here the same as WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius.",
+        )
+        self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature with the primary charging circuit at 0 flow, °C; the end temperature itself without part load.",
+        )
+        self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature with the secondary charging circuit at 0 flow, °C; the end temperature itself without part load.",
         )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StandbyTemperatureLoss,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The standby heat loss of the step divided by the tank's heat capacity, in kelvin.",
         )
         self.thermal_energy_in_storage_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyInStorage,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyInStorage, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the tank holds at the end of the step, counted from 0 °C: C T_end.",
             aggregation=lt.OutputAggregation.MEAN,
         )
         self.thermal_energy_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the primary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromSecondaryHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromSecondaryHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the secondary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_dhw_channel: ComponentOutput = self.add_output(

@@ -411,15 +411,14 @@ def test_a_cycling_modulating_hot_water_charge_runs_the_remainder_in_the_time_it
         (0.0, 0.25),
     ],
 )
-def test_a_throttled_boiler_on_the_distribution_flow_at_part_load_burns_at_its_part_load_efficiency(
+def test_a_boiler_on_the_distribution_flow_at_part_load_burns_the_ratio_of_its_whole_step_fuel(
     is_modulating: float, requested_ratio: float
 ) -> None:
-    """A throttled boiler keeps its commanded-power efficiency: the throttle already cycles the burner.
+    """Catches a part-load ratio that lowers the power the burner fires at instead of the time it fires.
 
-    On a 70 °C return the 80 °C supply limit throttles the 20 kW burner's whole-step heat to 0.27 * 4180 * 10 =
-    11286 W, a mean burner power of 11286 / 0.877 = 12868.9 W. The burner already cycles at its commanded 20 kW, so
-    scaling that firing by the requested ratio does not lower the firing power: both the modulating and the on/off
-    rows burn heat / 0.877, not at ``requested_ratio * 20 kW`` (hisim-ef6u).
+    On a 70 °C return the 80 °C supply limit holds the whole-step heat at 0.27 * 4180 * 10 = 11286 W. An on/off burner
+    gives it cycling at 20 kW and an efficiency of 0.877, a modulating one at 12786.2 W and 0.882668. During the
+    requested ratio of the step the burner fires as it would over the whole step, so the efficiency stays.
     """
     full_boiler, full = BoilerStep.run(
         space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
@@ -445,7 +444,5 @@ def test_a_throttled_boiler_on_the_distribution_flow_at_part_load_burns_at_its_p
     assert heat_in_watt == pytest.approx(
         requested_ratio * full(full_boiler.thermal_output_power_sh_channel), rel=1e-12
     )
-    whole_step_efficiency = 0.877
-    assert part(boiler.total_fuel_input_power_channel) == pytest.approx(
-        heat_in_watt / whole_step_efficiency, rel=1e-12
-    )
+    whole_step_efficiency = 0.882668 if is_modulating else 0.877
+    assert part(boiler.total_fuel_input_power_channel) == pytest.approx(heat_in_watt / whole_step_efficiency, rel=1e-6)

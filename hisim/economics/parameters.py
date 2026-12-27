@@ -14,7 +14,7 @@ from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.codec import ContractCodecs, DataclassCodec
+from hisim.economics.codec import DataclassCodec, EnumSpelling, contract_field
 from hisim.economics.timeline import discount_factor
 from hisim.loadtypes import ComponentType
 
@@ -54,7 +54,7 @@ class StatedEnergyPrice:
             ``{"working_price_in_euro_per_kwh"?: …, "standing_charge_in_euro_per_year"?: …}``, each value written by
                 `UncertainValue.to_json` (a bare number for an exact figure).
         """
-        return _ParameterCodecs.STATED_ENERGY_PRICE.to_json(self)
+        return ParameterCodecs.STATED_ENERGY_PRICE.to_json(self)
 
     @classmethod
     def from_json(cls, raw: Any, context: str) -> "StatedEnergyPrice":
@@ -71,9 +71,7 @@ class StatedEnergyPrice:
             ValueError: If `raw` is not a mapping, carries a key other than the two fields, or a
                 value is not a number or a band.
         """
-        if not isinstance(raw, Mapping):
-            raise ValueError(f"{context} must be a mapping of stated price terms, got {raw!r}.")
-        return _ParameterCodecs.STATED_ENERGY_PRICE.from_json(raw)
+        return ParameterCodecs.STATED_ENERGY_PRICE.from_json(raw, context)
 
 
 @dataclass
@@ -204,7 +202,7 @@ class EconomicParameters:
         Rate-dict and energy-price keys are serialized as enum values (``"HeatPump"``, ``"NATURAL_GAS"``), which
         :meth:`from_dict` reads back by value or member name. ``stated_origins`` is omitted when empty.
         """
-        return _ParameterCodecs.ECONOMIC_PARAMETERS.to_json(self)
+        return ParameterCodecs.ECONOMIC_PARAMETERS.to_json(self)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "EconomicParameters":
@@ -223,29 +221,22 @@ class EconomicParameters:
             ValueError: If a key is not a field, a rate dict is present but not a mapping, or a rate-dict key names no
                 enum member.
         """
-        return _ParameterCodecs.ECONOMIC_PARAMETERS.from_json(raw)
+        return ParameterCodecs.ECONOMIC_PARAMETERS.from_json(raw)
 
 
-class _ParameterCodecs:
-    """Declarative Pydantic v2 codecs for :class:`StatedEnergyPrice` and :class:`EconomicParameters`."""
+class ParameterCodecs:
+    """How :class:`StatedEnergyPrice` and :class:`EconomicParameters` stand in a file; rate keys may be written by hand under either spelling."""
 
-    STATED_ENERGY_PRICE: ClassVar[DataclassCodec[StatedEnergyPrice]] = DataclassCodec.for_dataclass(
-        StatedEnergyPrice,
-        omit_none_fields=(StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY),
-        forbid_extra=True,
+    STATED_ENERGY_PRICE: ClassVar[DataclassCodec[StatedEnergyPrice]] = DataclassCodec(
+        StatedEnergyPrice, omit_empty_fields=(StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY)
     )
-    ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec.for_dataclass(
+    ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(
         EconomicParameters,
-        enum_by_value_or_name_fields=(
-            "energy_price_escalation_rates",
-            "investment_price_escalation_rates",
-            "energy_prices",
-        ),
-        nested_codecs={
-            StatedEnergyPrice: STATED_ENERGY_PRICE,
-            StatedProvenance: ContractCodecs.STATED_PROVENANCE,
-        },
         omit_empty_fields=(EconomicParameters.STATED_ORIGINS_KEY,),
-        null_as_default_fields=(EconomicParameters.STATED_ORIGINS_KEY,),
-        forbid_extra=True,
+        enum_spellings={
+            "energy_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
+            "investment_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
+            "energy_prices": EnumSpelling.VALUE_OR_NAME,
+        },
+        nested={StatedEnergyPrice: STATED_ENERGY_PRICE.as_field(), StatedProvenance: contract_field(StatedProvenance)},
     )

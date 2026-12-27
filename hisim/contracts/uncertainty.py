@@ -321,36 +321,6 @@ class UncertainValue:
             return self.best_estimate
         return {"min": self.minimum, "best_estimate": self.best_estimate, "max": self.maximum}
 
-    @staticmethod
-    def optional_to_json(value: Optional["UncertainValue"]) -> Any:
-        """Serialize an optional band, keeping None as JSON null.
-
-        "No value" (never resolved) differs from zero euro (resolved and free), so None does not collapse to a zero
-        band. Used by `serialization.py` and `input_audit.py`.
-
-        Args:
-            value: The band to serialize, or None.
-
-        Returns:
-            What `to_json` returns for a band, or None.
-        """
-        return value.to_json() if value is not None else None
-
-    @staticmethod
-    def optional_from_json(value: Any) -> Optional["UncertainValue"]:
-        """Parse an optional band: JSON null stays None, anything else goes through `from_json`.
-
-        Args:
-            value: The parsed JSON value, or None for an absent or null field.
-
-        Returns:
-            The parsed band, or None.
-
-        Raises:
-            ValueError: If a non-null value is neither a number nor a well-formed band object.
-        """
-        return UncertainValue.from_json(value) if value is not None else None
-
     def is_exact(self) -> bool:
         """Return True when the band is degenerate (min = best_estimate = max); reports then draw no whisker."""
         return self.minimum == self.best_estimate == self.maximum

@@ -118,19 +118,24 @@ class KpiDocument:
         self._finder = KpiFinder(document)
 
     def _entry(self, name: str) -> Optional[Mapping[str, Any]]:
-        """The one entry of the document carrying the KPI name, or ``None`` when none does.
+        """The one dwelling-level entry of the document carrying the KPI name, or ``None`` when none does.
 
-        A name two entries carry -- two components reporting it, or two buildings -- is an
-        error wherever it is read: taking the first one would publish one component's figure as
-        the dwelling's.
+        When both a building-level derived total (``source is None``) and per-component breakdowns
+        carry the same name -- for example ``"PV production"`` or ``"Battery charging energy"`` in
+        a dwelling with one or more arrays or batteries -- the unique derived entry is returned as
+        the dwelling's total. Two component entries without a derived total, or two derived entries
+        (such as two buildings), stay ambiguous and raise rather than guessing.
 
         Raises:
-            ValueError: Naming every entry of that name, if there are several.
+            ValueError: Naming every entry of that name, if there is not one unambiguous match.
         """
         found = self._finder.entries(name=name)
         if not found:
             return None
         if len(found) > 1:
+            derived = [item for item in found if item[0].source is None]
+            if len(derived) == 1:
+                return derived[0][1]
             addresses = ", ".join(address.dotted for address, _ in found)
             raise ValueError(
                 f"all_kpis.json carries {len(found)} KPIs named '{name}' ({addresses}); a RenoVisor "

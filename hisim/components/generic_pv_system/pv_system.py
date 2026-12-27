@@ -15,7 +15,7 @@ ratios with, and the cost and KPI declarations.
 
 import datetime
 import math
-from typing import Any, List, Optional, Tuple
+from typing import Any, ClassVar, List, Optional, Tuple
 
 import pandas as pd
 
@@ -26,10 +26,15 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 
 # The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
 # the names stay here until a change that moves the keys anyway.
-from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
+from hisim.components.generic_pv_system.preparation import (  # noqa: F401  # pylint: disable=unused-import
+    PvPowerRatioSeries,
+    PvSeriesStep,
+    read_pv_series,
+    write_pv_series,
+)
 from hisim.config import DisplayConfig, concrete
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
-from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
@@ -111,6 +116,9 @@ class PVSystem(cp.PhysicsComponent):
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
     cost_relevance = CostRelevance.PRICED
+
+    #: The name of the KPI of the AC electricity this array generated over the run, in kWh.
+    PV_PRODUCTION_KPI: ClassVar[str] = "PV production"
 
     # Inputs
     TemperatureOutside = "TemperatureOutside"
@@ -377,12 +385,52 @@ class PVSystem(cp.PhysicsComponent):
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
-        """PV System KPIs.
+        """Return the AC electricity this array generated over the run, in kWh, as its component KPI.
 
-        Calculates KPIs for the respective component and return
-        all KPI entries as list.
+        Each array reports its own unrounded production under ``KpiTagEnumClass.ROOFTOP_PV`` so multi-array
+        buildings keep per-instance yields beside the building's derived ``General`` total. Negative steps
+        (night standby draw of a named microinverter row) are clipped to 0 W here, matching how the building's
+        derived ``PV production`` counts only generation and books negative draws as consumption. For example,
+        an array delivering 2,000 W for 2 hours and drawing 10 W at night reports 4.0 kWh.
+
+        Args:
+            all_outputs: Every output of the run, in column order.
+            postprocessing_results: The per-step values of every output of the run, each in its declared unit.
+
+        Returns:
+            A one-element list containing this array's unrounded ``PV production`` entry in kWh.
+
+        Raises:
+            ValueError: If ``all_outputs`` holds no ``ElectricityOutput`` output in W for this array.
         """
-        return []
+        electricity_output_indices = [
+            index
+            for index, output in enumerate(all_outputs)
+            if output.component_name == self.component_name
+            and output.field_name == self.ElectricityOutput
+            and output.unit == lt.Units.WATT
+        ]
+        if not electricity_output_indices:
+            raise ValueError(
+                f"The outputs passed to get_component_kpi_entries of PV system {self.component_name} hold no "
+                f"{self.ElectricityOutput} output in {lt.Units.WATT.value}."
+            )
+        pv_production_in_kwh = sum(
+            KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=postprocessing_results.iloc[:, index].clip(lower=0.0),
+                time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+            )
+            for index in electricity_output_indices
+        )
+        return [
+            KpiEntry(
+                name=self.PV_PRODUCTION_KPI,
+                unit="kWh",
+                value=pv_production_in_kwh,
+                tag=KpiTagEnumClass.ROOFTOP_PV,
+                description=self.component_name,
+            )
+        ]
 
     def get_default_connections_from_weather(self):
         """Get default connections from weather."""

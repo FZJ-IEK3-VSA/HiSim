@@ -357,6 +357,57 @@ def test_the_kpi_document_refuses_a_name_two_components_report() -> None:
         document.has("Total energy from grid")
 
 
+def test_the_kpi_document_reads_the_derived_total_beside_per_component_pv_and_battery_kpis() -> None:
+    """Catches per-instance PV or battery KPIs colliding with the building-level derived totals in KpiDocument.
+
+    With 1 or 2 PV arrays and 1 or 2 batteries, ``all_kpis.json`` carries both the building's derived total
+    (``source: null``) and each instance's source-qualified entry under the same name; ``KpiDocument`` must
+    read the building total rather than failing as ambiguous, while still refusing two derived totals (two buildings).
+    """
+    document = KpiDocument(
+        {
+            "BUI1": {
+                "General": {
+                    "PV production": {"name": "PV production", "unit": "kWh", "value": 10.0, "tag": "General", "source": None},
+                },
+                "Rooftop PV": {
+                    **component_entries("PVSouth", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 6.0)}),
+                    **component_entries("PVWest", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 4.0)}),
+                },
+                "Battery": {
+                    "Battery charging energy": {
+                        "name": "Battery charging energy", "unit": "kWh", "value": 5.0, "tag": "Battery", "source": None
+                    },
+                    "Battery losses": {
+                        "name": "Battery losses", "unit": "kWh", "value": 0.7, "tag": "Battery", "source": None
+                    },
+                    **component_entries(
+                        "BatteryA", KpiTagEnumClass.BATTERY, {"Battery charging energy": ("kWh", 3.0), "Battery losses": ("kWh", 0.4)}
+                    ),
+                    **component_entries(
+                        "BatteryB", KpiTagEnumClass.BATTERY, {"Battery charging energy": ("kWh", 2.0), "Battery losses": ("kWh", 0.3)}
+                    ),
+                },
+            }
+        }
+    )
+
+    assert document.number("PV production") == 10.0
+    assert document.unit("PV production") == "kWh"
+    assert document.has("PV production") is True
+    assert document.number("Battery charging energy") == 5.0
+    assert document.number("Battery losses") == 0.7
+
+    two_buildings = KpiDocument(
+        {
+            "BUI1": {"General": {"PV production": {"name": "PV production", "unit": "kWh", "value": 6.0, "tag": "General", "source": None}}},
+            "BUI2": {"General": {"PV production": {"name": "PV production", "unit": "kWh", "value": 4.0, "tag": "General", "source": None}}},
+        }
+    )
+    with pytest.raises(ValueError, match="2 KPIs named 'PV production'"):
+        two_buildings.number("PV production")
+
+
 def test_the_kpi_document_reads_a_file_written_by_the_run(tmp_path: Path) -> None:
     """The loader takes a result directory, and an absent file is an absent document."""
     assert KpiDocument.load(tmp_path) is None

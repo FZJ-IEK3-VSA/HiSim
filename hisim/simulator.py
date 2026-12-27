@@ -7,8 +7,7 @@ import math
 import os
 import time
 import traceback
-from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -32,6 +31,9 @@ from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
+
+if TYPE_CHECKING:  # The cost engine is loaded only by a run that asks for the costs.
+    from hisim.economics.results import EvaluationMatrix
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago, Maximillian Hillen"
 __copyright__ = "Copyright 2020-2022, FZJ-IEK-3"
@@ -696,6 +698,7 @@ class Simulator:
 
         my_post_processor = pp.PostProcessor()
         energy_balance = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        costs: Optional["EvaluationMatrix"] = None
         if postprocessingoptions.PostProcessingOptions.requests_lifecycle_costs(
             self._simulation_parameters.post_processing_options
         ):
@@ -709,14 +712,12 @@ class Simulator:
                     err, LifecycleCostStep.INPUT, postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required
                 )
             else:
-                self.compute_lifecycle_costs(economics_input)
-                if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
-                    from hisim.postprocessing.overview_charts.runner import generate_economics_overview_from_directory  # pylint: disable=import-outside-toplevel
+                costs = self.compute_lifecycle_costs(economics_input)
+        if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
+            from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
+            from hisim.postprocessing.overview_charts.runner import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
 
-                    generate_economics_overview_from_directory(
-                        Path(self._simulation_parameters.result_directory),
-                        formats=(self._simulation_parameters.figure_format.value.lstrip("."),),
-                    )
+            generate_cost_chart_from_ppdt(postprocessing_datatransfer, cost_overview_of(costs))
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines
@@ -1012,27 +1013,31 @@ class Simulator:
         )
 
     @staticmethod
-    def compute_lifecycle_costs(economics_input: EconomicsInput) -> None:
+    def compute_lifecycle_costs(economics_input: EconomicsInput) -> Optional["EvaluationMatrix"]:
         """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` with HiSim's failure policy.
 
         A :class:`~hisim.contracts.cost_errors.CostDataError` always propagates. Any other failure is logged
         and the rest of the run's outputs remain unaffected, unless ``economics_input.run_parameters.lifecycle_costs_required``
         is set (``SimulationParameters.require_lifecycle_costs``), in which case it is re-raised as a
         :class:`~hisim.contracts.cost_errors.LifecycleCostEngineError`.
+
+        Returns:
+            The costs in every evaluated perspective, or None after a failure that was only logged.
         """
         log.information("Computing lifecycle costs.")
         start = time.perf_counter()
         try:
             from hisim.economics import bridge as economics_bridge  # pylint: disable=import-outside-toplevel
 
-            economics_bridge.compute_lifecycle_costs(economics_input)
+            costs = economics_bridge.compute_lifecycle_costs(economics_input)
         except Exception as err:  # pylint: disable=broad-except
             Simulator._raise_or_log_lifecycle_cost_failure(
                 err, LifecycleCostStep.ENGINE, economics_input.run_parameters.lifecycle_costs_required
             )
-            return
+            return None
         duration = time.perf_counter() - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
+        return costs
 
     def show_progress(
         self,

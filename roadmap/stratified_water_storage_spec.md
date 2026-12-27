@@ -156,6 +156,9 @@ change each, §7.2): the backup coil heating the upper 40 % instead of 50 % give
 cylinder +3.1 %. Consequence: the preset's docstring and the field comments say the heights and the conductivity are
 estimates; bead hisim-stratified-cylinder-defaults-1eff sources them (manufacturer data sheets, VDI 6002, EN 12977 or
 similar).
+*Amendment (2026-12-27, bead `hisim-stratified-cylinder-defaults-1eff`):* The heights are now taken from data sheets of
+European bivalent solar cylinders of about 300 l (§4.7): the backup coil from 0.82 to 0.60 of the height, the solar coil
+from 0.32 to 0.10, the upper pocket at 0.70 and the lower one at 0.14. The conductivity stays an estimate.
 
 **D9 — The return outputs keep their names** (owner, 2026-11-25: renamed in their own PR with a heads-up, the old
 Q6; revised 2026-11-28: the rename is dropped). The decision of 2026-11-25 renamed
@@ -212,9 +215,8 @@ boiler's rule, which stops the charge inside the step by its ratio, is within 1.
 `ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`, pinned by T12). On `SimpleDHWStorage` they repeat
 `T0`, `T_end` and `T_end` without the primary circuit bit-for-bit, so mixed-cylinder runs are unchanged at every step
 length. On `StratifiedDHWStorage` they carry one temperature of the backup's charge-control zone, which reaches from the
-height of the primary coil's outlet to the height of the upper sensor pocket: half the temperature at the outlet, half
-the mean over the zone (`T_cc` in §4.2). Until the heights became fractional it was the equal-capacity mean of the whole
-layers 5..7 at N = 10. The tank refuses an upper pocket below the primary coil's outlet, which the backup would never
+height of the primary coil's outlet to the height of the upper sensor pocket: the mean over that zone (`T_cc` in §4.2).
+Until the heights became fractional it was the equal-capacity mean of the whole layers 5..7 at N = 10. The tank refuses an upper pocket below the primary coil's outlet, which the backup would never
 warm. Because buoyancy merging keeps the layer profile monotone, it rises smoothly across charge-front
 crossings, stays at or below the upper pocket temperature (so landing inside the part-load target band guarantees the
 upper-pocket hysteresis switches cleanly off on the next step with no trickle cycling), and tracks the primary coil's
@@ -395,17 +397,18 @@ when a height or N changes a little.
 - A sensor pocket reads `T(h) = Σ w_k T_k`.
 - A coil's supply enters each layer of its inlet with the share `m_c w_k`, and its return leaves each layer of its outlet
   with the share `m_c w_k`, so the return has the temperature `Σ w_k T_k` at the start of the sub-step (§4.3).
-- The charge-control temperature (D13, §4.5) is `T_cc = ½ T(h_out) + ½ mean of T(h) over [h_out, h_upper]`, with
-  `h_out` the primary coil's outlet and `h_upper` the upper pocket (`StratifiedLayers.interval_weights` gives the
-  mean's weights). On every monotone profile `T(h_out) <= T_cc <= T(h_upper)`.
+- The charge-control temperature (D13, §4.5) is `T_cc = mean of T(h) over [h_out, h_upper]`, with `h_out` the primary
+  coil's outlet and `h_upper` the upper pocket (`StratifiedLayers.interval_weights` gives its weights). On
+  every monotone profile `T(h_out) <= T_cc <= T(h_upper)`.
 
-With the defaults of §4.7 at N = 10: the backup coil enters layer 10 and leaves the layers 5 and 6 by half each, the
-solar coil enters layer 3 and leaves layer 1, the upper pocket (0.7) reads the layers 7 and 8 by half each and the lower
-pocket (0.1) the layers 1 and 2. `T_cc` counts the layers 5 to 8 by 9/32, 15/32, 7/32 and 1/32. A height within 1e-9
+With the defaults of §4.7 at N = 10: the backup coil enters the layers 8 and 9 (0.3 and 0.7) and leaves the layers 6 and 7
+by half each, the solar coil enters the layers 3 and 4 (0.3 and 0.7) and leaves the layers 1 and 2 by half each, the upper
+pocket reads the layers 7 and 8 by half each and the lower pocket the layers 1 and 2 (0.1 and 0.9). `T_cc` counts the
+layers 6 to 8 by 1/8, 3/4 and 1/8. A height within 1e-9
 layer heights of a centre is that centre, so that rounding does not add a second layer.
 
-Before, a height was one whole layer, `k = min(N, max(1, ceil(h N)))` (owner, 2026-11-28): with the same defaults the
-backup coil left layer 5, the upper pocket read layer 7 and the lower one layer 1.
+Before, a height was one whole layer, `k = min(N, max(1, ceil(h N)))` (owner, 2026-11-28): with the defaults of that time
+(D8) the backup coil left layer 5, the upper pocket read layer 7 and the lower one layer 1.
 
 ### 4.3 The sub-step: upwind transport, conduction, loss, then buoyancy; the step: n sub-steps
 
@@ -607,7 +610,7 @@ carries:
 | `WaterTemperatureFromHeatGenerator`, `…FromSecondaryHeatGenerator` (outputs) | the supply, echoed | the same | plots |
 | `WaterTemperatureAtStartOfStepInCelsius` | `T0` | the upper sensor pocket's `T0` (§4.6) | the backups' controllers (on/off, hysteresis), the solar controller's full-tank stop |
 | `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | the solar pump's part-load control, diagnostics, KPIs (`STORAGE_TEMPERATURE`) |
-| `ChargeControlTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius`, `…AtEndOfStepWithoutHeatGeneratorInCelsius` (D13 amendment, both classes) | `T0`, `T_end`, `T_end` without primary | `T_cc` of §4.2, half the temperature at the primary coil's outlet and half the mean from there to the upper pocket (the layers 5 to 8 at N = 10), at start, end, and end without primary | end and end without primary: the backups' part-load controls (`MoreAdvancedHeatPumpHPLibControllerDHW`, `GenericBoilerController`), whose start temperature stays `WaterTemperatureAtStartOfStepInCelsius`; start and end: `MoreAdvancedHeatPumpHPLib`, for the COP of a coarse step |
+| `ChargeControlTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius`, `…AtEndOfStepWithoutHeatGeneratorInCelsius` (D13 amendment, both classes) | `T0`, `T_end`, `T_end` without primary | `T_cc` of §4.2, the mean from the primary coil's outlet to the upper pocket (the layers 6 to 8 at N = 10), at start, end, and end without primary | end and end without primary: the backups' part-load controls (`MoreAdvancedHeatPumpHPLibControllerDHW`, `GenericBoilerController`), whose start temperature stays `WaterTemperatureAtStartOfStepInCelsius`; start and end: `MoreAdvancedHeatPumpHPLib`, for the COP of a coarse step |
 | `LowerSensorWaterTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius` (new, both classes) | `T0`, `T_end` | the lower pocket's `T0` and `T_end` | the solar controller: `T0` for the differential switch-on against the collector sensor (its full-tank stop and part-load target read the upper pocket); the collector's inlet sensor |
 | `WaterTemperatureOfLayer<k>AtStartOfStepInCelsius`, k = 1 … N (stratified only) | – | N outputs, `T0_k` | plots, tests; no controller |
 | `NumberOfSubsteps` (stratified only) | – | `n` of the pass | the measurements of §6, plots; no controller |
@@ -629,8 +632,8 @@ at their set temperatures (coupling spec §5) stay as they are. What does not mo
 controllers decide on: the pockets' and the layers' start-of-step values are the committed `T0_k`.
 
 The collector reads the lower pocket's `T0` as `TemperatureCollectorInletAtStartOfStepInCelsius` and the secondary
-coil's sub-step mean as its return; with the default heights at N = 10 the coil's outlet is layer 1, and the lower
-pocket reads the layers 1 and 2 by half each (§4.2, §4.6).
+coil's sub-step mean as its return; with the default heights at N = 10 the coil's outlet is the mean of the layers 1 and 2,
+and the lower pocket reads the same two layers by 0.1 and 0.9 (§4.2, §4.6).
 
 **The energy balance and the fluid-loop checks.** The post-run balance (`hisim/postprocessing/energy_balance/check.py`)
 books each coil's loop once from the loop's flow, supply and return, by the supplier's sign (fluid loops spec §3.4):
@@ -656,7 +659,8 @@ stop reads the upper pocket. On the mixed cylinder the lower pocket repeats the 
 twins' runs with the mixed class do not change. A file may wire any controller to either pocket.
 
 With the defaults of §4.7 a pocket reads the temperature at its own height and not that of a whole layer (§4.2): at
-N = 10 the upper pocket (0.7) is the mean of the layers 7 and 8, the lower pocket (0.1) the mean of the layers 1 and 2.
+N = 10 the upper pocket (0.70) is the mean of the layers 7 and 8, the lower pocket (0.14) a tenth of layer 1 and nine
+tenths of layer 2.
 The backup charges when the upper pocket falls below its aim less its hysteresis; the collector's pump switches on when
 the collector's sensor reads 7 K above the lower pocket and stops when the upper pocket starts a step above 80 °C. The
 measurements of §7 are older and used whole layers, each in one of two ways: the prototype (§7.1 to §7.6) gave a height
@@ -678,19 +682,24 @@ the surrounding system decides:
 | Field | Default | Meaning and source |
 |---|---|---|
 | `number_of_layers` | 10 | N, at least 2. The owner's choice of 2026-11-28 (D8): collector heat 3 to 4 % below N = 40 at about a tenth more loop time than N = 5, where N = 20 is within 1 % at a third to half more (§7.4, §7.5). |
-| `primary_coil_inlet_height_as_fraction_of_height` | 1.0 | the backup coil's top |
-| `primary_coil_outlet_height_as_fraction_of_height` | 0.5 | the backup coil's bottom: the backup heats the upper half, the ready volume of a bivalent cylinder (0.7, the upper 40 %, gave +4.6 % collector heat on hp4: measured, not decided, D8) |
-| `secondary_coil_inlet_height_as_fraction_of_height` | 0.25 | the solar coil's top |
-| `secondary_coil_outlet_height_as_fraction_of_height` | 0.0 | the solar coil's bottom |
-| `upper_sensor_height_as_fraction_of_height` | 0.7 | the backup's pocket, in the ready volume above the backup coil's middle |
-| `lower_sensor_height_as_fraction_of_height` | 0.1 | the solar pocket, at the solar coil |
+| `primary_coil_inlet_height_as_fraction_of_height` | 0.82 | the backup coil's top: Viessmann 1362 mm (0.839), Buderus 1118 mm (0.814), Reflex 1424 mm (0.816), mean 0.823 |
+| `primary_coil_outlet_height_as_fraction_of_height` | 0.60 | the backup coil's bottom, so the backup keeps the upper 40 % warm: Viessmann 1002 mm (0.603), Buderus 813 mm (0.575), Reflex 1064 mm (0.596), TWL 895 mm (0.708), median 0.600 |
+| `secondary_coil_inlet_height_as_fraction_of_height` | 0.32 | the middle of the solar coil, not its top: a real coil gives off its heat along its whole length, while here its water enters at one height, and hot summer supply entering at the top (about 0.52) would leave the lower part cold. Viessmann 267 to 882 mm (0.322), Buderus 318 to 722 mm (0.345), Reflex 254 to 964 mm (0.318), TWL 205 to 795 mm (0.303), mean 0.322 |
+| `secondary_coil_outlet_height_as_fraction_of_height` | 0.10 | the solar coil's bottom: Viessmann 0.121, Buderus 0.187, Reflex 0.100, TWL 0.000, mean 0.102 |
+| `upper_sensor_height_as_fraction_of_height` | 0.70 | the backup's pocket, in the middle of the backup coil, where Wolf puts it (sensor at 1154 mm, coil from 974 to 1334 mm): Viessmann 0.721, Buderus 0.695, Reflex 0.706, mean 0.707 |
+| `lower_sensor_height_as_fraction_of_height` | 0.14 | the solar pocket, just above the solar coil's bottom: Viessmann 340 mm (0.169), TWL 315 mm (0.113), mean 0.141 |
 | `effective_vertical_conductivity_in_watt_per_meter_kelvin` | 1.0 | water's 0.6 W/(m K) (VDI Heat Atlas) plus the steel wall's share; store tests after EN 12977-3 give 0.6 to 2 W/(m K) for cylinders with internal coils |
 
+The heights come from data sheets of bivalent solar cylinders of about 300 l, each counted from the cold-water connection (0)
+to the hot-water connection (1), the span of water that moves through the tank: Viessmann Vitocell 100-B type CVBC 300 l
+(data sheet 5811513, connections at 83 and 1607 mm), Buderus Logalux SM300/5 (80 and 1355 mm), Reflex Storatherm Solar
+SB 300/2 (90 and 1725 mm), TWL SO 300 (205 and 1180 mm), and Wolf SEM-2-300 for the place of the upper sensor. For
+example, 1002 mm on the Viessmann cylinder is (1002 − 83) / (1607 − 83) = 0.603.
+
 There is no field for the sub-stepping: the combined rule and its 60 s floor are the model (§4.4), and a file cannot
-switch them off or change the length. The heights and the conductivity are estimates from the layout of bivalent
-solar cylinders (the backup coil in the upper half, the solar coil in the lower third) and from the literature named;
-the preset's docstring and the field comments say so (modelling guide §5), and bead
-hisim-stratified-cylinder-defaults-1eff replaces them by sourced values (D8). The tap's draw at the top and refill at
+switch them off or change the length. The conductivity is an estimate from the literature named; the preset's docstring
+and the field comment say so (modelling guide §5), and bead hisim-stratified-cylinder-defaults-1eff replaces it by a
+sourced value (D8). The tap's draw at the top and refill at
 the bottom are not configurable: every cylinder does that.
 
 Presets: `preset_standard(name)` on the stratified class is the bivalent cylinder above, with the volume and the
@@ -1145,7 +1154,9 @@ occupancy, `hp4` on Dublin Open-Meteo 2019 and `household_heatpump_solar_thermal
 | heat-pump twin | **fractional** | 40 | 1956.4 | 1122.4 | 362.5 | 232.5 | 63.5 % | 35.49 | 2.01e-11 | 706 |
 
 **Finding on default `N = 10`:** The fractional rows differ from the snapped ones in two things: the ports and pockets no
-longer snap, and the charge-control temperature is `T_cc` of §4.2 instead of the mean of whole layers. The two together bring `N = 10` and `N = 20` closer to `N = 40` on
+longer snap, and the charge-control temperature is no mean of whole layers any more but half the temperature at the backup
+coil's outlet and half the mean from there to the upper pocket, a blend given up on 2026-12-27 (below). Both have the
+provisional heights of D8. The two together bring `N = 10` and `N = 20` closer to `N = 40` on
 both cases (collector heat `−4.53 % → −4.05 %` and `−2.08 % → −1.50 %` on `hp4`; `−4.03 % → −3.84 %` and
 `−1.74 % → −1.54 %` on the heat-pump twin; backup heat `+8.92 % → +7.68 %` and `+7.97 % → +7.39 %` at `N = 10`;
 forced steps also drop slightly across `N = 10..40`). However, **no smaller `N` than 10 lies within `N = 10`'s
@@ -1156,33 +1167,67 @@ at `−9.55 %` / `−8.19 %` on collector heat — more than twice `N = 10`'s di
 lower tank, not port snapping, dominates the `N`-dependence; the default stays `number_of_layers = 10` (D8).
 
 **Each of the two alone, and the step length** (2026-12-27, N = 10, the two solar twins on Aachen 2021 with the predefined
-occupancy; kWh/a, in brackets against 60 s with fractional heights). "Zone mean" has the fractional heights and the plain
-mean of the zone as charge-control temperature. At 60 s no controller reads that temperature, so the two kinds agree there.
+occupancy and the provisional heights of D8; kWh/a, in brackets against 60 s with fractional heights). "Zone mean" is
+`T_cc` of §4.2, "blend" half of it and half the temperature at the backup coil's outlet. At 60 s no controller reads the
+charge-control temperature, so the two agree there.
 
 | Twin | Step | Heights | Charge control | Collector | Backup heat | Backup final | Unmet |
 |---|---|---|---|---|---|---|---|
 | heat pump | 60 s (ref) | fractional | – | 1716.3 | 1384.4 | 472.0 | 2.66 |
 | heat pump | 900 s | snapped | mean of whole layers | 1703.5 (−0.75 %) | 1403.8 (+1.40 %) | 493.0 (+4.44 %) | 2.86 |
 | heat pump | 900 s | fractional | zone mean | 1711.7 (−0.27 %) | 1388.9 (+0.33 %) | 486.7 (+3.11 %) | 4.26 |
-| heat pump | 900 s | fractional | `T_cc` | 1712.0 (−0.25 %) | 1388.3 (+0.28 %) | 478.5 (+1.37 %) | 4.66 |
+| heat pump | 900 s | fractional | blend | 1712.0 (−0.25 %) | 1388.3 (+0.28 %) | 478.5 (+1.37 %) | 4.66 |
 | heat pump | 3600 s | fractional | zone mean | 1685.1 (−1.82 %) | 1421.4 (+2.67 %) | 485.6 (+2.89 %) | 1.66 |
-| heat pump | 3600 s | fractional | `T_cc` | 1684.5 (−1.85 %) | 1421.5 (+2.68 %) | 473.2 (+0.25 %) | 2.09 |
+| heat pump | 3600 s | fractional | blend | 1684.5 (−1.85 %) | 1421.5 (+2.68 %) | 473.2 (+0.25 %) | 2.09 |
 | gas | 60 s (ref) | fractional | – | 1808.3 | 1290.6 | 1393.5 | 0.00 |
 | gas | 900 s | snapped | mean of whole layers | 1791.8 (−0.92 %) | 1316.3 (+2.00 %) | 1415.6 (+1.59 %) | 0.00 |
 | gas | 900 s | fractional | zone mean | 1807.4 (−0.05 %) | 1293.0 (+0.19 %) | 1388.1 (−0.39 %) | 0.00 |
-| gas | 900 s | fractional | `T_cc` | 1802.5 (−0.32 %) | 1299.8 (+0.72 %) | 1399.8 (+0.45 %) | 0.00 |
+| gas | 900 s | fractional | blend | 1802.5 (−0.32 %) | 1299.8 (+0.72 %) | 1399.8 (+0.45 %) | 0.00 |
 | gas | 3600 s | fractional | zone mean | 1772.6 (−1.98 %) | 1330.6 (+3.10 %) | 1414.4 (+1.50 %) | 0.01 |
-| gas | 3600 s | fractional | `T_cc` | 1761.9 (−2.57 %) | 1346.0 (+4.29 %) | 1445.8 (+3.75 %) | 0.00 |
+| gas | 3600 s | fractional | blend | 1761.9 (−2.57 %) | 1346.0 (+4.29 %) | 1445.8 (+3.75 %) | 0.00 |
 
 The snapped rows have their own 60 s run in §7.7 (482.4 kWh/a heat-pump electricity, 1418.2 gas). The heats of the heat
 pump's house move with the heights and not with the charge-control temperature, which moves its electricity: the COP of a
-long step follows it. In the gas house both move the heats. `T_cc` serves the heat pump, the plain mean the boiler.
+long step follows it. In the gas house both move the heats. The blend serves the heat pump at 900 s, the zone mean the boiler.
 
 Over the first four weeks of 2021 alone the heat pump's electricity against 60 s (69.79 kWh) is +0.75 % at 900 s and
-−3.61 % at 3600 s with `T_cc`, +2.59 % and −0.66 % with the zone mean, for the same heat within 1.1 %. So with the heights
-of §4.7 each of the two misses one limit of `tests/test_dhw_chain_time_resolution.py` (1.5 % at 900 s, 3 % at 3600 s).
-The COP of a long step is taken along a straight line from the temperature at its start to the one at its end, and in
-hour-long charges `T_cc` starts 3.6 K lower than the zone mean, since it counts the cold outlet by half.
+−3.61 % at 3600 s with the blend, +2.59 % and −0.66 % with the zone mean, for the same heat within 1.1 %. So with the
+provisional heights each of the two misses one limit of `tests/test_dhw_chain_time_resolution.py` (1.5 % at 900 s, 3 % at
+3600 s). The COP of a long step is taken along a straight line from the temperature at its start to the one at its end, and
+in hour-long charges the blend starts 3.6 K lower than the zone mean, since it counts the cold outlet by half. The zone mean
+has no free number and is the definition of D13 carried over to fractional heights, so it is the one used.
+
+**With the heights of §4.7 and the zone mean** (2026-12-27, the same houses, N = 10, `λ_eff = 1.0 W/(m K)`; kWh, in
+brackets against 60 s):
+
+| Twin | Step | Collector, year | Backup heat, year | Backup final, year | Backup final, four weeks | Unmet, year |
+|---|---|---|---|---|---|---|
+| heat pump | 60 s | 1760.2 | 1328.4 | 464.6 | 69.19 | 0.39 |
+| heat pump | 900 s | 1752.2 (−0.46 %) | 1337.7 (+0.70 %) | 474.9 (+2.23 %) | 69.58 (+0.56 %) | 1.01 |
+| heat pump | 3600 s | 1718.2 (−2.39 %) | 1373.7 (+3.41 %) | 479.0 (+3.10 %) | 68.70 (−0.71 %) | 1.16 |
+| gas | 60 s | 1837.2 | 1246.7 | 1353.4 | 211.36 | 0.00 |
+| gas | 900 s | 1824.6 (−0.69 %) | 1263.8 (+1.38 %) | 1366.2 (+0.94 %) | 209.93 (−0.68 %) | 0.00 |
+| gas | 3600 s | 1798.5 (−2.11 %) | 1289.6 (+3.44 %) | 1390.7 (+2.75 %) | 212.96 (+0.76 %) | 0.01 |
+
+Both houses keep the limits of the four-week test.
+
+**Steps the simulator forces** (672 steps of 900 s from 11 January and from 12 April 2021; a step with 13 or more passes):
+
+| Twin | Week | Blend, provisional heights | Zone mean, provisional heights | Zone mean, heights of §4.7 |
+|---|---|---|---|---|
+| gas | January / April | 1 / 0 | 2 / 0 | 12 / 2 |
+| heat pump | January / April | 24 / 10 | 27 / 11 | 26 / 11 |
+
+The forced steps of January with the heights of §4.7 were followed pass by pass. In none of them does the sub-step count change
+or the generator switch on and off; the values only settle slowly. The generator heats the return of the pass before by a fixed
+rise (5 K at the heat pump, 10 to 15 K at the boiler), so supply and return follow each other one pass apart. The ratio of the
+part-load rule answers to a supply that has not settled yet, so it swings past its value and back, less each time. At the
+heat pump, whose flow turns the zone over several times in a step, a pass takes away about half of the remaining distance, so
+25 passes and more go by until every output holds still within 1e-4. In 11 of the 12 gas steps the ratio stood still before the
+simulator forced them, and all 12 end within 0.06 K of the target. In five of them the settling was
+calculated: a pass takes away 37 to 58 % of the remaining distance, and without the delay between supply and return it would be
+64 to 80 %. At the heat pump the ratio was still moving in 8 of 26, and most of the others run the whole step; a charge that
+runs a part of it ends up to 1.1 K beside its target.
 
 ### 7.5 Cost (full years, wall seconds of the simulation loop; the cylinder's `i_simulate` including the layer step; E3)
 

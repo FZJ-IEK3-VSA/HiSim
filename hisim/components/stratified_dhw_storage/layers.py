@@ -12,16 +12,19 @@ are held constant across all ``n`` sub-steps. The sub-step count ``n`` follows t
   Courant number over the full step and ``n_max`` is the largest ``n`` used by an earlier pass of the same step.
 
 This module is pure arithmetic built only on the standard library and :mod:`hisim.hydronics`; it holds no component
-class and no mutable state.
+class and no mutable state. The solver is a :class:`~hisim.subcomponents.base.Subcomponent`: the tank's component builds
+one from its configuration and calls :meth:`StratifiedLayers.step` in every pass.
 """
 
 from __future__ import annotations
 
 import math
+import operator
 from dataclasses import dataclass
-from typing import ClassVar, List, Sequence, Tuple
+from typing import ClassVar, List, NamedTuple, Sequence, Tuple
 
 from hisim import hydronics
+from hisim.subcomponents.base import Subcomponent
 
 
 class StratifiedTankConfigError(hydronics.HydronicsError):
@@ -29,7 +32,7 @@ class StratifiedTankConfigError(hydronics.HydronicsError):
 
 
 class InvalidNumberOfLayersError(StratifiedTankConfigError):
-    """The number of layers is not an integer of at least 2."""
+    """The number of layers is not an integer, or is below the smallest one allowed: 2 for a tank."""
 
 
 class PortHeightOutOfRangeError(StratifiedTankConfigError):
@@ -63,9 +66,10 @@ class CoilPorts:
         return cls(inlet_weights=((inlet_layer, 1.0),), outlet_weights=((outlet_layer, 1.0),))
 
 
-@dataclass(frozen=True)
-class LayerStep:
+class LayerStep(NamedTuple):
     """The result of one simulation step of :class:`StratifiedLayers`.
+
+    A named tuple, since the tank builds one in every pass of every step.
 
     Every energy term comes from the same ``n`` sub-steps, so
     ``sum(coil_heat_j_per_coil) - tap_heat_j - loss_j == stored_energy_change_j`` holds to float precision, and
@@ -102,7 +106,7 @@ def _is_plain_int(value: object) -> bool:
 
 
 @dataclass(frozen=True)
-class StratifiedLayers:
+class StratifiedLayers(Subcomponent):
     """Immutable geometry, thermal properties and pure sub-stepped solver for an N-layer stratified cylinder.
 
     Built once from the tank's configuration (validated in ``__post_init__``); :meth:`step` is stateless and takes
@@ -244,7 +248,7 @@ class StratifiedLayers:
             effective_vertical_conductivity_w_per_m_k: Effective vertical conductivity ``lambda_eff``, in W/(m K), >= 0.
             coil_height_fractions: Sequence of ``(inlet_height_fraction, outlet_height_fraction)`` pairs in ``[0, 1]``
                 with ``outlet_height_fraction <= inlet_height_fraction``.
-            tap_temperature_c: Warm tap temperature ``T_warm``, in °C.
+            tap_temperature_c: Warm tap temperature ``T_warm``, in °C, above ``mains_water_temperature_c``.
             mains_water_temperature_c: Cold mains water temperature ``T_cold``, in °C.
             dt_s: Simulation step duration ``dt``, in s, > 0.
             allow_upward_circuits: Whether a circuit may leave the tank above the height it enters, as one that draws heat does.
@@ -254,8 +258,10 @@ class StratifiedLayers:
 
         Raises:
             InvalidNumberOfLayersError: If ``number_of_layers`` is not an integer >= 2.
-            NonPositiveHeatCapacityError: If ``volume_in_liter`` is not finite and > 0.
+            NonPositiveHeatCapacityError: If ``volume_in_liter`` is zero, negative, infinite or NaN.
+            NonPositiveTimestepError: If ``dt_s`` is zero, negative, infinite or NaN.
             NegativeHeatLossCoefficientError: If U-value or conductivity is negative or non-finite.
+            ValveTemperatureOrderError: If ``tap_temperature_c`` is not above ``mains_water_temperature_c``.
             PortHeightOutOfRangeError: If any coil height lies outside ``[0, 1]``.
             InvertedCoilPortsError: If any coil's outlet height exceeds its inlet height.
             ConductionStabilityError: If ``2 UA_cond dt / C_k > 1`` at the full step length.
@@ -444,18 +450,22 @@ class StratifiedLayers:
 
         Returns:
             Tuple of length ``N - 1`` with the net upward flow across boundary ``k / k+1`` at index ``k - 1``.
+
+        Raises:
+            ValueError: If there is not one flow per coil.
+            NegativeMassFlowError: If a coil flow or the tap draw is negative or NaN.
         """
         if len(coil_ports) != len(coil_flows_kg_per_s):
             raise ValueError(
                 f"coil_ports length ({len(coil_ports)}) must match coil_flows_kg_per_s length "
                 f"({len(coil_flows_kg_per_s)})."
             )
-        if tap_draw_kg_per_s < 0.0:
+        if not tap_draw_kg_per_s >= 0.0:
             raise hydronics.NegativeMassFlowError(
                 f"tap_draw_kg_per_s must be >= 0 kg/s, got {tap_draw_kg_per_s!r}."
             )
         for flow in coil_flows_kg_per_s:
-            if flow < 0.0:
+            if not flow >= 0.0:
                 raise hydronics.NegativeMassFlowError(f"A coil mass flow must be >= 0 kg/s, got {flow!r}.")
 
         flows = [tap_draw_kg_per_s] * (number_of_layers - 1)
@@ -599,7 +609,7 @@ class StratifiedLayers:
     def buoyancy_merge(temperatures_c: Sequence[float]) -> Tuple[float, ...]:
         """Mix thermally inverted layers (warmer below colder) to their equal-mass mean until monotone (§4.3).
 
-        Uses pool-adjacent-violators from bottom to top: at most ``N - 1`` block merges, O(N) time, preserving
+        Uses pool-adjacent-violators from bottom to top: at most ``N - 1`` block merges, preserving
         ``sum(temperatures_c)`` to float precision and leaving an already monotone profile bit-for-bit untouched.
 
         Args:
@@ -609,6 +619,8 @@ class StratifiedLayers:
             Monotone non-decreasing tuple of layer temperatures, in °C.
         """
         temps = tuple(temperatures_c)
+        if all(map(operator.le, temps, temps[1:])):
+            return temps
         # Each block is (start_idx, end_idx_exclusive, block_mean_c).
         blocks: List[Tuple[int, int, float]] = []
         for idx, temp_c in enumerate(temps):
@@ -620,8 +632,6 @@ class StratifiedLayers:
                 start = prev_start
                 mean_c = math.fsum(temps[start:end]) / (end - start)
             blocks.append((start, end, mean_c))
-        if len(blocks) == len(temps):
-            return temps
         merged: List[float] = []
         for start, end, mean_c in blocks:
             merged.extend([mean_c] * (end - start))
@@ -633,8 +643,20 @@ class StratifiedLayers:
         Because layer outflows are convex in the momentary tap draw ``m_hot in [0, demand_kg_per_s]`` (a tap draw
         moves water upward while charging coils move water downward), the maximum outflow of every layer over
         ``m_hot in [0, demand_kg_per_s]`` is attained at either ``m_hot = 0`` or ``m_hot = demand_kg_per_s``.
+
+        Args:
+            coil_flows_kg_per_s: The mass flow of each coil, in kg/s, at least 0.
+            demand_kg_per_s: The household's warm-water demand, in kg/s, at least 0.
+
+        Returns:
+            The largest number of layer masses that leave one layer over the step; 0 if and only if no water moves.
+
+        Raises:
+            ValueError: If there is not one flow per coil.
+            NegativeMassFlowError: If a coil flow is negative or NaN.
+            NegativeDemandError: If the demand is negative or NaN.
         """
-        if demand_kg_per_s < 0.0:
+        if not demand_kg_per_s >= 0.0:
             raise hydronics.NegativeDemandError(f"demand_kg_per_s must be >= 0 kg/s, got {demand_kg_per_s!r}.")
         outflows_no_tap = self.layer_outflows_kg_per_s(
             number_of_layers=self.number_of_layers,
@@ -654,34 +676,33 @@ class StratifiedLayers:
             max_outflow = max(*outflows_no_tap, *outflows_full_tap)
         return max_outflow * self.dt_s / self.layer_mass_kg
 
-    def number_of_substeps(
-        self,
-        *,
-        coil_flows_kg_per_s: Sequence[float],
-        demand_kg_per_s: float,
-        largest_earlier_number_of_substeps: int = 1,
-    ) -> int:
+    def number_of_substeps(self, *, max_courant_number: float, largest_earlier_number_of_substeps: int = 1) -> int:
         """Return the sub-step count ``n`` of the combined rule (§4.4, D1).
 
-        * ``n = 1`` if every coil flow is 0 and ``demand_kg_per_s == 0`` (a flow-free pass ignores ``n_max``).
+        * ``n = 1`` if no water moves, i.e. ``max_courant_number == 0`` (a flow-free pass ignores ``n_max``).
         * Otherwise ``n = max(ceil(dt_s / 60 s), ceil(max_k Co_k), largest_earlier_number_of_substeps)``.
+
+        For example, 13.4 layer masses over 900 s give 15 sub-steps, 18.1 give 19.
+
+        Args:
+            max_courant_number: The largest layer Courant number over the step (:meth:`max_courant_number`).
+            largest_earlier_number_of_substeps: The largest ``n`` of the step's earlier passes, at least 1.
+
+        Returns:
+            The number of sub-steps, at least 1.
+
+        Raises:
+            ValueError: If ``largest_earlier_number_of_substeps`` is not an integer of at least 1.
         """
         if not _is_plain_int(largest_earlier_number_of_substeps) or largest_earlier_number_of_substeps < 1:
             raise ValueError(
                 f"largest_earlier_number_of_substeps must be an integer >= 1, "
                 f"got {largest_earlier_number_of_substeps!r}."
             )
-        if demand_kg_per_s < 0.0:
-            raise hydronics.NegativeDemandError(f"demand_kg_per_s must be >= 0 kg/s, got {demand_kg_per_s!r}.")
-        for flow in coil_flows_kg_per_s:
-            if flow < 0.0:
-                raise hydronics.NegativeMassFlowError(f"A coil mass flow must be >= 0 kg/s, got {flow!r}.")
-        if demand_kg_per_s == 0.0 and all(flow == 0.0 for flow in coil_flows_kg_per_s):
+        if max_courant_number == 0.0:
             return 1
-        max_co = self.max_courant_number(coil_flows_kg_per_s=coil_flows_kg_per_s, demand_kg_per_s=demand_kg_per_s)
         floor_n = math.ceil(self.dt_s / self.LONGEST_SUBSTEP_IN_SECONDS)
-        courant_n = max(1, math.ceil(max_co))
-        return max(floor_n, courant_n, largest_earlier_number_of_substeps)
+        return max(floor_n, math.ceil(max_courant_number), largest_earlier_number_of_substeps)
 
     def step(
         self,
@@ -704,6 +725,12 @@ class StratifiedLayers:
         Returns:
             :class:`LayerStep` with end temperatures, sub-step-mean coil returns, heats, tap outputs, loss, stored
             energy change, sub-step count ``n`` and worst-case Courant number.
+
+        Raises:
+            ValueError: If there is not one start temperature per layer and one stream per coil, or if
+                ``largest_earlier_number_of_substeps`` is not an integer of at least 1.
+            NegativeMassFlowError: If a coil flow is negative or NaN.
+            NegativeDemandError: If the demand is negative or NaN.
         """
         t0_tuple = tuple(t0_c_per_layer)
         if len(t0_tuple) != self.number_of_layers:
@@ -716,15 +743,9 @@ class StratifiedLayers:
                 f"Expected {len(self.coil_ports)} coil streams, got {len(streams)}."
             )
         coil_flows = tuple(stream.mass_flow_kg_per_s for stream in streams)
+        max_co = self.max_courant_number(coil_flows_kg_per_s=coil_flows, demand_kg_per_s=demand_kg_per_s)
         n_substeps = self.number_of_substeps(
-            coil_flows_kg_per_s=coil_flows,
-            demand_kg_per_s=demand_kg_per_s,
-            largest_earlier_number_of_substeps=largest_earlier_number_of_substeps,
-        )
-        max_co = (
-            0.0
-            if (demand_kg_per_s == 0.0 and all(flow == 0.0 for flow in coil_flows))
-            else self.max_courant_number(coil_flows_kg_per_s=coil_flows, demand_kg_per_s=demand_kg_per_s)
+            max_courant_number=max_co, largest_earlier_number_of_substeps=largest_earlier_number_of_substeps
         )
         substep_dt_s = self.dt_s / n_substeps
 
@@ -736,16 +757,13 @@ class StratifiedLayers:
         unmet_fraction_samples: List[float] = []
         loss_samples: List[float] = []
 
-        # When there is no tap demand, boundary through-flows stay constant across all sub-steps.
-        constant_through_flows = (
-            self.through_flows(
-                number_of_layers=self.number_of_layers,
-                coil_ports=self.coil_ports,
-                coil_flows_kg_per_s=coil_flows,
-                tap_draw_kg_per_s=0.0,
-            )
-            if demand_kg_per_s == 0.0
-            else None
+        # Without a demand the coils alone move water, the same in every sub-step; a demand sets both in each sub-step.
+        tap_draw_kg_per_s = 0.0
+        substep_through_flows = self.through_flows(
+            number_of_layers=self.number_of_layers,
+            coil_ports=self.coil_ports,
+            coil_flows_kg_per_s=coil_flows,
+            tap_draw_kg_per_s=0.0,
         )
 
         for _ in range(n_substeps):
@@ -776,10 +794,6 @@ class StratifiedLayers:
                     coil_flows_kg_per_s=coil_flows,
                     tap_draw_kg_per_s=tap_draw_kg_per_s,
                 )
-            else:
-                tap_draw_kg_per_s = 0.0
-                assert constant_through_flows is not None
-                substep_through_flows = constant_through_flows
 
             loss_samples.append(
                 math.fsum(

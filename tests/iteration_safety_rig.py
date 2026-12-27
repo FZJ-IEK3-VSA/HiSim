@@ -17,8 +17,10 @@ from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Set, Tuple, Typ
 
 from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
+from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
+from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.dynamic_component import DynamicComponent
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.classes import validate_classes
@@ -56,7 +58,6 @@ class InputSampler:
     #: Default continuous sampling ranges by unit, ``(low, high)`` in that unit.
     UNIT_RANGES: ClassVar[Mapping[lt.Units, Tuple[float, float]]] = {
         lt.Units.FRACTION: (0.0, 1.0),
-        lt.Units.CELSIUS: (25.0, 65.0),
         lt.Units.KELVIN: (2.0, 20.0),
         lt.Units.KG_PER_SEC: (0.0, 0.5),
         lt.Units.LITER: (0.0, 5.0),
@@ -68,6 +69,19 @@ class InputSampler:
         lt.Units.METER: (0.0, 1000.0),
         lt.Units.PASCAL: (98000.0, 103000.0),
     }
+    #: Values of the inputs whose name and unit do not tell their range, by component class and input. For example, the
+    #: heat pump's hot-water switch is 0 or 2; with 0 or 1 it would never charge the hot-water tank.
+    SIGNALS: ClassVar[Mapping[Tuple[Type[cp.Component], str], Tuple[float, ...]]] = {
+        (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.OnOffSwitchSH): (-1.0, 0.0, 1.0),
+        (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW): (0.0, 2.0),
+        (ElectrolyzerController, ElectrolyzerController.ProvidedLoadInWatt): (0.0, 1.0e5, 4.0e5, 9.0e5),
+    }
+    #: Units of quantities that are often exactly 0: a parked car, a pump that stands, an hour without sun.
+    UNITS_OFTEN_ZERO: ClassVar[frozenset[lt.Units]] = frozenset(
+        {lt.Units.WATT, lt.Units.KG_PER_SEC, lt.Units.LITER, lt.Units.METER, lt.Units.WATT_PER_SQUARE_METER}
+    )
+    #: The share of the samples in these units that are 0.
+    SHARE_OF_ZEROS: ClassVar[float] = 0.25
 
     @classmethod
     def sample_channel(cls, component: cp.Component, channel: cp.ComponentInput, rng: random.Random) -> float:
@@ -83,7 +97,16 @@ class InputSampler:
         """
         field_lower = channel.field_name.lower()
         unit = channel.unit
-        if isinstance(component, Electrolyzer) and channel.field_name == Electrolyzer.LoadInput:
+        signals = cls.SIGNALS.get((type(component), channel.field_name))
+        if signals is not None:
+            sampled = rng.choice(signals)
+        elif (
+            unit in cls.UNITS_OFTEN_ZERO
+            and not any(token in field_lower for token in ("fullload", "minimum", "maximum"))
+            and rng.random() < cls.SHARE_OF_ZEROS
+        ):
+            sampled = 0.0
+        elif isinstance(component, Electrolyzer) and channel.field_name == Electrolyzer.LoadInput:
             # Stay above the polarization curve's lower interpolation bound (~45 kW) when active.
             sampled = rng.uniform(210.0, 950.0)
         elif unit == lt.Units.BINARY:
@@ -91,16 +114,23 @@ class InputSampler:
         elif unit == lt.Units.PERCENT:
             sampled = rng.uniform(20.0, 95.0) if "humidity" in field_lower else rng.uniform(0.0, 1.0)
         elif unit == lt.Units.CELSIUS:
-            if any(token in field_lower for token in ("outside", "ambient", "primary")):
+            if "average" in field_lower:
+                sampled = rng.uniform(-5.0, 18.0)
+            elif any(token in field_lower for token in ("outside", "ambient", "primary")):
                 sampled = rng.uniform(-5.0, 25.0)
-            elif any(token in field_lower for token in ("building", "residence", "room")):
-                sampled = rng.uniform(16.0, 26.0)
+            elif any(
+                token in field_lower
+                for token in ("residence", "indoorair", "setheatingtemperatureincelsius", "setcoolingtemperatureincelsius")
+            ):
+                sampled = rng.uniform(18.0, 26.0)
+            elif "modifier" in field_lower:
+                sampled = rng.uniform(0.0, 10.0)
             else:
-                sampled = rng.uniform(25.0, 65.0)
+                sampled = rng.uniform(15.0, 70.0)
         elif unit == lt.Units.WATT:
             if any(token in field_lower for token in ("minimumcharging", "maximumcharging", "minimumdischarging", "maximumdischarging")):
                 sampled = rng.uniform(500.0, 5000.0)
-            elif any(token in field_lower for token in ("toorfromgrid", "grid", "surplus", "loadingpower", "electricitytargettoorfrom")):
+            elif any(token in field_lower for token in ("toorfrom", "grid", "surplus", "loadingpower")):
                 sampled = rng.uniform(-3000.0, 5000.0)
             else:
                 sampled = rng.uniform(0.0, 5000.0)
@@ -177,6 +207,11 @@ class InputSampler:
             if combined > 1.0:
                 values[dhw_index] /= combined
                 values[sh_index] /= combined
+            if "IsModulating" in by_name and values[by_name["IsModulating"]] == 1.0 and (
+                values[by_name["OperatingMode"]] == lt.HeatingMode.DOMESTIC_HOT_WATER.value
+            ):
+                # A modulating burner may stretch the hot-water charge over the whole step, so no time is left to heat rooms.
+                values[sh_index] = 0.0
         return values
 
 

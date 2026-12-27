@@ -1,9 +1,10 @@
 """The hot-water chain gives the same heat at 60, 900 and 3600 s.
 
-The hot-water tank is a fully mixed node whose step is exact for constant inflows, and every generator books the heat
-its water carries into it, so the heat drawn at the tap and the heat the generators deliver no longer depend on the
-step length the way they did while the tank mixed masses (the boiler's hot-water heat was 28 % higher at 900 s than at
-60 s, and twice as high at 3600 s). Six recorded twins, a boiler, a district-heating substation, an electric heater,
+The hot-water tank is a fully mixed node whose step is exact for constant inflows (``SimpleDHWStorage``), or, in the two
+houses with a solar collector, ten layers calculated in sub-steps of at most 60 s (``StratifiedDHWStorage``). Every
+generator books the heat its water carries into the tank, so the heat drawn at the tap and the heat the generators deliver
+no longer depend on the step length the way they did while the tank mixed masses (the boiler's hot-water heat was 28 %
+higher at 900 s than at 60 s, and twice as high at 3600 s). Six recorded twins, a boiler, a district-heating substation, an electric heater,
 a heat pump and the two with a solar collector beside a boiler or a heat pump, run the first four weeks of 2021 at
 each resolution, and:
 

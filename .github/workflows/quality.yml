@@ -110,8 +110,8 @@ jobs:
             v = m.version('pylint')
         except m.PackageNotFoundError:
             v = None
-        sys.exit(0 if v == '4.2.0' else 1)"; then
-          uv pip install --system --constraint requirements-ci-linters.txt pylint==4.2.0
+        sys.exit(0 if v == '4.2.1' else 1)"; then
+          uv pip install --system --constraint requirements-ci-linters.txt pylint==4.2.1
         fi
     - name: Analysing the code with pylint
       run: |

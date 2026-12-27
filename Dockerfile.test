@@ -38,7 +38,7 @@ RUN uv pip install --system \
         --constraint requirements-ci-linters.txt \
         -r requirements.txt \
         mypy \
-        pylint==4.2.0 \
+        pylint==4.2.1 \
         ruff==0.17.8 \
         prospector==1.21.0
 

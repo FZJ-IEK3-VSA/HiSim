@@ -9,7 +9,7 @@ files:
 - {file: "hisim/components/generic_boiler.py", count: 1847, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 766, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1184, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2547, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2532, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 1622, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 809, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_plots.py", count: 1183, bead: "hisim-repo-cleanup-o6a"}
@@ -36,7 +36,7 @@ files:
 - {file: "tests/renovisor/test_request.py", count: 1539, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1408, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_controller_l2_energy_management_system.py", count: 1530, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_economics_data_serialization.py", count: 934, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_economics_data_serialization.py", count: 915, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 783, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_energy_balance.py", count: 1373, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_generic_boiler.py", count: 1437, bead: "hisim-repo-cleanup-o6a"}

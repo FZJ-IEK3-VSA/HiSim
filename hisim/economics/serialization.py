@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, ClassVar, Dict, Mapping, Optional
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
@@ -31,19 +32,8 @@ from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import (
-    AnnualEnergyQuantities,
-    AnywayBasisKinds,
-    AnywayCredit,
-    EconomicAssumptions,
-    EmbodiedCo2Basis,
-    EvaluationMatrix,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    ModernizationLevySummary,
-    ReferenceAreas,
-    SubjectMetadata,
-)
+from hisim.economics.result_records import AnnualEnergyQuantities, EmbodiedCo2Basis, LifecycleCo2Result, SubjectMetadata
+from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, LifecycleCostResult, ModernizationLevySummary, ReferenceAreas
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -687,34 +677,28 @@ def read_inputs(result_directory: str, tariffs_base_path: Optional[str] = None) 
 #
 # The inverse of the export set, so `python -m hisim.economics report` can render a stored evaluation without
 # rebuilding database, catalog and evaluator. Three files carry a full `EvaluationMatrix`: `lifecycle_costs.json`
-# (aggregates), `cash_flow_timeline.csv` (entries, long format) and, when present, `cost_provenance.json`
-# (the ledger). The result also carries the physical quantities, reference areas, scope and simulation year the
+# (the context, and the KPIs for other readers), `cash_flow_timeline.csv` (the entries the KPIs are calculated from) and,
+# when present, `cost_provenance.json` (the ledger). The result also carries the physical quantities, reference areas, scope and simulation year the
 # reports need. A reload cannot reproduce `source_resolver`; the report reads its source list from the stored
 # input audit instead (`input_audit.read_input_audit`).
 
 
 def _require_schema_version(raw: Mapping[str, Any], source: str) -> None:
-    """Refuse a stored lifecycle-cost payload whose `schema_version` is absent or unsupported.
+    """Refuse a ``lifecycle_costs.json`` whose `schema_version` is missing or is not the one this HiSim reads.
 
     Args:
-        raw: Parsed JSON mapping from ``lifecycle_costs.json`` or one perspective entry.
-        source: File name or perspective label cited in the error message.
+        raw: The parsed file.
+        source: The file's name or path, for the message.
 
     Raises:
-        CostDataError: If `schema_version` is missing or does not equal `LifecycleCostResult.SCHEMA_VERSION`.
+        CostDataError: If the version is missing or not `EvaluationMatrix.SCHEMA_VERSION`.
     """
-    key = LifecycleCostResult.SCHEMA_VERSION_KEY
-    supported = LifecycleCostResult.SCHEMA_VERSION
-    if key not in raw:
+    version = raw.get(EvaluationMatrix.SCHEMA_VERSION_KEY)
+    if version != EvaluationMatrix.SCHEMA_VERSION or isinstance(version, bool):
         raise CostDataError(
-            f"{source}: missing {key!r} (pre-versioned file); this engine reads {key} {supported}. "
-            "Re-run the economic evaluation to regenerate the stored results."
-        )
-    version = raw[key]
-    if not isinstance(version, int) or isinstance(version, bool) or version != supported:
-        raise CostDataError(
-            f"{source}: unsupported {key} {version!r} (this engine reads {key} {supported}). "
-            "Re-run the economic evaluation to regenerate the stored results."
+            f"{source}: {EvaluationMatrix.SCHEMA_VERSION_KEY} is {version!r}, this HiSim reads {EvaluationMatrix.SCHEMA_VERSION}. "
+            "An older HiSim writes none. Run the simulation again, or price the stored inputs again with "
+            "`python -m hisim.economics evaluate <directory> --parameters <file>`."
         )
 
 
@@ -730,23 +714,61 @@ def _subject_metadata_from_json(raw: Mapping[str, Any]) -> Dict[str, SubjectMeta
     }
 
 
-def _verify_stored_aggregates(raw: Mapping[str, Any], result: LifecycleCostResult) -> None:
-    """Refuse stored aggregate fields that disagree with the values recomputed from the timeline.
+class StoredFigures:
+    """Compares the figures written in ``lifecycle_costs.json`` with the ones calculated from the stored timeline."""
 
-    Raises:
-        CostDataError: If any stored aggregate key present in `raw` differs from the derived value on `result`.
-    """
-    recomputed = result.to_json()
-    for key in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
-        if key not in raw:
-            continue
-        if raw[key] != recomputed[key]:
-            raise CostDataError(
-                f"Stored lifecycle result for perspective {result.perspective_id!r} is inconsistent: "
-                f"stored {key!r} ({raw[key]!r}) disagrees with the value recomputed from "
-                f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} ({recomputed[key]!r}). "
-                "Re-run the economic evaluation."
-            )
+    #: The largest relative difference that counts as rounding. The same Python calculates the same figure bit for bit,
+    #: but the power function behind the discount factor may differ in the last digit on another operating system.
+    RELATIVE_TOLERANCE: ClassVar[float] = 1e-9
+    #: The same for figures near zero, such as costs and credits that cancel, in the figure's own unit (EUR, kg).
+    ABSOLUTE_TOLERANCE: ClassVar[float] = 1e-6
+
+    @classmethod
+    def first_difference(cls, stored: Any, calculated: Any, path: str) -> Optional[str]:
+        """Return where and how a stored JSON value first differs from the calculated one, or None if they agree.
+
+        Example: ``"npv_by_component.HeatPump: stored 1.0, calculated 21000.0"``.
+
+        Args:
+            stored: The value in the file: a number, a string, None, a list or an object.
+            calculated: The value `LifecycleCostResult.to_json` gives now.
+            path: The dotted path of the value, for the text.
+        """
+        if isinstance(stored, dict) and isinstance(calculated, dict) and stored.keys() == calculated.keys():
+            pairs = [(stored[key], calculated[key], f"{path}.{key}") for key in calculated]
+        elif isinstance(stored, list) and isinstance(calculated, list) and len(stored) == len(calculated):
+            pairs = [(old, new, f"{path}[{index}]") for index, (old, new) in enumerate(zip(stored, calculated, strict=True))]
+        elif isinstance(stored, float) and isinstance(calculated, float):
+            if math.isclose(stored, calculated, rel_tol=cls.RELATIVE_TOLERANCE, abs_tol=cls.ABSOLUTE_TOLERANCE):
+                return None
+            return f"{path}: stored {stored!r}, calculated {calculated!r}"
+        else:
+            return None if stored == calculated else f"{path}: stored {stored!r}, calculated {calculated!r}"
+        differences = (cls.first_difference(old, new, inner_path) for old, new, inner_path in pairs)
+        return next((difference for difference in differences if difference is not None), None)
+
+    @classmethod
+    def require_agreement(cls, raw: Mapping[str, Any], result: LifecycleCostResult) -> None:
+        """Refuse a stored perspective whose written KPIs are not the ones its stored cash flows give.
+
+        It finds a file edited by hand, two files of different evaluations, and a file whose figures this HiSim would
+        calculate differently.
+
+        Args:
+            raw: The perspective's entry of ``lifecycle_costs.json``.
+            result: The result rebuilt from the stored timeline and context.
+
+        Raises:
+            CostDataError: If a KPI is missing in `raw` or differs by more than rounding.
+        """
+        calculated = result.to_json()
+        for key in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
+            difference = cls.first_difference(raw[key], calculated[key], key) if key in raw else f"{key} is missing"
+            if difference is not None:
+                raise CostDataError(
+                    f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} and {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} do not "
+                    f"belong together, perspective {result.perspective_id!r}: {difference}. Run the economic evaluation again."
+                )
 
 
 def _decision_from_json(raw: dict) -> SubsidyDecision:
@@ -826,9 +848,8 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
     path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
     if not os.path.isfile(path):
         raise CostDataError(
-            f"Missing {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME!r} in {result_directory!r}: "
-            "stored lifecycle results require their timeline CSV to derive aggregates. "
-            "Re-run the economic evaluation."
+            f"No {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} in {result_directory!r}. The figures of a stored evaluation "
+            "are calculated from it. Run the economic evaluation again."
         )
     timelines: Dict[str, CashFlowTimeline] = {}
     with open(path, newline="", encoding="utf-8") as file:
@@ -925,35 +946,25 @@ def anyway_credits_from_json(raw: dict, perspective_id: str = "") -> Dict[str, A
 
 def result_from_json(
     raw: dict,
-    timeline: Optional[CashFlowTimeline] = None,
+    timeline: CashFlowTimeline,
     ledger: Optional[ProvenanceLedger] = None,
 ) -> LifecycleCostResult:
     """Rebuild one perspective's `LifecycleCostResult` from its ``lifecycle_costs.json`` entry and timeline.
 
-    Checks `schema_version` first, requires `timeline`, builds the result from timeline and context alone (deriving
-    every aggregate via `LifecycleCostResult`'s cached properties), and refuses any stored aggregate in `raw` that
-    disagrees with the recomputed value.
+    The KPIs are calculated from the timeline, as on the result the evaluator returned. The ones written in `raw` are
+    only compared with them.
 
     Args:
         raw: One perspective's entry of ``lifecycle_costs.json``.
-        timeline: That perspective's reloaded cash-flow timeline from ``cash_flow_timeline.csv`` (required).
+        timeline: That perspective's cash flows from ``cash_flow_timeline.csv``.
         ledger: That perspective's provenance ledger, if ``cost_provenance.json`` was present.
 
     Returns:
-        The reconstructed result, with aggregates derived from `timeline` and context.
+        The reconstructed result, equivalent to what the evaluator produced.
 
     Raises:
-        CostDataError: If `schema_version` is missing or unsupported, `timeline` is None, or any stored aggregate
-            disagrees with the value recomputed from `timeline`.
+        CostDataError: If a KPI written in `raw` is not the one the timeline gives.
     """
-    perspective_id = str(raw.get("perspective", "<unknown>"))
-    _require_schema_version(raw, f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} ({perspective_id})")
-    if timeline is None:
-        raise CostDataError(
-            f"Perspective {perspective_id!r}: missing cash-flow timeline "
-            f"({ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME}); stored lifecycle results require their "
-            "timeline to derive aggregates. Re-run the economic evaluation."
-        )
     co2 = raw.get("lifecycle_co2", {})
     result = LifecycleCostResult(
         perspective_id=raw["perspective"],
@@ -991,7 +1002,7 @@ def result_from_json(
         ledger=ledger,
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
         subject_metadata=_subject_metadata_from_json(raw),
-        heat_cost_basis=HeatCostBasis.from_json(raw.get("heat_cost_basis")),
+        heat_cost_basis=HeatCostBasis.from_json(raw["heat_cost_basis"]),
         annual_energy_quantities_by_carrier={
             carrier: AnnualEnergyQuantities(
                 bought_in_kwh=item.get("bought_in_kwh", 0.0), sold_in_kwh=item.get("sold_in_kwh", 0.0)
@@ -1012,35 +1023,28 @@ def result_from_json(
         modernization_levy=ModernizationLevySummary.from_json(raw.get("modernization_levy")),
         assumptions=EconomicAssumptions.from_json(raw.get("assumptions")),
     )
-    _verify_stored_aggregates(raw, result)
+    StoredFigures.require_agreement(raw, result)
     return result
 
 
 def matrix_from_json(
     raw: dict,
-    timelines: Optional[Dict[str, CashFlowTimeline]] = None,
+    timelines: Dict[str, CashFlowTimeline],
     ledgers: Optional[Dict[str, ProvenanceLedger]] = None,
 ) -> EvaluationMatrix:
     """Rebuild a full `EvaluationMatrix` (one result per perspective id) from ``lifecycle_costs.json``.
 
-    Checks the top-level `schema_version` first and requires reloaded `timelines` from ``cash_flow_timeline.csv``.
-
     Args:
-        raw: The parsed ``lifecycle_costs.json``: ``schema_version`` plus perspective id to result payload.
-        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`, required).
+        raw: The parsed ``lifecycle_costs.json``: the schema version, and perspective id to result payload.
+        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`). A perspective without cash
+            flows has no row in the CSV and so no entry here.
         ledgers: Reloaded provenance ledgers by perspective id.
 
     Raises:
-        CostDataError: If `schema_version` is missing or unsupported, `timelines` is None, or any perspective's stored
-            aggregates disagree with its timeline.
+        CostDataError: If the schema version is not the one this HiSim reads, or a perspective's written KPIs are not
+            the ones its timeline gives.
     """
     _require_schema_version(raw, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
-    if timelines is None:
-        raise CostDataError(
-            f"Missing cash-flow timelines ({ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME}): "
-            "stored lifecycle results require their timeline CSV to derive aggregates. "
-            "Re-run the economic evaluation."
-        )
     ledgers = ledgers or {}
     matrix = EvaluationMatrix()
     for perspective, item in raw.items():
@@ -1077,7 +1081,7 @@ def read_stored_parameters(result_directory: str) -> Optional[EconomicParameters
     for key, item in raw.items():
         if key == EvaluationMatrix.SCHEMA_VERSION_KEY:
             continue
-        if isinstance(item, Mapping) and "parameters" in item:
+        if "parameters" in item:
             parameters: EconomicParameters = EconomicParameters.from_dict(item["parameters"])
             return parameters
     return None
@@ -1087,8 +1091,12 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
     """Read a stored evaluation back, or return None when the directory holds none.
 
     ``python -m hisim.economics report`` calls it to decide between rendering and re-pricing. Reads
-    ``lifecycle_costs.json`` (required for a stored result), ``cash_flow_timeline.csv`` (required beside it) and
-    ``cost_provenance.json`` (optional).
+    ``lifecycle_costs.json``, ``cash_flow_timeline.csv``, which must stand beside it, and ``cost_provenance.json``, if
+    there is one.
+
+    Raises:
+        CostDataError: If the stored evaluation is of another schema version, has no ``cash_flow_timeline.csv``, or its
+            two files do not belong together.
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):

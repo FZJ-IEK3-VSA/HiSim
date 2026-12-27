@@ -421,29 +421,12 @@ class TestSerializationRoundtrip:
         assert restored.total_npv_in_euro.best_estimate == pytest.approx(original.total_npv_in_euro.best_estimate)
         assert restored.total_npv_in_euro.minimum == pytest.approx(original.total_npv_in_euro.minimum)
 
-    def test_a_stored_result_reads_back_its_monthly_equivalent_or_derives_it(self):
-        """`monthly_equivalent_cost_in_euro` round-trips, and a pre-hisim-economics-engine-cyc.6 file gets EAC / 12.
-
-        Twelve is a literal on purpose, for the reason the staged document's test gives: comparing
-        with the constant the loader used would pass whatever that constant said.
-        """
-        from hisim.economics.serialization import result_from_json
-
-        perspective = Perspective(
-            id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
-        )
-        original = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(
-            self._inputs(), perspective
-        )
-        stored = original.to_json()
-        restored = result_from_json(stored, original.timeline)
-        assert restored.monthly_equivalent_cost_in_euro == original.monthly_equivalent_cost_in_euro
-
-        stored.pop("monthly_equivalent_cost_in_euro")
-        archived = result_from_json(stored, original.timeline)
-        eac = original.equivalent_annual_cost_in_euro
+    def test_the_monthly_equivalent_is_a_twelfth_of_the_annual_cost(self):
+        """Twelve is a literal on purpose: comparing with the constant the result divides by would pass whatever it said."""
+        perspective = Perspective(id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
+        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(self._inputs(), perspective)
         for slot in (Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH):
-            assert archived.monthly_equivalent_cost_in_euro.slot(slot) == pytest.approx(eac.slot(slot) / 12.0)
+            assert result.monthly_equivalent_cost_in_euro.slot(slot) == pytest.approx(result.equivalent_annual_cost_in_euro.slot(slot) / 12.0)
 
     def _inputs_with_existing_heating(self) -> EvaluationInputs:
         """Inputs whose subsidy context carries a functioning gas boiler (BEG speed bonus).
@@ -737,20 +720,12 @@ class TestSerializationRoundtrip:
         share with its basis, the levy verdict and the resolved assumptions — because each of them
         is read by exactly one section of the report and a lost one is invisible everywhere else.
         """
-        from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
         from dataclasses import replace
 
+        from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
         from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
-        from hisim.economics.results import (
-            AnywayBasisKinds,
-            AnywayCredit,
-            EconomicAssumptions,
-            EmbodiedCo2Basis,
-            EvaluationMatrix,
-            ModernizationLevySummary,
-            RateOrigin,
-            ResolvedRate,
-        )
+        from hisim.economics.result_records import EmbodiedCo2Basis
+        from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, ModernizationLevySummary, RateOrigin, ResolvedRate
         from hisim.economics.serialization import read_results
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
@@ -1189,7 +1164,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
 
     def test_an_embodied_co2_basis_that_does_not_multiply_out_is_refused(self):
         """The record is printed *as* the multiplication, so the three numbers are one statement."""
-        from hisim.economics.results import EmbodiedCo2Basis
+        from hisim.economics.result_records import EmbodiedCo2Basis
 
         basis = EmbodiedCo2Basis(
             factor_in_kg_per_unit=120.0, size=10.0, size_unit="kW", per_installation_in_kg=1200.0

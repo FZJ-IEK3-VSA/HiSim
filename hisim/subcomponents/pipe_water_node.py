@@ -51,7 +51,7 @@ class PipeWaterNode(Subcomponent):
     The pipes' water volume and ``UA`` are estimates from the floor area, taken from a floor heating's pipe layout and
     screed. They are used for radiator circuits as well, whose pipes and radiators may hold less water and give it off
     at another rate. ``UA`` decides how fast the standing water cools and hardly how much heat it gives, which is what it
-    stores above the room's temperature. The time constant ``C / UA`` is 49 minutes for every floor area.
+    stores above the room's temperature. The time constant ``C / UA`` is 28 minutes for every floor area.
     """
 
     #: Inner diameter of the distribution pipes, in m (IEA SHC Task 44 / Annex 38).
@@ -144,8 +144,9 @@ class PipeWaterNode(Subcomponent):
     def standing_conductance_in_watt_per_kelvin(cls, floor_area_in_m2: float) -> float:
         """Return the free-convection conductance ``UA`` from standing pipe water to indoor air, in W/K.
 
-        Uses the outer pipe surface area (IEA SHC Task 44 / Annex 38) and the series thermal resistance of screed
-        conduction plus still-air free convection (``height / k + 1 / h``).
+        Two resistances in series: the screed's conduction ``height / k`` on the pipes' outer surface, and the free
+        convection ``1 / h`` of still air on the floor above them. For example, 121.2 m² of floor with 60.3 m² of pipe
+        surface have 527 W/K.
 
         Args:
             floor_area_in_m2: Conditioned floor area served by the circuit, in m², above 0.
@@ -158,11 +159,9 @@ class PipeWaterNode(Subcomponent):
         """
         length_m = cls.pipe_length_in_meter(floor_area_in_m2)
         outer_surface_m2 = math.pi * cls.OUTER_PIPE_DIAMETER_IN_METER * length_m
-        thermal_resistance_m2_k_per_w = (
-            cls.SCREED_HEIGHT_IN_METER / cls.SCREED_THERMAL_CONDUCTIVITY_IN_WATT_PER_METER_KELVIN
-            + 1.0 / cls.SCREED_TO_AIR_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_KELVIN
-        )
-        return outer_surface_m2 / thermal_resistance_m2_k_per_w
+        screed_resistance_k_per_w = cls.SCREED_HEIGHT_IN_METER / (cls.SCREED_THERMAL_CONDUCTIVITY_IN_WATT_PER_METER_KELVIN * outer_surface_m2)
+        air_resistance_k_per_w = 1.0 / (cls.SCREED_TO_AIR_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_KELVIN * floor_area_in_m2)
+        return 1.0 / (screed_resistance_k_per_w + air_resistance_k_per_w)
 
     def advance(
         self,
@@ -228,7 +227,7 @@ class PipeWaterNode(Subcomponent):
 
         This is :meth:`hisim.hydronics.MixedNode.step` without an inflow, so ``t_mean_c`` and ``t_end_c`` approach
         ``room_temperature_c`` monotonically at any step length and ``heat_delivered_w * dt_s + stored_change_j == 0``.
-        For example, the 889 kJ/K of a 121.2 m² house at 34 °C with 300 W/K to a room at 20 °C cool to 30.3 °C in 900 s.
+        For example, the 889 kJ/K of a 121.2 m² house at 34 °C with 527 W/K to a room at 20 °C cool to 28.2 °C in 900 s.
         When ``allow_cooling`` is False, water at or below room temperature exchanges nothing so a heating-only circuit
         never books passive summer cooling. The constants are checked when the node is built.
 

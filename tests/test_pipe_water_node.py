@@ -117,7 +117,7 @@ def test_advance_takes_the_flowing_or_the_standing_step_with_the_node_s_own_cons
         t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=900.0, heat_capacity_j_per_k=node.heat_capacity_j_per_k
     )
     standing = node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=0.0, room_temperature_c=20.0, dt_s=900.0)
-    assert standing.t_end_c == pytest.approx(30.333, abs=1e-3) and standing.heat_in_j == 0.0
+    assert standing.t_end_c == pytest.approx(28.210, abs=1e-3) and standing.heat_in_j == 0.0
     with pytest.raises(ValueError, match="heat_delivered_w must be 0 W"):
         node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, room_temperature_c=20.0, dt_s=900.0)
 

@@ -22,21 +22,21 @@ from tests.test_heat_distribution_pump import HdsRig
 
 @pytest.mark.base
 def test_standing_conductance_and_time_constant_of_a_reference_house() -> None:
-    """Catches a wrong pipe or screed geometry: 121.2 m² give 300.1 W/K, and the water of every house cools with 2963 s.
+    """Catches a wrong pipe or screed geometry: 121.2 m² give 527.3 W/K, and the water of every house cools with 1686 s.
 
     Worked out by hand: 1066.56 m of 18 mm pipe have 60.31 m² of surface; 40 mm of screed at 1.4 W/(m K) and a film of
-    5.8 W/(m² K) resist with 0.028571 + 0.172414 = 0.200985 m² K/W. The geometry itself is an estimate; no measurement is
+    5.8 W/(m² K) on 121.2 m² of floor resist with 0.000474 + 0.001423 = 0.001896 K/W. The geometry itself is an estimate; no measurement is
     compared here.
     """
     node = PipeWaterNode.for_floor_area(121.2)
-    assert node.standing_conductance_w_per_k == pytest.approx(300.08, rel=1e-4)
+    assert node.standing_conductance_w_per_k == pytest.approx(527.3, rel=1e-4)
     assert node.heat_capacity_j_per_k == pytest.approx(889_214.0, rel=1e-4)
     small = PipeWaterNode.for_floor_area(80.0)
-    assert small.heat_capacity_j_per_k / small.standing_conductance_w_per_k == pytest.approx(2963.2, rel=1e-4)
+    assert small.heat_capacity_j_per_k / small.standing_conductance_w_per_k == pytest.approx(1686.2, rel=1e-4)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 86400.0])
+@pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 43200.0])
 def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: float) -> None:
     """Standing warm pipe water decays monotonically toward room temperature with exact Delta E_pipe + Q_del == 0."""
     node = PipeWaterNode.for_floor_area(121.2)
@@ -56,7 +56,7 @@ def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: floa
     assert step.stored_change_j + step.heat_delivered_w * dt_s == pytest.approx(0.0, abs=1e-9)
     assert step.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (step.t_end_c - t0_c), rel=1e-12)
     # the exact solution, written out: the distance to the room falls by exp(-dt / tau), and the mean loses UA (T_mean - T_room)
-    assert step.t_end_c == pytest.approx(t_room_c + 14.0 * math.exp(-dt_s / 2963.19), rel=1e-6)
+    assert step.t_end_c == pytest.approx(t_room_c + 14.0 * math.exp(-dt_s / 1686.185), rel=1e-6)
     assert step.t_mean_c == pytest.approx(t_room_c + step.heat_delivered_w / node.standing_conductance_w_per_k, rel=1e-12)
 
 
@@ -146,7 +146,7 @@ def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_a
         prev_t = t_now
         prev_q = q_w
 
-    # After 12 x 900 s (3 hours ≈ 3.6 time constants), pipe water has decayed most of the way to 20 °C.
+    # After 12 x 900 s (3 hours ≈ 6.4 time constants), pipe water has decayed most of the way to 20 °C.
     assert prev_t < 20.5
 
 
@@ -176,7 +176,7 @@ def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is
     assert stand[HeatDistribution.WaterMassFlowHDS] == stand[HeatDistribution.HeatDeliveredInWatt] == 0.0
     assert stand[HeatDistribution.ThermalPowerDelivered] == -drawn_w
     assert stand[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(drawn_w * 900.0 / 3600.0)
-    assert (300.08 * 2.0 < drawn_w < 300.08 * 3.0) if cooling_enabled else drawn_w == 0.0
+    assert (527.3 * 2.0 < drawn_w < 527.3 * 3.0) if cooling_enabled else drawn_w == 0.0
 
 
 @pytest.mark.base

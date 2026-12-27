@@ -55,18 +55,11 @@ components:
 interface:
   needs:
     weather:          {into: [Collector], partner: Weather}
-    cylinder_temperature:
-      into: [Controller]
-      partner: [SimpleDHWStorage, StratifiedDHWStorage]
-      wires:
-        StorageTemperatureAtStartOfStepInCelsius: LowerSensorWaterTemperatureAtStartOfStepInCelsius
-        UpperStorageTemperatureAtStartOfStepInCelsius: WaterTemperatureAtStartOfStepInCelsius
-        StorageTemperatureAtEndOfStepInCelsius: WaterTemperatureAtEndOfStepInCelsius
-        StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius
-                      # the controller's measured variables: the cylinder's lower-pocket start-of-step temperature for
-                      # the differential thermostat, and its upper-pocket temperatures at the start of the step for the
-                      # full-storage stop and at its end (with and without the collector) for the part-load ratio: a
-                      # need, not a circuit end
+    cylinder_temperature: {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
+                      # the controller's measured variables: the cylinder's lower-sensor temperature at the start of the
+                      # step for the differential switch-on, and its upper-sensor temperatures at the start of the step
+                      # for the full-storage stop and at its end (with and without the collector) for the part-load
+                      # ratio: a need, not a circuit end
     electricity:      {carrier: electricity, outputs: [Collector.ElectricityConsumptionOutput]}
   provides:
     solar_coil:       {circuit: solar_dhw, member: Collector}

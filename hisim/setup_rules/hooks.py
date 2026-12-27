@@ -8,7 +8,7 @@ the neutral hooks, and AFTER_RUN rules run here before post-processing writes an
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Union
 
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.contracts.setup_kind import SetupKind
@@ -27,25 +27,18 @@ class RuleHooks:
     """Factory that connects setup-rule registries to the simulator's neutral lifecycle hooks."""
 
     @classmethod
-    def for_registry(cls, registry: SetupRuleRegistry) -> SimulationHooks:
-        """Return simulation hooks that run ``registry`` at the BUILD and AFTER_RUN lifecycle points."""
+    def for_catalogue(cls, catalogue: RuleCatalogue) -> SimulationHooks:
+        """Return simulation hooks that run the rules of ``catalogue`` at the ``BUILD`` and ``AFTER_RUN`` lifecycle points."""
+        registry = SetupRuleRegistry.from_catalogue(catalogue)
 
-        def _on_added(added: AddedSystem, kind: Optional[SetupKind]) -> None:
-            registry.run(RuleStage.BUILD, added, kind)
-
-        def _on_built(built: BuiltSystem, kind: Optional[SetupKind]) -> None:
-            registry.run(RuleStage.BUILD, built, kind)
+        def _on_components(subject: Union[AddedSystem, BuiltSystem], kind: Optional[SetupKind]) -> None:
+            registry.run(RuleStage.BUILD, subject, kind)
 
         return SimulationHooks(
-            on_system_added=_on_added,
-            on_system_built=_on_built,
+            on_system_added=_on_components,
+            on_system_built=_on_components,
             on_results_ready=lambda ppdt: cls.judge_results(ppdt, registry=registry),
         )
-
-    @classmethod
-    def for_catalogue(cls, catalogue: RuleCatalogue) -> SimulationHooks:
-        """Return simulation hooks backed by a registry built from ``catalogue``."""
-        return cls.for_registry(SetupRuleRegistry.from_catalogue(catalogue))
 
     @classmethod
     def default(cls) -> SimulationHooks:
@@ -70,7 +63,7 @@ class RuleHooks:
         Args:
             ppdt: The finished run: its options, its result directory and its setup kind.
             subject: Optional pre-built :class:`RunResults` (used by unit tests); built from ``ppdt`` when omitted.
-            registry: Optional :class:`SetupRuleRegistry`; defaults to :data:`CORE_RULES`.
+            registry: The rules to run; the registry of :data:`CORE_RULES` when omitted.
 
         Returns:
             The run's energy balance, for :meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.run`.

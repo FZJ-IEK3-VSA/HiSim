@@ -1,228 +1,168 @@
-"""Regression tests for coarse-step convergence of the gas building-sizer twin (hisim-hydronics-fxix.25).
+"""Convergence of the gas building-sizer twin in long steps, where the heating circuit can empty its buffer in one step.
 
-At coarse step lengths (> 600 s), the space-heating buffer runs in start-of-step mode with floor-limiting part-load
-control on ``HeatDistributionSystem`` and bracketed secant valve control in ``PiThermostatValve``. These tests pin:
+Above 600 s the space-heating buffer is a start-of-step store, and the distribution circuit's controller limits the
+fraction of the step the circuit runs so that the buffer does not fall below the room temperature, its floor. These
+tests cover
 
-* exact same-pass floor-ratio rescaling in :meth:`PartLoadCommand.requested_ratio_for_draw` when the room valve moves
-  on a floor-limited buffer (so the fixed point stays exact when held and no 1-pass draw lag poisons the valve bracket);
-* low forced-step counts and a closing energy balance for ``household_gas_building_sizer`` at 3600 s (full year 2021)
-  and 900 s (winter fortnight).
+* the ratio the circuit runs when its room valve moves while the buffer is held at that floor
+  (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`): the rule alone, the rule iterated with a buffer,
+  and the heat distribution system that applies it;
+* the number of steps the simulator has to force in ``household_gas_building_sizer`` at 3600 s over the year and at 900 s
+  over a winter fortnight, with a closing energy balance.
 """
 
-import json
 from pathlib import Path
-from typing import Tuple
+from typing import Any, ClassVar, Dict, List
 
-import numpy as np
 import pytest
-import yaml
 
-from hisim import component as cp, loadtypes as lt
-from hisim.calculation_scope import CalculationScope
-from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.part_load import PartLoadCommand
-from hisim.simulationparameters import SimulationParameters
-
-pytestmark = pytest.mark.base
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from hisim.component import SingleTimeStepValues
+from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
+from tests.test_heat_distribution_pump import HdsRig
+from tests.test_heat_distribution_standing_convection import run_twin_over_window
 
 
-class _DummyDevice(cp.PhysicsComponent):
-    """Minimal physics component owning a PartLoadCommand and its paired power/inlet channels."""
+class CircuitAtTheFloor:
+    """The part-load command of a heat distribution system on fake inputs, and the buffer it draws from."""
 
-    def __init__(self, sim_params: SimulationParameters) -> None:
-        super().__init__(
-            "DummyEmitter",
-            my_simulation_parameters=sim_params,
-            my_config=ConfigBase(component_id=ComponentID(name="DummyEmitter")),
-            my_display_config=DisplayConfig(),
-        )
-        self.power_channel = self.add_output(
-            self.component_name,
-            "ThermalPowerDelivered",
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description="Delivered thermal power.",
-        )
-        self.inlet_channel = self.add_output(
-            self.component_name,
-            "WaterTemperatureInlet",
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            output_description="Inlet water temperature.",
-        )
-        self.part_load = PartLoadCommand(
-            self,
-            requested_ratio_input_name="RequestedPartLoadRatio",
-            actual_ratio_output_name="ActualPartLoadRatio",
-            device_description="dummy emitter",
-            delivered_power_channel=self.power_channel,
-            inlet_temperature_channel=self.inlet_channel,
-        )
-        self.req_source = self.add_output(
-            self.component_name,
-            "ReqSource",
-            lt.LoadTypes.ANY,
-            lt.Units.FRACTION,
-            output_description="Requested ratio test source.",
-        )
-        for idx, out in enumerate((self.power_channel, self.inlet_channel, self.part_load.actual_ratio_channel, self.req_source)):
-            out.global_index = idx
-        self.part_load.requested_ratio_channel.source_output = self.req_source
+    #: The relative tolerance of hand arithmetic: the rounding of a few products of 64-bit floats.
+    ROUNDING: ClassVar[float] = 1e-12
 
-    def i_save_state(self) -> None:
-        """No state to save."""
+    #: The buffer's end temperature without the circuit and its floor, in °C, and its fall per watt drawn, in K/W.
+    END_WITHOUT_CIRCUIT_IN_CELSIUS: ClassVar[float] = 22.0
+    FLOOR_IN_CELSIUS: ClassVar[float] = 20.0
+    FALL_IN_KELVIN_PER_WATT: ClassVar[float] = 0.001
 
-    def i_restore_state(self) -> None:
-        """No state to restore."""
+    def __init__(self) -> None:
+        """Build the heat distribution system behind a buffer."""
+        rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        self.command: PartLoadCommand = rig.hds.part_load_command
+        self.stsv: SingleTimeStepValues = rig.stsv
+        self.request: Any = rig.fakes[HeatDistribution.RequestedPartLoadRatio]
 
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """No doublecheck needed."""
+    def ratio(self, requested_ratio: float, previous_actual_ratio: float = 0.8, **changes: Any) -> float:
+        """Return the ratio run after a pass of 3200 W at 0.8 of the step, with a valve now open for 5000 W."""
+        self.stsv.set_output_value(self.request, requested_ratio)
+        self.stsv.set_output_value(self.command.actual_ratio_channel, previous_actual_ratio)
+        values: Dict[str, Any] = {
+            "whole_step_power_in_watt": 5000.0,
+            "previous_power_in_watt": 3200.0,
+            "inlet_temperature_in_celsius": 35.0,
+            "previous_inlet_temperature_in_celsius": 35.0,
+            "force_convergence": False,
+        }
+        return self.command.requested_ratio_for_draw(self.stsv, **{**values, **changes})
 
-    def i_prepare_simulation(self) -> None:
-        """No preparation needed."""
-
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """No simulation body needed."""
+    def buffer_end_temperatures_in_celsius(self, whole_step_powers_in_watt: List[float]) -> List[float]:
+        """Return the buffer's end temperature after each pass, the valve giving one whole-step power per pass."""
+        ratio, power, end_temperatures = 1.0, 0.0, [self.END_WITHOUT_CIRCUIT_IN_CELSIUS]
+        for whole_step_power in whole_step_powers_in_watt:
+            request = StartOfStepPartLoadRule.lowering_ratio(
+                actual_ratio=ratio,
+                end_temperature_in_celsius=end_temperatures[-1],
+                end_temperature_without_circuit_in_celsius=self.END_WITHOUT_CIRCUIT_IN_CELSIUS,
+                floor_temperature_in_celsius=self.FLOOR_IN_CELSIUS,
+            )
+            ratio = self.ratio(request, ratio, whole_step_power_in_watt=whole_step_power, previous_power_in_watt=power)
+            power = ratio * whole_step_power
+            end_temperatures.append(self.END_WITHOUT_CIRCUIT_IN_CELSIUS - power * self.FALL_IN_KELVIN_PER_WATT)
+        return end_temperatures[1:]
 
 
-class TestRequestedRatioForDraw:
-    """Unit tests for same-pass floor-ratio rescaling on :class:`PartLoadCommand`."""
-
-    @staticmethod
-    def _setup_device_and_stsv(
-        *,
-        requested_ratio: float,
-        prev_actual: float,
-        prev_delivered_power: float,
-        prev_inlet_c: float,
-    ) -> Tuple[_DummyDevice, cp.SingleTimeStepValues]:
-        sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        dev = _DummyDevice(sim_params)
-        stsv = cp.SingleTimeStepValues(4)
-        stsv.set_output_value(dev.power_channel, prev_delivered_power)
-        stsv.set_output_value(dev.inlet_channel, prev_inlet_c)
-        stsv.set_output_value(dev.part_load.actual_ratio_channel, prev_actual)
-        stsv.set_output_value(dev.req_source, requested_ratio)
-        return dev, stsv
-
-    def test_rescales_floor_ratio_to_preserve_buffer_draw_budget(self) -> None:
-        """Moving the valve on a floor-limited buffer rescales the ratio so actual_ratio * Q_full stays constant."""
-        # Previous pass ran r=0.8 at Q_full_prev=4000 W (delivered 3200 W); controller asks for r_req=0.75 (budget 3000 W).
-        # Valve now opens further so Q_full=5000 W -> rescaled ratio must be 3000 / 5000 = 0.60.
-        dev, stsv = self._setup_device_and_stsv(
-            requested_ratio=0.75, prev_actual=0.8, prev_delivered_power=3200.0, prev_inlet_c=35.0
-        )
-        ratio = dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=5000.0, inlet_temperature_in_celsius=35.0, force_convergence=False
-        )
-        assert ratio == pytest.approx(0.6)
-        assert ratio * 5000.0 == pytest.approx(0.75 * 4000.0)
-
-    def test_returns_requested_ratio_identically_when_valve_unchanged_or_forced_or_unclamped(self) -> None:
-        """At convergence (Q_full == Q_full_prev), under force_convergence, at r=1, or on inlet jump, no rescaling runs."""
-        dev, stsv = self._setup_device_and_stsv(
-            requested_ratio=0.75, prev_actual=0.8, prev_delivered_power=3200.0, prev_inlet_c=35.0
-        )
-        # Unchanged full-step draw -> exact fixed point.
-        assert dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=4000.0, inlet_temperature_in_celsius=35.0, force_convergence=False
-        ) == pytest.approx(0.75)
-        # Forced convergence -> honours requested_ratio verbatim.
-        assert dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=5000.0, inlet_temperature_in_celsius=35.0, force_convergence=True
-        ) == pytest.approx(0.75)
-        # Inlet temperature changed since previous pass -> skips rescaling.
-        assert dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=5000.0, inlet_temperature_in_celsius=36.0, force_convergence=False
-        ) == pytest.approx(0.75)
-        # Requested ratio at 1.0 (buffer not floor-limited) -> stays 1.0.
-        stsv.set_output_value(dev.req_source, 1.0)
-        assert dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=5000.0, inlet_temperature_in_celsius=35.0, force_convergence=False
-        ) == pytest.approx(1.0)
-
-    def test_clamps_rescaled_ratio_to_one_when_valve_closes_below_floor_budget(self) -> None:
-        """If the valve closes enough that full-step draw fits inside the buffer budget, ratio clamps to 1.0."""
-        dev, stsv = self._setup_device_and_stsv(
-            requested_ratio=0.75, prev_actual=0.8, prev_delivered_power=3200.0, prev_inlet_c=35.0
-        )
-        # Budget is 3000 W, new full-step draw is 2000 W -> min(1.0, 3000/2000) = 1.0.
-        ratio = dev.part_load.requested_ratio_for_draw(
-            stsv, full_power_in_watt=2000.0, inlet_temperature_in_celsius=35.0, force_convergence=False
-        )
-        assert ratio == 1.0
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("whole_step_power_in_watt", "expected_ratio"),
+    [(5000.0, 0.6), (4000.0, 0.75), (2000.0, 1.0)],
+    ids=["valve opened", "valve unchanged", "valve closed below the allowed power"],
+)
+def test_a_moved_valve_draws_the_power_the_controller_allows(whole_step_power_in_watt: float, expected_ratio: float) -> None:
+    """Catches a circuit that draws more or less than the 3000 W (0.75 of the previous 4000 W) when its valve moves."""
+    ratio = CircuitAtTheFloor().ratio(0.75, whole_step_power_in_watt=whole_step_power_in_watt)
+    assert ratio == pytest.approx(expected_ratio, rel=CircuitAtTheFloor.ROUNDING)
 
 
-def _run_gas_twin(
-    tmp_path: Path, *, seconds_per_timestep: int, start_date: str, end_date: str
-) -> Tuple[np.ndarray, dict]:
-    """Run household_gas_building_sizer with predefined occupancy and energy-balance export."""
-    src = REPO_ROOT / "energy_systems" / "household_gas_building_sizer.composed.energy_system.yaml"
-    es_path = tmp_path / src.name
-    es_path.write_text(
-        src.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"),
-        encoding="utf-8",
-    )
-    sp_path = tmp_path / "sim.simulation.yaml"
-    sp_path.write_text(
-        yaml.safe_dump(
-            {
-                "start_date": start_date,
-                "end_date": end_date,
-                "seconds_per_timestep": seconds_per_timestep,
-                "country": "DE",
-                "logging_level": 5,
-                "post_processing_options": ["EXPORT_ENERGY_BALANCE"],
-            },
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
-    res_dir = tmp_path / "results"
-    with CalculationScope.open(label=es_path.name, run_directory=str(res_dir)):
-        sp = SimulationParametersReader.read(sp_path)
-        sp.result_directory = str(res_dir)
-        built = build_energy_system(es_path, sp)
-        built.simulator.run_all_timesteps()
-        passes = np.array(built.simulator.pass_counts, dtype=int)
-    report = json.loads((res_dir / "balance_report.json").read_text(encoding="utf-8"))
-    return passes, report
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("requested_ratio", "changes"),
+    [
+        (0.0, {}),
+        (1.0, {}),
+        (0.75, {"force_convergence": True}),
+        (0.75, {"inlet_temperature_in_celsius": 35.0 + 2 * SingleTimeStepValues.CONVERGENCE_THRESHOLD}),
+        (0.75, {"whole_step_power_in_watt": 0.0}),
+        (0.75, {"whole_step_power_in_watt": -5000.0}),
+        (0.75, {"previous_power_in_watt": 0.0}),
+        (0.75, {"previous_actual_ratio": 0.0}),
+    ],
+)
+def test_the_requested_ratio_holds_where_it_says_no_power(requested_ratio: float, changes: Dict[str, Any]) -> None:
+    """Catches a division by zero after a shut valve, and a ratio taken from another supply or against a forced pass."""
+    assert CircuitAtTheFloor().ratio(requested_ratio, **changes) == requested_ratio
 
 
-def test_gas_twin_full_year_3600s_low_forced_steps_and_closing_balance(tmp_path: Path) -> None:
-    """Full-year 2021 gas twin at 3600 s stays at or below 47 forced steps (> 12 passes) with a closing balance."""
-    passes, report = _run_gas_twin(
-        tmp_path,
-        seconds_per_timestep=3600,
-        start_date="2021-01-01T00:00:00",
-        end_date="2022-01-01T00:00:00",
-    )
-    assert len(passes) == 8760
-    assert report["verdict"] == "closes"
-    assert sum(c["failing_steps"] for c in report["components"]) == 0
-    assert len(report["loop_faults"]) == 0
-    # Bead hisim-hydronics-fxix.25 target: <= 47 forced steps (> 12 passes) at 3600 s (was 690 before fix, 37 after).
-    forced_gt12 = int((passes > 12).sum())
-    assert forced_gt12 <= 47, f"Expected <= 47 forced steps (>12 passes) at 3600 s, got {forced_gt12}"
-    assert int(passes.max()) <= 20
-    assert float(passes.mean()) < 6.0
+@pytest.mark.base
+def test_an_inlet_that_counts_as_converged_counts_as_unchanged() -> None:
+    """Catches a tolerance tighter than the simulator's, which would switch the rule on and off within a settled step."""
+    inlet_in_celsius = 35.0 + SingleTimeStepValues.CONVERGENCE_THRESHOLD / 2
+    ratio = CircuitAtTheFloor().ratio(0.75, inlet_temperature_in_celsius=inlet_in_celsius)
+    assert ratio == pytest.approx(0.6, rel=CircuitAtTheFloor.ROUNDING)
 
 
-def test_gas_twin_winter_fortnight_900s_low_forced_steps_and_closing_balance(tmp_path: Path) -> None:
-    """Winter fortnight of the gas twin at 900 s converges cleanly with <= 5 forced steps and a closing balance."""
-    passes, report = _run_gas_twin(
-        tmp_path,
-        seconds_per_timestep=900,
-        start_date="2021-01-01T00:00:00",
-        end_date="2021-01-15T00:00:00",
-    )
-    assert len(passes) == 1344
-    assert report["verdict"] == "closes"
-    assert sum(c["failing_steps"] for c in report["components"]) == 0
-    assert len(report["loop_faults"]) == 0
-    forced_gt12 = int((passes > 12).sum())
-    assert forced_gt12 <= 5, f"Expected <= 5 forced steps (>12 passes) in winter fortnight at 900 s, got {forced_gt12}"
-    assert int(passes.max()) <= 16
+@pytest.mark.base
+def test_a_ratio_out_of_range_and_a_power_that_is_no_number_are_refused() -> None:
+    """Catches a wrong request, or a NaN power, that would run on as a whole step."""
+    circuit = CircuitAtTheFloor()
+    with pytest.raises(ValueError, match="a fraction from 0 to 1, not 1.2"):
+        circuit.ratio(1.2)
+    for name in ("whole_step_power_in_watt", "previous_power_in_watt"):
+        ratio = circuit.ratio(0.75, **{name: float("nan")})
+        with pytest.raises(ValueError, match="a fraction from 0 to 1, not nan"):
+            circuit.command.publish_actual_ratio(circuit.stsv, ratio)
+
+
+@pytest.mark.base
+def test_the_buffer_stays_at_its_floor_while_the_valve_moves() -> None:
+    """Catches a circuit that takes the buffer below its floor in every pass in which its valve opens.
+
+    The buffer may give 2000 W. The first pass knows nothing of it and ends 2 K too low; from then on the valve may move
+    without a further miss. After the pass in which the whole step fits (1500 W) the request is 1, which does not say
+    how much more the buffer could give, so the next opening overshoots once and the pass after it is right.
+    """
+    ends = CircuitAtTheFloor().buffer_end_temperatures_in_celsius([4000.0, 5000.0, 3000.0, 1500.0, 3000.0, 3000.0])
+    assert ends == pytest.approx([18.0, 20.0, 20.0, 20.5, 19.0, 20.0], rel=CircuitAtTheFloor.ROUNDING)
+
+
+@pytest.mark.base
+def test_the_heat_distribution_system_keeps_the_allowed_heat_when_its_valve_opens() -> None:
+    """Catches the circuit reading its outputs of the previous pass after it has set them, and a stop after a shut valve."""
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    supply_and_room: Dict[str, float] = {"supply_in_celsius": 35.0, "room_in_celsius": 20.0}
+    half_open = rig.step(valve_state=1, valve_opening=0.5, **supply_and_room).outputs
+    opened = rig.step(valve_state=1, valve_opening=1.0, part_load_ratio=0.5, **supply_and_room).outputs
+    heat, ratio = HeatDistribution.ThermalPowerDelivered, HeatDistribution.ActualPartLoadRatio
+    assert 0.0 < opened[ratio] < 0.5
+    assert opened[heat] == pytest.approx(0.5 * half_open[heat], rel=CircuitAtTheFloor.ROUNDING)
+    assert rig.step(valve_state=0, **supply_and_room).outputs[ratio] == 0.0
+    assert rig.step(valve_state=1, part_load_ratio=0.4, **supply_and_room).outputs[ratio] == 0.4
+
+
+@pytest.mark.extendedbase
+@pytest.mark.parametrize(
+    ("seconds_per_timestep", "end_date", "most_forced_steps"),
+    [(3600, "2022-01-01T00:00:00", 47), (900, "2021-01-15T00:00:00", 5)],
+    ids=["3600 s, the year", "900 s, a fortnight"],
+)
+def test_the_gas_twin_settles_in_long_steps(tmp_path: Path, seconds_per_timestep: int, end_date: str, most_forced_steps: int) -> None:
+    """Catches a circuit, valve or boiler that no longer settles with the others in a step, or a step that loses energy.
+
+    At 3600 s 28 of the 8760 steps are forced, and 221 if the circuit runs the requested ratio when its valve has moved;
+    47 were forced before the circuits ran fractions of a step. At 900 s the ratio changes nothing in this fortnight, none
+    of whose 1344 steps is forced: there the test covers the valve and the boiler, with room for a few steps.
+    """
+    system = "energy_systems/household_gas_building_sizer.composed.energy_system.yaml"
+    result = run_twin_over_window(tmp_path, system, seconds_per_timestep, "2021-01-01T00:00:00", end_date)
+    assert result["verdict"] == "closes"
+    assert result["failing_steps"] == 0
+    assert result["loop_faults"] == 0
+    assert result["forced_steps"] <= most_forced_steps

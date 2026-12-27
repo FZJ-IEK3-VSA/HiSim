@@ -23,6 +23,7 @@ from hisim.components.building.state import BuildingState
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import DisplayConfig
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
@@ -221,16 +222,12 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     #: The indoor air temperature above which a summer hour counts as overheating: the limit of
     #: DIN 4108-2's summer climate region B, independent of any cooling setpoint.
     OVERHEATING_THRESHOLD_IN_CELSIUS = 26.0
-    #: How far below its heating setpoint the room has to be before an hour counts as cold. It
-    #: keeps the ripple of an on/off controller, a few tenths of a kelvin, out of the sum.
-    UNDERHEATING_TOLERANCE_IN_KELVIN = 1.0
+    #: How far below its heating setpoint the room has to be before an hour counts as cold, a part of the KPI's name.
+    UNDERHEATING_TOLERANCE_IN_KELVIN = ComfortKpiNames.UNDERHEATING_TOLERANCE_IN_KELVIN
     #: KPI names that stay the same whatever the setpoints are, for readers outside HiSim (the
     #: RenoVisor comfort grades look them up). Each is spelled from its own constant, to one
     #: decimal like the setpoint-named KPIs below, so a changed limit renames its KPI with it.
-    UNDERHEATING_DEGREE_HOURS_KPI = (
-        "Degree-hours of building indoor air temperature more than "
-        f"{UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature"
-    )
+    UNDERHEATING_DEGREE_HOURS_KPI = ComfortKpiNames.UNDERHEATING_DEGREE_HOURS
     OVERHEATING_DEGREE_HOURS_KPI = (
         f"Degree-hours of building indoor air temperature above {OVERHEATING_THRESHOLD_IN_CELSIUS:.1f} Celsius"
     )
@@ -1864,7 +1861,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
             )
             list_of_kpi_entries.append(temperature_hours_of_building_above_cooling_set_temperature_entry)
             min_temperature_reached_in_celsius_entry = KpiEntry(
-                name="Minimum building indoor air temperature reached",
+                name=ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE,
                 unit="°C",
                 value=min_temperature_reached_in_celsius,
                 tag=KpiTagEnumClass.BUILDING,

@@ -380,6 +380,20 @@ def test_specs(layout: Layout, context: TextContext) -> None:
     assert len(FigureTexts.label_specs(context, parameters, drawn, layout.drawing.routes)) > 10
 
 
+def test_a_long_label_is_offered_on_narrow_lines_too(context: TextContext) -> None:
+    """A wrapped label keeps its value on a line of its own; a connector with a long name offers both forms."""
+    long, short = TextBlock(("Appliance heat to the building", "53 kWh"), 9.0), TextBlock(("Heat stored", "5 kWh"), 9.0)
+    assert FigureTexts.wrapped_block(long.lines[0], long).lines == ("Appliance heat to", "the building", "53 kWh")
+    assert FigureTexts.wrapped_block(short.lines[0], short) == short
+    layout = PlacementSearch.run(context.inputs)
+    assert layout.drawing is not None
+    forms = {}
+    for connector in layout.parameters.connectors:
+        spec = FigureTexts.connector_spec(context, layout.parameters, connector.link_id, layout.drawing.routes[connector.link_id], layout.drawing.drawn)
+        forms[connector.label] = {candidate.lines or spec.block.lines for candidate in spec.candidates}
+    assert forms["Building.HeatingByDevices"] == {("Appliance heat to the building", "45 kWh"), ("Appliance heat to", "the building", "45 kWh")}
+
+
 def test_stub_length_with_stubs_and_inside(layout: Layout) -> None:
     """Head outputs are drawn as long as the longest; a connector's label line runs back along its stubs."""
     assert layout.drawing is not None

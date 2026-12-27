@@ -15,10 +15,8 @@ building's input, which the building books as received (PR 4 of the spec).
 The second January week at 900 s of the gas, heat-pump, gas-and-solar and heat-pump-and-solar households, each run
 once per module: the run finishing proves every declared balance closes in every step (the check fails the run
 otherwise); the tests read its report and its Sankey graph. The chains without a buffer are run too: district
-heating and ``gas_boiler_household``, whose distribution system publishes its heat one step late and, in the boiler
-house, runs a flow of its own beside the boiler's on the same loop. There it declares no ports yet (beads
-hisim-pnw7 and hisim-boiler-circuit-flow-gap-g2mx) and is drawn as undeclared; the tank of the district-heating
-house closes all the same.
+heating and ``gas_boiler_household``, whose distribution system books its pipe water as a store of its own and closes
+as well.
 """
 
 import json
@@ -65,7 +63,7 @@ class Expected:
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
     DISTRIBUTION_LOOP: ClassVar[str] = "loop HeatDistributionSystem.WaterMassFlowHDS"
 
-    #: The households without a buffer, whose distribution system declares no ports yet.
+    #: The households without a buffer, whose distribution system stores heat in its pipe water.
     WITHOUT_BUFFER: ClassVar[Tuple[str, ...]] = ("household_district_heating_building_sizer", "gas_boiler_household")
 
 

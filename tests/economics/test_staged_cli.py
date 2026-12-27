@@ -76,10 +76,10 @@ def _write_stored_parameters(directory: Path, parameters: EconomicParameters) ->
         directory: The job directory.
         parameters: The assumptions the job was priced under.
     """
-    (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(
-        json.dumps({"brownfield_gross": {"parameters": parameters.to_dict()}}),
-        encoding="utf-8",
-    )
+    from hisim.economics.results import EvaluationMatrix
+
+    payload = {EvaluationMatrix.SCHEMA_VERSION_KEY: EvaluationMatrix.SCHEMA_VERSION, "brownfield_gross": {"parameters": parameters.to_dict()}}
+    (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps(payload), encoding="utf-8")
 
 
 @pytest.fixture(name="workspace")

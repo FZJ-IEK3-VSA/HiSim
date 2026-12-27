@@ -13,207 +13,30 @@ import enum
 import math
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.economics.calculators.aggregation import build_breakdowns, derive_heat_cost, levelized_cost_of_heat
+from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCostNpvResult
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
+from hisim.economics.result_records import EmbodiedCo2Basis as EmbodiedCo2Basis  # noqa: F401  # re-exported from result_records
+from hisim.economics.result_records import (
+    AnnualEnergyQuantities as AnnualEnergyQuantities,
+    ComponentCostBreakdown as ComponentCostBreakdown,
+    LifecycleCo2Result as LifecycleCo2Result,
+    SubjectMetadata as SubjectMetadata,
+)
 from hisim.economics.subsidies import SubsidyDecision
-from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind, discount_factor
-from hisim.loadtypes import ComponentType
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, discount_factor
 
 if TYPE_CHECKING:  # `actors` imports this module; only its record type is needed for typing.
     from hisim.economics.actors import AllocationContext
-
-
-@dataclass
-class ComponentCostBreakdown:
-    """Costs of one timeline subject, pivoted from the canonical timeline.
-
-    A subject is what a cash-flow entry is booked under: a component, an energy carrier, or a synthetic subject such as
-    `financing`, `replacement reserve` or `co2 damage`. Because it is a pivot, the breakdowns sum exactly to the
-    perspective totals. `npv_by_category` and the two NPV totals are discounted and signed (support and residual values
-    negative); the three fields after them are undiscounted display figures where support is positive and separate from
-    the gross investment.
-    """
-
-    subject: str  # component name, or carrier for energy subjects
-    subject_kind: SubjectKind
-    asset_class: Optional[ComponentType]
-    kpi_tag: Optional[KpiTagEnumClass]
-    npv_by_category: Dict[CostCategory, UncertainValue]
-    total_npv_in_euro: UncertainValue
-    equivalent_annual_cost_in_euro: UncertainValue
-    # Undiscounted display figures for "what does X cost to buy" views:
-    investment_gross_in_euro: UncertainValue
-    #: Support received for this subject, **nominal** euros summed across years, positive band.
-    #: The same unit the levy basis deducts.
-    subsidies_nominal_in_euro: UncertainValue
-    #: The same support **discounted** to present value, positive band — the exact mirror of
-    #: `npv_by_category[SUBSIDY]`, which is negative-signed.
-    subsidies_npv_in_euro: UncertainValue
-    annual_cost_series_nominal_in_euro: List[UncertainValue]
-    lifecycle_co2_in_kg: float
-
-    def to_json(self) -> dict:
-        """Serialize for component_costs.json; every band keeps its min/best_estimate/max triplet."""
-        return {
-            "subject": self.subject,
-            "subject_kind": self.subject_kind.value,
-            "asset_class": self.asset_class.value if self.asset_class else None,
-            "kpi_tag": self.kpi_tag.value if self.kpi_tag else None,
-            "npv_by_category": {category.value: value.to_json() for category, value in self.npv_by_category.items()},
-            "total_npv_in_euro": self.total_npv_in_euro.to_json(),
-            "equivalent_annual_cost_in_euro": self.equivalent_annual_cost_in_euro.to_json(),
-            "investment_gross_in_euro": self.investment_gross_in_euro.to_json(),
-            "subsidies_nominal_in_euro": self.subsidies_nominal_in_euro.to_json(),
-            "subsidies_npv_in_euro": self.subsidies_npv_in_euro.to_json(),
-            "annual_cost_series_nominal_in_euro": [
-                value.to_json() for value in self.annual_cost_series_nominal_in_euro
-            ],
-            "lifecycle_co2_in_kg": self.lifecycle_co2_in_kg,
-        }
-
-
-@dataclass(frozen=True)
-class EmbodiedCo2Basis:
-    """The multiplication behind one subject's embodied CO2: factor x size, once per installation.
-
-    Lets the CO2 section print `factor x size = kg per installation` and multiply by the number of installations.
-    `size` is the installed size (`facts.size x facts.count`, so three identical devices are one record of three
-    units). `factor_in_kg_per_unit` is always `per_installation_in_kg / size`, also when the data states an absolute
-    mass. `installations` counts the year-0 installation plus every replacement within the horizon. `__post_init__`
-    enforces the identity, since the section prints it as a multiplication a reader can check.
-    """
-
-    #: Tolerance of the `factor x size = per installation` check, in kg. Absolute rather than
-    #: relative because the product is a float division multiplied straight back out, so the only
-    #: error it can carry is the rounding of one division — orders of magnitude below a gram.
-    IDENTITY_TOLERANCE_IN_KG: ClassVar[float] = 1e-6
-
-    factor_in_kg_per_unit: float
-    size: float
-    size_unit: str
-    per_installation_in_kg: float
-    installations: int = 1
-
-    def __post_init__(self) -> None:
-        """Refuse a record whose factor, size and mass do not multiply out.
-
-        Raises:
-            ValueError: If `abs(factor_in_kg_per_unit * size - per_installation_in_kg)` exceeds
-                `IDENTITY_TOLERANCE_IN_KG`.
-        """
-        product = self.factor_in_kg_per_unit * self.size
-        if abs(product - self.per_installation_in_kg) > self.IDENTITY_TOLERANCE_IN_KG:
-            raise ValueError(
-                f"EmbodiedCo2Basis states {self.factor_in_kg_per_unit:g} kg per {self.size_unit} "
-                f"x {self.size:g} {self.size_unit} = {product:g} kg, but carries "
-                f"{self.per_installation_in_kg:g} kg per installation. The record is printed as "
-                "that multiplication, so the three numbers have to be one statement."
-            )
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "factor_in_kg_per_unit": self.factor_in_kg_per_unit,
-            "size": self.size,
-            "size_unit": self.size_unit,
-            "per_installation_in_kg": self.per_installation_in_kg,
-            "installations": self.installations,
-        }
-
-    @staticmethod
-    def from_json(raw: dict) -> "EmbodiedCo2Basis":
-        """Inverse of `to_json`."""
-        return EmbodiedCo2Basis(
-            factor_in_kg_per_unit=float(raw["factor_in_kg_per_unit"]),
-            size=float(raw["size"]),
-            size_unit=str(raw.get("size_unit", "")),
-            per_installation_in_kg=float(raw["per_installation_in_kg"]),
-            installations=int(raw.get("installations", 1)),
-        )
-
-
-@dataclass
-class LifecycleCo2Result:
-    """Lifecycle CO2 masses of one evaluation, undiscounted and in kilograms.
-
-    Runs alongside the money in one build: `calculators/investment.py` adds the embodied mass at installation and every
-    replacement, `calculators/energy.py` the operational mass per carrier, and `calculators/co2.py` adds them up.
-    Nothing is discounted, because a physical quantity is summed over the horizon. The CO2 damage cost (a macroeconomic
-    euro figure) and the CO2 price (a real cash flow) are on the timeline and are never added together. Emission
-    factors are constant over the horizon; grid decarbonization is not modelled.
-    """
-
-    embodied_co2_in_kg: float = 0.0  # install + replacements, no discounting
-    operational_co2_by_year_in_kg: List[float] = field(default_factory=list)  # index = year 1..T
-    operational_co2_by_carrier_in_kg: Dict[str, float] = field(default_factory=dict)
-    total_co2_in_kg: float = 0.0
-    embodied_by_subject_in_kg: Dict[str, float] = field(default_factory=dict)
-    #: The conversion factors behind the two mass maps above, so the report can state every mass
-    #: as one visible multiplication instead of asserting it. Keyed like the maps they explain —
-    #: carrier value for the operational factors, timeline subject for the embodied ones. Empty
-    #: for a result serialized before the fields existed, in which case the factors table is
-    #: skipped rather than reconstructed by division.
-    emission_factor_by_carrier_in_kg_per_kwh: Dict[str, float] = field(default_factory=dict)
-    embodied_basis_by_subject: Dict[str, "EmbodiedCo2Basis"] = field(default_factory=dict)
-    #: The ledger ids of the embodied CO2 each subject books: its device row's `embodied_co2` or its override's
-    #: record, keyed like `embodied_by_subject_in_kg`. A subject whose mass no record states (priced wholly by
-    #: overrides, 0 kg) is absent, as is every subject of a result serialized before the ids were written.
-    embodied_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
-    #: The ledger ids of each carrier's operational mass: its emission factor and the annualized energy bought, keyed
-    #: like `operational_co2_by_carrier_in_kg`. The by-year series and the lifecycle total are sums of these masses, so
-    #: their inputs are the union over the carriers (and, for the total, the embodied ids). Empty for a result
-    #: serialized before the ids were written.
-    operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json.
-
-        The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon. The embodied and the operational ids point into the perspective's ledger in
-        ``cost_provenance.json``.
-        """
-        return {
-            "embodied_co2_in_kg": self.embodied_co2_in_kg,
-            "operational_co2_by_year_in_kg": self.operational_co2_by_year_in_kg,
-            "operational_co2_by_carrier_in_kg": self.operational_co2_by_carrier_in_kg,
-            "total_co2_in_kg": self.total_co2_in_kg,
-            "embodied_by_subject_in_kg": self.embodied_by_subject_in_kg,
-            "emission_factor_by_carrier_in_kg_per_kwh": dict(self.emission_factor_by_carrier_in_kg_per_kwh),
-            "embodied_basis_by_subject": {
-                subject: basis.to_json() for subject, basis in self.embodied_basis_by_subject.items()
-            },
-            "embodied_provenance_ids_by_subject": {
-                subject: list(ids) for subject, ids in self.embodied_provenance_ids_by_subject.items()
-            },
-            "operational_provenance_ids_by_carrier": {
-                carrier: list(ids) for carrier, ids in self.operational_provenance_ids_by_carrier.items()
-            },
-        }
-
-
-@dataclass(frozen=True)
-class AnnualEnergyQuantities:
-    """One carrier's annualized energy volumes, as the engine priced them.
-
-    Simulated quantities scaled to a full year (`calculators/annualization.py`), so per-unit figures
-    derived from them (EUR/kWh, EUR/m²a) are per year. Carried on the result so views and plausibility checks need not
-    read `EvaluationInputs`.
-    """
-
-    bought_in_kwh: float
-    sold_in_kwh: float = 0.0
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {"bought_in_kwh": self.bought_in_kwh, "sold_in_kwh": self.sold_in_kwh}
 
 
 class LevyBindingMechanism:
@@ -677,35 +500,52 @@ class HeatCostNaming:
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class LifecycleCostResult:
     """The evaluation of one variant under one perspective.
 
     A perspective is one accounting frame, such as the tenant's view with subsidies. Every euro figure is a
-    LOW/BEST_ESTIMATE/HIGH band. Besides the KPIs the result carries what they are made of: the full `timeline`,
-    the provenance `ledger` and `source_resolver`, the subsidy `decisions`, the CO2 masses, and the physical context
-    (energy quantities, reference areas, simulated period fraction, simulation year), so presentation never reads
-    `EvaluationInputs`. Every KPI is a filter, pivot or discounting of `timeline`, which is what `explain()` relies on.
-    `sunk_cost_written_off_in_euro` is reported but excluded from NPV, since a sunk cost must not distort a
-    forward-looking comparison. `timeline` holds the full allocated timeline so the zero-sum check stays
-    possible; the perspective's figures use `scoped_timeline()`, filtered to `scope_payer`.
+    LOW/BEST_ESTIMATE/HIGH band. The result stores the full `timeline` plus its context (perspective, parameters,
+    `scope_payer`, subject metadata, `heat_cost_basis`, CO2 masses, subsidy decisions, provenance `ledger` and
+    `source_resolver`, physical context) and derives every aggregate KPI (`total_npv_in_euro`,
+    `equivalent_annual_cost_in_euro`, `monthly_equivalent_cost_in_euro`, `npv_by_category`, `npv_by_component`,
+    `npv_by_payer`, `component_breakdowns`, `annual_cost_series_nominal_in_euro`, `monthly_cost_year1_in_euro`,
+    `heat_cost_npv_in_euro`, `levelized_cost_of_heat_in_euro_per_kwh`, `heat_cost_subjects`, `heat_subjects`) lazily
+    as cached properties from `timeline` and context. `sunk_cost_written_off_in_euro` is reported but excluded from NPV,
+    since a sunk cost must not distort a forward-looking comparison. `timeline` holds the full allocated timeline so
+    the zero-sum check stays possible; the perspective's figures use `scoped_timeline()`, filtered to `scope_payer`.
     """
+
+    #: Schema version written into ``lifecycle_costs.json`` and each serialized perspective entry.
+    SCHEMA_VERSION: ClassVar[int] = 1
+    #: Top-level key carrying the schema version in ``lifecycle_costs.json`` and serialized results.
+    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+
+    #: Months per year: the one divisor behind every monthly figure the engine publishes — the
+    #: "monthly cost" display figures, the monthly burden view and the warm-rent change.
+    #: The engine has no intra-year resolution, so this is a unit conversion of an annual figure
+    #: and never a statement about seasonal profiles.
+    MONTHS_PER_YEAR: ClassVar[float] = 12.0
+
+    #: Keys in `to_json()` that are pure derived aggregates of `timeline` and context, verified on reload.
+    DERIVED_AGGREGATE_KEYS: ClassVar[Tuple[str, ...]] = (
+        "total_npv_in_euro",
+        "equivalent_annual_cost_in_euro",
+        "monthly_equivalent_cost_in_euro",
+        "npv_by_category",
+        "npv_by_component",
+        "npv_by_payer",
+        "annual_cost_series_nominal_in_euro",
+        "monthly_cost_year1_in_euro",
+        "levelized_cost_of_heat_in_euro_per_kwh",
+        "heat_cost_npv_in_euro",
+        "heat_cost_subjects",
+        "heat_subjects",
+        "component_breakdowns",
+    )
 
     perspective_id: str
     parameters: EconomicParameters
-    total_npv_in_euro: UncertainValue  # net present cost over the horizon
-    equivalent_annual_cost_in_euro: UncertainValue  # NPV x annuity factor — the headline KPI
-    #: The equivalent annual cost over `TimelineAggregation.MONTHS_PER_YEAR`: an even monthly spread
-    #: of that yearly payment, not a monthly annuity, and the headline monthly figure. Not
-    #: `monthly_cost_year1_in_euro`, which is year 1's cash and carries whatever that year replaces.
-    monthly_equivalent_cost_in_euro: UncertainValue
-    npv_by_category: Dict[CostCategory, UncertainValue]
-    npv_by_component: Dict[str, UncertainValue]
-    npv_by_payer: Dict[Actor, UncertainValue]
-    component_breakdowns: Dict[str, ComponentCostBreakdown]
-    annual_cost_series_nominal_in_euro: List[UncertainValue]  # liquidity view, year 0..T
-    monthly_cost_year1_in_euro: Optional[UncertainValue]
-    levelized_cost_of_heat_in_euro_per_kwh: Optional[UncertainValue]
     timeline: CashFlowTimeline
     lifecycle_co2_result: LifecycleCo2Result
     subsidy_decisions: List[SubsidyDecision] = field(default_factory=list)
@@ -726,6 +566,10 @@ class LifecycleCostResult:
     # timeline (all payers, for the zero-sum invariant and payer pivots); consumers that
     # present "this perspective's flows" must filter by this payer — see `scoped_timeline()`.
     scope_payer: Actor = Actor.SYSTEM
+    #: Per-subject asset class and KPI tag metadata used when deriving `component_breakdowns`.
+    subject_metadata: Dict[str, SubjectMetadata] = field(default_factory=dict)
+    #: Delivered heat and port-derived heat-cost attribution used to derive LCOH and `heat_cost_npv_in_euro`.
+    heat_cost_basis: HeatCostBasis = field(default_factory=HeatCostBasis.unknown)
     #: Annualized energy volumes per carrier (key = `EnergyCarrier.value`, the timeline subject
     #: name), so effective prices are derivable from the result alone.
     annual_energy_quantities_by_carrier: Dict[str, AnnualEnergyQuantities] = field(default_factory=dict)
@@ -762,16 +606,6 @@ class LifecycleCostResult:
     #: serialized before the field existed; the assumptions section then renders the parameter
     #: half only and says which half is missing rather than inventing it.
     assumptions: Optional[EconomicAssumptions] = None
-    #: The net present value of the heat costs alone (`calculators.heat_cost.HeatCostAttribution`), the numerator of
-    #: `levelized_cost_of_heat_in_euro_per_kwh`. None when the port-derived heat attribution is unknown and for a
-    #: result serialized before the field existed, whose heat-cost figure divided the whole NPV.
-    heat_cost_npv_in_euro: Optional[UncertainValue] = None
-    #: The distinct timeline subjects that entered `heat_cost_npv_in_euro` with non-zero weight, in timeline order.
-    #: Empty when no heat costs were booked or for a result serialized before the field existed.
-    heat_cost_subjects: Tuple[str, ...] = ()
-    #: The component subjects recognized as heat subjects from the run's energy ports (unioned over stages for a
-    #: staged plan); used by `staged_document` to withhold LCOH only when an unpriced subject is a heat subject.
-    heat_subjects: FrozenSet[str] = frozenset()
     #: The dated replacement schedule behind the timeline: ``(subject, year, nominal escalated
     #: amount)`` per scheduled re-purchase, in the order the subjects were priced. It is the same
     #: schedule the REPLACEMENT entries carry — and the only record of it under OPERATING_ONLY,
@@ -785,13 +619,100 @@ class LifecycleCostResult:
     #: `REPLACEMENT_RESERVE` entries cite only replacements that survive into the staged plan. Not serialized.
     replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
+    @cached_property
+    def _scoped(self) -> CashFlowTimeline:
+        """Return the timeline filtered to `scope_payer`, cached once per result."""
+        return self.timeline.scoped_to(self.scope_payer)
+
     def scoped_timeline(self) -> CashFlowTimeline:
         """Return the flows this perspective reports on, filtered by `scope_payer`.
 
         The one definition of scoping, shared with `calculators/aggregation.py` and `explain()`, so a KPI and its
         explanation agree. A SYSTEM-scope result returns everything.
         """
-        return self.timeline.scoped_to(self.scope_payer)
+        return self._scoped
+
+    @cached_property
+    def total_npv_in_euro(self) -> UncertainValue:
+        """Return the discounted net present cost of the scoped timeline over the horizon, in EUR."""
+        return self._scoped.npv(self.parameters.interest_rate)
+
+    @cached_property
+    def equivalent_annual_cost_in_euro(self) -> UncertainValue:
+        """Return the equivalent annual cost (NPV times the VDI 2067-1 annuity factor), in EUR/a."""
+        return self.total_npv_in_euro.scale(self.parameters.annuity_factor())
+
+    @cached_property
+    def monthly_equivalent_cost_in_euro(self) -> UncertainValue:
+        """Return the equivalent annual cost divided by `MONTHS_PER_YEAR`, in EUR/month."""
+        return self.equivalent_annual_cost_in_euro.scale(1.0 / self.MONTHS_PER_YEAR)
+
+    @cached_property
+    def npv_by_category(self) -> Dict[CostCategory, UncertainValue]:
+        """Return the discounted NPV of the scoped timeline pivoted by `CostCategory`, in EUR."""
+        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.category))
+
+    @cached_property
+    def npv_by_component(self) -> Dict[str, UncertainValue]:
+        """Return the discounted NPV of the scoped timeline pivoted by subject, in EUR."""
+        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.subject))
+
+    @cached_property
+    def npv_by_payer(self) -> Dict[Actor, UncertainValue]:
+        """Return the discounted NPV of the full timeline pivoted by `Actor`, in EUR."""
+        return dict(self.timeline.npv_by(self.parameters.interest_rate, lambda entry: entry.payer))
+
+    @cached_property
+    def component_breakdowns(self) -> Dict[str, ComponentCostBreakdown]:
+        """Return per-subject cost breakdowns pivoted from the scoped timeline."""
+        return build_breakdowns(
+            self._scoped,
+            self.subject_metadata,
+            self.lifecycle_co2_result,
+            self.parameters.interest_rate,
+            self.parameters.annuity_factor(),
+            self.parameters.observation_period_in_years,
+        )
+
+    @cached_property
+    def annual_cost_series_nominal_in_euro(self) -> List[UncertainValue]:
+        """Return the undiscounted nominal cash flow per year 0..T of the scoped timeline, in EUR."""
+        return self._scoped.nominal_annual_series(self.parameters.observation_period_in_years)
+
+    @cached_property
+    def monthly_cost_year1_in_euro(self) -> Optional[UncertainValue]:
+        """Return year 1's nominal cash flow divided by `MONTHS_PER_YEAR`, in EUR/month, or None."""
+        series = self.annual_cost_series_nominal_in_euro
+        return series[1].scale(1.0 / self.MONTHS_PER_YEAR) if len(series) > 1 else None
+
+    @cached_property
+    def _heat_cost(self) -> Optional[HeatCostNpvResult]:
+        """Return the heat-cost NPV and counted subjects for the scoped timeline, or None when unknown."""
+        return derive_heat_cost(self._scoped, self.heat_cost_basis, self.parameters.interest_rate)
+
+    @cached_property
+    def heat_cost_npv_in_euro(self) -> Optional[UncertainValue]:
+        """Return the discounted NPV of heat costs alone in EUR, or None when port attribution is unknown."""
+        return None if self._heat_cost is None else self._heat_cost.heat_cost_npv_in_euro
+
+    @cached_property
+    def heat_cost_subjects(self) -> Tuple[str, ...]:
+        """Return the distinct timeline subjects that entered `heat_cost_npv_in_euro` with positive weight."""
+        return () if self._heat_cost is None else self._heat_cost.counted_subjects
+
+    @cached_property
+    def heat_subjects(self) -> FrozenSet[str]:
+        """Return every component subject recognized as a heat subject from the evaluation's energy ports."""
+        return self.heat_cost_basis.heat_subjects
+
+    @cached_property
+    def levelized_cost_of_heat_in_euro_per_kwh(self) -> Optional[UncertainValue]:
+        """Return the levelized cost of heat in EUR/kWh, or None when heat cost or demand is absent."""
+        return levelized_cost_of_heat(
+            self.heat_cost_npv_in_euro,
+            self.heat_cost_basis.annual_heat_demand_in_kwh,
+            self.parameters.annuity_factor(),
+        )
 
     # ------------------------------------------------------------------ provenance (§3.10)
 
@@ -926,6 +847,7 @@ class LifecycleCostResult:
         """
         anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
         return {
+            self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
             "perspective": self.perspective_id,
             "parameters": self.parameters.to_dict(),
             "total_npv_in_euro": self.total_npv_in_euro.to_json(),
@@ -948,6 +870,7 @@ class LifecycleCostResult:
             ),
             "heat_cost_subjects": list(self.heat_cost_subjects),
             "heat_subjects": sorted(self.heat_subjects),
+            "heat_cost_basis": self.heat_cost_basis.to_json(),
             "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
             # The ledger ids behind the two figures above that no cash-flow entry carries.
             "sunk_cost_provenance_ids_by_subject": {
@@ -996,11 +919,17 @@ class EvaluationMatrix:
     reports render it. Rows compare accounting frames of the same building; comparing two buildings is `compare()`.
     """
 
+    SCHEMA_VERSION: ClassVar[int] = LifecycleCostResult.SCHEMA_VERSION
+    SCHEMA_VERSION_KEY: ClassVar[str] = LifecycleCostResult.SCHEMA_VERSION_KEY
+
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json, in bundle order, so report tables and charts are stable across runs."""
-        return {perspective: result.to_json() for perspective, result in self.results.items()}
+        return {
+            self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
+            **{perspective: result.to_json() for perspective, result in self.results.items()},
+        }
 
 
 @dataclass
@@ -1018,7 +947,7 @@ class VariantComparison:
     perspective_id: str
     npv_delta_in_euro: UncertainValue  # variant - reference, slot-wise
     equivalent_annual_cost_delta_in_euro: UncertainValue
-    #: The equivalent annual cost delta over `TimelineAggregation.MONTHS_PER_YEAR`.
+    #: The equivalent annual cost delta over `LifecycleCostResult.MONTHS_PER_YEAR`.
     monthly_equivalent_cost_delta_in_euro: UncertainValue
     npv_delta_by_subject: Dict[str, UncertainValue]
     #: Discounted payback per slot; each independently None-able ("never stays repaid within the horizon").
@@ -1240,10 +1169,7 @@ def compare(
         A `VariantComparison`. The warm-rent fields stay None unless both results carry a TENANT payer NPV, i.e. the
             perspective is a rented one.
     """
-    # Imported here because the aggregation calculator imports this module for its record types.
-    from hisim.economics.calculators.aggregation import TimelineAggregation  # pylint: disable=import-outside-toplevel
-
-    months_per_year = TimelineAggregation.MONTHS_PER_YEAR
+    months_per_year = LifecycleCostResult.MONTHS_PER_YEAR
     npv_delta = variant.total_npv_in_euro - reference.total_npv_in_euro
     eac_delta = variant.equivalent_annual_cost_in_euro - reference.equivalent_annual_cost_in_euro
 

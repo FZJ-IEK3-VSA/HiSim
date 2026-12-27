@@ -625,7 +625,6 @@ class TestWhoPaysWhatNeedsTwoPayers:
         assert len({payer for payer in result.npv_by_payer if payer != Actor.SYSTEM}) > 1
         context = _ChapterContext(chapter=ReportChapters.RENTED_OUT)
         assert _actor_section_html(matrix, context) != ""  # two parties: a real split
-        result.npv_by_payer = {
-            Actor.LANDLORD: result.npv_by_payer[Actor.LANDLORD]
-        }  # the tenant leg gone, and no SYSTEM entry either
-        assert _actor_section_html(matrix, _ChapterContext(chapter=ReportChapters.RENTED_OUT)) == ""
+        landlord_only = replace(result, timeline=result.timeline.filtered(lambda entry: entry.payer == Actor.LANDLORD))
+        matrix_single_payer = EvaluationMatrix(results={next(iter(matrix.results)): landlord_only})
+        assert _actor_section_html(matrix_single_payer, _ChapterContext(chapter=ReportChapters.RENTED_OUT)) == ""

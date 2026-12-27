@@ -14,8 +14,9 @@ from __future__ import annotations
 import csv
 import json
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
@@ -23,7 +24,7 @@ from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
-from hisim.economics.calculators.aggregation import TimelineAggregation
+from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
@@ -34,7 +35,6 @@ from hisim.economics.results import (
     AnnualEnergyQuantities,
     AnywayBasisKinds,
     AnywayCredit,
-    ComponentCostBreakdown,
     EconomicAssumptions,
     EmbodiedCo2Basis,
     EvaluationMatrix,
@@ -42,6 +42,7 @@ from hisim.economics.results import (
     LifecycleCostResult,
     ModernizationLevySummary,
     ReferenceAreas,
+    SubjectMetadata,
 )
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -692,30 +693,60 @@ def read_inputs(result_directory: str, tariffs_base_path: Optional[str] = None) 
 # input audit instead (`input_audit.read_input_audit`).
 
 
-def _breakdown_from_json(raw: dict) -> ComponentCostBreakdown:
-    """Rebuild one subject's `ComponentCostBreakdown` from ``lifecycle_costs.json``.
+def _require_schema_version(raw: Mapping[str, Any], source: str) -> None:
+    """Refuse a stored lifecycle-cost payload whose `schema_version` is absent or unsupported.
 
-    Every field is required, since a breakdown missing a category would not sum to the perspective total.
+    Args:
+        raw: Parsed JSON mapping from ``lifecycle_costs.json`` or one perspective entry.
+        source: File name or perspective label cited in the error message.
+
+    Raises:
+        CostDataError: If `schema_version` is missing or does not equal `LifecycleCostResult.SCHEMA_VERSION`.
     """
-    return ComponentCostBreakdown(
-        subject=raw["subject"],
-        subject_kind=SubjectKind(raw["subject_kind"]),
-        asset_class=ComponentType(raw["asset_class"]) if raw.get("asset_class") else None,
-        kpi_tag=KpiTagEnumClass(raw["kpi_tag"]) if raw.get("kpi_tag") else None,
-        npv_by_category={
-            CostCategory(key): UncertainValue.from_json(value)
-            for key, value in raw["npv_by_category"].items()
-        },
-        total_npv_in_euro=UncertainValue.from_json(raw["total_npv_in_euro"]),
-        equivalent_annual_cost_in_euro=UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"]),
-        investment_gross_in_euro=UncertainValue.from_json(raw["investment_gross_in_euro"]),
-        subsidies_nominal_in_euro=UncertainValue.from_json(raw["subsidies_nominal_in_euro"]),
-        subsidies_npv_in_euro=UncertainValue.from_json(raw["subsidies_npv_in_euro"]),
-        annual_cost_series_nominal_in_euro=[
-            UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
-        ],
-        lifecycle_co2_in_kg=raw["lifecycle_co2_in_kg"],
-    )
+    key = LifecycleCostResult.SCHEMA_VERSION_KEY
+    supported = LifecycleCostResult.SCHEMA_VERSION
+    if key not in raw:
+        raise CostDataError(
+            f"{source}: missing {key!r} (pre-versioned file); this engine reads {key} {supported}. "
+            "Re-run the economic evaluation to regenerate the stored results."
+        )
+    version = raw[key]
+    if not isinstance(version, int) or isinstance(version, bool) or version != supported:
+        raise CostDataError(
+            f"{source}: unsupported {key} {version!r} (this engine reads {key} {supported}). "
+            "Re-run the economic evaluation to regenerate the stored results."
+        )
+
+
+def _subject_metadata_from_json(raw: Mapping[str, Any]) -> Dict[str, SubjectMetadata]:
+    """Extract per-subject `asset_class` and `kpi_tag` metadata from stored `component_breakdowns`."""
+    breakdowns = raw.get("component_breakdowns") or {}
+    return {
+        subject: SubjectMetadata(
+            asset_class=ComponentType(item["asset_class"]) if item.get("asset_class") else None,
+            kpi_tag=KpiTagEnumClass(item["kpi_tag"]) if item.get("kpi_tag") else None,
+        )
+        for subject, item in breakdowns.items()
+    }
+
+
+def _verify_stored_aggregates(raw: Mapping[str, Any], result: LifecycleCostResult) -> None:
+    """Refuse stored aggregate fields that disagree with the values recomputed from the timeline.
+
+    Raises:
+        CostDataError: If any stored aggregate key present in `raw` differs from the derived value on `result`.
+    """
+    recomputed = result.to_json()
+    for key in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
+        if key not in raw:
+            continue
+        if raw[key] != recomputed[key]:
+            raise CostDataError(
+                f"Stored lifecycle result for perspective {result.perspective_id!r} is inconsistent: "
+                f"stored {key!r} ({raw[key]!r}) disagrees with the value recomputed from "
+                f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} ({recomputed[key]!r}). "
+                "Re-run the economic evaluation."
+            )
 
 
 def _decision_from_json(raw: dict) -> SubsidyDecision:
@@ -788,11 +819,18 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
 
     The stored timeline is the full allocated one (all payers); the perspective's scope comes from
     `LifecycleCostResult.scope_payer`.
+
+    Raises:
+        CostDataError: If ``cash_flow_timeline.csv`` is missing from `result_directory`.
     """
     path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
-    timelines: Dict[str, CashFlowTimeline] = {}
     if not os.path.isfile(path):
-        return timelines
+        raise CostDataError(
+            f"Missing {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME!r} in {result_directory!r}: "
+            "stored lifecycle results require their timeline CSV to derive aggregates. "
+            "Re-run the economic evaluation."
+        )
+    timelines: Dict[str, CashFlowTimeline] = {}
     with open(path, newline="", encoding="utf-8") as file:
         for row in csv.DictReader(file, delimiter=";"):
             entries = timelines.setdefault(row["perspective"], CashFlowTimeline()).entries
@@ -890,65 +928,43 @@ def result_from_json(
     timeline: Optional[CashFlowTimeline] = None,
     ledger: Optional[ProvenanceLedger] = None,
 ) -> LifecycleCostResult:
-    """Rebuild one perspective's `LifecycleCostResult` from its ``lifecycle_costs.json`` entry.
+    """Rebuild one perspective's `LifecycleCostResult` from its ``lifecycle_costs.json`` entry and timeline.
 
-    Restores the headline KPIs, the category, component and payer pivots, the nominal annual series, the CO2 result,
-    the subsidy decisions and the parameters. Timeline and ledger come from separate files; without them every
-    aggregate still renders but no figure can be explained.
+    Checks `schema_version` first, requires `timeline`, builds the result from timeline and context alone (deriving
+    every aggregate via `LifecycleCostResult`'s cached properties), and refuses any stored aggregate in `raw` that
+    disagrees with the recomputed value.
 
     Args:
         raw: One perspective's entry of ``lifecycle_costs.json``.
-        timeline: That perspective's reloaded cash-flow timeline, if the CSV was present.
+        timeline: That perspective's reloaded cash-flow timeline from ``cash_flow_timeline.csv`` (required).
         ledger: That perspective's provenance ledger, if ``cost_provenance.json`` was present.
 
     Returns:
-        The reconstructed result, equivalent to what the evaluator produced.
+        The reconstructed result, with aggregates derived from `timeline` and context.
+
+    Raises:
+        CostDataError: If `schema_version` is missing or unsupported, `timeline` is None, or any stored aggregate
+            disagrees with the value recomputed from `timeline`.
     """
+    perspective_id = str(raw.get("perspective", "<unknown>"))
+    _require_schema_version(raw, f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} ({perspective_id})")
+    if timeline is None:
+        raise CostDataError(
+            f"Perspective {perspective_id!r}: missing cash-flow timeline "
+            f"({ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME}); stored lifecycle results require their "
+            "timeline to derive aggregates. Re-run the economic evaluation."
+        )
     co2 = raw.get("lifecycle_co2", {})
-    equivalent_annual_cost = UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"])
-    # Older files have no monthly equivalent; it is the annuity over the months the aggregation divides by, so
-    # it is derived rather than missing.
-    monthly_equivalent_cost = UncertainValue.optional_from_json(raw.get("monthly_equivalent_cost_in_euro"))
-    if monthly_equivalent_cost is None:
-        monthly_equivalent_cost = equivalent_annual_cost.scale(1.0 / TimelineAggregation.MONTHS_PER_YEAR)
-    return LifecycleCostResult(
+    result = LifecycleCostResult(
         perspective_id=raw["perspective"],
         parameters=EconomicParameters.from_dict(raw["parameters"]),
-        total_npv_in_euro=UncertainValue.from_json(raw["total_npv_in_euro"]),
-        equivalent_annual_cost_in_euro=equivalent_annual_cost,
-        monthly_equivalent_cost_in_euro=monthly_equivalent_cost,
-        npv_by_category={
-            CostCategory(key): UncertainValue.from_json(value)
-            for key, value in raw["npv_by_category"].items()
-        },
-        npv_by_component={
-            subject: UncertainValue.from_json(value) for subject, value in raw["npv_by_component"].items()
-        },
-        npv_by_payer={
-            Actor(key): UncertainValue.from_json(value) for key, value in raw["npv_by_payer"].items()
-        },
-        component_breakdowns={
-            subject: _breakdown_from_json(item) for subject, item in raw["component_breakdowns"].items()
-        },
-        annual_cost_series_nominal_in_euro=[
-            UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
-        ],
-        monthly_cost_year1_in_euro=UncertainValue.optional_from_json(raw.get("monthly_cost_year1_in_euro")),
-        levelized_cost_of_heat_in_euro_per_kwh=UncertainValue.optional_from_json(
-            raw.get("levelized_cost_of_heat_in_euro_per_kwh")
-        ),
-        heat_cost_npv_in_euro=UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro")),
-        heat_cost_subjects=tuple(str(subject) for subject in raw.get("heat_cost_subjects", ())),
-        heat_subjects=frozenset(str(subject) for subject in raw.get("heat_subjects", ())),
-        timeline=timeline if timeline is not None else CashFlowTimeline(),
+        timeline=timeline,
         lifecycle_co2_result=LifecycleCo2Result(
             embodied_co2_in_kg=co2.get("embodied_co2_in_kg", 0.0),
             operational_co2_by_year_in_kg=list(co2.get("operational_co2_by_year_in_kg", [])),
             operational_co2_by_carrier_in_kg=dict(co2.get("operational_co2_by_carrier_in_kg", {})),
             total_co2_in_kg=co2.get("total_co2_in_kg", 0.0),
             embodied_by_subject_in_kg=dict(co2.get("embodied_by_subject_in_kg", {})),
-            # Optional key; older files lack it, and the CO2 section then states the masses without their
-            # multiplication.
             emission_factor_by_carrier_in_kg_per_kwh=dict(
                 co2.get("emission_factor_by_carrier_in_kg_per_kwh", {})
             ),
@@ -956,7 +972,6 @@ def result_from_json(
                 subject: EmbodiedCo2Basis.from_json(value)
                 for subject, value in co2.get("embodied_basis_by_subject", {}).items()
             },
-            # Optional key; a file written before the embodied CO2 was recorded has none.
             embodied_provenance_ids_by_subject={
                 subject: [int(record_id) for record_id in ids]
                 for subject, ids in co2.get("embodied_provenance_ids_by_subject", {}).items()
@@ -968,7 +983,6 @@ def result_from_json(
         ),
         subsidy_decisions=[_decision_from_json(item) for item in raw.get("subsidy_decisions", [])],
         sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),
-        # Optional keys, like the embodied ids: a file written before them loads without the ids.
         sunk_cost_provenance_ids_by_subject={
             subject: [int(record_id) for record_id in ids]
             for subject, ids in raw.get("sunk_cost_provenance_ids_by_subject", {}).items()
@@ -976,6 +990,8 @@ def result_from_json(
         delivered_heat_provenance_ids=[int(record_id) for record_id in raw.get("delivered_heat_provenance_ids", [])],
         ledger=ledger,
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
+        subject_metadata=_subject_metadata_from_json(raw),
+        heat_cost_basis=HeatCostBasis.from_json(raw.get("heat_cost_basis")),
         annual_energy_quantities_by_carrier={
             carrier: AnnualEnergyQuantities(
                 bought_in_kwh=item.get("bought_in_kwh", 0.0), sold_in_kwh=item.get("sold_in_kwh", 0.0)
@@ -988,18 +1004,16 @@ def result_from_json(
         ),
         simulated_period_fraction=raw.get("simulated_period_fraction", 1.0),
         simulation_year=raw.get("simulation_year"),
-        # Optional key; older files lack it, and the household electricity balance then skips itself.
         annual_port_energies=(
             None if raw.get("annual_port_energies") is None else PortEnergies.from_json(raw["annual_port_energies"])
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
-        # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.
         anyway_credits=anyway_credits_from_json(raw, perspective_id=raw.get("perspective", "")),
-        # Optional key; None for every perspective without a levy, which is most of them.
         modernization_levy=ModernizationLevySummary.from_json(raw.get("modernization_levy")),
-        # Optional key; None for older files.
         assumptions=EconomicAssumptions.from_json(raw.get("assumptions")),
     )
+    _verify_stored_aggregates(raw, result)
+    return result
 
 
 def matrix_from_json(
@@ -1009,19 +1023,31 @@ def matrix_from_json(
 ) -> EvaluationMatrix:
     """Rebuild a full `EvaluationMatrix` (one result per perspective id) from ``lifecycle_costs.json``.
 
-    Perspectives without a stored timeline or ledger are kept, so an incomplete directory still reports its numbers.
+    Checks the top-level `schema_version` first and requires reloaded `timelines` from ``cash_flow_timeline.csv``.
 
     Args:
-        raw: The parsed ``lifecycle_costs.json``: perspective id to result payload.
-        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`).
+        raw: The parsed ``lifecycle_costs.json``: ``schema_version`` plus perspective id to result payload.
+        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`, required).
         ledgers: Reloaded provenance ledgers by perspective id.
+
+    Raises:
+        CostDataError: If `schema_version` is missing or unsupported, `timelines` is None, or any perspective's stored
+            aggregates disagree with its timeline.
     """
-    timelines = timelines or {}
+    _require_schema_version(raw, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
+    if timelines is None:
+        raise CostDataError(
+            f"Missing cash-flow timelines ({ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME}): "
+            "stored lifecycle results require their timeline CSV to derive aggregates. "
+            "Re-run the economic evaluation."
+        )
     ledgers = ledgers or {}
     matrix = EvaluationMatrix()
     for perspective, item in raw.items():
+        if perspective == EvaluationMatrix.SCHEMA_VERSION_KEY:
+            continue
         matrix.results[perspective] = result_from_json(
-            item, timelines.get(perspective), ledgers.get(perspective)
+            item, timelines.get(perspective, CashFlowTimeline()), ledgers.get(perspective)
         )
     return matrix
 
@@ -1038,14 +1064,20 @@ def read_stored_parameters(result_directory: str) -> Optional[EconomicParameters
 
     Returns:
         The stored parameters, or None when there is no stored evaluation or it has no perspective.
+
+    Raises:
+        CostDataError: If ``lifecycle_costs.json`` carries a missing or unsupported `schema_version`.
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as file:
         raw = json.load(file)
-    for item in raw.values():
-        if "parameters" in item:
+    _require_schema_version(raw, path)
+    for key, item in raw.items():
+        if key == EvaluationMatrix.SCHEMA_VERSION_KEY:
+            continue
+        if isinstance(item, Mapping) and "parameters" in item:
             parameters: EconomicParameters = EconomicParameters.from_dict(item["parameters"])
             return parameters
     return None
@@ -1055,13 +1087,16 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
     """Read a stored evaluation back, or return None when the directory holds none.
 
     ``python -m hisim.economics report`` calls it to decide between rendering and re-pricing. Reads
-    ``lifecycle_costs.json`` (required), ``cash_flow_timeline.csv`` and ``cost_provenance.json``.
+    ``lifecycle_costs.json`` (required for a stored result), ``cash_flow_timeline.csv`` (required beside it) and
+    ``cost_provenance.json`` (optional).
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as file:
         raw = json.load(file)
+    _require_schema_version(raw, path)
+    timelines = read_cash_flow_timelines(result_directory)
     ledgers: Dict[str, ProvenanceLedger] = {}
     ledger_path = os.path.join(result_directory, SerializationFileNames.PROVENANCE_FILE_NAME)
     if os.path.isfile(ledger_path):
@@ -1070,4 +1105,4 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
                 perspective: ProvenanceLedger.from_json(item)
                 for perspective, item in json.load(file).items()
             }
-    return matrix_from_json(raw, read_cash_flow_timelines(result_directory), ledgers)
+    return matrix_from_json(raw, timelines, ledgers)

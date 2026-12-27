@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Mapping, Optional, Seque
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
+from hisim.economics.calculators.categories import nominal_support_from_entries as nominal_support_from_entries  # noqa: F401  # re-exported for callers
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device
 from hisim.economics.calculators.escalation import resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
@@ -108,20 +109,6 @@ class DwellingPresolveInput:
     booked_price_levels: Mapping[str, float]
     level: YearZeroPriceLevel
     run: SubsidyRunContext
-
-
-def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainValue:
-    """Return the nominal support carried by the SUBSIDY entries of a timeline, as a positive band.
-
-    The unit is nominal euros received, undiscounted and summed across years: what §559 BGB deducts, so the
-    modernization-levy basis uses this figure. SUBSIDY entries are negative and revenue-mirrored (their optimistic slot
-    is the band maximum); the result is mirrored back, so `minimum` reads "least support". Deriving it from the entries
-    makes it complete whichever calculator emitted them.
-    """
-    signed = UncertainValue.sum(
-        entry.amount_in_euro for entry in entries if entry.category == CostCategory.SUBSIDY
-    )
-    return signed.as_revenue()
 
 
 def award_provenance_ids(

@@ -593,7 +593,7 @@ class TestYearZeroAndSubsidies:
         figure counts them. This pins the direction of D2: dropping the decisions does not
         change the KPI, dropping the entries does.
         """
-        import copy
+        from dataclasses import replace
 
         awards_only = UncertainValue.exact(0.0)
         for decision in result.subsidy_decisions:
@@ -603,8 +603,7 @@ class TestYearZeroAndSubsidies:
         assert total is not None
         assert total.best_estimate > awards_only.best_estimate  # the fixture has a scheduled payout
 
-        without_decisions = copy.deepcopy(result)
-        without_decisions.subsidy_decisions = []
+        without_decisions = replace(result, subsidy_decisions=[])
         assert views.total_subsidies_received(without_decisions) == total
 
     def test_investment_net_is_the_unclamped_band_difference(self, result):

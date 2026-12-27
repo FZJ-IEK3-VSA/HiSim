@@ -436,11 +436,11 @@ class TestSerializationRoundtrip:
             self._inputs(), perspective
         )
         stored = original.to_json()
-        restored = result_from_json(stored)
+        restored = result_from_json(stored, original.timeline)
         assert restored.monthly_equivalent_cost_in_euro == original.monthly_equivalent_cost_in_euro
 
         stored.pop("monthly_equivalent_cost_in_euro")
-        archived = result_from_json(stored)
+        archived = result_from_json(stored, original.timeline)
         eac = original.equivalent_annual_cost_in_euro
         for slot in (Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH):
             assert archived.monthly_equivalent_cost_in_euro.slot(slot) == pytest.approx(eac.slot(slot) / 12.0)
@@ -738,7 +738,9 @@ class TestSerializationRoundtrip:
         is read by exactly one section of the report and a lost one is invisible everywhere else.
         """
         from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
-        from hisim.economics.exports import write_lifecycle_costs_json
+        from dataclasses import replace
+
+        from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
         from hisim.economics.results import (
             AnywayBasisKinds,
             AnywayCredit,
@@ -761,25 +763,6 @@ class TestSerializationRoundtrip:
             ports=(PortEnergy("PVSystem", "Out", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 4200.0),),
             meters=(MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid", 2000.0, 1000.0, agrees=True),),
         )
-        result.annual_port_energies = expected_ports
-        result.anyway_credits = {
-            "HeatPump": AnywayCredit(
-                share=0.3,
-                basis_in_euro=9000.0,
-                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
-            )
-        }
-        result.modernization_levy = ModernizationLevySummary(
-            annual_amount_in_euro=UncertainValue.exact(1800.0),
-            general_leg_in_euro=UncertainValue.exact(1200.0),
-            heating_leg_in_euro=UncertainValue.exact(600.0),
-            cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
-        )
-        result.assumptions = EconomicAssumptions(
-            escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
-            annual_heat_demand_in_kwh=15000.0,
-        )
         result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh = {"ELECTRICITY": 0.38}
         result.lifecycle_co2_result.embodied_basis_by_subject = {
             "HeatPump": EmbodiedCo2Basis(
@@ -790,8 +773,20 @@ class TestSerializationRoundtrip:
                 installations=2,
             )
         }
-
-        write_lifecycle_costs_json(EvaluationMatrix(results={"gross": result}), str(tmp_path))
+        result = replace(
+            result,
+            annual_port_energies=expected_ports,
+            anyway_credits={"HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0, basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE)},
+            modernization_levy=ModernizationLevySummary(
+                annual_amount_in_euro=UncertainValue.exact(1800.0), general_leg_in_euro=UncertainValue.exact(1200.0),
+                heating_leg_in_euro=UncertainValue.exact(600.0), cap_in_euro_per_m2_per_month=3.0,
+                binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
+            ),
+            assumptions=EconomicAssumptions(escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)}, annual_heat_demand_in_kwh=15000.0),
+        )
+        matrix = EvaluationMatrix(results={"gross": result})
+        write_lifecycle_costs_json(matrix, str(tmp_path))
+        write_cash_flow_timeline(matrix, str(tmp_path))
         restored = read_results(str(tmp_path))
         assert restored is not None
         reloaded = restored.results["gross"]
@@ -815,7 +810,7 @@ class TestSerializationRoundtrip:
         """A stored result missing every new key loads with empty/None, never with an invention."""
         import json
 
-        from hisim.economics.exports import write_lifecycle_costs_json
+        from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
         from hisim.economics.results import EvaluationMatrix
         from hisim.economics.serialization import read_results
 
@@ -824,7 +819,9 @@ class TestSerializationRoundtrip:
             id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
         )
         result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
-        write_lifecycle_costs_json(EvaluationMatrix(results={"gross": result}), str(tmp_path))
+        matrix = EvaluationMatrix(results={"gross": result})
+        write_lifecycle_costs_json(matrix, str(tmp_path))
+        write_cash_flow_timeline(matrix, str(tmp_path))
         path = os.path.join(str(tmp_path), "lifecycle_costs.json")
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)

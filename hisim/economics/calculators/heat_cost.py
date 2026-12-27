@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -85,6 +85,52 @@ class HeatCostBasis:
     def is_known(self) -> bool:
         """Whether the heat-cost attribution is known (port records were complete)."""
         return self.subject_weights_by_year is not None and self.carrier_shares_by_year is not None
+
+    @classmethod
+    def unknown(cls, annual_heat_demand_in_kwh: Optional[float] = None) -> "HeatCostBasis":
+        """Return a heat-cost basis with unknown port-derived attribution, which suppresses LCOH."""
+        return cls(
+            annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
+            subject_weights_by_year=None,
+            carrier_shares_by_year=None,
+        )
+
+    def to_json(self) -> Dict[str, Any]:
+        """Serialize the heat-cost basis for ``lifecycle_costs.json`` so LCOH recomputes identically on reload."""
+        return {
+            "annual_heat_demand_in_kwh": self.annual_heat_demand_in_kwh,
+            "subject_weights_by_year": (
+                None if self.subject_weights_by_year is None else [dict(year) for year in self.subject_weights_by_year]
+            ),
+            "carrier_shares_by_year": (
+                None if self.carrier_shares_by_year is None else [dict(year) for year in self.carrier_shares_by_year]
+            ),
+            "fallback_subject_weights": dict(self.fallback_subject_weights),
+        }
+
+    @classmethod
+    def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "HeatCostBasis":
+        """Rebuild a `HeatCostBasis` from its stored JSON form; None yields an unknown basis."""
+        if raw is None:
+            return cls.unknown()
+        demand = raw.get("annual_heat_demand_in_kwh")
+        raw_subjects = raw.get("subject_weights_by_year")
+        raw_carriers = raw.get("carrier_shares_by_year")
+        raw_fallback = raw.get("fallback_subject_weights") or {}
+        return cls(
+            annual_heat_demand_in_kwh=None if demand is None else float(demand),
+            subject_weights_by_year=(
+                None
+                if raw_subjects is None
+                else tuple({str(subject): float(weight) for subject, weight in year.items()} for year in raw_subjects)
+            ),
+            carrier_shares_by_year=(
+                None
+                if raw_carriers is None
+                else tuple({str(carrier): float(share) for carrier, share in year.items()} for year in raw_carriers)
+            ),
+            fallback_subject_weights={str(subject): float(weight) for subject, weight in raw_fallback.items()},
+        )
 
     @classmethod
     def for_single_stage(

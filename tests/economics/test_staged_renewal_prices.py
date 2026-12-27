@@ -352,8 +352,16 @@ class TestTheStagedCommand:
             job = directory / name
             job.mkdir()
             write_inputs(stage.inputs, str(job))
+            from hisim.economics.results import EvaluationMatrix
+
             (job / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(
-                json.dumps({"brownfield_gross": {"parameters": parameters.to_dict()}}), encoding="utf-8"
+                json.dumps(
+                    {
+                        EvaluationMatrix.SCHEMA_VERSION_KEY: EvaluationMatrix.SCHEMA_VERSION,
+                        "brownfield_gross": {"parameters": parameters.to_dict()},
+                    }
+                ),
+                encoding="utf-8",
             )
             StageReports.write(job, **report)
         quotes = [{"stage": 1, "measure_id": Windows.NEW, "amount_in_euro": 15000.0, "source": "glazier"}] if quoted else []

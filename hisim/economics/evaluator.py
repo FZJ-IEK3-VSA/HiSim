@@ -23,7 +23,7 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
-from hisim.economics.calculators.aggregation import DeliveredHeatRecords, aggregate_timeline, annual_energy_quantities, annual_port_energies
+from hisim.economics.calculators.aggregation import DeliveredHeatRecords, annual_energy_quantities, annual_port_energies
 from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
@@ -62,6 +62,7 @@ from hisim.economics.results import (
     RateOrigin,
     ReferenceAreas,
     ResolvedRate,
+    SubjectMetadata,
     TariffAssumption,
 )
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
@@ -1066,37 +1067,16 @@ class EconomicEvaluator:
             inputs.stated_origins.get(DeliveredHeatRecords.DECLARED_FIELD),
         )
 
-        aggregation = aggregate_timeline(
-            timeline=timeline,
-            actor_scope=perspective.actor_scope,
-            facts_by_subject={
-                subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts
-            },
-            co2_result=co2_result,
-            parameters=params,
-            heat=HeatCostBasis.for_single_stage(
-                inputs.annual_heat_demand(),
-                inputs.port_energies,
-                params.observation_period_in_years,
-            ),
+        facts_by_subject = {subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts}
+        heat_basis = HeatCostBasis.for_single_stage(
+            inputs.annual_heat_demand(),
+            inputs.port_energies,
+            params.observation_period_in_years,
         )
 
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=params,
-            total_npv_in_euro=aggregation.total_npv_in_euro,
-            equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-            npv_by_category=aggregation.npv_by_category,
-            npv_by_component=aggregation.npv_by_component,
-            npv_by_payer=aggregation.npv_by_payer,
-            component_breakdowns=aggregation.component_breakdowns,
-            annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-            levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_cost_subjects=aggregation.heat_cost_subjects,
-            heat_subjects=aggregation.heat_subjects,
             timeline=timeline,
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
@@ -1105,7 +1085,9 @@ class EconomicEvaluator:
             delivered_heat_provenance_ids=[ledger.record(heat_record)] if heat_record is not None else [],
             ledger=ledger,
             source_resolver=self._source_resolver(),
-            scope_payer=aggregation.scope_payer,
+            scope_payer=perspective.actor_scope.to_actor(),
+            subject_metadata=SubjectMetadata.from_facts_map(facts_by_subject),
+            heat_cost_basis=heat_basis,
             # Physical context of the evaluation, so the derived views and the plausibility
             # report never read `EvaluationInputs`:
             annual_energy_quantities_by_carrier=annual_energy_quantities(

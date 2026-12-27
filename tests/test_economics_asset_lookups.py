@@ -143,14 +143,14 @@ class TestEmbodiedCo2:
         """`lifecycle_costs.json` carries the ids, so an archived result still names the record."""
         raw = result.to_json()
         assert raw["lifecycle_co2"]["embodied_provenance_ids_by_subject"] == result.lifecycle_co2_result.embodied_provenance_ids_by_subject
-        restored = result_from_json(raw, None, result.ledger)
+        restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.embodied_provenance_ids_by_subject == result.lifecycle_co2_result.embodied_provenance_ids_by_subject
 
     def test_a_file_written_before_the_ids_loads_without_them(self, result):
         """An archived `lifecycle_costs.json` has no such key and loads with an empty map."""
         raw = result.to_json()
         del raw["lifecycle_co2"]["embodied_provenance_ids_by_subject"]
-        assert result_from_json(raw, None, None).lifecycle_co2_result.embodied_provenance_ids_by_subject == {}
+        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.embodied_provenance_ids_by_subject == {}
 
     def test_an_empty_accounting_writes_an_empty_map(self):
         """The key is always written, so a reader need not tell a missing key from no subject."""

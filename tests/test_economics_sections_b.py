@@ -379,8 +379,7 @@ def _evaluate(database, perspective: Perspective, **inputs) -> LifecycleCostResu
     """
     evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
     result = evaluator.evaluate(make_inputs(**inputs), perspective)
-    result.annual_port_energies = DEVICE_PORT_ENERGIES
-    return result
+    return dataclasses.replace(result, annual_port_energies=DEVICE_PORT_ENERGIES)
 
 
 @pytest.fixture(name="financed_result", scope="module")
@@ -615,15 +614,17 @@ class TestEnergyBalanceSection:
 
     def test_every_consumer_with_an_electricity_port_is_drawn_in_the_diagram(self, database):
         """Consumers with declared ports (such as an EV battery) render directly as nodes in the SVG."""
-        result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_port_energies = PortEnergies(
-            ports=DEVICE_PORT_ENERGIES.ports + (
-                PortEnergy(
-                    "CarBattery", "AcBatteryPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-                    None, "ElectricityMeter", PeerKind.METER, 2000.0,
+        result = dataclasses.replace(
+            _evaluate(database, REPORT_PERSPECTIVES[0]),
+            annual_port_energies=PortEnergies(
+                ports=DEVICE_PORT_ENERGIES.ports + (
+                    PortEnergy(
+                        "CarBattery", "AcBatteryPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                        None, "ElectricityMeter", PeerKind.METER, 2000.0,
+                    ),
                 ),
+                meters=DEVICE_PORT_ENERGIES.meters,
             ),
-            meters=DEVICE_PORT_ENERGIES.meters,
         )
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         section = _energy_balance_section_html(result, context)
@@ -633,8 +634,10 @@ class TestEnergyBalanceSection:
 
     def test_a_result_without_device_flows_skips_the_section(self, database):
         """A meter talking to itself is not a balance (Q16); the section vanishes instead."""
-        result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_port_energies = PortEnergies(meters=DEVICE_PORT_ENERGIES.meters)
+        result = dataclasses.replace(
+            _evaluate(database, REPORT_PERSPECTIVES[0]),
+            annual_port_energies=PortEnergies(meters=DEVICE_PORT_ENERGIES.meters),
+        )
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         assert _energy_balance_section_html(result, context) == ""
         assert [entry.name for entry in context.skipped] == [ReportSections.ENERGY_BALANCE[1]]

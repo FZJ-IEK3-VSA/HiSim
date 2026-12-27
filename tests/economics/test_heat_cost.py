@@ -554,7 +554,13 @@ class TestEndToEndOptionBAndRegression:
         assert reloaded.heat_cost_subjects == result.heat_cost_subjects
         assert reloaded.heat_subjects == result.heat_subjects
 
-        for key in ("heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"):
+        for key in (
+            "heat_cost_basis",
+            "heat_cost_npv_in_euro",
+            "heat_cost_subjects",
+            "heat_subjects",
+            "levelized_cost_of_heat_in_euro_per_kwh",
+        ):
             del raw[key]
         legacy = result_from_json(raw, result.timeline, result.ledger)
         assert legacy.heat_cost_npv_in_euro is None

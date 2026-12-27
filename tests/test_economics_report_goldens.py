@@ -32,6 +32,7 @@ stops reaching a section still compares two empty renderings and passes — and
 lets the `report` CLI render stored files instead of re-running the evaluator.
 """
 
+import dataclasses
 import datetime
 import os
 from typing import Optional
@@ -295,8 +296,7 @@ def fixture_rendered() -> RenderedReports:
         # Attach the rich PV/battery/meter/load port record onto the evaluated result so the
         # golden pins the full household electricity balance without changing the fixture's 70/30
         # LCOH heat share in `make_inputs()`.
-        result.annual_port_energies = DEVICE_PORT_ENERGIES
-        matrix.results[perspective.id] = result
+        matrix.results[perspective.id] = dataclasses.replace(result, annual_port_energies=DEVICE_PORT_ENERGIES)
 
     reference_inputs = make_inputs(energy_kwh=15000.0, investment=2000.0)
     reference = evaluator.evaluate(reference_inputs, PERSPECTIVES[1])
@@ -609,6 +609,8 @@ class TestStoredResultsRoundTrip:
         )
         stripped = 0
         for result in document.values():
+            if not isinstance(result, dict):
+                continue
             for decision in result.get("subsidy_decisions", []):
                 for award in decision.get("applied", []):
                     stripped += sum(award.pop(field, None) is not None for field in removed)

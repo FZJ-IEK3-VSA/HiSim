@@ -20,7 +20,6 @@ from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optio
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
-from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.carriers import EnergyCarrier, bill_subjects
@@ -3172,9 +3171,9 @@ def monthly_burden_series(result: LifecycleCostResult) -> MonthlyBurden:
         for category, value in result.npv_by_category.items()
         if category in BurdenCategories.REPLACEMENT
     )
-    reserve = replacement_npv * result.parameters.annuity_factor() / TimelineAggregation.MONTHS_PER_YEAR
+    reserve = replacement_npv * result.parameters.annuity_factor() / LifecycleCostResult.MONTHS_PER_YEAR
     return MonthlyBurden(
-        series=[value.scale(1.0 / TimelineAggregation.MONTHS_PER_YEAR) for value in per_year],
+        series=[value.scale(1.0 / LifecycleCostResult.MONTHS_PER_YEAR) for value in per_year],
         replacement_reserve_per_month=reserve,
     )
 
@@ -3184,7 +3183,7 @@ def _recurring_entries_by_year(result: LifecycleCostResult) -> List[List[CashFlo
 
     The single selection of which categories count as a monthly burden and which years are on the axis. Both
     `monthly_burden_series` and `monthly_burden_by_group` build on it, so the stacked bars add up to the totals they
-    fill; each divides by `TimelineAggregation.MONTHS_PER_YEAR` itself.
+    fill; each divides by `LifecycleCostResult.MONTHS_PER_YEAR` itself.
 
     Args:
         result: The perspective whose burden is drawn.
@@ -3218,7 +3217,7 @@ def monthly_burden_by_group(
         for item in entries:
             row[item.category] = (
                 row.get(item.category, 0.0)
-                + item.amount_in_euro.best_estimate / TimelineAggregation.MONTHS_PER_YEAR
+                + item.amount_in_euro.best_estimate / LifecycleCostResult.MONTHS_PER_YEAR
             )
         rows.append(row)
     return fold_category_matrix(rows, mapping)

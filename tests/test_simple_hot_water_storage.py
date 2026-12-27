@@ -1,236 +1,10 @@
 """Test for simple hot water storage."""
 
-import numpy as np
 import pytest
 
-from hisim import component as cp, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, auto_fields
-from hisim.simulationparameters import SimulationParameters
-from tests import functions_for_testing as fft
-
-
-@pytest.mark.base
-def test_simple_storage() -> None:
-    """Test the simple hot water storage across several timestep sizes.
-
-    Iterates over a range of seconds-per-timestep values (1 min to 2 h),
-    computes the expected water-storage mixing factor for each (linear up to
-    1 h, then clamped to 1.0), and delegates the actual simulation and
-    assertions to `simulate_simple_water_storage`.
-    """
-
-    # calculate mixing factors and run simulation for different seconds per timestep
-    seconds_per_timesteps_to_test = [60, 60 * 15, 60 * 30, 60 * 60, 60 * 120]
-    factor_for_water_storage_portion = 0.0
-    for sec_per_timestep in seconds_per_timesteps_to_test:
-        if sec_per_timestep <= 3600:
-            factor_for_water_storage_portion = sec_per_timestep / 3600
-        elif sec_per_timestep > 3600:
-            factor_for_water_storage_portion = 1.0
-
-        simulate_simple_water_storage(
-            sec_per_timestep,
-            factor_for_water_storage_portion=factor_for_water_storage_portion,
-        )
-
-
-def simulate_simple_water_storage(sec_per_timesteps: int, factor_for_water_storage_portion: float) -> None:
-    """Build a SimpleHotWaterStorage, run one simulation step, and assert outputs.
-
-    Constructs a `SimpleHotWaterStorage` (100 L, parallel-to-heat-source
-    setup) with fake input connections for mass flow rates and temperatures
-    from the heat distribution system and heat generator plus a state
-    controller, drives a single `i_simulate` call at timestep 300, and
-    checks the mean storage temperature and both output temperatures against
-    independently recomputed values.
-
-    Args:
-        sec_per_timesteps: Seconds represented by each simulation timestep;
-            used to size the `SimulationParameters` and to convert mass
-            flow rates (kg/s) into masses (kg) for the expected-temperature
-            calculation.
-        factor_for_water_storage_portion: Mixing fraction in [0.0, 1.0] of
-            the storage's mean temperature blended into each output
-            temperature; scales how strongly the storage temperature
-            influences the outputs versus the respective input temperatures.
-    """
-
-    my_simulation_parameters = SimulationParameters.one_day_only(2017, sec_per_timesteps)
-
-    # Set Simple Heat Water Storage
-    hws_name = "SimpleHeatWaterStorage"
-    volume_heating_water_storage_in_liter = 100
-
-    # ===================================================================================================================
-    # Build Heat Water Storage
-    my_simple_heat_water_storage_config = simple_water_storage.SimpleHotWaterStorageConfig(
-        component_id=ComponentID(name=hws_name),
-        volume_heating_water_storage_in_liter=volume_heating_water_storage_in_liter,
-        heat_transfer_coefficient_in_watt_per_m2_per_kelvin=2.0,
-        heat_exchanger_is_present=False,
-        position_hot_water_storage_in_system=simple_water_storage.PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE,
-        sizing_option=simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM,
-        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-    )
-    my_simple_heat_water_storage = simple_water_storage.SimpleHotWaterStorage(
-        config=my_simple_heat_water_storage_config,
-        my_simulation_parameters=my_simulation_parameters,
-    )
-
-    water_mass_flow_rate_hds = cp.ComponentOutput(
-        "FakeWaterInputTemperatureFromHds",
-        "WaterMassFlowRateFromHeatDistributionSystem",
-        lt.LoadTypes.WARM_WATER,
-        lt.Units.KG_PER_SEC,
-        component_id=ComponentID("FakeWaterInputTemperatureFromHds"),
-    )
-
-    water_temperature_input_from_heat_distribution_system = cp.ComponentOutput(
-        "FakeWaterInputTemperatureFromHds",
-        "WaterTemperatureInputFromHeatDistributionSystem",
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeWaterInputTemperatureFromHds"),
-    )
-
-    water_temperature_input_from_heat_generator = cp.ComponentOutput(
-        "FakeWaterInputTemperatureFromHeatGenerator",
-        "WaterTemperatureInputFromHeatGenerator",
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeWaterInputTemperatureFromHeatGenerator"),
-    )
-
-    water_mass_flow_rate_from_heat_generator = cp.ComponentOutput(
-        "FakeWaterMassFlowRateFromHeatGenerator",
-        "WaterMassFlowRateFromHeatGenerator",
-        lt.LoadTypes.WARM_WATER,
-        lt.Units.KG_PER_SEC,
-        component_id=ComponentID("FakeWaterMassFlowRateFromHeatGenerator"),
-    )
-
-    state_controller = cp.ComponentOutput(
-        "FakeState", "State", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("FakeState")
-    )
-    surrounding_temperature = cp.ComponentOutput(
-        "FakeCellar",
-        "TemperatureUnheatedCellarInCelsius",
-        lt.LoadTypes.TEMPERATURE,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeCellar"),
-    )
-
-    # connect fake inputs to simple hot water storage
-    my_simple_heat_water_storage.water_mass_flow_rate_heat_distribution_system_input_channel.source_output = (
-        water_mass_flow_rate_hds
-    )
-    my_simple_heat_water_storage.water_temperature_heat_distribution_system_input_channel.source_output = (
-        water_temperature_input_from_heat_distribution_system
-    )
-    my_simple_heat_water_storage.water_temperature_heat_generator_input_channel.source_output = (
-        water_temperature_input_from_heat_generator
-    )
-
-    my_simple_heat_water_storage.water_mass_flow_rate_heat_generator_input_channel.source_output = (
-        water_mass_flow_rate_from_heat_generator
-    )
-
-    my_simple_heat_water_storage.state_channel.source_output = state_controller
-    my_simple_heat_water_storage.surrounding_temperature_channel.source_output = surrounding_temperature
-
-    number_of_outputs = fft.get_number_of_outputs(
-        [
-            water_mass_flow_rate_hds,
-            water_temperature_input_from_heat_distribution_system,
-            water_temperature_input_from_heat_generator,
-            water_mass_flow_rate_from_heat_generator,
-            state_controller,
-            my_simple_heat_water_storage,
-            surrounding_temperature,
-        ]
-    )
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(number_of_outputs)
-
-    # Add Global Index and set values for fake Inputs
-    fft.add_global_index_of_components(
-        [
-            water_mass_flow_rate_hds,
-            water_temperature_input_from_heat_distribution_system,
-            water_temperature_input_from_heat_generator,
-            water_mass_flow_rate_from_heat_generator,
-            state_controller,
-            my_simple_heat_water_storage,
-            surrounding_temperature,
-        ]
-    )
-    stsv.values[water_mass_flow_rate_hds.global_index] = 0.787
-    stsv.values[surrounding_temperature.global_index] = 20.0
-    stsv.values[water_temperature_input_from_heat_distribution_system.global_index] = 48
-    stsv.values[water_temperature_input_from_heat_generator.global_index] = 52
-    stsv.values[water_mass_flow_rate_from_heat_generator.global_index] = 0.59
-    stsv.values[state_controller.global_index] = 1
-
-    # Simulate for timestep 300
-    timestep = 300
-    my_simple_heat_water_storage.mean_water_temperature_in_water_storage_in_celsius = 50
-    my_simple_heat_water_storage.state.mean_water_temperature_in_celsius = 50
-    previous_mean_temperature_in_celsius = 50.0
-    my_simple_heat_water_storage.i_simulate(timestep, stsv, False)
-
-    water_temperature_output_in_celsius_to_heat_distribution_system = stsv.values[
-        my_simple_heat_water_storage.water_temperature_heat_distribution_system_output_channel.global_index
-    ]
-    water_temperature_output_in_celsius_to_heat_generator = stsv.values[
-        my_simple_heat_water_storage.water_temperature_heat_generator_output_channel.global_index
-    ]
-
-    # test mean water temperature calculation in storage
-    mass_water_hds_in_kg = stsv.values[water_mass_flow_rate_hds.global_index] * sec_per_timesteps
-    mass_water_hp_in_kg = stsv.values[water_mass_flow_rate_from_heat_generator.global_index] * sec_per_timesteps
-
-    calculated_mean_water_temperature_in_celsius = (
-        my_simple_heat_water_storage.water_mass_in_storage_in_kg * previous_mean_temperature_in_celsius
-        + mass_water_hp_in_kg * stsv.values[water_temperature_input_from_heat_generator.global_index]
-        + mass_water_hds_in_kg * stsv.values[water_temperature_input_from_heat_distribution_system.global_index]
-    ) / (my_simple_heat_water_storage.water_mass_in_storage_in_kg + mass_water_hp_in_kg + mass_water_hds_in_kg)
-
-    # test if calculated mean water temperature is equal to simulated water temperature.
-    # A weighted average recomputed here from the same inputs may differ from the
-    # component's i_simulate result by float-reassociation noise, so compare with a
-    # tight tolerance instead of exact equality.
-    np.testing.assert_allclose(
-        calculated_mean_water_temperature_in_celsius,
-        my_simple_heat_water_storage.mean_water_temperature_in_water_storage_in_celsius,
-        rtol=1e-6,
-    )
-
-    # test water output temperature for hp
-
-    calculated_output_to_heat_generator_in_celsius = (
-        factor_for_water_storage_portion
-        * my_simple_heat_water_storage.mean_water_temperature_in_water_storage_in_celsius
-        + (1 - factor_for_water_storage_portion)
-        * stsv.values[water_temperature_input_from_heat_distribution_system.global_index]
-    )
-
-    np.testing.assert_allclose(
-        calculated_output_to_heat_generator_in_celsius,
-        water_temperature_output_in_celsius_to_heat_generator,
-        rtol=0.01,
-    )
-
-    # test water output temperature for hds
-    calculated_output_to_heat_distribution_system_in_celsius = (
-        factor_for_water_storage_portion
-        * my_simple_heat_water_storage.mean_water_temperature_in_water_storage_in_celsius
-        + (1 - factor_for_water_storage_portion) * stsv.values[water_temperature_input_from_heat_generator.global_index]
-    )
-    np.testing.assert_allclose(
-        calculated_output_to_heat_distribution_system_in_celsius,
-        water_temperature_output_in_celsius_to_heat_distribution_system,
-        rtol=0.01,
-    )
 
 
 def _buffer_sized_at(
@@ -333,8 +107,7 @@ def test_the_buffer_law_reads_the_sizing_option_beside_it() -> None:
 def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
     """Test that the buffer preset fixes the vessel's physics and wiring and nothing else.
 
-    What the preset states is the heat loss coefficient, that a heat exchanger is fitted -- the
-    stratified alternative still causes problems -- that the vessel stands parallel to the heat
+    What the preset states is the heat loss coefficient, that the vessel stands parallel to the heat
     source, which is what gives the component its four heat-generator inputs, and that the
     generator is of no particular kind. What it does not state is how large the vessel is.
     """
@@ -344,7 +117,6 @@ def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
 
     assert config.component_id == ComponentID(name="SimpleHotWaterStorage")
     assert config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 2.0
-    assert config.heat_exchanger_is_present is True
     assert (
         config.position_hot_water_storage_in_system
         == simple_water_storage.PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE

@@ -36,7 +36,8 @@ strategy the owner placed in the controllers on 2026-10-10). The prototype of §
 six #94 cases: the stratified cylinder raises the collector's heat by 61 to 110 % and the solar share from 19 to 38 %
 to 41 to 62 % (N = 5), and to 45 to 67 % at N = 20; the rest is the weather file (D15), not the cylinder.
 
-**The code: the buffer's stratification path does not conserve energy (D5 of the hydronic coupling spec).** The
+**The code: the buffer's stratification path does not conserve energy (D5 of the hydronic coupling spec).** D7
+deleted this path; the paragraph describes the code before that. The
 space-heating buffer `SimpleHotWaterStorage` keeps, under `heat_exchanger_is_present=False`, a path that mixes the
 inflow masses into the vessel (`calculate_mean_water_temperature_in_water_storage`,
 `simple_water_storage.py:713`), takes the outlets as a mix of the inlet and the mean by the factor `dt/3600`

@@ -555,7 +555,7 @@ class CostDatabase:
                 quantity_unit="liter",
                 unit_symbol="l",
                 kwh_per_quantity_unit=PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER,
-                source_label="PhysicsConfig DIESEL",
+                source_label="PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER",
             )
         convertible_carriers = (EnergyCarrier.HEATING_OIL, EnergyCarrier.PELLETS, EnergyCarrier.WOOD_CHIPS)
         if entry.carrier not in convertible_carriers:

@@ -1,4 +1,4 @@
-"""Frozen run-record contract crossing the simulator -> postprocessing seam (hisim-seam-run-record-8c2e).
+"""Frozen run-record contract crossing the simulator -> postprocessing seam.
 
 The simulator freezes one :class:`PostProcessingInput` at the end of a simulation run from each component's
 :meth:`~hisim.component.Component.run_record` (:class:`ComponentRunRecord`), the registered outputs
@@ -17,14 +17,13 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
-from hisim.contracts.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
 
 if TYPE_CHECKING:
-    from hisim.config import ComponentID, DisplayConfig
+    from hisim.config import ComponentID
 
 
 @dataclass(frozen=True)
@@ -45,18 +44,32 @@ class ComponentOutputRecord:
     fluid_loop: Optional[FluidLoopChannel] = None
     statistic: Optional[StatisticTag] = None
     may_be_non_finite: bool = False
-    global_index: int = -1
-    source_component_class: Optional[str] = None
-    display_config: Optional[DisplayConfig] = None
 
     @property
     def building_label(self) -> str:
         """Return the building object this output is grouped under in post-processing."""
         return self.component_id.building_label
 
+    @staticmethod
+    def column_header(component_name: str, display_name: str, load_type: lt.LoadTypes, unit: lt.Units) -> str:
+        """Return the header of an output's column in the result table, for example ``"Meter - FromGrid [Electricity - W]"``.
+
+        The simulator writes the header from the live output and post-processing looks the column up from the record.
+
+        Args:
+            component_name: The component the output belongs to.
+            display_name: The name the output is shown under.
+            load_type: What the output carries.
+            unit: The output's unit.
+
+        Returns:
+            The header.
+        """
+        return component_name + " - " + display_name + " [" + load_type + " - " + unit + "]"
+
     def get_pretty_name(self) -> str:
-        """Return the result-table column header for this output."""
-        return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
+        """Return the result-table column header for this output (:meth:`column_header`)."""
+        return self.column_header(self.component_name, self.display_name, self.load_type, self.unit)
 
 
 @dataclass(frozen=True)
@@ -65,11 +78,8 @@ class ComponentInputRecord:
 
     component_name: str
     field_name: str
-    fullname: str
     load_type: lt.LoadTypes
     unit: lt.Units
-    is_mandatory: bool = False
-    allow_unconnected_mandatory: bool = False
     src_object_name: Optional[str] = None
     src_field_name: Optional[str] = None
     source_output: Optional[ComponentOutputRecord] = None
@@ -84,10 +94,7 @@ class ComponentRunRecord:
     component_name: str
     component_id: ComponentID
     class_name: str
-    class_path: str
     component_kind: Optional[ComponentKind] = None
-    display_config: Optional[DisplayConfig] = None
-    cost_relevance: CostRelevance = CostRelevance.UNDECLARED
     energy_ports_exempt_because: Optional[str] = None
     outputs: Tuple[ComponentOutputRecord, ...] = ()
     inputs: Tuple[ComponentInputRecord, ...] = ()
@@ -95,7 +102,6 @@ class ComponentRunRecord:
     port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     balance_port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
-    kpi_source: Optional[KpiSource] = None
 
     @property
     def building_label(self) -> str:
@@ -115,17 +121,17 @@ class RunParameters:
     duration: datetime.timedelta
     seconds_per_timestep: int
     timesteps: int
-    post_processing_options: Tuple[Any, ...] = ()
-    multiple_buildings: bool = False
-    lifecycle_costs_required: bool = False
-    country: str = "DE"
-    weather_year: Optional[int] = None
+    post_processing_options: Tuple[int, ...]
+    multiple_buildings: bool
+    lifecycle_costs_required: bool
+    country: str
+    weather_year: Optional[int]
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
         """Freeze the post-processing and economics fields of a :class:`SimulationParameters` instance."""
         return cls(
-            result_directory=str(params.result_directory or ""),
+            result_directory=params.result_directory,
             figure_format=params.figure_format,
             start_date=params.start_date,
             end_date=params.end_date,
@@ -134,16 +140,19 @@ class RunParameters:
             seconds_per_timestep=params.seconds_per_timestep,
             timesteps=params.timesteps,
             post_processing_options=tuple(params.post_processing_options),
-            multiple_buildings=bool(params.multiple_buildings),
-            lifecycle_costs_required=bool(getattr(params, "lifecycle_costs_required", False)),
-            country=str(getattr(params, "country", "DE")),
+            multiple_buildings=params.multiple_buildings,
+            lifecycle_costs_required=params.lifecycle_costs_required,
+            country=params.country,
             weather_year=params.weather_year,
         )
 
 
 @dataclass(frozen=True)
 class PostProcessingInput:
-    """Frozen record of one finished simulation run handed from the simulator to post-processing."""
+    """Frozen record of one finished simulation run handed from the simulator to post-processing.
+
+    The result tables are handed over, not copied, since a year of minute steps is large: a reader must not write into them.
+    """
 
     results: pd.DataFrame
     outputs: Tuple[ComponentOutputRecord, ...]
@@ -162,11 +171,22 @@ class PostProcessingInput:
     results_daily: Optional[pd.DataFrame] = None
 
     def with_component_kpis(self, kpis_by_component: Mapping[str, Tuple[KpiEntry, ...]]) -> "PostProcessingInput":
-        """Return a copy of this run record with pre-computed component KPI entries frozen on each component."""
-        updated = tuple(
-            replace(component, kpi_entries=kpis_by_component[component.component_name])
-            if component.component_name in kpis_by_component
-            else component
-            for component in self.components
-        )
+        """Return a copy of this run record with pre-computed component KPI entries frozen on each component.
+
+        Args:
+            kpis_by_component: The KPI entries of every component of the run by its name; empty for one that reports none.
+
+        Returns:
+            The copy.
+
+        Raises:
+            ValueError: If a component of the run is missing, or a name belongs to no component of the run.
+        """
+        names = {component.component_name for component in self.components}
+        if names != set(kpis_by_component):
+            raise ValueError(
+                f"The KPI entries must name every component of the run and no other; missing: {sorted(names - set(kpis_by_component))}, "
+                f"unknown: {sorted(set(kpis_by_component) - names)}."
+            )
+        updated = tuple(replace(component, kpi_entries=kpis_by_component[component.component_name]) for component in self.components)
         return replace(self, components=updated)

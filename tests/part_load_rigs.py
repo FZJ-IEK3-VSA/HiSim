@@ -483,6 +483,7 @@ class SolarControllerRig:
         controller_class = solar_thermal_system.SolarThermalSystemController
         return {
             controller_class.StorageTemperatureAtStartOfStepInCelsius: start_c,
+            controller_class.UpperStorageTemperatureAtStartOfStepInCelsius: start_c,
             controller_class.StorageTemperatureAtEndOfStepInCelsius: start_c if end_c is None else end_c,
             controller_class.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: (
                 start_c if end_without_collector_c is None else end_without_collector_c

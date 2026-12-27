@@ -6,7 +6,7 @@ honestly labelled guess (`kind: EXPERT_ESTIMATE`) is admissible. The registry al
 the orphan and staleness checks and the "sources used" tables.
 
 Every value also states what kind of evidence stands behind it (`EvidenceClass`), who set it (`EvidenceAuthor`) and,
-where it is a band, what the band rests on (`BandBasis`); the vocabularies are in `evidence_vocabulary.py`. A row of
+where it is a band, what the band rests on (`BandBasis`); the vocabularies are in `hisim/contracts/evidence_vocabulary.py`. A row of
 the device, energy price, escalation and allocation files states this per field, in one provenance block per field
 under `provenance` (`FieldEvidence`); a CO2 path, a tariff contract and a subsidy scheme state it once for the row
 (`RowEvidence`). Both refuse a missing, unknown or misplaced statement.

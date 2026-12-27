@@ -2,19 +2,21 @@
 
 Renders up to five vertically aligned 24h x N-day carpet strips sharing the exact calendar
 day axis: signed net grid power, battery state of charge, EMS temperature raise, emitter
-inlet temperature with design-limit contour, and indoor air temperature. Tracks whose
-underlying sensors are absent from the run are omitted dynamically.
+inlet temperature with design-limit contour, and indoor air temperature. A track whose
+output the run does not publish is left out; the title of a track that shows one component
+names it.
 """
 
 from __future__ import annotations
 
-from typing import Final, List, Tuple
+from typing import Final, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.colors import TwoSlopeNorm
 
+from hisim import log
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_CARPET,
     CarpetGrid,
@@ -23,10 +25,12 @@ from hisim.postprocessing.overview_charts.common import (
     create_figure,
     get_battery_soc_in_percent,
     get_emitter_inlet_temp_in_celsius,
+    get_emitter_mass_flow_in_kg_per_second,
     get_ems_temp_shift_in_kelvin,
     get_indoor_air_temp_in_celsius,
     get_signed_net_grid_in_kw,
     overview_style,
+    parse_column_name,
     reshape_to_carpet,
     save_figure,
 )
@@ -39,9 +43,8 @@ _TRACK_LETTERS: Final[Tuple[str, ...]] = ("A", "B", "C", "D", "E")
 def _style_carpet_axis(ax: Axes, grid: CarpetGrid, title: str, *, show_xticks: bool) -> None:
     """Format shared time-of-day y-axis and calendar-month x-axis ticks for one carpet track."""
     ax.set_title(title, loc="left", pad=4.0, fontsize=10.0)
-    steps = grid.steps_per_day
-    y_ticks = [0, steps * 0.25, steps * 0.5, steps * 0.75, max(steps - 1, 1)]
-    ax.set_yticks(y_ticks)
+    # Row i is centred on i and covers its step from i - 0.5 to i + 0.5, so midnight lies at -0.5.
+    ax.set_yticks([grid.steps_per_day * share_of_day - 0.5 for share_of_day in (0.0, 0.25, 0.5, 0.75, 1.0)])
     ax.set_yticklabels(["00:00", "06:00", "12:00", "18:00", "24:00"], fontsize=8.5)
     ax.set_xticks(list(grid.month_midpoints))
     if show_xticks:
@@ -64,13 +67,50 @@ def _robust_diverging_norm(matrix: np.ndarray, *, vcenter: float, min_span: floa
     return TwoSlopeNorm(vmin=vmin, vcenter=vcenter, vmax=vmax)
 
 
-def _infer_emitter_design_limit_in_celsius(series: pd.Series, context: OverviewChartContext) -> float:
-    """Infer emitter design supply temperature limit in °C from metadata or operating range."""
-    meta_limit = context.metadata.get("design_supply_temp_in_celsius")
-    if isinstance(meta_limit, (int, float)) and meta_limit > 20.0:
-        return float(meta_limit)
-    p95 = float(np.nanpercentile(series.to_numpy(dtype=float), 95))
-    return 35.0 if p95 <= 46.0 else 55.0
+def _with_component(title: str, series: pd.Series) -> str:
+    """Return the title followed by the component the series comes from, for example ``"Indoor Air Temperature [°C], Building"``."""
+    return f"{title}, {parse_column_name(str(series.name)).component_name}"
+
+
+def _hours_above(carpet: CarpetGrid, limit_in_celsius: float, flow_in_kg_per_second: Optional[pd.Series], timestep_in_hours: float) -> float:
+    """Return for how many hours the emitters got water above the limit, counting only steps in which water flows.
+
+    Args:
+        carpet: The emitters' inlet temperature.
+        limit_in_celsius: The limit in °C.
+        flow_in_kg_per_second: The water flow through the emitters; None counts every step.
+        timestep_in_hours: The step length in hours.
+
+    Returns:
+        The hours.
+    """
+    above = carpet.matrix > limit_in_celsius
+    if flow_in_kg_per_second is not None:
+        above = above & (flow_in_kg_per_second.to_numpy(dtype=float).reshape(above.T.shape).T > 0.0)
+    return float(np.sum(above)) * timestep_in_hours
+
+
+def _tracks_with_values(context: OverviewChartContext) -> List[Tuple[str, pd.Series]]:
+    """Return the tracks of the chart the run has values for, from top to bottom, by their kind."""
+    df = context.results
+    candidates = (
+        ("grid", get_signed_net_grid_in_kw(df, context.timestep_in_hours)),
+        ("soc", get_battery_soc_in_percent(df)),
+        ("ems", get_ems_temp_shift_in_kelvin(df)),
+        ("emitter", get_emitter_inlet_temp_in_celsius(df)),
+        ("indoor", get_indoor_air_temp_in_celsius(df)),
+    )
+    tracks: List[Tuple[str, pd.Series]] = []
+    for kind, series in candidates:
+        if series is None:
+            continue
+        if series.isna().all():
+            log.warning(f"Overview chart '{CHART_ID}': the track '{kind}' has no value in the whole run and is left out.")
+        elif kind == "ems" and not (series > 1e-6).any():
+            log.information(f"Overview chart '{CHART_ID}': the energy manager never raises a storage's set temperature; the track is left out.")
+        else:
+            tracks.append((kind, series))
+    return tracks
 
 
 def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
@@ -82,24 +122,7 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
             skipped_reason=f"Requires at least {MIN_DAYS_FOR_CARPET} days (got {context.number_of_days:.1f}).",
         )
 
-    df = context.results
-    tracks: List[Tuple[str, pd.Series]] = []
-    grid_kw = get_signed_net_grid_in_kw(df, context.timestep_in_hours)
-    if grid_kw is not None:
-        tracks.append(("grid", grid_kw))
-    soc_pct = get_battery_soc_in_percent(df)
-    if soc_pct is not None:
-        tracks.append(("soc", soc_pct))
-    ems_shift = get_ems_temp_shift_in_kelvin(df)
-    if ems_shift is not None and float(np.nanmax(np.abs(ems_shift.to_numpy(dtype=float)))) > 1e-6:
-        tracks.append(("ems", ems_shift))
-    emitter_in = get_emitter_inlet_temp_in_celsius(df)
-    if emitter_in is not None:
-        tracks.append(("emitter", emitter_in))
-    indoor_temp = get_indoor_air_temp_in_celsius(df)
-    if indoor_temp is not None:
-        tracks.append(("indoor", indoor_temp))
-
+    tracks = _tracks_with_values(context)
     if not tracks:
         return OverviewChartResult(
             chart_id=CHART_ID,
@@ -117,7 +140,7 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
         return OverviewChartResult(
             chart_id=CHART_ID,
             stem=CHART_STEM,
-            skipped_reason="Results index is not a regular datetime grid for carpet reshaping.",
+            skipped_reason="The results are not whole days that begin at midnight.",
         )
 
     n_tracks = len(grids)
@@ -132,38 +155,44 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
         )
 
         for idx, ((kind, series, carpet), ax) in enumerate(zip(grids, axes_list, strict=False)):
-            letter = _TRACK_LETTERS[idx] if idx < len(_TRACK_LETTERS) else str(idx + 1)
+            letter = _TRACK_LETTERS[idx]
             show_xticks = idx == n_tracks - 1
             if kind == "grid":
                 norm = _robust_diverging_norm(carpet.matrix, vcenter=0.0, min_span=1.0)
+                low, high = norm.vmin or 0.0, norm.vmax or 0.0
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="RdBu_r", norm=norm)
                 title = f"{letter}. Signed Net Grid Power [kW] — Blue = Import, White = Zero, Red = Export"
                 _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
-                cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
+                cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14, ticks=[low, 0.5 * low, 0.0, 0.5 * high, high], format="%.1f")
                 cb.set_label("kW (+ export)", fontsize=8.5)
             elif kind == "soc":
                 mean_soc = float(np.nanmean(carpet.matrix))
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="YlGn", vmin=0.0, vmax=100.0)
-                title = f"{letter}. Battery State of Charge [%] — Mean SOC {mean_soc:.1f}%"
+                title = f"{letter}. {_with_component('Battery State of Charge [%]', series)} — Mean {mean_soc:.1f} %"
                 _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("SOC [%]", fontsize=8.5)
             elif kind == "ems":
                 vmax = max(10.0, float(np.nanmax(carpet.matrix)))
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="Oranges", vmin=0.0, vmax=vmax)
-                title = f"{letter}. EMS PV-Surplus Temperature Raise [K] (max {float(np.nanmax(carpet.matrix)):.1f} K)"
+                title = f"{letter}. EMS Storage Temperature Raise [K], larger of space heating and hot water — Max {float(np.nanmax(carpet.matrix)):.1f} K"
                 _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("Raise [K]", fontsize=8.5)
             elif kind == "emitter":
-                limit_c = _infer_emitter_design_limit_in_celsius(series, context)
+                limit_c: Optional[float] = context.metadata.get("design_supply_temp_in_celsius")
+                t_min = float(np.nanmin(carpet.matrix))
+                t_max = float(np.nanmax(carpet.matrix))
                 vmin = min(18.0, float(np.nanpercentile(carpet.matrix, 1)))
-                vmax = max(limit_c + 8.0, float(np.nanpercentile(carpet.matrix, 99.5)))
+                vmax = max(vmin + 1.0, float(np.nanpercentile(carpet.matrix, 99.5)), -np.inf if limit_c is None else limit_c + 8.0)
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="inferno", vmin=vmin, vmax=vmax)
-                hours_above = float(np.sum(carpet.matrix > limit_c)) * context.timestep_in_hours
-                if float(np.nanmin(carpet.matrix)) < limit_c < float(np.nanmax(carpet.matrix)):
-                    ax.contour(carpet.matrix, levels=[limit_c], colors=["#00e5ff"], linewidths=0.7)
-                title = f"{letter}. Emitter Inlet Temperature [°C] — Cyan contour = {limit_c:.0f} °C limit ({hours_above:,.0f} h above)"
+                title = f"{letter}. {_with_component('Emitter Inlet Temperature [°C]', series)} — Max {t_max:.1f} °C"
+                if limit_c is not None:
+                    hours_above = _hours_above(carpet, limit_c, get_emitter_mass_flow_in_kg_per_second(context.results), context.timestep_in_hours)
+                    crossed = t_min < limit_c < t_max and min(carpet.matrix.shape) >= 2
+                    if crossed:
+                        ax.contour(carpet.matrix, levels=[limit_c], colors=["#00e5ff"], linewidths=0.7)
+                    title += f", design supply {limit_c:.0f} °C{' (cyan contour)' if crossed else ''}, {hours_above:,.0f} h above it with flow"
                 _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("°C", fontsize=8.5)
@@ -191,7 +220,7 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
                         bbox={"boxstyle": "round,pad=0.25", "fc": "#1a237e", "ec": "white", "lw": 0.8},
                         arrowprops={"arrowstyle": "->", "color": "white", "lw": 1.2},
                     )
-                title = f"{letter}. Indoor Air Temperature [°C] — Min {t_min:.1f} °C / Max {t_max:.1f} °C"
+                title = f"{letter}. {_with_component('Indoor Air Temperature [°C]', series)} — Min {t_min:.1f} °C / Max {t_max:.1f} °C"
                 _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("°C", fontsize=8.5)

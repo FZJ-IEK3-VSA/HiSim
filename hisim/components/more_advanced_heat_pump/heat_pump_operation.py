@@ -152,6 +152,15 @@ class HeatPumpSwitchCounters:
     on_off: int
 
 
+class CompressorRun(NamedTuple):
+    """How long the compressor runs in a step to heat or to cool, and the electricity of that heat or cooling."""
+
+    #: The fraction of the step, from 0 to 1.
+    running_share: float
+    #: The electricity, the mean over the step, in W, 0 or more.
+    electrical_power_in_watt: float
+
+
 @dataclass(frozen=True)
 class HeatPumpOperation:
 
@@ -204,11 +213,9 @@ class HeatPumpOperation:
     electrical_power_brine_pump_for_cooling_in_watt: Optional[float] = None
     #: The fraction of the step the compressor runs to cool, from 0 to 1; 0 in passive cooling and in any other step.
     compressor_running_share_for_cooling: float = 0.0
-
-    @property
-    def compressor_running_share_in_total(self) -> float:
-        """Return the fraction of the step the compressor runs, to heat or to cool, from 0 to 1."""
-        return min(self.compressor_running_share + self.compressor_running_share_for_cooling, 1.0)
+    #: The share of its steady heat, or of its steady cooling, the machine delivered while it ran, from 0 to 1; 1 once
+    #: its start-up is over. In a step that charges hot water and cools it is the hot water's.
+    started_up_share: float = 1.0
 
     @property
     def brine_pump_electrical_power_for_cooling_in_watt(self) -> float:
@@ -244,19 +251,29 @@ class HeatPumpOperation:
         """Return the heat of both circuits, in W."""
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
 
-    @property
-    def compressor_electrical_power_in_watt(self) -> float:
-        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
+    def run_without_defrost(
+        self, *, cooling: bool, defrost_share_of_running_time: float, defrost_electrical_power_in_watt: float
+    ) -> CompressorRun:
+        """Return the compressor's run that a start can delay: the step's cooling, or its heating without the reverse cycle.
 
-        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
-        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
-        it is no compressor start. For example, a space-heating step drawing 1,200 W in
-        the compressor and 300 W in the rod gives 1,200 W.
+        A reverse cycle delivers no heat, so none comes late there. Of a step that charges hot water and cools, the
+        heating run is the hot water's. For example, a step whose compressor heats for 0.8 of it, 0.25 of that time
+        defrosting, runs 0.6 of the step to heat.
+
+        Args:
+            cooling: Whether to return the cooling run instead of the heating run.
+            defrost_share_of_running_time: The share of the heating run spent defrosting, from 0 to 1.
+            defrost_electrical_power_in_watt: The reverse cycle's electricity, which the space heating's includes, in W.
+
+        Returns:
+            The run.
         """
-        return (
-            self.electrical_power_hot_water_in_watt
-            + self.electrical_power_space_heating_in_watt
-            + self.electrical_power_cooling_in_watt
+        if cooling:
+            return CompressorRun(self.compressor_running_share_for_cooling, self.electrical_power_cooling_in_watt)
+        heating_in_watt = self.electrical_power_space_heating_in_watt + self.electrical_power_hot_water_in_watt
+        return CompressorRun(
+            running_share=self.compressor_running_share * (1.0 - defrost_share_of_running_time),
+            electrical_power_in_watt=max(heating_in_watt - defrost_electrical_power_in_watt, 0.0),
         )
 
     @property
@@ -341,6 +358,7 @@ class HeatPumpOperation:
         compressor_running_share: float,
         electrical_power_brine_pump_in_watt: float,
         eer: float,
+        started_up_share: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a step that heats the building; the hot-water circuit idles at its return.
 
@@ -363,6 +381,7 @@ class HeatPumpOperation:
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
             compressor_running_share=compressor_running_share,
+            started_up_share=started_up_share,
         )
 
     @staticmethod
@@ -373,6 +392,7 @@ class HeatPumpOperation:
         compressor_running_share: float,
         electrical_power_brine_pump_in_watt: float,
         eer: float,
+        started_up_share: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a step that heats the hot water; the space-heating circuit idles at its return.
 
@@ -395,6 +415,7 @@ class HeatPumpOperation:
             cools=False,
             defrost_heat_to_ambient_in_watt=0.0,
             compressor_running_share=compressor_running_share,
+            started_up_share=started_up_share,
         )
 
     @staticmethod
@@ -409,6 +430,7 @@ class HeatPumpOperation:
         outlet_temperature_in_celsius: float,
         mass_flow_in_kg_per_second: float,
         compressor_running_share_for_cooling: float = 0.0,
+        started_up_share: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a step that cools the building through the space-heating circuit; the hot water idles."""
         return HeatPumpOperation(
@@ -428,6 +450,7 @@ class HeatPumpOperation:
             cools=True,
             defrost_heat_to_ambient_in_watt=0.0,
             compressor_running_share_for_cooling=compressor_running_share_for_cooling,
+            started_up_share=started_up_share,
         )
 
     @staticmethod
@@ -461,6 +484,7 @@ class HeatPumpOperation:
             compressor_running_share=hot_water.compressor_running_share,
             electrical_power_brine_pump_for_cooling_in_watt=cooling.electrical_power_brine_pump_in_watt,
             compressor_running_share_for_cooling=cooling.compressor_running_share_for_cooling,
+            started_up_share=hot_water.started_up_share,
         )
 
     @staticmethod

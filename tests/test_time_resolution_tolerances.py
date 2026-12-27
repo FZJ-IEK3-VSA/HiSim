@@ -31,6 +31,7 @@ TIME_RESOLUTION_TEST_FILES: tuple[str, ...] = (
     "tests/test_heat_distribution_mixing.py",
     "tests/test_heat_pump_cooling_into_buffer.py",
     "tests/test_heat_pump_defrost_season.py",
+    "tests/test_heat_pump_start_up_profile.py",
     "tests/test_heat_pump_time_resolution.py",
     "tests/test_space_heating_time_resolution.py",
     "tests/test_time_resolution.py",

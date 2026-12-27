@@ -984,6 +984,36 @@
     "unit": "kWh",
     "value": 12412.6
   },
+  "BUI1.Pellet Boiler.Number of starts (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "-",
+    "value": 3083.0
+  },
+  "BUI1.Pellet Boiler.Operating hours (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "h",
+    "value": 1777.5
+  },
   "BUI1.Pellet Boiler.Thermal energy delivered for domestic hot water (ConventionalPelletBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",

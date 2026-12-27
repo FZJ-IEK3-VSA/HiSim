@@ -102,8 +102,8 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     mid_sensor_height_as_fraction_of_height: float = 0.5
     #: Lower sensor pocket height as a fraction of tank height from the bottom (diagnostic pocket).
     lower_sensor_height_as_fraction_of_height: float = 0.2
-    #: Effective vertical conductivity (water + steel wall) in W/(m K): an estimate, the one ``StratifiedDHWStorage``
-    #: started with, within the range of 0.6 to 2.0 it names from EN 12977-3.
+    #: Effective vertical conductivity of the water and the tank's steel shell together, in W/(m K): an estimate. The sum by
+    #: which ``StratifiedDHWStorage`` gets its value would give 1.4 for a buffer of 386 l.
     effective_vertical_conductivity_in_watt_per_meter_kelvin: float = 1.0
 
     @staticmethod

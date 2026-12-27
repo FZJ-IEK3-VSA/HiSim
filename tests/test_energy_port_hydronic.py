@@ -664,7 +664,7 @@ def test_an_other_end_that_declares_ports_but_not_the_loop_fails_the_run() -> No
 
 
 def test_an_other_end_that_declares_no_ports_is_drawn_as_undeclared() -> None:
-    """A tank that declares nothing is a coverage gap, not a fault: the loop goes to "undeclared: Tank"."""
+    """A tank that declares nothing breaks no loop rule: the loop goes to "undeclared: Tank", in a demo, which may hold one."""
     columns = LoopRig.boiler_columns() + [("Tank", "Return", lt.Units.CELSIUS, None, 50.0)]
     report = LoopRig.report(
         columns,

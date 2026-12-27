@@ -454,14 +454,18 @@ class Metrics:
         """Return a hot-water tank's heat to the taps per person of the household over the run, in kWh, or None without either.
 
         The household counts with its size, not with the people at home on average: who is out draws hot water as well. The size is
-        the most people at home at once. Example: 1,500 kWh in a household of two, 1.3 of them at home on average, are 750 kWh each.
+        the most people at home at once, so a run without a time at which all are at home counts too few. Example: 1,500 kWh in a
+        household of two, 1.3 of them at home on average, are 750 kWh each.
+
+        Raises:
+            KeyError: If the report states occupants without ``maximum_occupants``, as one written before that value existed.
         """
         taps_kwh = -sum(
             f.value_kwh
             for f in node.flows_where(is_input=False, kind=FlowKind.BOUNDARY, carrier=lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.value)
         )
         occ_entries = inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value)
-        persons = sum(float(e.get("maximum_occupants") or 0.0) for _, _, e in occ_entries)
+        persons = sum(float(e["maximum_occupants"] or 0.0) for _, _, e in occ_entries)
         if taps_kwh <= 0.0 or persons <= 0.0:
             return None
         return taps_kwh / persons

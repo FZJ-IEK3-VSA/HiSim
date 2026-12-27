@@ -1,11 +1,12 @@
 """Publication-quality Matplotlib system overview diagnostic chart pack for HiSim.
 
-This package implements the modular figures specified in ``roadmap/plausibility_audit_spec.md``
-(Section 2) and wired to :attr:`hisim.postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW`.
+:attr:`hisim.postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW` draws every chart
+that is registered in :data:`hisim.postprocessing.overview_charts.runner.CHART_REGISTRY`, one module
+per chart. ``roadmap/plausibility_audit_spec.md`` (Section 2) describes the full pack.
 """
 
 from hisim.postprocessing.overview_charts.common import DEFAULT_DPI, DEFAULT_FORMATS, OVERVIEW_SUBDIR, OverviewChartContext, OverviewChartResult, OverviewPackResult
-from hisim.postprocessing.overview_charts.runner import generate_overview_charts, generate_overview_charts_from_directory, generate_overview_charts_from_ppdt
+from hisim.postprocessing.overview_charts.runner import generate_overview_charts, generate_overview_charts_from_ppdt
 
 __all__ = [
     "DEFAULT_DPI",
@@ -15,6 +16,5 @@ __all__ = [
     "OverviewChartResult",
     "OverviewPackResult",
     "generate_overview_charts",
-    "generate_overview_charts_from_directory",
     "generate_overview_charts_from_ppdt",
 ]

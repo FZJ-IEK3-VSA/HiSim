@@ -178,3 +178,19 @@ class TestFloorHeatingAndBaselineAssetSizing:
         assert line is not None and line.value == pytest.approx(12.0)
         assert "the rated output the request states, power_w55_in_watt" in (line.note or "")
         assert "costs the same with and without the package" in (line.note or "")
+
+    def test_a_heat_pump_without_a_stated_output_is_priced_at_the_size_the_run_gives_it(self) -> None:
+        """The register's size is the simulated machine's, the heating load and its margin for defrosting, not the bare load."""
+        document = _mockup([])
+        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "air_source_heat_pump"}
+
+        system = _translate(document)
+
+        realized = _realized(system)
+        simulated_in_kw = realized[system.names.generator].set_thermal_output_power_in_watt / 1000.0
+        assert simulated_in_kw > 1.05 * realized["HeatingCurveController"].building_heating_load_in_watt / 1000.0
+        assert system.economic_context is not None
+        existing = system.economic_context.existing_assets.find(ComponentType.HEAT_PUMP)
+        assert existing is not None and existing.size == pytest.approx(simulated_in_kw)
+        line = system.report.line("house.heating.nominal_power_in_kw")
+        assert line is not None and line.value == pytest.approx(simulated_in_kw) and "margin for defrosting" in (line.note or "")

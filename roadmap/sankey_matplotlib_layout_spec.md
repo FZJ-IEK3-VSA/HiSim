@@ -493,12 +493,12 @@ compass directions of the page.
 | `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), to a further consumer S (rule 11), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
 | `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E), from above the meter S (rule 10); inverter heat to the rooms: S, from above the meter N (rule 15) | – | (cut) | – |
 | `GENERATOR` | E | tail (W), N as a further consumer of a fuel meter (rule 11); a second input from the same source: S, farthest from the trunk (rule 7) | – | `AMBIENT_HEAT`, `SOLAR`: S | `SPACE_HEATING_HEAT` to the chain's next node: head (E); `DOMESTIC_HOT_WATER_HEAT`: N | – | S | S |
-| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E) | – | N; residual: S | S |
-| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`: S | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
-| `HOT_WATER_TANK` | E | S (from the generator below) | a second heat source (collector): tail (W) | – | – | taps: head (E); not delivered (§8.1): N | N | N (released: an input from N; stored: an output to N) |
+| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E); a buffer's heat to the rooms: N | – | N; residual: S | S |
+| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`, `PV`, `ELECTRIC_STORAGE`: S, from `HOT_WATER_TANK`, `BUFFER`: N | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
+| `HOT_WATER_TANK` | E | S (from the generator below) | a second heat source (collector): tail (W) | – | heat to the rooms: S | taps: head (E); not delivered (§8.1): N | N | N (released: an input from N; stored: an output to N) |
 | `SOLAR_COLLECTOR` | E | – (root): sun takes the tail (W) | pump electricity: S | tail (W) | heat: head (E) | – | N | – |
 | `HOUSEHOLD` | E | N (lateral), from the meter above; on the chain (air-conditioner twin): tail (W) | – | body heat: S | heat to the building (two flows): head (E) | – | appliance electricity not released: S | – |
-| `ELECTRIC_STORAGE` | S | tail (N) | – | – | discharge (back to the meter's S side): W | – | by rank: largest E, the rest head (S) | W |
+| `ELECTRIC_STORAGE` | S | tail (N) | – | – | discharge (back to the meter's S side): W; inverter heat to the rooms: E | – | by rank: largest E, the rest head (S) | W |
 | `VEHICLE_STORAGE` | S | tail (N) | – | – | to the vehicle: head (S) | – | E | W |
 | `VEHICLE` | E | N (lateral), from the storage above | – | – | – | driving: head (E) | S | – |
 | `COOLER` | E | tail (W) | electricity: N | – | – | to the ambient sink: head (E) | S | – |
@@ -542,7 +542,10 @@ Context rules, applied after the table:
    visible gap below the tree connection, keeping the target's notch and entering it with an arrowhead (§6.7 step
    1). A stub stacked under the tree connection reads as a graphical error because of the library's justification
    of head outputs and tail inputs (§6.11): it is drawn as long as the tree connection plus a joint. Merging both
-   into one band was considered and rejected by the owner (2026-11-08). A second link between two nodes that are
+   into one band was considered and rejected by the owner (2026-11-08). A link that runs back along the chain is drawn the
+   same way (a buffer's defrost heat, below the row); one that leaves the building runs above the row
+   (`Orientation.returns_above`), since the household, the PV system and the battery heat the building from below.
+   Example: the heat an air conditioner takes from the house it also heats. A second link between two nodes that are
    not parent and child (the household's two heat flows into the building) is an ordinary pair of connectors.
 8. **A hot-water tank in a summer week** (found by the golden July week, PR 5): when the collector covers most of
    the hot water, the tank's largest heat input is the collector and the tank hangs from the collector's tree.
@@ -578,6 +581,11 @@ Context rules, applied after the table:
 15. **The inverter heat to the rooms of the PV system in front of the meter leaves to the south**, not at the head: there
    it would be enclosed between the PV system and the meter and find no route (`Orientation.context_rule`). A PV system
    above the meter sends it north, as its losses, because the band to the meter takes its south side (rule 10).
+16. **The waste heat into the building nests by its source** (`ParameterBuilder.SLOT_RANK`): the source whose band runs
+   outside the others enters nearest the trunk, whatever the values. From below that is the `PV`, then the battery, then
+   the `HOUSEHOLD`; from above the `HOT_WATER_TANK`, then the `BUFFER`. Example: a PV system's 7 kWh run below the battery's
+   and the household's bands and enter the building beyond theirs; placed farthest from the trunk, the household's
+   band would close their way.
 
 **Sides into orientations and list order.** A side becomes the library's orientation through the frame: for a
 sub-diagram with axis `a`, a flow on the tail or head has orientation 0; a flow on the page side `up(a)` has
@@ -797,7 +805,8 @@ in the trunk length (§6.5) and its box is an obstacle, so the search never has 
   (`textwrap` at 18 characters);
 - tree connection: inside the band (white, bold) when the band is at least 1.1 line heights wide; else above the
   band at its middle, below it, at its quarter points;
-- connector: above, below, left or right of each segment's middle, from the longest segment to the shortest;
+- connector: above, below, left or right of each segment's middle, from the longest segment to the shortest; the same
+  with the name wrapped;
 - title and note block: fixed (no candidates); a title wider than `MAX_TITLE_WIDTH` is wrapped to two lines before
   the trunk length is computed.
 

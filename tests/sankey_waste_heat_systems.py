@@ -6,12 +6,13 @@ from typing import Callable, List, Mapping, Tuple
 
 from hisim.postprocessing.energy_balance.figure import SankeyInputs
 
-Edge = Tuple[str, str, float, str, str, str]
+#: One edge of a view: source, target, kWh, carrier, edge kind, port label.
+Edge = Tuple[str, str, float, str | None, str, str]
 InputsBuilder = Callable[[Mapping[str, str], List[Edge]], SankeyInputs]
 
 
 def worked_example_dhw_waste_heat(build: InputsBuilder) -> SankeyInputs:
-    """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms (ea92 #1)."""
+    """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms."""
     kinds = {
         "sun": "boundary", "grid import": "boundary", "grid export": "boundary", "ambient heat source": "boundary",
         "outdoors": "boundary", "taps": "boundary", "body heat": "boundary",
@@ -31,8 +32,8 @@ def worked_example_dhw_waste_heat(build: InputsBuilder) -> SankeyInputs:
         ("Meter", "grid export", 3.3, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
         ("Meter", "HeatPump", 217.0, "electricity", "metered", "HeatPump.ElectricalInputPowerSH"),
         ("Meter", "HeatPump", 22.4, "electricity", "metered", "HeatPump.ElectricalInputPowerDHW"),
-        ("ambient heat source", "HeatPump", 564.5, "ambient_heat", "boundary", "HeatPump.Ambient"),
-        ("HeatPump", "Buffer", 742.2, "space_heating_heat", "transfer", "Buffer.loop"),
+        ("ambient heat source", "HeatPump", 565.2, "ambient_heat", "boundary", "HeatPump.Ambient"),
+        ("HeatPump", "Buffer", 743.0, "space_heating_heat", "transfer", "Buffer.loop"),
         ("Buffer", "HeatPump", 2.3, "cooling", "transfer", "HeatPump.defrost"),
         ("HeatPump", "DHWStorage", 63.9, "domestic_hot_water_heat", "transfer", "DHWStorage.loop"),
         ("Buffer", "HDS", 718.3, "space_heating_heat", "transfer", "HDS.loop"),
@@ -55,7 +56,7 @@ def worked_example_dhw_waste_heat(build: InputsBuilder) -> SankeyInputs:
 
 
 def electric_heating_pv_solar_battery_waste_heat(build: InputsBuilder) -> SankeyInputs:
-    """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms (ea92 #2)."""
+    """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms."""
     kinds = {
         "sun": "boundary", "grid import": "boundary", "grid export": "boundary",
         "outdoors": "boundary", "taps": "boundary", "body heat": "boundary",
@@ -71,7 +72,7 @@ def electric_heating_pv_solar_battery_waste_heat(build: InputsBuilder) -> Sankey
         ("PV · Loss", "outdoors", 390.6, "solar", "loss", "PV.Loss"),
         ("PV", "Meter", 102.0, "electricity", "metered", "PV.ElectricityOutput"),
         ("PV", "Building", 7.4, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
-        ("grid import", "Meter", 1150.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+        ("grid import", "Meter", 1148.4, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
         ("Meter", "grid export", 12.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
         ("Meter", "ElectricHeating", 1115.7, "electricity", "metered", "ElectricHeating.ElectricOutputShPower"),
         ("Meter", "ElectricHeating", 60.0, "electricity", "metered", "ElectricHeating.ElectricOutputDhwPower"),
@@ -102,11 +103,11 @@ def electric_heating_pv_solar_battery_waste_heat(build: InputsBuilder) -> Sankey
 
 
 def district_heating_pv_solar_battery_undeclared_hds(build: InputsBuilder) -> SankeyInputs:
-    """Return district heating + PV + solar collector + battery with an undeclared HDS rest (ea92 #3)."""
+    """Return district heating + PV + solar collector + battery; the heat distribution declares no ports and lacks 3.5 kWh."""
     kinds = {
         "sun": "boundary", "grid import": "boundary", "grid export": "boundary",
         "outdoors": "boundary", "taps": "boundary", "body heat": "boundary", "dh supply": "boundary",
-        "DHMeter": "meter", "DHSubstation": "component", "HDS": "undeclared",
+        "DHMeter": "meter", "DHSubstation": "component", "undeclared: HDS": "undeclared",
         "PV": "component", "PV · Loss": "loss", "Meter": "meter",
         "DHWStorage": "component", "DHWStorage · Loss": "loss", "SolarCollector": "component", "SolarCollector · Loss": "loss",
         "Building": "component", "Building · Opaque": "loss", "Building · Vent": "loss", "Building · Solar": "boundary",
@@ -117,8 +118,8 @@ def district_heating_pv_solar_battery_undeclared_hds(build: InputsBuilder) -> Sa
         ("dh supply", "DHMeter", 1183.2, "district_heat", "meter_boundary", "DHMeter.Supply"),
         ("DHMeter", "DHSubstation", 1115.2, "district_heat", "metered", "DHSubstation.ThermalOutputShEnergy"),
         ("DHMeter", "DHSubstation", 68.0, "district_heat", "metered", "DHSubstation.ThermalOutputDhwEnergy"),
-        ("DHSubstation", "HDS", 1115.2, "space_heating_heat", "transfer", "HDS.loop"),
-        ("HDS", "Building", 1111.7, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
+        ("DHSubstation", "undeclared: HDS", 1115.2, "space_heating_heat", "transfer", "HDS.loop"),
+        ("undeclared: HDS", "Building", 1111.7, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
         ("DHSubstation", "DHWStorage", 68.0, "domestic_hot_water_heat", "transfer", "DHWStorage.loop"),
         ("sun", "SolarCollector", 30.0, "solar", "boundary", "SolarCollector.Sun"),
         ("SolarCollector", "SolarCollector · Loss", 20.5, "solar", "loss", "SolarCollector.Loss"),

@@ -493,8 +493,8 @@ compass directions of the page.
 | `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), to a further consumer S (rule 11), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
 | `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E), from above the meter S (rule 10); inverter heat to the rooms: S, from above the meter N (rule 15) | – | (cut) | – |
 | `GENERATOR` | E | tail (W), N as a further consumer of a fuel meter (rule 11); a second input from the same source: S, farthest from the trunk (rule 7) | – | `AMBIENT_HEAT`, `SOLAR`: S | `SPACE_HEATING_HEAT` to the chain's next node: head (E); `DOMESTIC_HOT_WATER_HEAT`: N | – | S | S |
-| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E); a buffer's heat to the rooms: N | – | N; residual: S | S |
-| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`, `PV`, `ELECTRIC_STORAGE`: S, from `HOT_WATER_TANK`, `BUFFER`: N | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
+| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E); a buffer's heat to the rooms: N | – | N, a residual that leaves too; a residual that enters: S | S |
+| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`, `PV`, `ELECTRIC_STORAGE`: S, from `HOT_WATER_TANK`, `BUFFER`: N | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third S, then again from the head | S |
 | `HOT_WATER_TANK` | E | S (from the generator below) | a second heat source (collector): tail (W) | – | heat to the rooms: S | taps: head (E); not delivered (§8.1): N | N | N (released: an input from N; stored: an output to N) |
 | `SOLAR_COLLECTOR` | E | – (root): sun takes the tail (W) | pump electricity: S | tail (W) | heat: head (E) | – | N | – |
 | `HOUSEHOLD` | E | N (lateral), from the meter above; on the chain (air-conditioner twin): tail (W) | – | body heat: S | heat to the building (two flows): head (E) | – | appliance electricity not released: S | – |
@@ -522,13 +522,14 @@ Context rules, applied after the table:
    the heat pump (`d` = N, axis E → −1), the car below its battery (`d` = S, axis E → 1: horizontal, fed from the
    top, driving east, as the hand layout).
 3. **Losses are ranked by value, not by name**: the roles above say "by rank" where the losses share a carrier
-   (the building's room-heat losses, the battery's electricity losses); largest head, second north, third and
-   further south for the building; largest east, the rest head for the battery. This reproduces all twelve hand
+   (the building's room-heat losses, the battery's electricity losses); largest head, second north, third
+   south, then again from the head for the building; largest east, the rest head for the battery. This reproduces all twelve hand
    layouts; a rule by port name would read class knowledge the engine must not have.
 4. **Slot rank overrides value order**: on the meter's south side the `ELECTRIC_STORAGE` is leftmost, the
    `VEHICLE_STORAGE` next, the `HOUSEHOLD` rightmost, whatever their values (in the electric-heating twin's January
    week the battery's charge exceeds the household's electricity; by value the battery would take the household's
-   place and block its bands to the building). Everywhere else links are stacked by value descending, except the
+   place and block its bands to the building). The waste heat into a building
+   nests by its source (rule 16). Everywhere else links are stacked by value descending, except the
    cross-link *inputs* on a lateral side, which go smallest first: the source stacks its larger output nearest its
    trunk, so for two connectors that share a corridor (the household's two heat bands into the building) to nest
    without crossing, the target must take the larger farthest from its trunk. Rule 5 of §6.7 ("the same order at

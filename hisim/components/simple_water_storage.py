@@ -53,7 +53,7 @@ class MixedNodeStepTooLongError(ValueError):
 
 
 class CoilWiredByHalfError(ValueError):
-    """A storage whose secondary charging circuit has only one of its two inputs wired: its flow or its supply temperature.
+    """A storage with a charging circuit of which only one of the two inputs is wired: its flow or its supply temperature.
 
     A charging circuit (a coil) brings heat into a storage as its mass flow times water's specific heat times the
     difference between its supply temperature and the storage's return. With the supply temperature wired and the
@@ -638,10 +638,10 @@ class SimpleWaterStorage(cp.PhysicsComponent):
         input with a 70 K lift, the boiler adds it to the storage's real 60 degC, and one hour of
         that 130 degC flow mixes the vessel to above 90 degC in an iterate the next iteration
         discards (hisim-component-physics-4g9.11). A converged value outside the range still fails, one timestep
-        earlier than before and with the same message.
+        earlier than before and with the same message. NaN lies outside every range and fails too.
         """
         lowest, highest = self.PLAUSIBLE_MEAN_WATER_TEMPERATURE_RANGE_IN_CELSIUS
-        if mean_water_temperature_in_celsius > highest or mean_water_temperature_in_celsius < lowest:
+        if not lowest <= mean_water_temperature_in_celsius <= highest:
             raise ValueError(
                 f"The water temperature in the {storage_label} is with {mean_water_temperature_in_celsius}°C"
                 " way too high or too low."
@@ -2240,22 +2240,23 @@ class SimpleDHWStorage(SimpleWaterStorage):
             )
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a secondary charging coil that is wired by half, before the first step.
+        """Refuse a charging coil that is wired by half, before the first step.
 
-        The tank books its secondary coil, such as a solar collector's circuit, from two optional inputs, the coil's
-        mass flow and its supply temperature. A tank without a secondary coil wires neither; one wired without the
-        other loses or invents heat, so it is refused here (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
+        The tank books each coil from two inputs that may stay unwired, the coil's mass flow and its supply temperature.
+        A tank without a secondary coil wires neither of that coil's, one charged only by its solar collector neither of
+        the primary coil's; one wired without the other loses or invents heat, so it is refused here
+        (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
         For example, a solar collector's supply temperature wired to ``WaterTemperatureFromSecondaryHeatGenerator``
         without its mass flow is refused.
 
         Raises:
-            CoilWiredByHalfError: If only one of the secondary coil's two inputs is wired.
+            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
         """
-        self.refuse_a_coil_wired_by_half(
-            component_name=self.component_name,
-            mass_flow_input=self.water_mass_flow_rate_secondary_heat_generator_input_channel,
-            temperature_input=self.water_temperature_secondary_heat_generator_input_channel,
-        )
+        for mass_flow_input, temperature_input in (
+            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
+            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
+        ):
+            self.refuse_a_coil_wired_by_half(component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input)
 
     def write_to_report(self) -> List[str]:
         """Write a report."""

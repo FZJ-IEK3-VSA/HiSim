@@ -1,10 +1,11 @@
-"""The heat pump's backup heating rod: it runs only on the compressor's outlet limit and adds only the lift beyond it.
+"""The heat pump's backup heating rod while its controller has not released it: it adds only the lift beyond the outlet limit.
 
 The rod sits inside the heat pump, its rated power is the sized field ``heating_rod_rated_electrical_power_in_watt``
 (9 kW, at most the machine's rated thermal power), and it heats at a COP of 1 where the required outlet exceeds the
 compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C in these tests) or the
 hot-water compressor ceiling; a request above the
-compressor's capacity is not filled by it (owner decision of 2026-11-26). Its electricity is the
+compressor's capacity is not filled by it (owner decision of 2026-11-26) until the space-heating controller releases it,
+which tests/test_heat_pump_backup_rod_release.py checks. Its electricity is the
 output ``ElectricalInputPowerHeatingRod`` with its own energy port and part of the heat pump's total. The tests check the
 pure share between compressor and rod (:meth:`BackupHeatingRod.heating`), the compressor's maximal outlet, the heat pump
 in one step at 60 s and at 900 s, the sizing law, the KPI split and that the SCOP rating knows no rod.
@@ -60,6 +61,8 @@ class RodCase:
         maximal_outlet_in_celsius: float = 75.0,
         required_outlet_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
         required_outlet_without_raise_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
+        return_in_celsius: float = RETURN_IN_CELSIUS,
+        released: bool = False,
     ) -> RodAssistedHeating:
         """Return the circuit's step shared between a compressor and a rod.
 
@@ -70,6 +73,8 @@ class RodCase:
             maximal_outlet_in_celsius: The compressor's maximal outlet, in °C.
             required_outlet_in_celsius: The raised outlet the step asks for, in °C.
             required_outlet_without_raise_in_celsius: The outlet the step needs without a raise, in °C.
+            return_in_celsius: The circuit's return temperature, in °C.
+            released: Whether the space-heating controller released the rod for a capacity shortfall.
 
         Returns:
             The step.
@@ -78,13 +83,14 @@ class RodCase:
             RodHeatingCircuit(
                 part_load_ratio=part_load_ratio,
                 mass_flow_in_kg_per_second=cls.MASS_FLOW_IN_KG_PER_SECOND,
-                return_temperature_in_celsius=cls.RETURN_IN_CELSIUS,
+                return_temperature_in_celsius=return_in_celsius,
                 required_outlet_temperature_in_celsius=required_outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=required_outlet_without_raise_in_celsius,
             ),
             compressor_thermal_capacity_in_watt=capacity_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=2.5,
+            capacity_shortfall_released=released,
         )
 
 

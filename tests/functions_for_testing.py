@@ -179,7 +179,7 @@ class ComponentRules(FamilyRules):
 
 
 class WiringRules(FamilyRules):
-    """The wiring setup rules (``hisim/setup_rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
+    """The wiring setup rules (``hisim/energy_system/rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
 
     A test that drives the feed resolver or the channel matcher directly holds the refusals they recorded; :meth:`refuse`
     hands them to the rules as the wiring of a file with no wire, as the build does, so the test sees the error the build
@@ -212,7 +212,7 @@ class WiringRules(FamilyRules):
 
 
 class DocumentRules(FamilyRules):
-    """The structural setup rules (``hisim/setup_rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
+    """The structural setup rules (``hisim/energy_system/rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
 
     FAMILY: ClassVar[str] = "document"
 
@@ -229,7 +229,7 @@ class DocumentRules(FamilyRules):
 
 
 class AssemblyRules(FamilyRules):
-    """The assembly setup rules (``hisim/setup_rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
+    """The assembly setup rules (``hisim/energy_system/rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
 
     FAMILY: ClassVar[str] = "assemblies"
 
@@ -245,7 +245,7 @@ class AssemblyRules(FamilyRules):
 
 
 class BindingRules(FamilyRules):
-    """The binding setup rules (``hisim/setup_rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
+    """The binding setup rules (``hisim/energy_system/rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
 
     The bound file is bound by the real binder and the configured file configured by the real configurator, so a test
     writes the entries that break a rule and sees what a run of the file would see.
@@ -279,7 +279,7 @@ class BindingRules(FamilyRules):
 
 
 class SizingRules(BindingRules):
-    """The sizing setup rules (``hisim/setup_rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
+    """The sizing setup rules (``hisim/energy_system/rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
 
     FAMILY: ClassVar[str] = "sizing"
 

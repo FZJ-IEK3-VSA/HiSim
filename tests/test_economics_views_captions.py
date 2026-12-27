@@ -15,8 +15,8 @@ renders through `assembly._one_assumption_text` on purpose: the defect it pins w
 fractional price rounded to `0` on the way to the page, and that is only visible end to end.
 
 The V1-V7 and V8-V15 chart views live in `tests/test_economics_views_charts_a.py` and `_b.py`;
-this file follows their fixture style — **hand-built timelines** through the engine's own
-`aggregate_timeline`, so the expected figures are arithmetic a reader can redo on paper — except
+this file follows their fixture style — **hand-built timelines** in a `LifecycleCostResult`, which
+derives its KPIs from them, so the expected figures are arithmetic a reader can redo on paper — except
 for the two scenario views, which are fed duck-typed stand-ins for a `ScenarioCube` because that
 is exactly what presentation hands them across seam 4.
 
@@ -37,7 +37,8 @@ from hisim.economics import views
 from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.reporting.assembly import _one_assumption_text
-from hisim.economics.results import CashFlowTimeline, EconomicAssumptions, EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult, RateOrigin, ResolvedRate
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, EconomicAssumptions, EvaluationMatrix, LifecycleCostResult, RateOrigin, ResolvedRate
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 
 pytestmark = pytest.mark.base
@@ -66,9 +67,9 @@ def make_result(
 ) -> LifecycleCostResult:
     """A `LifecycleCostResult` built from a hand-written timeline, with consistent aggregates.
 
-    Every KPI comes from `calculators.aggregation.aggregate_timeline`, i.e. through the engine's
-    own pivot rather than through hand-written totals — **including the heat-cost figure**, which
-    is why `heat_demand` is passed down into the aggregation rather than multiplied out here. The
+    The result derives every KPI from the timeline, i.e. through the engine's own pivot rather than
+    through hand-written totals — **including the heat-cost figure**, which is why `heat_demand` is
+    part of the result's heat-cost basis rather than multiplied out here. The
     derivation view checks itself against the published figure, and a fixture that published a
     figure this file had computed would have been checking the test's arithmetic against itself.
 
@@ -105,7 +106,7 @@ class TestLevelizedHeatCostDerivation:
     def heated_result(self, demand: float = 15000.0) -> LifecycleCostResult:
         """Twenty years of gas, a heat carrier, priced per kWh of heat exactly as the engine does it.
 
-        The heat demand goes into `aggregate_timeline`, so the published figure is the engine's
+        The heat demand goes into the result's heat-cost basis, so the published figure is the engine's
         own quotient and the reconciliation below is a real check rather than a restatement of a
         number this file computed. The recorded demand on `assumptions` is the same one the
         evaluator records, which is what the derivation divides by.

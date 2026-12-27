@@ -25,6 +25,7 @@ from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords, annual_energy_quantities, annual_port_energies
 from hisim.economics.calculators.annualization import annualize_optional
+from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import build_energy_flows
@@ -34,14 +35,7 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import (
-    DwellingPresolveInput,
-    SubsidyRunContext,
-    build_subsidy_flows,
-    nominal_support_from_entries,
-    presolve_dwelling_subsidies,
-    stage_purchases_of,
-)
+from hisim.economics.calculators.subsidy_application import DwellingPresolveInput, SubsidyRunContext, build_subsidy_flows, presolve_dwelling_subsidies, stage_purchases_of
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
@@ -50,19 +44,17 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, Qu
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.results import (
     AnywayBasisKinds,
     AnywayCredit,
     EconomicAssumptions,
-    EmbodiedCo2Basis,
     EvaluationMatrix,
-    LifecycleCo2Result,
     LifecycleCostResult,
     ModernizationLevySummary,
     RateOrigin,
     ReferenceAreas,
     ResolvedRate,
-    SubjectMetadata,
     TariffAssumption,
 )
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
@@ -1006,10 +998,10 @@ class EconomicEvaluator:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
         The engine's main entry point. When the perspective is actor-scoped, the country's allocation ruleset assigns a
-        payer to every entry; the modernization levy may add a tenant/landlord transfer pair.
-        `calculators/aggregation.aggregate_timeline` then derives NPV, equivalent annual cost, pivots, per-subject
-        breakdowns, the nominal liquidity series and the levelized cost of heat. The result's `timeline` holds every
-        payer, so the zero-sum check stays possible; the perspective's own flows are `scoped_timeline()`.
+        payer to every entry; the modernization levy may add a tenant/landlord transfer pair. The result derives NPV,
+        equivalent annual cost, pivots, per-subject breakdowns, the nominal liquidity series and the levelized cost of
+        heat from that timeline. Its `timeline` holds every payer, so the zero-sum check stays possible; the
+        perspective's own flows are `scoped_timeline()`.
 
         Args:
             inputs: The variant's extract; never modified.

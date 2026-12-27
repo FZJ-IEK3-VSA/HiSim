@@ -2416,7 +2416,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
     #: The tank's end temperature had the primary charging circuit brought nothing in this step, for its part-load control.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
-    #: The tank's end temperature had the secondary charging circuit brought nothing in this step.
+    #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
+    #: threshold, where no controller reads them, both carry the end temperature itself.
     WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"

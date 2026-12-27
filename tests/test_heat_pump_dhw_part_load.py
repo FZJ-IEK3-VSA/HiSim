@@ -61,8 +61,7 @@ class ControllerPass:
         heat pump).
         """
         controller, stsv, fakes = cls.controller(seconds_per_timestep)
-        filled = {**({cls.WITHOUT_HP: values[cls.START]} if cls.START in values and cls.WITHOUT_HP not in values else {}), **values}
-        return AllInputsRig.step(controller, stsv, fakes, filled)
+        return AllInputsRig.step(controller, stsv, fakes, {cls.WITHOUT_HP: values.get(cls.START, 0.0), **values})
 
 
 class ToyTank:

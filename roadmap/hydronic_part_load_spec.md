@@ -312,8 +312,9 @@ The space-heating buffer (`SimpleHotWaterStorage`) follows once it is a node (st
 The gas + solar and heat pump + solar twins charge one cylinder with a collector and a backup. Both controllers apply
 the rule to the same end temperature, each with its own actual ratio and target, and nothing ranks them (decision 9):
 
-- with equal targets nothing settles the split. When each device alone could bring the tank to the target, each sees
-  that the other does it and requests 0, then both request 1, until the forced pass. No recorded system has two such
+- with equal targets nothing settles the split once both devices together reach the target. Each takes the other's
+  share of the same pass as given and fills up only the rest, so both ratios change in every pass until the forced one:
+  0 and 1 in turn where each alone reaches the target, smaller swings otherwise. No recorded system has two such
   devices (gas boiler and collector had one target, 60 °C, until 2026-10-11), and the rule has no guard against it;
 - with different targets (heat pump: 58 °C, 68 °C under the energy manager's raise; boiler: 60 °C; collector: 80 °C
   since 2026-10-11, owner decision, hisim-hydronics-fxix.22) the device with the lower target requests 0 as soon as

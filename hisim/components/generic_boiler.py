@@ -2384,8 +2384,9 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     charge runs. Above it the requested ratio follows :class:`hisim.part_load.PartLoadRule` from the actual ratio the
     boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's end temperatures with and without the boiler,
     so that the tank ends the step at the warm-water aim, the temperature at which the controller ends the charge
-    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it, except on a step the
-    simulator forces to converge, which ends wherever its last pass left it.
+    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it. It ends elsewhere when
+    the whole step does not reach the aim (ratio 1), when another heater such as a solar collector passes it alone (ratio
+    0), and on a step the simulator forces to converge, which ends wherever its last pass left it.
 
     A space-heating charge into the buffer runs whole steps at and below the threshold: a modulating one with the
     signal of :meth:`modulate_power`, an on/off one at full signal (1). Above it a modulating controller sends the

@@ -1,7 +1,7 @@
 # Flat-plate solar thermal collectors with their differential-thermostat pump controller, charging a DHW cylinder
 # through its solar coil, the `solar_dhw` circuit. Control is hardcoded here (D21): the Controller starts the solar pump
 # when the collector's sensor reads 7 K above the cylinder's start-of-step temperature and stops it at 3 K. The
-# collector's speed-controlled pump runs 5 to 40 kg/(m² h). The energy manager ranks the pump's electricity
+# collector's speed-controlled pump runs 10 to 40 kg/(m² h). The energy manager ranks the pump's electricity
 # from its own declaration (SOLAR_THERMAL_SYSTEM, weight 4, dispatch {}) and has no modifier for it (rank-only, dry run
 # G18), so the assembly offers no `ems_modifier`.
 #

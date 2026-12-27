@@ -45,8 +45,8 @@ controller (#941).
   move while the step iterates, so the coupling itself needs no iteration between store and generator; the fractions
   of a store's circuit ends read each other's fractions of the pass before and settle together within a few passes.
   The layered buffer, `StratifiedHotWaterStorage` (`roadmap/stratified_buffer_spec.md`), has one mode at every step
-  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the layer the
-  circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
+  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the temperature
+  at the height the circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
   600 s: a run with longer steps and a part-load threshold at or above its step is refused when the buffer is built.
   Today the hot-water cylinder of stage C (#909) still returns the step
   mean of its temperature to its generators (`StepMeanWaterTemperatureToHeatGeneratorInCelsius`), while the

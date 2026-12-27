@@ -302,8 +302,10 @@ set temperature never lands the store on that temperature. Cycling losses are no
 
 It integrates every inflow it receives with `MixedNode.step` and solves its tap valve on its
 own step mean. The controllers read its start temperature (`WaterTemperatureAtStartOfStepInCelsius`, `T0`) to decide
-and its end temperatures (`WaterTemperatureAtEndOfStepInCelsius` and the one without their own circuit) to set the
-ratio. Above the threshold the tank solves its step once more for each circuit that runs, with that circuit's flow at 0.
+and its end temperatures to set the ratio: the solar pump's `WaterTemperatureAtEndOfStepInCelsius` and the backups'
+`ChargeControlTemperatureAtEndOfStepInCelsius`, each also without their own circuit. On this cylinder the two are the same
+number; a stratified one publishes them for different heights (`roadmap/stratified_water_storage_spec.md`, D13).
+Above the threshold the tank solves its step once more for each circuit that runs, with that circuit's flow at 0.
 
 The space-heating buffer (`SimpleHotWaterStorage`) follows once it is a node (stage D, hisim-hydronics-fxix.5, hisim-ign9).
 

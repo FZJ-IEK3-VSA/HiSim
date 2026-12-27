@@ -33,7 +33,11 @@ def test_en442_cooling_delivery_is_size_limited_and_smooth_to_zero() -> None:
     """Water 2 K below room delivers a small size-limited power; at or above room delivers 0 W; never exceeds m c dT."""
     law = EmitterLaw(
         emitter_design_load_in_watt=8500.0,
-        emitter_design=EmitterDesign.at(lt.HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0),
+        emitter_design=EmitterDesign.at(
+            lt.HeatDistributionSystemType.FLOORHEATING,
+            maximal_supply_temperature_in_celsius=35.0,
+            maximal_return_temperature_in_celsius=28.0,
+        ),
     )
     mass_flow = 0.29
 

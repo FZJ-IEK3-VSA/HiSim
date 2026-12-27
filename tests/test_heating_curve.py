@@ -516,7 +516,7 @@ class TestEmitterDesign:
     @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
     def test_a_design_point_at_stated_temperatures_keeps_the_exponent_of_its_type(emitter: HeatDistributionSystemType) -> None:
         """Catches a design point built from two temperatures that loses the type's exponent or swaps the temperatures."""
-        design = EmitterDesign.at(emitter, 52.5, 41.0)
+        design = EmitterDesign.at(emitter, maximal_supply_temperature_in_celsius=52.5, maximal_return_temperature_in_celsius=41.0)
         assert design.maximal_supply_temperature_in_celsius == 52.5
         assert design.maximal_return_temperature_in_celsius == 41.0
         assert design.exponent == EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL).exponent
@@ -536,9 +536,8 @@ class TestEmitterDesign:
         emitter: HeatDistributionSystemType, room_temperature_in_celsius: float, expected_in_kelvin: float
     ) -> None:
         """Catches a log-mean excess taken over 20 °C whatever the room, or with supply and return swapped."""
-        assert EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL).log_mean_excess_in_kelvin(room_temperature_in_celsius) == pytest.approx(
-            expected_in_kelvin, rel=1e-15
-        )
+        design = EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
+        assert design.log_mean_excess_in_kelvin(room_temperature_in_celsius=room_temperature_in_celsius) == pytest.approx(expected_in_kelvin, rel=1e-15)
 
     @staticmethod
     @pytest.mark.base
@@ -547,7 +546,7 @@ class TestEmitterDesign:
         """Catches an undefined log-mean excess, such as floor heating returning at 28 °C into a 28 °C room."""
         with pytest.raises(ValueError, match="design return"):
             EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL).log_mean_excess_in_kelvin(
-                room_temperature_in_celsius
+                room_temperature_in_celsius=room_temperature_in_celsius
             )
 
     @staticmethod
@@ -555,7 +554,7 @@ class TestEmitterDesign:
     def test_the_conversion_follows_the_log_mean_excess_to_the_exponent() -> None:
         """Catches a conversion without the exponent, inverted, or in the wrong direction: floor heating 7,000 W at 20 °C."""
         floor_heating = EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL)
-        ratio = floor_heating.log_mean_excess_in_kelvin(22.0) / floor_heating.log_mean_excess_in_kelvin(20.0)
+        ratio = floor_heating.log_mean_excess_in_kelvin(room_temperature_in_celsius=22.0) / floor_heating.log_mean_excess_in_kelvin(room_temperature_in_celsius=20.0)
         in_the_warmer_room_in_watt = floor_heating.rating_for_room_in_watt(
             rating_in_watt=7000.0, rated_room_temperature_in_celsius=20.0, room_temperature_in_celsius=22.0
         )
@@ -701,7 +700,7 @@ class TestEmitterScale:
         """
         radiator = EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
         heat_in_the_room_in_watt = 16270.0 * (
-            radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)
+            radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=22.0) / radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=20.0)
         ) ** 1.3
         scale = HeatingCurveController.emitter_load_scale(
             building_heating_load_in_watt=6030.0,

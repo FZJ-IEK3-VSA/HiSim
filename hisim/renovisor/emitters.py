@@ -617,8 +617,8 @@ class RealizedDesignDay:
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
             emitter_design=EmitterDesign.at(
                 emitter_type,
-                float(curve_config["emitter_design_supply_temperature_in_celsius"]),
-                float(curve_config["emitter_design_return_temperature_in_celsius"]),
+                maximal_supply_temperature_in_celsius=float(curve_config["emitter_design_supply_temperature_in_celsius"]),
+                maximal_return_temperature_in_celsius=float(curve_config["emitter_design_return_temperature_in_celsius"]),
             ),
         )
 

@@ -48,6 +48,28 @@ class EmitterDesign(Subcomponent):
     maximal_return_temperature_in_celsius: float
     exponent: float
 
+    def __post_init__(self) -> None:
+        """Refuse non-finite temperatures, a return not below supply, or a non-positive exponent when built.
+
+        Raises:
+            ValueError: If either temperature is not finite, if the design return is not below the design supply, or
+                if the emitter exponent is not finite or not above 0.
+        """
+        supply = self.maximal_supply_temperature_in_celsius
+        ret = self.maximal_return_temperature_in_celsius
+        if not math.isfinite(supply) or not math.isfinite(ret):
+            raise ValueError(
+                f"EmitterDesign supply and return temperatures must be finite in °C, got supply={supply!r}, return={ret!r}."
+            )
+        if ret >= supply:
+            raise ValueError(
+                f"EmitterDesign design return ({ret!r} °C) must be below design supply ({supply!r} °C)."
+            )
+        if not math.isfinite(self.exponent) or self.exponent <= 0.0:
+            raise ValueError(
+                f"EmitterDesign.exponent must be finite and above 0, got {self.exponent!r}."
+            )
+
     @staticmethod
     def exponent_of(heat_distribution_system_type: lt.HeatDistributionSystemType) -> float:
         """Return the exponent of an emitter type's heat output over its temperature difference to the room.
@@ -72,9 +94,11 @@ class EmitterDesign(Subcomponent):
             case _:
                 assert_never(heat_distribution_system_type)
 
-    @staticmethod
+    @classmethod
     def at(
+        cls,
         heat_distribution_system_type: lt.HeatDistributionSystemType,
+        *,
         maximal_supply_temperature_in_celsius: float,
         maximal_return_temperature_in_celsius: float,
     ) -> "EmitterDesign":
@@ -82,7 +106,8 @@ class EmitterDesign(Subcomponent):
 
         The heating curve and the distribution system build their design point this way from the two temperatures the
         heat-distribution controller contributes, so neither learns why the design point is what it is. For example,
-        ``EmitterDesign.at(RADIATOR, 55.0, 45.0)`` is radiators at 55/45 °C with the exponent 1.3.
+        ``EmitterDesign.at(RADIATOR, maximal_supply_temperature_in_celsius=55.0, maximal_return_temperature_in_celsius=45.0)``
+        is radiators at 55/45 °C with the exponent 1.3.
 
         Args:
             heat_distribution_system_type: The emitter type, which gives the exponent (:meth:`exponent_of`).
@@ -92,15 +117,15 @@ class EmitterDesign(Subcomponent):
         Returns:
             The design point.
         """
-        return EmitterDesign(
+        return cls(
             maximal_supply_temperature_in_celsius=float(maximal_supply_temperature_in_celsius),
             maximal_return_temperature_in_celsius=float(maximal_return_temperature_in_celsius),
-            exponent=EmitterDesign.exponent_of(heat_distribution_system_type),
+            exponent=cls.exponent_of(heat_distribution_system_type),
         )
 
-    @staticmethod
+    @classmethod
     def for_type_and_class(
-        heat_distribution_system_type: lt.HeatDistributionSystemType, design_supply_class: lt.DesignSupplyClass
+        cls, heat_distribution_system_type: lt.HeatDistributionSystemType, design_supply_class: lt.DesignSupplyClass
     ) -> "EmitterDesign":
         """Return the design point of an emitter type under a generator of a design-supply class.
 
@@ -128,23 +153,27 @@ class EmitterDesign(Subcomponent):
         """
         match heat_distribution_system_type, design_supply_class:
             case lt.HeatDistributionSystemType.FLOORHEATING, _:
-                supply_and_return_in_celsius = (35.0, 28.0)
+                supply_in_celsius, return_in_celsius = 35.0, 28.0
             case lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
-                supply_and_return_in_celsius = (55.0, 45.0)
+                supply_in_celsius, return_in_celsius = 55.0, 45.0
             case lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
-                supply_and_return_in_celsius = (45.0, 35.0)
+                supply_in_celsius, return_in_celsius = 45.0, 35.0
             case lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
-                supply_and_return_in_celsius = (70.0, 55.0)
+                supply_in_celsius, return_in_celsius = 70.0, 55.0
             case lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
-                supply_and_return_in_celsius = (55.0, 45.0)
+                supply_in_celsius, return_in_celsius = 55.0, 45.0
             case _:
                 raise ValueError(
                     f"No design point for the emitter {heat_distribution_system_type!r} under the design-supply class "
                     f"{design_supply_class!r}."
                 )
-        return EmitterDesign.at(heat_distribution_system_type, *supply_and_return_in_celsius)
+        return cls.at(
+            heat_distribution_system_type,
+            maximal_supply_temperature_in_celsius=supply_in_celsius,
+            maximal_return_temperature_in_celsius=return_in_celsius,
+        )
 
-    def log_mean_excess_in_kelvin(self, room_temperature_in_celsius: float) -> float:
+    def log_mean_excess_in_kelvin(self, *, room_temperature_in_celsius: float) -> float:
         """Return the log-mean excess of the design supply and return over a room, ``ΔT_lm,n``, in K.
 
         The excess is the water's temperature above the room's; the log-mean excess of a supply excess ``θ_sup`` and a
@@ -199,8 +228,8 @@ class EmitterDesign(Subcomponent):
         return float(
             rating_in_watt
             * (
-                self.log_mean_excess_in_kelvin(room_temperature_in_celsius)
-                / self.log_mean_excess_in_kelvin(rated_room_temperature_in_celsius)
+                self.log_mean_excess_in_kelvin(room_temperature_in_celsius=room_temperature_in_celsius)
+                / self.log_mean_excess_in_kelvin(room_temperature_in_celsius=rated_room_temperature_in_celsius)
             )
             ** self.exponent
         )

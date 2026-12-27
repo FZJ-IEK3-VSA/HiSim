@@ -752,7 +752,14 @@ class TestEmitterSizing:
         radiator = heat_distribution_system.EmitterDesign.for_type_and_class(
             lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
         )
-        heat_in_the_room_in_watt = 16270.0 * (radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)) ** 1.3
+        heat_in_the_room_in_watt = (
+            16270.0
+            * (
+                radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=22.0)
+                / radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=20.0)
+            )
+            ** 1.3
+        )
         assert heat_in_the_room_in_watt == pytest.approx(15260.3, abs=0.05)
         assert HeatingCurveController.emitter_load_scale(
             building_heating_load_in_watt=6030.0,

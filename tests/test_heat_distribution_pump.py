@@ -351,7 +351,12 @@ def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
         heating_system=heating_system,
         design_supply_and_return_in_celsius=design_supply_and_return_in_celsius,
     ).hds
-    design = EmitterDesign.at(heating_system, *design_supply_and_return_in_celsius)
+    design_supply_in_celsius, design_return_in_celsius = design_supply_and_return_in_celsius
+    design = EmitterDesign.at(
+        heating_system,
+        maximal_supply_temperature_in_celsius=design_supply_in_celsius,
+        maximal_return_temperature_in_celsius=design_return_in_celsius,
+    )
     assert hds.emitter_law.emitter_design == design
     assert hds.distribution_loop.design_supply_temperature_in_celsius == design.maximal_supply_temperature_in_celsius
     assert hds.distribution_loop.design_supply_temperature_in_celsius == design_supply_and_return_in_celsius[0]

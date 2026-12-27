@@ -111,7 +111,7 @@ class EmitterLaw(Subcomponent):
                 "without a rating gives the room no heat."
             )
         design_log_mean_excess_in_kelvin = self.emitter_design.log_mean_excess_in_kelvin(
-            EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS
+            room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS
         )
         object.__setattr__(self, "design_log_mean_excess_in_kelvin", design_log_mean_excess_in_kelvin)
         object.__setattr__(
@@ -475,8 +475,8 @@ class HeatDistribution(cp.PhysicsComponent):
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
             emitter_design=EmitterDesign.at(
                 self.emitter_type,
-                float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
-                float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
+                maximal_supply_temperature_in_celsius=float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
+                maximal_return_temperature_in_celsius=float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
             ),
         )
         #: The highest water temperature the emitters may see, in °C: their design supply plus the mixing margin.

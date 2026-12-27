@@ -234,8 +234,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         #: resolved from the type and its generator's design-supply class.
         self.emitter_design = EmitterDesign.at(
             concrete(config.heat_distribution_system_type),
-            float(concrete(config.emitter_design_supply_temperature_in_celsius)),
-            float(concrete(config.emitter_design_return_temperature_in_celsius)),
+            maximal_supply_temperature_in_celsius=float(concrete(config.emitter_design_supply_temperature_in_celsius)),
+            maximal_return_temperature_in_celsius=float(concrete(config.emitter_design_return_temperature_in_celsius)),
         )
         self.heating_reference_temperature_in_celsius = float(concrete(config.heating_reference_temperature_in_celsius))
         self.room_set_temperature_in_celsius = float(concrete(config.set_heating_temperature_for_building_in_celsius))

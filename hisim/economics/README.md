@@ -808,7 +808,7 @@ The `ELECTRICITY_FEED_IN` carrier holds the feed-in remuneration as its working 
 may state `feed_in_kind`: `FIXED_TARIFF` (the default, Germany's EEG: nominal for 20 years, then
 `feed_in_escalation_rate`) or `MARKET_LINKED` (Ireland's Clean Export Guarantee, a supplier-set rate
 that must reflect the market value of the export, CRU decision CRU202454: no fixed period, it
-escalates with the `ELECTRICITY` rate from year 1). The revenue cites the row's working price and
+escalates with the `ELECTRICITY` rate from year 2 on). The revenue cites the row's working price and
 its `feed_in_kind`, each with the sources of its own block, and the annualized energy sold.
 
 ### 3.4 `co2_price_paths.json` — carbon price trajectories
@@ -863,7 +863,7 @@ flagged for legal review (issues #10). The allocation file has one provenance bl
 
 ### 3.8 `tariffs/*.json` and `spot_series/*.csv`
 
-Tariff contracts (§8.2), referenced by id (file name = id). Supply kinds FLAT, TIME_OF_USE
+Tariff contracts (§8.2), referenced by id (the file name without `.json`). Supply kinds FLAT, TIME_OF_USE
 (band definitions with weekday/hour masks) and DYNAMIC (references a spot series). One example
 ships: `DE_DYNAMIC_SYNTHETIC_2024` on the deterministic `synthetic_reference_hourly.csv`
 profile — real EPEX series are not shipped for licensing reasons (spec Q16); drop a

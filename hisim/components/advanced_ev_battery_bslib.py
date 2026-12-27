@@ -13,16 +13,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
-from hisim.loadtypes import (
-    ComponentType,
-    EnergyBalanceCarrier,
-    EnergyRole,
-    InandOutputType,
-    InstallationLocation,
-    LoadTypes,
-    StatisticRole,
-    Units,
-)
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -1106,5 +1106,5 @@ thermostat valve sets the flow (`m = opening * m_design`), while `DistrictHeatin
 (`pumps_space_heating_loop: false`) heat that flow toward the heating curve's supply set point whenever `m > 0` and
 book `m c (T_sup - T_mean)` with `0 W` at `m == 0`. Because the exponential integrator is unconditionally bounded and
 exact at any `a = m c dt / C`, both bufferless twins close per step to `<= 1.7e-12 Wh` at 60 / 900 / 3600 s with
-delivered heat at 900 s and 3600 s within `+0.03 %` of 60 s (`T_air_min >= 19.84 °C`), without needing a separate
+delivered heat at 900 s and 3600 s within `+0.03 %` of 60 s (`T_air_min >= 19.83 °C`), without needing a separate
 >600 s part-load ratio layer on the bufferless pipe-water node.

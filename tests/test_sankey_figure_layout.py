@@ -459,6 +459,8 @@ def test_a_connector_still_blind_after_its_tree_slid_is_cornered() -> None:
     layout.drawing.blind[:] = [connector.link_id]
     adjustments = Adjustments()
     assert not Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
+    adjustments.shift("the root of another tree", 0.0, -CONSTANTS.route_slide)
+    assert not Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
     adjustments.shift(TreePlacement.members(layout.parameters)[1][0], 0.0, -CONSTANTS.route_slide)
     assert Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
 

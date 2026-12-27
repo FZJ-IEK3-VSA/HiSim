@@ -629,8 +629,8 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
     aborting the evaluation.
 
     Args:
-        component: The simulated component; only its class name, `cost_relevance`, `config` and the optional hook are
-            read.
+        component: The component's frozen record, whose hook was asked when the record was made, or a component; of a
+            component only its class name, `cost_relevance`, `config` and the optional hook are read.
 
     Returns:
         A `FactsExtraction` with facts, an unresolved reason, a not-installed reason, or nothing for an unknown
@@ -645,6 +645,7 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
         if relevance == CostRelevance.FREE_OF_COST:
             return FactsExtraction()
     else:
+        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
         getter = getattr(component, "get_cost_facts", None)
         if getter is not None:
             facts: Optional[ComponentCostFacts]
@@ -654,10 +655,8 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
                 facts = None
             if facts is not None:
                 return _resolved_or_not_installed(component, facts)
-            relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
             if relevance == CostRelevance.FREE_OF_COST:
                 return FactsExtraction()
-        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
     class_name = class_name_of(component)
     extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
     if extractor is None:
@@ -736,7 +735,8 @@ def get_energy_flow_facts(
     carries carrier and kWh but no capacity peaks, so peaks keep coming from the `MeterSpec` where one exists.
 
     Args:
-        component: The component to ask; one without the hook, or with the base implementation, yields None.
+        component: The component to ask, or its frozen record, which holds the answer already; one without the hook, or
+            with the base implementation, yields None.
         all_outputs: The run's output declarations, passed through to the hook.
         postprocessing_results: The results frame, passed through to the hook.
 

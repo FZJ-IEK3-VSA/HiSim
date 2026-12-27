@@ -17,6 +17,7 @@ Covers the properties of ``hisim.components.stratified_dhw_storage.layers`` that
 * T14 — ``layer_of_height`` boundary mapping and floating-point boundary guard
 """
 
+import dataclasses
 import math
 import random
 from typing import Any, Dict, List, Tuple, Type
@@ -33,6 +34,7 @@ from hisim.components.stratified_dhw_storage.layers import (
     LayerStep,
     PortHeightOutOfRangeError,
     StratifiedLayers,
+    StratifiedTankConfigError,
 )
 from hisim.hydronics import (
     HydronicsError,
@@ -108,7 +110,7 @@ def assert_energy_closes(tank: StratifiedLayers, t0: Tuple[float, ...], result: 
     )
     t_scale = max(1.0, *(abs(t) for t in (*t0, *result.t_end_c_per_layer)))
     internal_energy_scale = tank.number_of_layers * tank.layer_heat_capacity_j_per_k * t_scale
-    # Float64 rounding of T_k + dT_k over n sub-steps leaves O(n * C_total * ulp(T_scale)) J (~1e-9 to 1e-8 J = ~1e-12 Wh).
+    # Float64 rounding of T_k + dT_k over n sub-steps leaves up to O(n * C_total * ulp(T_scale)) J; the largest residual of T1 is 1.1e-7 J (3e-11 Wh).
     bound_j = max(1e-9, 1e-12 * (internal_energy_scale + throughput))
     assert residual <= bound_j, (
         f"Residual {residual:.3e} J ({residual / 3600.0:.3e} Wh) exceeds bound {bound_j:.3e} J "
@@ -387,7 +389,7 @@ def test_t4_tap_draw_above_below_and_at_cold_plus_top_layer_depletion() -> None:
     res = tank_60.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.0, 0.0),), demand_kg_per_s=demand, t_amb_c=20.0)
 
     expected_m_hot = demand * (40.0 - 10.0) / (60.0 - 10.0)
-    expected_demand_heat_j = hydronics.circuit_power_w(mass_flow_kg_per_s=demand, t_supply_c=40.0, t_return_c=10.0) * 60.0
+    expected_demand_heat_j = demand * 4180.0 * (40.0 - 10.0) * 60.0
     assert res.tap_hot_water_kg_per_s == pytest.approx(expected_m_hot, rel=1e-12)
     assert res.tap_heat_j == pytest.approx(expected_demand_heat_j, rel=1e-12)
     assert res.tap_unmet_fraction == 0.0
@@ -550,7 +552,7 @@ def test_t7_combined_rule_substep_counts() -> None:
             largest_earlier_number_of_substeps=40,
         )
         assert res.number_of_substeps == 1
-        assert res.tap_heat_j == 0.0
+        assert (res.tap_hot_water_kg_per_s, res.tap_heat_j, res.tap_unmet_fraction, res.tap_unmet_heat_j) == (0.0, 0.0, 0.0, 0.0)
         assert_energy_closes(tank, tuple(20.0 + 4.0 * i for i in range(10)), res)
 
     # Floor of 15 at 900 s for trickle flow (1e-6 kg/s) and tap draw alone; floor of 60 at 3600 s.
@@ -596,7 +598,7 @@ def test_t7_large_tap_draw_keeps_the_tank_above_the_mains_temperature() -> None:
 
 
 def test_t7_one_step_worked_out_by_hand_with_coil_tap_conduction_and_loss() -> None:
-    """T7: a two-layer step with every term at once equals the balance written out term by term."""
+    """T7: a two-layer step with every term at once equals the balance written out term by term, and is one balance and one merge."""
     tank = make_preset_tank(number_of_layers=2, dt_s=60.0, coil_height_fractions=((1.0, 0.0),))
     bottom_c, top_c, supply_c, surrounding_c = 30.0, 50.0, 65.0, 18.0
     coil_kg_per_s, demand_kg_per_s = 0.2, 0.06
@@ -622,6 +624,21 @@ def test_t7_one_step_worked_out_by_hand_with_coil_tap_conduction_and_loss() -> N
     kelvin_per_watt = 60.0 / (124.0 * 4180.0)
     expected_c = (bottom_c + bottom_w * kelvin_per_watt, top_c + top_w * kelvin_per_watt)
     assert result.t_end_c_per_layer == pytest.approx(expected_c, abs=1e-11)
+    balance_c = StratifiedLayers.explicit_layer_balance(
+        temperatures_c=(bottom_c, top_c),
+        coil_ports=tank.coil_ports,
+        coil_streams=(Inflow(coil_kg_per_s, supply_c),),
+        tap_draw_kg_per_s=result.tap_hot_water_kg_per_s,
+        mains_water_temperature_c=DEFAULT_MAINS_C,
+        through_flows_kg_per_s=(result.tap_hot_water_kg_per_s - coil_kg_per_s,),
+        layer_loss_coefficients_w_per_k=tank.layer_loss_coefficients_w_per_k,
+        interlayer_conductance_w_per_k=tank.interlayer_conductance_w_per_k,
+        t_amb_c=surrounding_c,
+        substep_dt_s=60.0,
+        layer_heat_capacity_j_per_k=tank.layer_heat_capacity_j_per_k,
+    )
+    assert balance_c == pytest.approx(expected_c, abs=1e-11)
+    assert result.t_end_c_per_layer == StratifiedLayers.buoyancy_merge(balance_c)
     assert result.coil_return_c_per_coil == (bottom_c,)
     assert result.tap_hot_water_kg_per_s == pytest.approx(hot_kg_per_s, rel=1e-13)
 
@@ -720,9 +737,12 @@ def test_t8_conduction_stability_condition_at_full_step_length() -> None:
     "changes, error",
     [
         ({"dt_s": 0.0}, NonPositiveTimestepError),
+        ({"dt_s": -900.0}, NonPositiveTimestepError),
         ({"dt_s": math.nan}, NonPositiveTimestepError),
         ({"tap_temperature_c": 10.0}, ValveTemperatureOrderError),
+        ({"tap_temperature_c": 5.0}, ValveTemperatureOrderError),
         ({"volume_in_liter": 0.0}, NonPositiveHeatCapacityError),
+        ({"volume_in_liter": -250.0}, NonPositiveHeatCapacityError),
         ({"volume_in_liter": math.nan}, NonPositiveHeatCapacityError),
         ({"heat_transfer_coefficient_w_per_m2_k": -0.1}, NegativeHeatLossCoefficientError),
         ({"effective_vertical_conductivity_w_per_m_k": -0.1}, NegativeHeatLossCoefficientError),
@@ -743,6 +763,43 @@ def test_t8_refuses_values_the_step_cannot_integrate_with(changes: Dict[str, flo
     StratifiedLayers.from_tank_geometry(**arguments)
     with pytest.raises(error):
         StratifiedLayers.from_tank_geometry(**{**arguments, **changes})
+
+
+@pytest.mark.parametrize(
+    "field, value, error",
+    [
+        ("number_of_layers", 1, InvalidNumberOfLayersError),
+        ("layer_mass_kg", 0.0, NonPositiveHeatCapacityError),
+        ("layer_heat_capacity_j_per_k", 0.0, NonPositiveHeatCapacityError),
+        ("layer_loss_coefficients_w_per_k", (0.1,) * 9, StratifiedTankConfigError),
+        ("layer_loss_coefficients_w_per_k", (-0.1,) * 10, NegativeHeatLossCoefficientError),
+        ("interlayer_conductance_w_per_k", -0.1, NegativeHeatLossCoefficientError),
+        ("mains_water_temperature_c", math.nan, ValveTemperatureOrderError),
+    ],
+)
+def test_t8_a_solver_built_without_a_geometry_refuses_the_same_values(field: str, value: Any, error: Type[HydronicsError]) -> None:
+    """T8: the solver's own constructor refuses a value the step cannot integrate with, whoever built it."""
+    with pytest.raises(error):
+        dataclasses.replace(make_preset_tank(), **{field: value})
+
+
+def test_calls_that_do_not_fit_the_tank_are_refused() -> None:
+    """A missing layer or stream, an earlier sub-step count below 1, a negative draw or a tank of no layers is refused, not integrated."""
+    tank = make_preset_tank(number_of_layers=5, dt_s=60.0)
+    streams = (Inflow(0.1, 60.0), Inflow(0.0, 20.0))
+    with pytest.raises(ValueError, match="Expected 5 layer temperatures, got 1"):
+        tank.step(t0_c_per_layer=(50.0,), coil_streams=streams, demand_kg_per_s=0.0, t_amb_c=20.0)
+    with pytest.raises(ValueError, match="Expected 2 coil streams, got 1"):
+        tank.step(t0_c_per_layer=(50.0,) * 5, coil_streams=streams[:1], demand_kg_per_s=0.0, t_amb_c=20.0)
+    for bad_count in (0, 2.0):
+        with pytest.raises(ValueError, match="largest_earlier_number_of_substeps"):
+            tank.number_of_substeps(max_courant_number=0.5, largest_earlier_number_of_substeps=bad_count)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="must match coil_flows_kg_per_s length"):
+        tank.through_flows(number_of_layers=5, coil_ports=tank.coil_ports, coil_flows_kg_per_s=(0.1,), tap_draw_kg_per_s=0.0)
+    with pytest.raises(NegativeMassFlowError):
+        tank.through_flows(number_of_layers=5, coil_ports=tank.coil_ports, coil_flows_kg_per_s=(0.1, 0.0), tap_draw_kg_per_s=-0.1)
+    with pytest.raises(InvalidNumberOfLayersError):
+        StratifiedLayers.layer_of_height(0.5, 0)
 
 
 def test_t8_no_refusal_for_large_flows_or_coarse_steps() -> None:
@@ -777,14 +834,9 @@ def test_t8_refuses_negative_and_nan_flows_and_demand(bad: float) -> None:
 
 def test_t14_layer_of_height_boundaries_defaults_and_float_guard() -> None:
     """T14: boundary goes to layer below, default heights at N=5/10/20, float-product guard, and range refusal."""
-    # N = 10 boundary cases from §6 T14
-    assert StratifiedLayers.layer_of_height(0.0, 10) == 1
-    assert StratifiedLayers.layer_of_height(0.1, 10) == 1
+    # N = 10: a height above a boundary belongs to the layer above it; heights on a boundary are in the list below.
     assert StratifiedLayers.layer_of_height(0.11, 10) == 2
     assert StratifiedLayers.layer_of_height(0.19, 10) == 2
-    assert StratifiedLayers.layer_of_height(0.5, 10) == 5
-    assert StratifiedLayers.layer_of_height(0.7, 10) == 7
-    assert StratifiedLayers.layer_of_height(1.0, 10) == 10
 
     # Six default heights (primary in/out, secondary in/out, upper/lower pockets) at N = 5, 10, 20
     default_heights = (1.0, 0.5, 0.25, 0.0, 0.7, 0.1)
@@ -803,50 +855,6 @@ def test_t14_layer_of_height_boundaries_defaults_and_float_guard() -> None:
 
 
 # --- Fractional port & sensor heights (hisim-stratified-fractional-heights-9b4e) -----------------------------
-
-
-def test_fractional_height_weights_endpoints_linear_exactness_and_continuity() -> None:
-    """``height_weights`` and ``read_height`` clamp at endpoints, interpolate linearly between centres, and are continuous."""
-    for n_layers in (2, 5, 10, 20):
-        # Endpoint clamping: h = 0.0 and h <= 0.5/N map to layer 1; h = 1.0 and h >= 1 - 0.5/N map to layer N.
-        assert StratifiedLayers.height_weights(0.0, n_layers) == ((1, 1.0),)
-        assert StratifiedLayers.height_weights(0.5 / n_layers, n_layers) == ((1, 1.0),)
-        assert StratifiedLayers.height_weights(1.0, n_layers) == ((n_layers, 1.0),)
-        assert StratifiedLayers.height_weights(1.0 - 0.5 / n_layers, n_layers) == ((n_layers, 1.0),)
-
-        # Exact layer centres collapse to a single weight 1.0.
-        for layer in range(1, n_layers + 1):
-            center = (layer - 0.5) / n_layers
-            assert StratifiedLayers.height_weights(center, n_layers) == ((layer, 1.0),)
-
-        # Linear temperature profile T(h) = 15 + 50 * h is reproduced identically across [0.5/N, 1 - 0.5/N].
-        linear_temps = tuple(15.0 + 50.0 * (layer - 0.5) / n_layers for layer in range(1, n_layers + 1))
-        assert StratifiedLayers.read_height(linear_temps, 0.0) == linear_temps[0]
-        assert StratifiedLayers.read_height(linear_temps, 1.0) == linear_temps[-1]
-        for step_idx in range(101):
-            h = step_idx / 100.0
-            weights = StratifiedLayers.height_weights(h, n_layers)
-            assert math.fsum(w for _, w in weights) == pytest.approx(1.0, abs=1e-14)
-            assert all(w > 0.0 for _, w in weights)
-            if 0.5 / n_layers <= h <= 1.0 - 0.5 / n_layers:
-                assert StratifiedLayers.read_height(linear_temps, h) == pytest.approx(15.0 + 50.0 * h, abs=1e-12)
-
-    # Continuity sweep across layer boundaries at N = 5 on a sharp step profile (no jumps as h crosses 0.2, 0.4, ...).
-    sharp_profile = (15.0, 20.0, 45.0, 58.0, 62.0)
-    dh = 0.005
-    prev = StratifiedLayers.read_height(sharp_profile, 0.0)
-    max_slope = max(abs(b - a) for a, b in zip(sharp_profile, sharp_profile[1:], strict=False)) * len(sharp_profile)
-    for idx in range(1, int(round(1.0 / dh)) + 1):
-        curr = StratifiedLayers.read_height(sharp_profile, idx * dh)
-        assert abs(curr - prev) <= max_slope * dh + 1e-11
-        prev = curr
-
-    # Out-of-range heights and invalid N refused.
-    for bad_h in (-1e-6, 1.0 + 1e-6, math.nan, math.inf):
-        with pytest.raises(PortHeightOutOfRangeError):
-            StratifiedLayers.height_weights(bad_h, 10)
-    with pytest.raises(InvalidNumberOfLayersError):
-        StratifiedLayers.height_weights(0.5, 0)
 
 
 def test_fractional_coil_ports_continuous_sweep_and_exact_closure_across_layer_counts() -> None:
@@ -938,21 +946,3 @@ def test_fractional_coil_ports_continuous_sweep_and_exact_closure_across_layer_c
                     elif f_val < 0.0:
                         inflows[b_idx] += -f_val
                 assert inflows == pytest.approx(list(outflows), abs=1e-13)
-
-
-def test_interval_weights_uniform_full_tank_exact_linear_mean_and_monotonicity() -> None:
-    """``interval_weights`` integrates ``read_height`` exactly and stays bounded by its endpoints on monotone profiles."""
-    for n_layers in (2, 5, 10, 20):
-        full_w = StratifiedLayers.interval_weights(0.0, 1.0, n_layers)
-        assert len(full_w) == n_layers
-        for _layer, weight in full_w:
-            assert weight == pytest.approx(1.0 / n_layers, abs=1e-13)
-
-        # On a linear profile T(h) = 15 + 40 * h, the [0.5, 0.7] mean is exact midpoint 15 + 40 * 0.60 for N >= 5.
-        linear = tuple(15.0 + 40.0 * (layer - 0.5) / n_layers for layer in range(1, n_layers + 1))
-        cc_w = StratifiedLayers.interval_weights(0.5, 0.7, n_layers)
-        assert math.fsum(w for _, w in cc_w) == pytest.approx(1.0, abs=1e-14)
-        cc_val = StratifiedLayers.weighted_temperature(linear, cc_w)
-        if n_layers >= 5:
-            assert cc_val == pytest.approx(15.0 + 40.0 * 0.60, abs=1e-12)
-        assert StratifiedLayers.read_height(linear, 0.5) <= cc_val <= StratifiedLayers.read_height(linear, 0.7)

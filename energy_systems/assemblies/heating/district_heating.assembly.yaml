@@ -52,7 +52,7 @@ interface:
     distribution_temperature: {into: [Controller], partner: HeatDistribution}
                       # the controller's space-heating measured variable, the distribution's water temperature: a need,
                       # not a circuit end (the distribution reads nothing from the controller)
-    dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
     fuel:             {carrier: district_heat, outputs: [Generator.ThermalOutputShEnergy, Generator.ThermalOutputDhwEnergy]}
   provides:

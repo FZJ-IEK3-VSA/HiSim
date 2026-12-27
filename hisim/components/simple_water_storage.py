@@ -53,7 +53,7 @@ class MixedNodeStepTooLongError(ValueError):
 
 
 class CoilWiredByHalfError(ValueError):
-    """A storage whose secondary charging circuit has only one of its two inputs wired: its flow or its supply temperature.
+    """A storage with a charging circuit of which only one of the two inputs is wired: its flow or its supply temperature.
 
     A charging circuit (a coil) brings heat into a storage as its mass flow times water's specific heat times the
     difference between its supply temperature and the storage's return. With the supply temperature wired and the
@@ -638,10 +638,10 @@ class SimpleWaterStorage(cp.PhysicsComponent):
         input with a 70 K lift, the boiler adds it to the storage's real 60 degC, and one hour of
         that 130 degC flow mixes the vessel to above 90 degC in an iterate the next iteration
         discards (hisim-component-physics-4g9.11). A converged value outside the range still fails, one timestep
-        earlier than before and with the same message.
+        earlier than before and with the same message. NaN lies outside every range and fails too.
         """
         lowest, highest = self.PLAUSIBLE_MEAN_WATER_TEMPERATURE_RANGE_IN_CELSIUS
-        if mean_water_temperature_in_celsius > highest or mean_water_temperature_in_celsius < lowest:
+        if not lowest <= mean_water_temperature_in_celsius <= highest:
             raise ValueError(
                 f"The water temperature in the {storage_label} is with {mean_water_temperature_in_celsius}°C"
                 " way too high or too low."
@@ -1844,6 +1844,10 @@ class SimpleDHWStorage(SimpleWaterStorage):
     #: The tank's temperature at the start of the step, the sensor value its generators' controllers decide on.
     WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
+    #: The lower sensor pocket's start-of-step temperature; on the mixed cylinder it repeats ``T0``.
+    LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
+    #: The lower sensor pocket's end-of-step temperature; on the mixed cylinder it repeats ``T_end``.
+    LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
     #: The tank's end temperature had the primary charging circuit brought nothing in this step, for its part-load control.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
@@ -1967,82 +1971,56 @@ class SimpleDHWStorage(SimpleWaterStorage):
         # Output channels
 
         self.water_temperature_to_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StepMeanWaterTemperatureToHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
-                "The tank's step mean temperature T̄, the return temperature of the primary charging circuit: the "
-                "mean of the tank temperature over the step, which makes m c (T_sup - T̄) the heat the circuit brings."
+                "The exact step mean temperature T̄ of the single mixed node over the step, the return temperature "
+                "of the primary charging circuit: it makes m c (T_sup - T̄) dt the heat the circuit brings."
             ),
             fluid_loop=self.generator_loop.temperature_out,
         )
-
         self.water_temperature_secondary_heat_generator_output_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
-                "The tank's step mean temperature T̄, the return temperature of the secondary charging circuit."
+                "The exact step mean temperature T̄ of the single mixed node over the step, the return temperature "
+                "of the secondary charging circuit: it makes m c (T_sup - T̄) dt the heat the circuit brings."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out,
         )
         # The fourth channel of each coil's loop: the flow passed back to its generator unchanged.
         self.water_mass_flow_rate_to_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMassFlowRateToHeatGenerator,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            output_description=(
-                "The primary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
-                "nothing."
-            ),
+            self.component_name, self.WaterMassFlowRateToHeatGenerator, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC,
+            output_description="The primary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps nothing.",
             fluid_loop=self.generator_loop.flow_out,
         )
         self.water_mass_flow_rate_to_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMassFlowRateToSecondaryHeatGenerator,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            output_description=(
-                "The secondary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
-                "nothing."
-            ),
+            self.component_name, self.WaterMassFlowRateToSecondaryHeatGenerator, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC,
+            output_description="The secondary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps nothing.",
             fluid_loop=self.secondary_generator_loop.flow_out,
         )
-
         self.water_temperature_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Supply temperature [°C] of the primary charging circuit, as the tank received it.",
         )
-
         self.water_temperature_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromSecondaryHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromSecondaryHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Water temperature [°C] from secondary DHW heat generator",
         )
-
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtStartOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            output_description=(
-                "The tank's temperature at the start of the step, T0, the end temperature of the step before. "
-                "Generator controllers decide on it, since it does not change while the step iterates."
-            ),
+            self.component_name, self.WaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's temperature at the start of the step, T0, the end temperature of the step before. It does not change while the step iterates.",
         )
-
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the end of the step, T_end: the next step's T0.",
             statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
+        )
+        self.lower_sensor_water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.lower_sensor_water_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
@@ -2262,22 +2240,23 @@ class SimpleDHWStorage(SimpleWaterStorage):
             )
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a secondary charging coil that is wired by half, before the first step.
+        """Refuse a charging coil that is wired by half, before the first step.
 
-        The tank books its secondary coil, such as a solar collector's circuit, from two optional inputs, the coil's
-        mass flow and its supply temperature. A tank without a secondary coil wires neither; one wired without the
-        other loses or invents heat, so it is refused here (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
+        The tank books each coil from two inputs that may stay unwired, the coil's mass flow and its supply temperature.
+        A tank without a secondary coil wires neither of that coil's, one charged only by its solar collector neither of
+        the primary coil's; one wired without the other loses or invents heat, so it is refused here
+        (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
         For example, a solar collector's supply temperature wired to ``WaterTemperatureFromSecondaryHeatGenerator``
         without its mass flow is refused.
 
         Raises:
-            CoilWiredByHalfError: If only one of the secondary coil's two inputs is wired.
+            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
         """
-        self.refuse_a_coil_wired_by_half(
-            component_name=self.component_name,
-            mass_flow_input=self.water_mass_flow_rate_secondary_heat_generator_input_channel,
-            temperature_input=self.water_temperature_secondary_heat_generator_input_channel,
-        )
+        for mass_flow_input, temperature_input in (
+            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
+            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
+        ):
+            self.refuse_a_coil_wired_by_half(component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input)
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -2546,6 +2525,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_from_secondary_heat_generator_channel, secondary.temperature_c)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_end_of_step_in_celsius_channel, node.t_end_c)
+        stsv.set_output_value(self.lower_sensor_water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
+        stsv.set_output_value(self.lower_sensor_water_temperature_at_end_of_step_channel, node.t_end_c)
         stsv.set_output_value(self.temperature_loss_channel, node.loss_j / heat_capacity_in_joule_per_kelvin)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel, heat_capacity_in_joule_per_kelvin * node.t_end_c / joules_per_watt_hour

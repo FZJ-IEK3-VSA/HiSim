@@ -117,7 +117,7 @@ interface:
     electricity_for_dhw: {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerDHW]}
     ems_modifier:     {into: [ControllerSH], partner: L2GenericEnergyManagementSystem, optional: true}
     ems_modifier_dhw: {into: [ControllerDHW], partner: L2GenericEnergyManagementSystem, optional: true}
-    dhw_temperature:  {into: [ControllerDHW], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [ControllerDHW], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the DHW L1's measured variable, the cylinder temperature: a need, not an end of the circuit
   provides:
     space_heating:    {circuit: space_heating, member: Buffer}

@@ -1731,6 +1731,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if self.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
     def get_default_connections_from_heat_pump_controller_space_heating(self):
         """Get default connections."""
@@ -1757,28 +1758,27 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     def get_default_connections_from_weather(self):
         """Get default connections."""
-        w = "Weather"
         return [
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureAmbient, w, "TemperatureOutside"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius, w, "TemperatureOutside"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent, w, "RelativeHumidity"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal, w, "Pressure"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureAmbient, "Weather", "TemperatureOutside"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius, "Weather", "TemperatureOutside"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent, "Weather", "RelativeHumidity"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal, "Weather", "Pressure"),
         ]
 
     def get_default_connections_from_simple_hot_water_storage(self):
         """Get simple hot water storage default connections."""
-        hws = "SimpleHotWaterStorage"
         return [
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, hws, "WaterTemperatureToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, "SimpleHotWaterStorage", "WaterTemperatureToHeatGenerator"),
             # the machine's own flow, passed back by the buffer: the space-heating loop's fourth wire
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, hws, "WaterMassFlowRateToHeatGenerator"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, "SimpleHotWaterStorage", "WaterMassFlowRateToHeatGenerator"),
             # the buffer's committed start temperature, at which the machine publishes its space-heating power range
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, hws, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, "SimpleHotWaterStorage", "WaterTemperatureAtStartOfStepInCelsius"
+            ),
         ]
 
-    def get_default_connections_from_simple_dhw_storage(self):
-        """Get simple dhw water storage default connections."""
-        dhw_classname = "SimpleDHWStorage"
+    def get_default_connections_from_simple_dhw_storage(self, dhw_classname: str = "SimpleDHWStorage"):
+        """Get DHW water storage default connections."""
         return [
             ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW, dhw_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
             # the machine's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
@@ -1786,6 +1786,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"),
         ]
+
+    def get_default_connections_from_stratified_dhw_storage(self):
+        """Get stratified DHW water storage default connections."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     #: The smallest rated thermal power a configuration may state, in W. The buffer beside the machine is sized
     #: from the power, and a rated power below 1 W would give it a vanishing volume.

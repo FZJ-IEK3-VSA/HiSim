@@ -350,6 +350,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         )
 
         self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_space_heating_controller())
         self.add_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
@@ -394,34 +395,25 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
 
     def get_default_connections_from_simple_dhw_storage(
         self,
-    ):
-        """Get simple dhw water storage default connections: its start-of-step temperature and its end-of-step ones, with and without the heat pump."""
-        connections = []
-        dhw_classname = "SimpleDHWStorage"
-        connections.append(
+        dhw_classname: str = "SimpleDHWStorage",
+    ) -> List[ComponentConnection]:
+        """Get DHW water storage default connections: its start-of-step, end-of-step and without-heat-pump temperatures."""
+        return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
+            ComponentConnection(MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage,
-                dhw_classname,
-                # the tank's start-of-step temperature T0: the controller decides on a value the step's
-                # iteration does not move
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
-                dhw_classname,
-                "WaterTemperatureAtEndOfStepInCelsius",
-            )
-        )
-        connections.append(
+                MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"
+            ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius,
                 dhw_classname,
                 "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
-            )
-        )
-        return connections
+            ),
+        ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get stratified DHW water storage default connections."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     def get_default_connections_from_energy_management_system(
         self,

@@ -54,7 +54,7 @@ class StatedEnergyPrice:
             ``{"working_price_in_euro_per_kwh"?: …, "standing_charge_in_euro_per_year"?: …}``, each value written by
                 `UncertainValue.to_json` (a bare number for an exact figure).
         """
-        return ParameterCodecs.STATED_ENERGY_PRICE.to_json(self)
+        return ParameterCodecs.STATED_ENERGY_PRICE.as_json(self)
 
     @classmethod
     def from_json(cls, raw: Any, context: str) -> "StatedEnergyPrice":
@@ -202,7 +202,7 @@ class EconomicParameters:
         Rate-dict and energy-price keys are serialized as enum values (``"HeatPump"``, ``"NATURAL_GAS"``), which
         :meth:`from_dict` reads back by value or member name. ``stated_origins`` is omitted when empty.
         """
-        return ParameterCodecs.ECONOMIC_PARAMETERS.to_json(self)
+        return ParameterCodecs.ECONOMIC_PARAMETERS.as_json(self)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "EconomicParameters":

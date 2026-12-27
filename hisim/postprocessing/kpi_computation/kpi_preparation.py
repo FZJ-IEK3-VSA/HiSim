@@ -22,8 +22,6 @@ from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataT
 class KpiPreparation:
     """Class for generating and calculating key performance indicators."""
 
-    #: Class name matched in ``ElectricityMeter`` KPI descriptions without importing the component.
-    ELECTRICITY_METER_CLASS_NAME: ClassVar[str] = "ElectricityMeter"
     #: The factor from each unit a power column flagged for the electricity KPIs may carry into watt.
     WATT_PER_POWER_UNIT: ClassVar[Mapping[Units, float]] = MappingProxyType({Units.WATT: 1.0, Units.KILOWATT: 1000.0})
     #: The factor from each unit a stored-energy-increase column may carry into watt-hours.
@@ -47,11 +45,10 @@ class KpiPreparation:
         self._finder_collection: Optional[Dict[str, Dict[Any, Dict[str, Any]]]] = None
         # get important variables from the frozen run record
         run_record = self.post_processing_data_transfer.run_record
-        self.component_records: Tuple[ComponentRunRecord, ...] = run_record.components
         self.results = run_record.results
         self.all_outputs = list(run_record.outputs)
         self.simulation_parameters: Any = run_record.run_parameters
-        self.get_all_component_kpis(component_records=self.component_records)
+        self.get_all_component_kpis(component_records=run_record.components)
 
     @property
     def finder(self) -> KpiFinder:
@@ -642,7 +639,7 @@ class KpiPreparation:
         for kpi_entry in self.kpi_collection_dict_unsorted[building_objects_in_district].values():
             if (
                 isinstance(kpi_entry["description"], str)
-                and self.ELECTRICITY_METER_CLASS_NAME in kpi_entry["description"]
+                and ComponentType.ELECTRICITY_METER.value in kpi_entry["description"]
             ):
                 if kpi_entry["name"] == "Total energy from grid" and kpi_entry["unit"] == "kWh":
                     total_energy_from_grid_in_kwh = kpi_entry["value"]
@@ -1054,17 +1051,26 @@ class KpiPreparation:
         inserted one by one, because the key is what tells two components of one class apart:
         keying incrementally by bare name is exactly what made a second same-class instance
         silently overwrite the first (see :meth:`keyed_component_entries`).
+
+        Args:
+            component_records: The components of the run, each with its KPI entries; an empty tuple for one that reports none.
+
+        Raises:
+            ValueError: If the entries of a component were never calculated (``kpi_entries`` is None), which is not the
+                same as a component without KPIs (:meth:`hisim.simulator.Simulator.freeze_component_kpis`).
         """
         entries_per_building: Dict[str, List[KpiEntry]] = {
             building_objects: [] for building_objects in self.building_objects_in_district_list
         }
 
         for component_record in component_records:
-            my_component_kpi_entry_list = list(component_record.kpi_entries or ())
-            if my_component_kpi_entry_list:
-                building_label = component_record.building_label
-                if building_label in entries_per_building:
-                    entries_per_building[building_label].extend(my_component_kpi_entry_list)
+            if component_record.kpi_entries is None:
+                raise ValueError(
+                    f"The KPI entries of {component_record.component_name} were never calculated: call Simulator.freeze_component_kpis first."
+                )
+            if component_record.kpi_entries:
+                if component_record.building_label in entries_per_building:
+                    entries_per_building[component_record.building_label].extend(component_record.kpi_entries)
             else:
                 log.debug(
                     "KPI generation for "

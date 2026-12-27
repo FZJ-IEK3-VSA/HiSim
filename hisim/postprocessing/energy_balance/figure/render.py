@@ -25,6 +25,7 @@ from hisim.postprocessing.energy_balance.figure.panel import PanelLayout
 from hisim.postprocessing.energy_balance.figure.parameters import LayoutConstants
 from hisim.postprocessing.energy_balance.figure.search import Layout
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts
+from hisim.postprocessing.energy_balance.figure.warnings import WarningsCollector
 
 
 class SankeyFigure:
@@ -111,7 +112,7 @@ class SankeyFigure:
     def draw_unmet_arrows(labels: Sequence[PlacedLabel], axes: Any) -> None:
         """Draw the red arrow below every note on hot water a tank did not deliver, in the room its label keeps for it."""
         for label in labels:
-            if not label.key.startswith(FigureTexts.UNMET_KEY):
+            if not label.key.startswith(WarningsCollector.UNMET_KEY):
                 continue
             x, base = label.box.centre[0], label.box.y0
             arrow = {"arrowstyle": "->", "color": FigureTexts.ERROR_RED, "lw": 1.6}

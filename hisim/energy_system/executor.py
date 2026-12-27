@@ -800,6 +800,7 @@ def simulate_energy_system(
             file, before the simulation starts.
         SetupRuleViolation: For any fault the simulator's rules find in the components before the first step, or in the
             results after the last, as the error of the rules' family (``EnergyPortWiringError``, ``EnergyBalanceError``).
+        StrayWriteError: Inside a calculation, if ``record_directory`` lies outside the directories it may write to.
     """
     built = build_energy_system(
         energy_system_path,

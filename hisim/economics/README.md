@@ -417,7 +417,8 @@ simulation).
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
 | `perspectives.py` | `Perspective` and its five dimensions; loads the default bundle (§4, §7.1). |
 | `subsidies.py` | The data-driven subsidy engine: condition language (tri-state), benefit/payout kinds, eligible-cost caps and proration, cumulation solver, questionnaire (`required_questions`) (§5). |
-| `tariffs.py` | `TariffContract` (FLAT / TIME_OF_USE / DYNAMIC supply, capacity charges, feed-in, §14a discounts), the pure `apply_tariff` billing function, the §8.5 decomposition, tariff counterfactual, spot-series loader and the synthetic test profile (§8). |
+| `hisim/contracts/tariffs.py` | `TariffContract` (FLAT / TIME_OF_USE / DYNAMIC supply, capacity charges, feed-in, §14a discounts), the price of one moment and the synthetic test contract and profile (§8). In the contracts, so the price provider reads it without this package. |
+| `tariffs.py` | The catalog and spot-series loaders, `DatabaseTariffResolver`, the pure `apply_tariff` billing function, the §8.5 decomposition and the tariff counterfactual (§8). |
 | `actors.py` | Allocation rulesets: trivial owner-occupier, `DE_2024` (BetrKV split, CO2KostAufG tier table, modernization levy), zero-sum invariant (§6). |
 | `evaluator.py` | **The core.** `EconomicEvaluator` builds the timeline (investment, replacements, residual value, maintenance, energy projection, subsidies, financing, CO2 damage) and evaluates perspectives. `EvaluationInputs` is the full input record. |
 | `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
@@ -866,7 +867,8 @@ Tariff contracts (§8.2), referenced by id (file name = id). Supply kinds FLAT, 
 (band definitions with weekday/hour masks) and DYNAMIC (references a spot series). One example
 ships: `DE_DYNAMIC_SYNTHETIC_2024` on the deterministic `synthetic_reference_hourly.csv`
 profile — real EPEX series are not shipped for licensing reasons (spec Q16); drop a
-user-supplied hourly CSV (one €/kWh price per line) into `spot_series/` instead. Non-energy
+user-supplied CSV of one year's hourly prices (one €/kWh price per line, from 1 January 00:00
+standard time) into `spot_series/` instead. Non-energy
 components (markup, grid fee, taxes/levies) are stored separately so the macroeconomic view
 can strip them. Without an explicit contract, a default flat contract is generated from the
 §3.3 price entries — behaviorally identical to the plain price lookup.

@@ -177,7 +177,7 @@ def derive_iso_13790_thermal_mass(surfaces: Iterable[SurfaceWithHeatCapacity]) -
             )
 
     total_internal_surface_area_in_m2 = math.fsum(surface.area_in_m2 for surface in surface_tuple)
-    if not math.isfinite(total_internal_surface_area_in_m2) or total_internal_surface_area_in_m2 <= 0.0:
+    if total_internal_surface_area_in_m2 <= 0.0:
         raise ValueError(
             f"The total internal surface area A_tot = sum(A_j) must be a positive finite number, "
             f"not {total_internal_surface_area_in_m2!r}."
@@ -186,7 +186,7 @@ def derive_iso_13790_thermal_mass(surfaces: Iterable[SurfaceWithHeatCapacity]) -
     thermal_capacity_in_joule_per_kelvin = math.fsum(
         surface.internal_heat_capacity_in_joule_per_m2_per_kelvin * surface.area_in_m2 for surface in surface_tuple
     )
-    if not math.isfinite(thermal_capacity_in_joule_per_kelvin) or thermal_capacity_in_joule_per_kelvin <= 0.0:
+    if thermal_capacity_in_joule_per_kelvin <= 0.0:
         raise ValueError(
             "At least one zone-facing surface must have both positive area_in_m2 and positive "
             "internal_heat_capacity_in_joule_per_m2_per_kelvin so that C_m > 0 and A_m = C_m^2 / sum(A_j * kappa_j^2) "
@@ -234,7 +234,6 @@ def aggregate_opaque_elements(elements: Iterable[OpaqueElementWithHeatCapacity])
 
     Raises:
         TypeError: If an entry is not an :class:`OpaqueElementWithHeatCapacity`.
-        ValueError: If the summed area or conductance overflows to infinity.
     """
     element_tuple = tuple(elements)
     for index, element in enumerate(element_tuple):
@@ -254,19 +253,12 @@ def aggregate_opaque_elements(elements: Iterable[OpaqueElementWithHeatCapacity])
         )
 
     total_area_in_m2 = math.fsum(element.area_in_m2 for element in element_tuple)
-    if not math.isfinite(total_area_in_m2):
-        raise ValueError(f"The combined element area must be finite, not {total_area_in_m2!r}.")
     if total_area_in_m2 == 0.0:
         return OpaqueElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=0.0, adjustment_factor=1.0)
 
     unweighted_conductance_in_watt_per_kelvin = math.fsum(
         element.u_value_in_watt_per_m2_per_kelvin * element.area_in_m2 for element in element_tuple
     )
-    if not math.isfinite(unweighted_conductance_in_watt_per_kelvin):
-        raise ValueError(
-            f"The combined unweighted conductance sum(U_i * A_i) must be finite, "
-            f"not {unweighted_conductance_in_watt_per_kelvin!r}."
-        )
     weighted_u_value_in_watt_per_m2_per_kelvin = unweighted_conductance_in_watt_per_kelvin / total_area_in_m2
 
     if unweighted_conductance_in_watt_per_kelvin == 0.0:

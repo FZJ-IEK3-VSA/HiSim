@@ -224,26 +224,16 @@ class LpgHouseholdConfig(ConfigBase):
     )
 
     @staticmethod
-    def household_electricity_provenance(config: "LpgHouseholdConfig", ctx: Any) -> Dict[str, Tuple[Tuple[str, Any], ...]]:
-        """Returns 1-step provenance for ``household_electricity_consumption_in_kwh_per_year``."""
-        year = int(ctx.one("simulation_year"))
+    def household_electricity_provenance(config: "LpgHouseholdConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names what the household's yearly electricity comes from: the fields that choose its profile, and the year.
+
+        The profile is the one :meth:`lpg_requests_of` asks for, so the fields are those it reads for a shipped profile
+        or for one the LoadProfileGenerator computes.
+        """
+        profile: Tuple[str, ...] = ("household", "energy_intensity", "travel_route_set", "transportation_device_set", "charging_station_set")
         if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
-            return {
-                "household_electricity_consumption_in_kwh_per_year": (
-                    ("data_acquisition_mode", config.data_acquisition_mode),
-                    ("name_of_predefined_loadprofile", config.name_of_predefined_loadprofile),
-                    ("predefined_loadprofile_filepaths", config.predefined_loadprofile_filepaths),
-                    ("simulation_year", year),
-                )
-            }
-        return {
-            "household_electricity_consumption_in_kwh_per_year": (
-                ("data_acquisition_mode", config.data_acquisition_mode),
-                ("household", config.household),
-                ("energy_intensity", config.energy_intensity),
-                ("simulation_year", year),
-            )
-        }
+            profile = ("name_of_predefined_loadprofile", "predefined_loadprofile_filepaths")
+        return {"household_electricity_consumption_in_kwh_per_year": ("data_acquisition_mode", *profile, "simulation_year")}
 
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(

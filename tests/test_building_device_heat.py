@@ -285,7 +285,7 @@ def test_the_building_reads_a_room_heat_port_by_default_connection_on_an_input_w
         ("RoomHeater", RoomHeater.HeatReleasedInWatt)
     ]
     assert dynamic_inputs[0].energy_port == EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
-    assert day.building.default_connections_for(day.building) == []
+    assert not day.building.default_connections_for(day.building)
 
 
 @pytest.mark.base
@@ -394,7 +394,7 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
     simulator.add_component(occupancy)
     simulator.add_component(heater)
     simulator.add_component(building, connect_automatically=True)
-    assert building.default_connections_for(occupancy) == []
+    assert not building.default_connections_for(occupancy)
     simulator.connect_everything_automatically([occupancy, heater, building], building)
     reads: List[Tuple[str, str, str]] = [
         (item.field_name, item.src_object_name or "", item.src_field_name or "")

@@ -121,11 +121,12 @@ With `β` limited to `[0.3, 1]` and the return `T` to `[30, 60]` °C:
 
 ### 4.4 Where it lives
 
-`hisim/components/generic_boiler.py`: `CalorificBasis`, `BoilerVintage` with `InstallationYearBands`,
+`hisim/components/generic_boiler_burner.py`: `BoilerVintage` with `InstallationYearBands`,
 `EfficiencyTestPoints` (one source row), `CombustionEfficiencyCurve` (the law, the Ecodesign weighting, the scaling),
 `BoilerEfficiencySources` (every row as a class constant with its source, the ratios, eq. 2-1, F(1), and
-`curve(...)` that picks, sizes, converts and scales). `BurnerModulation` holds the curve; `GenericBoiler.build` builds
-it from the config and sizes the pump on `P_max · η_100` (at the 60 °C test return).
+`curve(...)` that picks, sizes, converts and scales) and `BurnerModulation`, which holds the curve. `CalorificBasis` is
+in `hisim/loadtypes.py`. `GenericBoiler.build` in `hisim/components/generic_boiler.py` builds the burner from the config
+and sizes the pump on `P_max · η_100` (at the 60 °C test return).
 
 ### 4.5 The stated seasonal efficiency
 

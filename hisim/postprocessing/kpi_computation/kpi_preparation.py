@@ -12,6 +12,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
@@ -496,9 +497,8 @@ class KpiPreparation:
     ) -> pd.DataFrame:
         """Compute self-consumption, self-consumption rate, and grid injection when electricity production is positive.
 
-        Electricity self-sufficiency is emitted solely via
-        :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` (``100 * (1 - grid_import / total_consumption)``),
-        which uses a consistent boundary including battery losses on both sides.
+        The self-sufficiency is not among them: :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` derives
+        it from the grid import, because the self-consumption leaves out the battery losses that the consumption holds.
         """
 
         if electricity_production_in_kilowatt_hour > 0:
@@ -559,7 +559,7 @@ class KpiPreparation:
             name="Self-consumption of electricity", unit="kWh", value=self_consumption_in_kilowatt_hour, tag=kpi_tag
         )
         self_consumption_rate_entry = KpiEntry(
-            name="Self-consumption rate of electricity", unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
+            name=ElectricityRateKpiNames.SELF_CONSUMPTION_RATE, unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
         )
 
         # update kpi collection dict
@@ -683,9 +683,13 @@ class KpiPreparation:
         relative_electricity_demand_in_percent: Optional[float],
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
-        name: str = "Self-sufficiency rate according to solar htw berlin",
+        name: str = ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE,
     ) -> None:
-        """Return the self-sufficiency rate according to solar htw berlin.
+        """Write the self-sufficiency rate according to solar htw berlin into the KPI collection.
+
+        The rate is 100 % minus the relative electricity demand, both of the total consumption with the battery losses.
+        Example: 5 kWh bought of 10 kWh consumed are a relative demand of 50 % and a self-sufficiency of 50 %. Without a
+        relative demand (:meth:`compute_relative_electricity_demand`) the entry is written with no value.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
         """
@@ -715,7 +719,7 @@ class KpiPreparation:
         kpi_tag: KpiTagEnumClass,
         name: str = "Self-consumption rate according to solar htw berlin",
     ) -> None:
-        """Return self-consumption according to solar htw berlin.
+        """Write the self-consumption rate according to solar htw berlin into the KPI collection.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
         https://academy.dualsun.com/hc/en-us/articles/360018456939-How-is-the-self-consumption-rate-calculated-on-MyDualSun.
@@ -809,8 +813,11 @@ class KpiPreparation:
         Both cases mean the same thing: the figure is undefined rather than zero, and the entry is
         emitted without a value. A system whose electricity balance is unknown does not have a
         known total-energy self-sufficiency, and reporting one would be inventing it.
+
+        A system that consumes no electricity has no electricity rate either, but there it weighs nothing: of 100 kWh
+        of gas with 50 kWh of it bought, the total self-sufficiency is 50 %.
         """
-        if self_sufficency_rate_for_electricity_in_percent is None:
+        if self_sufficency_rate_for_electricity_in_percent is None and total_electricity_consumption_in_kwh != 0:
             return None
         total_energy_consumption_in_kwh = (
             total_electricity_consumption_in_kwh + total_gas_consumption_in_kwh + other_fuel_consumption_in_kwh
@@ -822,7 +829,7 @@ class KpiPreparation:
         )
         self_suffciency_other_fuels_in_percent = 0
         total_self_sufficient_energy_consumption_in_kwh = (
-            self_sufficency_rate_for_electricity_in_percent * total_electricity_consumption_in_kwh
+            (self_sufficency_rate_for_electricity_in_percent or 0.0) * total_electricity_consumption_in_kwh
             + self_sufficiency_gas_in_percent * total_gas_consumption_in_kwh
             + self_suffciency_other_fuels_in_percent * other_fuel_consumption_in_kwh
         )
@@ -869,7 +876,7 @@ class KpiPreparation:
         # calculate total energy self-sufficiency for gas, heat and electricity
         total_energy_self_sufficiency_in_percent = self.get_total_energy_self_sufficiency(
             self_sufficency_rate_for_electricity_in_percent=self.kpi_collection_dict_unsorted[building_object][
-                "Self-sufficiency rate according to solar htw berlin"
+                ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE
             ]["value"],
             total_electricity_consumption_in_kwh=self.kpi_collection_dict_unsorted[building_object][
                 "Total electricity consumption"
@@ -899,12 +906,15 @@ class KpiPreparation:
             }
         )
 
-    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[
-        float,
-        float,
-        float,
-    ]:
-        """Overall kpis for districts."""
+    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[float, float]:
+        """Write the summed energies of a district into the KPI collection.
+
+        Args:
+            district_name: The district the entries are collected under.
+
+        Returns:
+            The electricity production and the electricity consumption of the whole district, in kWh.
+        """
         electricity_consumption_all_single_buildings_in_kilowatt_hour = 0.0
         electricity_produktion_all_single_buildings_in_kilowatt_hour = 0.0
         self_consumption_all_single_buildings_in_kilowatt_hour = 0.0
@@ -1030,7 +1040,6 @@ class KpiPreparation:
         return (
             overall_production_district_in_kilowatt_hour,
             overall_consumption_district_in_kilowatt_hour,
-            overall_self_consumption_district_in_kilowatt_hour,
         )
 
     def get_all_component_kpis(self, component_records: Sequence[ComponentRunRecord]) -> None:

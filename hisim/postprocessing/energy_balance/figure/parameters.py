@@ -375,8 +375,18 @@ class TextSizes:
 class ParameterBuilder:
     """Builds the library's parameters from the drawn graph, the orientation table and the search's adjustments."""
 
-    #: Slot rank of children on one lateral side, nearest the trunk first: the battery nearest, the household farthest.
-    SLOT_RANK: ClassVar[Mapping[Role, int]] = {Role.ELECTRIC_STORAGE: 0, Role.VEHICLE_STORAGE: 1, Role.COOLER: 2, Role.HOUSEHOLD: 3}
+    #: The rank of a link among those on its side, by the role at its other end; the lowest lies nearest the trunk, a role
+    #: without a rank farthest. Below a meter the battery hangs nearest the trunk and the household farthest. The waste heat
+    #: into a building nests the same way: the source whose band runs outside the others enters nearest the trunk (the PV
+    #: system, left of all others, then the battery, then the household; above the row the hot-water tank, then the buffer).
+    SLOT_RANK: ClassVar[Mapping[Role, int]] = {
+        Role.PV: 0,
+        Role.ELECTRIC_STORAGE: 1,
+        Role.VEHICLE_STORAGE: 2,
+        Role.COOLER: 3,
+        Role.HOUSEHOLD: 4,
+        Role.HOT_WATER_TANK: 5,
+    }
 
     @staticmethod
     def sub_diagram_order(graph: DrawnGraph) -> List[TreeEdge]:
@@ -661,8 +671,8 @@ class ParameterBuilder:
                 return 0, 0, 0.0, params.flow_id
             if flow.kind is FlowKind.LINK and flow.link_id in antiparallel:
                 # An antiparallel return link between two adjacent chain nodes faces the gap between them:
-                # nearest the trunk at both ends (eastmost bottom input on the upstream node, westmost bottom
-                # output on the downstream node) so it never crosses forward links on the far side.
+                # nearest the trunk at both ends (the eastmost input on its side of the upstream node, the westmost
+                # output on its side of the downstream node) so it never crosses forward links on the far side.
                 return 0, 1, 0.0, params.flow_id
             leaves_head = hangs_below and flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
             if leaves_head or (flow.kind is FlowKind.LINK and flow.link_id in seconds):

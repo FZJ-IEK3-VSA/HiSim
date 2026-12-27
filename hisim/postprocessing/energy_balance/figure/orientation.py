@@ -72,6 +72,9 @@ class Orientation:
     LINK_OUT_SIDES: ClassVar[Mapping[Tuple[Role, Optional[str]], str]] = {
         (Role.GENERATOR, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value): "head",
         (Role.PV, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+        (Role.BUFFER, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "N",
+        (Role.HOT_WATER_TANK, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "S",
+        (Role.ELECTRIC_STORAGE, lt.EnergyBalanceCarrier.ROOM_HEAT.value): "E",
     }
 
     @staticmethod
@@ -97,15 +100,15 @@ class Orientation:
         axis = Orientation.nominal_axis(role)
         loss_rank = {f.flow_id: rank for rank, f in enumerate(sorted(node.flows_where(is_input=False, kind=FlowKind.LOSS), key=lambda f: (-f.magnitude_kwh, f.flow_id)))}
         result: Dict[str, Side] = {}
-        seconds = Orientation.parallel_seconds(graph)
+        seconds, returns_above = Orientation.parallel_seconds(graph), Orientation.returns_above(graph)
         tree = next((f for f in node.flows if f.flow_id == tree_flow), None)
         tail_taken = tree is not None and tree.is_input and (node.name in graph.chain or Orientation.tree_side(graph, role, tree) == "tail")
         feeds_down = tree is not None and not tree.is_input and Orientation.enters_from_above(graph, tree)
         for flow in node.flows:
             if flow.link_id in seconds:
-                # A second link to the same node runs as an arrow of its own below the first: out of the source's
-                # frame bottom, into the target's frame bottom.
-                result[flow.flow_id] = Side.RIGHT
+                # A second link to the same node runs as an arrow of its own beside the first: out of the source's
+                # frame bottom, into the target's frame bottom, or both at the top.
+                result[flow.flow_id] = Side.LEFT if flow.link_id in returns_above else Side.RIGHT
                 continue
             if flow.flow_id == tree_flow:
                 # On the chain every node enters at its tail, so the chain stays one row.
@@ -167,6 +170,16 @@ class Orientation:
         }
 
     @staticmethod
+    def returns_above(graph: DrawnGraph) -> Set[int]:
+        """Return the links that run back along the main chain above it, not below: the ones that leave the building.
+
+        A return closes the side of the node it leaves to every band from elsewhere, and the household, the PV system and the
+        battery heat the building from below. Example: an air conditioner heats a house in winter and cools it in summer;
+        the heat it takes from the building runs back to it above the row.
+        """
+        return {link_id for link_id in Orientation.antiparallel_seconds(graph) if graph.roles[graph.links[link_id].source] is Role.BUILDING}
+
+    @staticmethod
     def parallel_seconds(graph: DrawnGraph) -> Set[int]:
         """Return the links that run beside a tree connection between the same two nodes.
 
@@ -174,7 +187,8 @@ class Orientation:
         connection and hot-water fuel on a second link) and antiparallel return links along the main chain (e.g. a
         heat pump drawing reverse-cycle defrost heat back from the space-heating buffer opposite the heating tree
         connection). Each second is drawn as an arrow of its own below the tree connection with a visible gap,
-        instead of attaching to head/tail and blocking unrelated corridors above the chain.
+        instead of attaching to head/tail and blocking unrelated corridors above the chain. A return that leaves the
+        building runs above it (:meth:`returns_above`).
         """
         tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
         pairs: Dict[Tuple[str, str], List[int]] = {}
@@ -220,11 +234,11 @@ class Orientation:
         if role is Role.ELECTRICITY_METER:
             special = Orientation.meter_rule(graph, flow)
         elif role is Role.HOT_WATER_TANK:
-            special = Orientation.tank_rule(graph, flow)
+            special = Orientation.tank_rule(graph, flow) or Orientation.context_rule(graph, role, flow, loss_rank)
         elif Orientation.is_further_consumer(graph, flow):
             special = "S"
         else:
-            special = Orientation.context_rule(role, flow, loss_rank)
+            special = Orientation.context_rule(graph, role, flow, loss_rank)
         if special is not None:
             return special
         row = Orientation.TABLE[role]
@@ -237,27 +251,38 @@ class Orientation:
         return row.boundary_out if flow.kind is FlowKind.BOUNDARY else row.loss_out
 
     @staticmethod
-    def context_rule(role: Role, flow: Flow, loss_rank: int) -> Optional[str]:
+    def context_rule(graph: DrawnGraph, role: Role, flow: Flow, loss_rank: int) -> Optional[str]:
         """Return the side of a flow whose side depends on more than its kind, else None.
 
         A generator sends space heating along the chain (head) and other heat north; a building's sun comes from the
-        north and its space heating into its tail, its losses go head, north, south by rank; a battery's largest
-        loss goes east, the others to its head. The inverter heat to the rooms of a PV system in front of the meter
-        goes south: at the head it would be enclosed between the two. For a PV system above the meter ``sides`` turns
-        it north, because the band to the meter takes the south side.
+        north, as does the room heat of a hot-water tank or a buffer, its space heating into its tail, and its losses
+        go head, north, south by rank; a battery's largest loss goes east, the others to its head. The inverter heat to
+        the rooms of a PV system in front of the meter goes south: at the head it would be enclosed between the two. For
+        a PV system above the meter ``sides`` turns it north, because the band to the meter takes the south side.
         """
-        carrier = lt.EnergyBalanceCarrier
         if flow.kind is FlowKind.LINK and not flow.is_input:
             return Orientation.LINK_OUT_SIDES.get((role, flow.carrier))
         if role is Role.BUILDING:
-            if flow.kind is FlowKind.LOSS:
-                return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
-            if flow.is_input and flow.carrier == carrier.SOLAR.value:
-                return "N"
-            if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
-                return "tail"
+            return Orientation.building_rule(graph, flow, loss_rank)
         if role is Role.ELECTRIC_STORAGE and flow.kind is FlowKind.LOSS:
             return "E" if loss_rank == 0 else "head"
+        return None
+
+    @staticmethod
+    def building_rule(graph: DrawnGraph, flow: Flow, loss_rank: int) -> Optional[str]:
+        """Return the side of a building's flow whose side depends on its carrier, its rank or its other end, else None.
+
+        Example: the building's sun comes from the north ("N"), its space heating enters at the tail.
+        """
+        carrier = lt.EnergyBalanceCarrier
+        if flow.kind is FlowKind.LOSS:
+            return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
+        if flow.is_input and flow.carrier == carrier.SOLAR.value:
+            return "N"
+        if flow.is_input and flow.kind is FlowKind.LINK and flow.carrier == carrier.SPACE_HEATING_HEAT.value:
+            return "tail"
+        if flow.is_input and flow.carrier == carrier.ROOM_HEAT.value and graph.roles.get(flow.other_end) in (Role.HOT_WATER_TANK, Role.BUFFER):
+            return "N"
         return None
 
     @staticmethod

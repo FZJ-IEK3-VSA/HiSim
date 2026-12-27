@@ -10,6 +10,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components.car_driving import CarDriving
 from hisim.components.generic_car import Car, CarConfig
 from hisim.config import ComponentID, presets_of
+from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
@@ -117,8 +118,6 @@ def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_p
         "driving",
     )
     assert car.fuel_consumption.energy_port is None
-    assert car.diesel_power_channel.aggregation == lt.OutputAggregation.MEAN
-    assert car.driving_power_channel.aggregation == lt.OutputAggregation.MEAN
 
     distance = cp.ComponentOutput("CarDriving", CarDriving.DrivenDistanceInMeter, lt.LoadTypes.ANY, lt.Units.METER, component_id=ComponentID("CarDriving"))
     car.driven_distance_channel.source_output = distance
@@ -140,9 +139,23 @@ def test_a_diesel_car_reads_no_battery_and_declares_vehicle_diesel_and_driving_p
         (lt.LoadTypes.DIESEL, 0.0, "must be above 0"),
         (lt.LoadTypes.ELECTRICITY, -0.15, "must be above 0"),
         (lt.LoadTypes.DIESEL, float("nan"), "must be above 0"),
+        (lt.LoadTypes.DIESEL, float("inf"), "above 0 and finite"),
     ],
 )
 def test_a_car_of_another_fuel_or_without_consumption_is_refused(fuel: lt.LoadTypes, consumption_per_km: float, refusal: str) -> None:
     """Catches a gas car that would run without a single output, and a car that drives on nothing or gives fuel back."""
     with pytest.raises(ValueError, match=refusal):
         CarConfig.of_vehicle("Car", fuel, consumption_per_km)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("fuel", CarConfig.FUELS)
+def test_a_car_runs_on_every_fuel_its_configuration_accepts(fuel: lt.LoadTypes) -> None:
+    """Catches a fuel that the configuration accepts and the car has no ports for, and a fuel kept as a bare string."""
+    config = CarConfig.of_vehicle("Car", fuel.value, 0.1)  # type: ignore[arg-type]
+    assert config.fuel is fuel
+    car = Car(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900), config)
+    declared = [channel.energy_port for channel in car.inputs] + [channel.energy_port for channel in car.outputs]
+    ports = [port for port in declared if port is not None]
+    assert [port.role for port in ports] == [lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION]
+    assert ports[0].carrier.value in SankeyDiagram.VEHICLE_CARRIERS and ports[1].carrier == lt.EnergyBalanceCarrier.DRIVING

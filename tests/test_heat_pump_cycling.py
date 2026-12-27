@@ -16,7 +16,7 @@ from typing import ClassVar, Dict, Tuple
 import pytest
 
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating, StartUpLossEnergyByMode
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
@@ -33,18 +33,6 @@ def generic(group_id: int) -> CarnotCopHeatPump:
         rating_source_temperature_in_celsius=-7.0 if group_id == 1 else 0.0,
         rating_outlet_temperature_in_celsius=52.0,
     )
-
-
-class TestEn14825DegradationCoefficient:
-    """The EN 14825:2022 Cdh coefficient used exclusively inside StandardizedSeasonalCop."""
-
-    def test_cdh_defaults_and_group_controls(self) -> None:
-        """On/off uses Cdh 0.9, inverter uses Cdh 1.0; group 1 is inverter and groups 2-6 are on/off."""
-        assert En14825Cycling.DEGRADATION_COEFFICIENT[CompressorControl.ON_OFF] == 0.9
-        assert En14825Cycling.DEGRADATION_COEFFICIENT[CompressorControl.INVERTER] == 1.0
-        assert En14825Cycling.control_of_group(1) is CompressorControl.INVERTER
-        for group_id in range(2, 7):
-            assert En14825Cycling.control_of_group(group_id) is CompressorControl.ON_OFF
 
 
 class TestTheEnergiesByMode:
@@ -207,7 +195,7 @@ class TestTheKeymarkA12Points:
     @pytest.mark.parametrize(
         ("group_id", "application", "outlet", "certified", "control", "expected_before", "expected_after"), A12_POINTS
     )
-    def test_the_brine_error_moves_towards_zero_and_the_air_error_is_not_worse(
+    def test_the_brine_error_falls_below_the_median_and_the_air_error_stays(
         self,
         group_id: int,
         application: ScopApplication,

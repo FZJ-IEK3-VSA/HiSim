@@ -1212,8 +1212,8 @@ class SolarThermalSystemController(L1ControllerComponent):
     the pump on and off as before, and commands the requested part-load ratio ``RequestedPartLoadRatio`` with it. At and
     below the part-load threshold the requested ratio is 1 whenever the pump runs. Above it the requested ratio follows
     :class:`hisim.part_load.PartLoadRule` from the actual ratio the collector reports its pump ran
-    (``ActualPartLoadRatio``) and the storage's start and end temperatures, so that the storage ends the step at its
-    maximum storage temperature, the temperature above which it stops the pump (``TargetTemperatureInCelsius``, 80 °C).
+    (``ActualPartLoadRatio``) and the storage's end temperatures with and without the collector, so that the storage
+    ends the step at its maximum storage temperature, the temperature above which it stops the pump (``TargetTemperatureInCelsius``, 80 °C).
     Nothing ranks it against a backup charging the same storage: each controller aims at its own target, and the
     backups' 60 °C warm-water aim lies below the solar maximum, so the sun may heat the storage above the temperature
     the backups stop at.
@@ -1247,6 +1247,8 @@ class SolarThermalSystemController(L1ControllerComponent):
     StorageTemperatureAtStartOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtStartOfStepInCelsius"
     #: The storage's temperature at the end of the step, which the requested part-load ratio is set against.
     StorageTemperatureAtEndOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepInCelsius"
+    #: The temperature the storage would have at the end of the step without the collector's circuit.
+    StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepWithoutCollectorInCelsius"
     #: The actual part-load ratio: the fraction of the step the pump ran, as the collector reports it.
     ActualPartLoadRatio: ClassVar[str] = "ActualPartLoadRatio"
     #: The temperature the collector's sensor reads at the start of the step, which the pump switches on against the
@@ -1330,6 +1332,7 @@ class SolarThermalSystemController(L1ControllerComponent):
         self.part_load = PartLoadControl(
             self,
             end_temperature_input_name=self.StorageTemperatureAtEndOfStepInCelsius,
+            end_temperature_without_circuit_input_name=self.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
             actual_ratio_input_name=self.ActualPartLoadRatio,
             requested_ratio_output_name=self.RequestedPartLoadRatio,
             target_output_name=self.TargetTemperatureInCelsius,
@@ -1358,24 +1361,16 @@ class SolarThermalSystemController(L1ControllerComponent):
         self,
     ) -> List[ComponentConnection]:
         """Get simple_water_storage default connections."""
-
-        connections: List[ComponentConnection] = []
         storage_classname = "SimpleDHWStorage"
-        connections.append(
+        return [
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius,
+                SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
                 storage_classname,
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius,
-                storage_classname,
-                "WaterTemperatureAtEndOfStepInCelsius",
-            )
-        )
-        return connections
+                "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius",
+            ),
+        ]
 
     def get_default_connections_from_solar_thermal_system(
         self,

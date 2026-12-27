@@ -2382,10 +2382,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     it decides the mode on the tank's start-of-step temperature as before, and commands the requested part-load ratio
     ``RequestedPartLoadRatioDhw`` with it. At and below the part-load threshold the requested ratio is 1 whenever the
     charge runs. Above it the requested ratio follows :class:`hisim.part_load.PartLoadRule` from the actual ratio the
-    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's start and end temperatures, so that the tank
-    ends the step at the warm-water aim, the temperature at which the controller ends the charge
-    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it, except on a step the
-    simulator forces to converge, which ends wherever its last pass left it.
+    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's end temperatures with and without the boiler,
+    so that the tank ends the step at the warm-water aim, the temperature at which the controller ends the charge
+    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it. It ends elsewhere when
+    the whole step does not reach the aim (ratio 1), when another heater such as a solar collector passes it alone (ratio
+    0), and on a step the simulator forces to converge, which ends wherever its last pass left it.
 
     A space-heating charge into the buffer runs whole steps at and below the threshold: a modulating one with the
     signal of :meth:`modulate_power`, an on/off one at full signal (1). Above it a modulating controller sends the
@@ -2415,6 +2416,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     WaterTemperatureInputFromDHWStorage = "WaterTemperatureInputFromDHWStorage"
     #: The hot-water tank's temperature at the end of the step, which the requested part-load ratio is set against.
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
+    #: The temperature the hot-water tank would have at the end of the step without the boiler's circuit.
+    WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius"
     #: The actual part-load ratio of the boiler's hot-water charge: the fraction of the step it ran, as the boiler reports it.
     ActualPartLoadRatioDhw = "ActualPartLoadRatioDhw"
     #: The buffer's end-of-step temperature, and its end temperature without the boiler's circuit, which the
@@ -2529,6 +2532,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         self.dhw_part_load = PartLoadControl(
             self,
             end_temperature_input_name=self.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
+            end_temperature_without_circuit_input_name=self.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
             actual_ratio_input_name=self.ActualPartLoadRatioDhw,
             requested_ratio_output_name=self.RequestedPartLoadRatioDhw,
             target_output_name=self.TargetTemperatureDhwInCelsius,
@@ -2703,25 +2707,17 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         self,
     ) -> List[ComponentConnection]:
         """Get default connections from DHW storage."""
-        connections = []
         storage_classname = "SimpleDHWStorage"
-        connections.append(
+        return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
+            ComponentConnection(GenericBoilerController.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                GenericBoilerController.WaterTemperatureInputFromDHWStorage,
+                GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
                 storage_classname,
-                # the tank's start-of-step temperature T0: the controller decides on a value the step's
-                # iteration does not move
-                "WaterTemperatureAtStartOfStepInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
-                storage_classname,
-                "WaterTemperatureAtEndOfStepInCelsius",
-            )
-        )
-        return connections
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+            ),
+        ]
 
     def get_default_connections_from_generic_boiler(self) -> List[ComponentConnection]:
         """Return the default connections from the boiler: its two charges' actual part-load ratios and its space-heating actual signal.

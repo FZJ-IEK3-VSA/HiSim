@@ -108,6 +108,7 @@ class Boiler:
     TANK_AT_ITS_AIM: ClassVar[Dict[str, float]] = {
         GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
         GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: 60.0,
+        GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: 60.0,
     }
 
 
@@ -272,6 +273,7 @@ def test_the_rest_of_a_hot_water_step_charges_the_buffer_within_the_budget(
         {
             Boiler.C.WaterTemperatureInputFromDHWStorage: 50.0,
             Boiler.C.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: 60.03,
+            Boiler.C.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: 50.0,
             Boiler.C.ActualPartLoadRatioDhw: actual_hot_water_ratio,
             Boiler.C.WaterTemperatureInputFromWaterStorage: 30.0,
             Boiler.C.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 36.0,

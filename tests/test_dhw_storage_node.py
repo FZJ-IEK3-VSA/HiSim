@@ -373,3 +373,51 @@ def test_the_unmet_hot_water_heat_is_reported_in_kilowatt_hours() -> None:
     (unmet,) = [entry for entry in entries if entry.name == "Unmet DHW heat demand"]
     assert unmet.value == 1.2
     assert unmet.unit == "kWh"
+
+
+class EndTemperatures:
+    """The three end temperatures the tank publishes for one step from 55 °C with a 45 l draw and both circuits' supplies."""
+
+    @staticmethod
+    def published(seconds_per_timestep: int, primary_kg_per_s: float, secondary_kg_per_s: float) -> Tuple[float, float, float]:
+        """Return the end temperature, the one without the primary and the one without the secondary circuit, in °C.
+
+        Args:
+            seconds_per_timestep: The step length, in s.
+            primary_kg_per_s: The primary circuit's flow, at 70 °C supply.
+            secondary_kg_per_s: The secondary circuit's flow, at 82 °C supply.
+
+        Returns:
+            The three published temperatures.
+        """
+        storage, stsv, fakes = Tank.with_fake_inputs(seconds_per_timestep)
+        for fake, value in zip(fakes[:-1], (45.0, 70.0, primary_kg_per_s, 82.0, secondary_kg_per_s), strict=True):
+            stsv.set_output_value(fake, value)
+        storage.state = simple_water_storage.DhwTankState(temperature_at_start_of_step_in_celsius=55.0)
+        storage.i_simulate(0, stsv, False)
+        return (
+            Tank.output(stsv, storage.water_temperature_at_end_of_step_in_celsius_channel),
+            Tank.output(stsv, storage.water_temperature_at_end_of_step_without_heat_generator_channel),
+            Tank.output(stsv, storage.water_temperature_at_end_of_step_without_secondary_heat_generator_channel),
+        )
+
+
+@pytest.mark.base
+def test_the_end_temperature_without_a_circuit_is_where_the_tank_ends_when_that_circuit_stands() -> None:
+    """Each ``Without*`` port must tell what a second run shows in which that circuit stands and everything else is the same."""
+    end, without_primary, without_secondary = EndTemperatures.published(900, 0.15, 0.08)
+    end_with_primary_standing, *without_circuits_then = EndTemperatures.published(900, 0.0, 0.08)
+    end_with_secondary_standing, *_ = EndTemperatures.published(900, 0.15, 0.0)
+    end_with_both_standing, *_ = EndTemperatures.published(900, 0.0, 0.0)
+    assert without_primary == pytest.approx(end_with_primary_standing, abs=1e-9)
+    assert without_secondary == pytest.approx(end_with_secondary_standing, abs=1e-9)
+    # a circuit that stands changes nothing, the other one still counts
+    assert without_circuits_then == pytest.approx([end_with_primary_standing, end_with_both_standing], abs=1e-9)
+    assert end_with_both_standing < 55.0 < without_primary < end
+
+
+@pytest.mark.base
+def test_without_part_load_the_end_temperatures_without_a_circuit_are_the_end_temperature() -> None:
+    """At 60 s no controller reads them, so the tank is solved once per pass and publishes its own end temperature."""
+    end, without_primary, without_secondary = EndTemperatures.published(60, 0.15, 0.08)
+    assert (without_primary, without_secondary) == (end, end)

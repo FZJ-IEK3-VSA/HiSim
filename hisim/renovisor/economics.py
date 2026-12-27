@@ -746,9 +746,7 @@ class EconomicContextBuilder:
     )
 
     #: The note a stated applicant role carries.
-    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = (
-        "who signs the funding application, which decides the programmes open to the applicant"
-    )
+    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = "who signs the funding application, which decides the programmes open to the applicant"
 
     #: The note an omitted applicant role carries. The schema states the default (``Absent:
     #: owner_occupier``) and the profile applies it, so it is the one ``applicant`` key whose
@@ -785,10 +783,11 @@ class EconomicContextBuilder:
         "request states no rated output the generator takes"
     )
 
+    #: The same for a heat pump, whose sizing law adds the defrost margin to the load.
+    SIZED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = "as HiSim sizes it, the design heat load with a margin for defrosting; the request states no rated output"
+
     #: What it says when the request states one: ``{option}`` is the option the size is read from.
-    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = (
-        "the rated output the request states, {option}, which the run's generator is pinned to as well"
-    )
+    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = "the rated output the request states, {option}, which the run's generator is pinned to as well"
 
     #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
@@ -1087,9 +1086,10 @@ class EconomicContextBuilder:
 
         Where the request states a rated output the generator takes, the size is that output, as the
         run's generator takes it, so the physics and the costs size one machine
-        (:meth:`_stated_generator_size`). Otherwise the size is the building's **design heat load** --
-        the same figure the run itself sizes a *new* generator from, so the two generators are
-        compared at one capacity. It is computed here exactly as the ``Building`` component
+        (:meth:`_stated_generator_size`). A heat pump without one has the power its sizing law gives it in the
+        baseline twin, the heating load and its defrost margin. For any other generator the size is the building's
+        **design heat load** -- the same figure the run itself sizes a *new* generator from, so the two
+        generators are compared at one capacity. It is computed here exactly as the ``Building`` component
         computes it, through :class:`~hisim.components.building.BuildingModelParameters` over the
         translated configuration and the design temperature the translated ``Weather`` carries.
         Either is published as an ``approximated`` line of the mapping report, saying which: a
@@ -1100,9 +1100,10 @@ class EconomicContextBuilder:
             result: The result being assembled, for the approximation line.
 
         Returns:
-            The stated rated output or the design heat load, in kilowatts.
+            The stated rated output, the heat pump's sized power or the design heat load, in kilowatts.
 
         Raises:
+            TranslatorError: For a heat pump without a baseline twin that carries its size.
             TranslatorError: If the translated configuration states neither the archetype nor the
                 design temperature the load is computed from. Sizing the register nominally
                 instead would put a plausible price on the wrong boiler, which is the failure this
@@ -1112,6 +1113,10 @@ class EconomicContextBuilder:
         if stated is not None:
             result.approximations.append((self.GENERATOR_SIZE_PATH, stated[0], stated[1]))
             return stated[0]
+        if self._original.heating.type_of_system in HeatGenerator.heat_pumps():
+            power_in_kw = float(self._baseline_heat_pump().set_thermal_output_power_in_watt) / self.WATT_PER_KILOWATT
+            result.approximations.append((self.GENERATOR_SIZE_PATH, power_in_kw, self.SIZED_HEAT_PUMP_SIZE_NOTE))
+            return power_in_kw
         load_in_kw = self._design_heat_load_in_kw()
         result.approximations.append((self.GENERATOR_SIZE_PATH, load_in_kw, self.GENERATOR_SIZE_NOTE))
         return load_in_kw
@@ -1144,16 +1149,23 @@ class EconomicContextBuilder:
         stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
         if not stated:
             return None
+        flow_in_celsius = float(self._baseline_heat_pump().flow_temperature_in_celsius)
+        option = GeneratorRatings.written_output(stated, flow_in_celsius)
+        return stated[option] / self.WATT_PER_KILOWATT, self.STATED_HEAT_PUMP_SIZE_NOTE.format(option=option, flow=flow_in_celsius)
+
+    def _baseline_heat_pump(self) -> Any:
+        """The realized configuration of the heat pump the house has before any measure.
+
+        Its rated power and flow temperature are the ones the reference run simulates.
+
+        Raises:
+            TranslatorError: Without a baseline twin that has a heat pump.
+        """
         components = self._baseline_twin.components if self._baseline_twin is not None else ()
         heat_pump = next((config for _name, class_name, config in components if class_name == self.HEAT_PUMP_CLASS), None)
         if heat_pump is None:
-            raise TranslatorError(
-                "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
-                "its twin rates the machine at, and no baseline twin with a heat pump was given"
-            )
-        flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
-        option = GeneratorRatings.written_output(stated, flow_in_celsius)
-        return stated[option] / self.WATT_PER_KILOWATT, self.STATED_HEAT_PUMP_SIZE_NOTE.format(option=option, flow=flow_in_celsius)
+            raise TranslatorError("the existing heat pump is sized as the reference run simulates it, and no baseline twin with a heat pump was given")
+        return heat_pump
 
     def _design_heat_load_in_kw(self) -> float:
         """The building's design heat load in kilowatts, as the ``Building`` component derives it.

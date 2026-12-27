@@ -70,13 +70,7 @@ class ComponentWrapper:
         """
         if config is None:
             return ()
-        raw_items = (
-            ((field.name, getattr(config, field.name)) for field in dataclasses.fields(config))
-            if dataclasses.is_dataclass(config)
-            else vars(config).items()
-            if hasattr(config, "__dict__")
-            else ()
-        )
+        raw_items = ((field.name, getattr(config, field.name)) for field in dataclasses.fields(config))
         properties = sorted(
             {name for cls in type(config).__mro__ for name, attribute in vars(cls).items() if isinstance(attribute, property)}
         )

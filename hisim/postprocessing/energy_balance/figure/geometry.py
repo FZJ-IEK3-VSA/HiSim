@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, Mapping, Tuple
+from typing import ClassVar, List, Mapping, Tuple
 
 import numpy as np
 from matplotlib.path import Path
@@ -127,6 +127,11 @@ class Box:
     def centre(self) -> Tuple[float, float]:
         """The centre point, in u."""
         return (self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2
+
+    @property
+    def corners(self) -> List[Tuple[float, float]]:
+        """The four corner points in order around the box, from (x0, y0) along x first."""
+        return [(self.x0, self.y0), (self.x1, self.y0), (self.x1, self.y1), (self.x0, self.y1)]
 
     def intersects(self, other: "Box") -> bool:
         """Return whether the two boxes share an area; boxes that only touch along an edge do not."""

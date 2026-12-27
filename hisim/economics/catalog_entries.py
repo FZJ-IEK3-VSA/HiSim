@@ -1,11 +1,11 @@
 """Row types of the cost database: one dataclass per data-file entry.
 
-Holds `CostDataError`, the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
+Holds the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
 `co2_price_paths.json` and `escalation_defaults_*.json`, `FeedInKind` (which a feed-in row declares and a tariff
 contract carries), the resolved wrappers carrying a row's provenance ids, and the parsing helpers. Only single-row
 derivations live here; picking the entry for a year, overlays and caching are `database.py`'s job. `ProvenancedEntry`
 derives from a row type the fields that each need a provenance block in the file. At run time it imports nothing
-from `sources` or `database`; both import from here.
+from `sources` or `database`; `database` imports from here.
 """
 
 from __future__ import annotations
@@ -19,13 +19,12 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import MAX_MAINTENANCE_RATE_PER_YEAR, check_maintenance_rate_per_year
+from hisim.contracts.cost_facts import check_maintenance_rate_per_year
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import CalorificBasis, ComponentType, Units
 
 if TYPE_CHECKING:
-    # `sources` imports this module for `CostDataError`, so its types are named for the type checker only.
     from hisim.contracts.evidence_vocabulary import PriceScope
     from hisim.economics.sources import EvidenceStatement
 
@@ -198,9 +197,6 @@ class DeviceEntry(ProvenancedEntry):
         {"specific_investment": "per_unit", "embodied_co2_value": "embodied_co2_per_unit"}
     )
 
-    #: Largest admissible maintenance rate, a dimensionless share of gross investment per year.
-    MAX_MAINTENANCE_RATE_PER_YEAR: ClassVar[float] = MAX_MAINTENANCE_RATE_PER_YEAR
-
     #: Mapping of `per_unit` strings in device entries to size units of ComponentCostFacts.
     PER_UNIT_TO_SIZE_UNIT: ClassVar[Dict[Optional[str], Units]] = {
         "kW": Units.KILOWATT,
@@ -311,7 +307,7 @@ class DeviceEntry(ProvenancedEntry):
             context: The file, row and field location quoted in the error.
 
         Raises:
-            CostDataError: If any slot is negative or above `MAX_MAINTENANCE_RATE_PER_YEAR`.
+            CostDataError: If any slot is negative or above 1.
         """
         check_maintenance_rate_per_year(rate, context)
 

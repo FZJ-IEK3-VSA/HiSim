@@ -30,11 +30,11 @@ from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import ParameterOrigin
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.energy import StatedPrices, priced_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate
 from hisim.economics.calculators.financing_application import FinancingConstants, LoanTermRecords, Year0NetInvestment, build_financing_flows
+from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import InvestmentDating
 from hisim.economics.calculators.reserve import replacement_reserve_amount
 from hisim.economics.carriers import EnergyCarrier

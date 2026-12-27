@@ -357,7 +357,8 @@ class BoilerStep:
 
     #: The order of the fakes: control signal, operating mode, lift, space-heating return, hot-water return, the
     #: controller's hot-water supply set temperature, its hot-water and space-heating part-load ratios, the control
-    #: signal and lift of a space-heating charge in the rest of a hot-water step, and whether the controller modulates.
+    #: signal and lift of a space-heating charge in the rest of a hot-water step, whether the controller modulates, and
+    #: its space-heating supply set temperature.
     INPUT_ORDER = (
         "control_signal",
         "operating_mode",
@@ -370,9 +371,10 @@ class BoilerStep:
         "remainder_signal",
         "remainder_lift",
         "is_modulating",
+        "space_heating_set",
     )
 
-    #: The hot-water set temperature a step uses unless the test names one, in °C: the 80 °C maximal flow
+    #: The hot-water and space-heating set temperature a step uses unless the test names one, in °C: the 80 °C maximal flow
     #: temperature itself, so that only the maximum limits the supply.
     UNLIMITING_SET_TEMPERATURE_IN_CELSIUS = 80.0
 
@@ -406,6 +408,7 @@ class BoilerStep:
             (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
             (boiler.temperature_delta_for_space_heating_remainder_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
+            (boiler.supply_temperature_set_for_sh_in_celsius_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
         ]
         if space_heating_flow_is_wired:
             channels.append((boiler.water_input_mass_flow_sh_channel, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC))
@@ -434,15 +437,16 @@ class BoilerStep:
             space_heating_flow_is_wired=space_heating_flow_in_kg_per_second is not None
         )
         if space_heating_flow_in_kg_per_second is not None:
-            stsv.set_output_value(fakes[-1], space_heating_flow_in_kg_per_second)
+            stsv.set_output_value(fakes.pop(), space_heating_flow_in_kg_per_second)
         values = {
             "set": BoilerStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
+            "space_heating_set": BoilerStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
             "requested_hot_water_ratio": 1.0,
             "requested_space_heating_ratio": 1.0,
             "is_modulating": 1.0,
             **inputs,
         }
-        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes[: len(BoilerStep.INPUT_ORDER)], strict=True):
+        for name, fake in zip(BoilerStep.INPUT_ORDER, fakes, strict=True):
             stsv.set_output_value(fake, values.get(name, 0.0))
         boiler.i_simulate(0, stsv, False)
 
@@ -1524,9 +1528,10 @@ def test_a_boiler_on_the_distribution_flow_books_the_heat_that_flow_carries() ->
 
     ``gas_boiler_household`` booked 14,905 kWh of space heating for 11,205 kWh delivered in 2021 at 900 s, because the
     boiler booked its pump's 0.359 kg/s while the distribution system pumped 0.27 kg/s
-    (hisim-boiler-circuit-flow-gap-g2mx). On the flow it reads the boiler holds its power: the supply is the return
-    plus P_th / (m c), the heat is m c (T_sup - T_ret) with the flow read, the fuel the commanded power, and the
-    flow it publishes is the flow it read. The lift the controller asks for does not set the flow.
+    (hisim-boiler-circuit-flow-gap-g2mx). With a set temperature of 80 °C out of reach the boiler gives its maximal
+    power to the flow it reads: the supply is the return plus P_th / (m c), the heat is m c (T_sup - T_ret) with the
+    flow read, the fuel the maximal power, and the flow it publishes is the flow it read. The lift the controller asks
+    for does not set the flow.
     """
     boiler, output = BoilerStep.run(
         space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
@@ -1551,7 +1556,7 @@ def test_a_boiler_on_the_distribution_flow_books_the_heat_that_flow_carries() ->
         t_return_c=DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS,
     )
     assert booked_power_in_watt == pytest.approx(DistributionFlowCase.HEAT_IN_WATT, rel=1e-12)
-    assert output(boiler.total_fuel_input_power_channel) == 20000.0
+    assert output(boiler.total_fuel_input_power_channel) == pytest.approx(20000.0, rel=1e-12)
     assert output(boiler.energy_demand_sh_channel) == pytest.approx(20000.0 * 900 / 3600)
     assert output(boiler.combustion_heat_loss_channel) == pytest.approx(20000.0 - booked_power_in_watt)
 
@@ -1587,34 +1592,6 @@ def test_a_boiler_on_a_standing_distribution_flow_does_not_fire() -> None:
 
 
 @pytest.mark.base
-def test_a_boiler_on_the_distribution_flow_is_throttled_and_burns_what_its_heat_needs() -> None:
-    """A throttled boiler that burnt its commanded fuel would bill heat the distribution system's flow does not carry.
-
-    On a 70 °C return the burner's full-load heat, 20000 * 0.877 = 17540 W (no condensing gain above 60 °C), would
-    raise 0.27 kg/s by 15.5 K to 85.5 °C. The supply stops at the 80 °C maximum, so the flow carries
-    0.27 * 4180 * 10 = 11286 W, and the burner, cycling at its commanded power, burns that heat over 0.877.
-    """
-    boiler, output = BoilerStep.run(
-        space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
-        control_signal=1.0,
-        operating_mode=HeatingMode.SPACE_HEATING.value,
-        lift=5.0,
-        space_heating_return=70.0,
-        hot_water_return=50.0,
-    )
-    booked_power_in_watt = output(boiler.thermal_output_power_sh_channel)
-    assert output(boiler.water_output_temperature_sh_channel) == 80.0
-    assert output(boiler.water_output_mass_flow_sh_channel) == DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND
-    assert booked_power_in_watt == pytest.approx(
-        DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * 10.0, rel=1e-12
-    )
-    assert output(boiler.total_fuel_input_power_channel) == pytest.approx(booked_power_in_watt / 0.877, rel=1e-12)
-    assert output(boiler.combustion_heat_loss_channel) == pytest.approx(
-        booked_power_in_watt / 0.877 - booked_power_in_watt, rel=1e-12
-    )
-
-
-@pytest.mark.base
 def test_an_idle_boiler_on_the_distribution_flow_passes_that_flow_at_its_return() -> None:
     """The space-heating circuit's published flow is the flow the boiler reads, also while the burner is off.
 
@@ -1646,7 +1623,8 @@ def test_a_boiler_on_the_distribution_flow_at_part_load_keeps_that_flow() -> Non
 
     The distribution system pumps the whole step, so at a ratio of 0.25 the flow stays 0.27 kg/s, the heat is a
     quarter of the whole step's, and the supply averaged over the step lies a quarter of the rise above the return.
-    The fuel is that heat over the efficiency at the 5 kW part-load power, 0.963 on the 35 °C return.
+    The burner fires at its 20 kW for a quarter of the step, so the fuel is that heat over 0.952, the full-load
+    efficiency on the 35 °C return.
     """
     full_boiler, full = BoilerStep.run(
         space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
@@ -1668,7 +1646,7 @@ def test_a_boiler_on_the_distribution_flow_at_part_load_keeps_that_flow() -> Non
     assert heat_in_watt == pytest.approx(
         0.25 * full(full_boiler.thermal_output_power_sh_channel), rel=1e-12
     )
-    expected_efficiency = 0.877 + 0.011 + 0.0030 * (60.0 - DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS)
+    expected_efficiency = 0.877 + 0.0030 * (60.0 - DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS)
     assert part(boiler.total_fuel_input_power_channel) == pytest.approx(
         heat_in_watt / expected_efficiency, rel=1e-12
     )
@@ -1762,6 +1740,8 @@ def test_the_boiler_states_who_pumps_its_loops_and_reads_both_flows_back(pumps_s
         "space_heating": pumps_space_heating_loop,
         "dhw": True,
     }
+    # on another component's flow the boiler needs the temperature to heat it to; pumping, it does not read it
+    assert boiler.supply_temperature_set_for_sh_in_celsius_channel.is_mandatory is not pumps_space_heating_loop
     assert [loops[name].channels[LoopQuantity.FLOW_IN].field_name for name in ("space_heating", "dhw")] == [
         generic_boiler.GenericBoiler.WaterInputMassFlowSh,
         generic_boiler.GenericBoiler.WaterInputMassFlowDhw,

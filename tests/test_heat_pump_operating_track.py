@@ -8,7 +8,6 @@ import pytest
 
 from hisim.component import ComponentOutput, SingleTimeStepValues
 from hisim.component_trace.snapshot import StateSnapshot
-from hisim.config import ComponentID
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
@@ -16,10 +15,8 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpMode,
-    OperatingTrack,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.config import ComponentID
 from hisim.loadtypes import LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
 
@@ -228,7 +225,7 @@ class TestOperatingTrackTimersAndTransitions:
     #: - SPACE_HEATING / DHW below min runtime block OFF only (allowing SH <-> DHW handover and non-OFF requests).
     #: - COOLING below min runtime blocks every requested mode unconditionally.
     #: - OFF below min idle time blocks every start request unconditionally.
-    BELOW_MINIMUM_TABLE: List[Tuple[HeatPumpMode, HeatPumpMode, HeatPumpMode]] = [
+    BELOW_MINIMUM_TABLE: Tuple[Tuple[HeatPumpMode, HeatPumpMode, HeatPumpMode], ...] = (
         (HeatPumpMode.SPACE_HEATING, HeatPumpMode.OFF, HeatPumpMode.SPACE_HEATING),
         (HeatPumpMode.SPACE_HEATING, HeatPumpMode.SPACE_HEATING, HeatPumpMode.SPACE_HEATING),
         (HeatPumpMode.SPACE_HEATING, HeatPumpMode.DHW, HeatPumpMode.DHW),
@@ -245,7 +242,7 @@ class TestOperatingTrackTimersAndTransitions:
         (HeatPumpMode.OFF, HeatPumpMode.SPACE_HEATING, HeatPumpMode.OFF),
         (HeatPumpMode.OFF, HeatPumpMode.DHW, HeatPumpMode.OFF),
         (HeatPumpMode.OFF, HeatPumpMode.COOLING, HeatPumpMode.OFF),
-    ]
+    )
 
     def test_apply_minimum_times_covers_all_16_edges_below_and_at_threshold(self) -> None:
         """Catches any missing, swapped, or off-by-one transition across all 4x4 mode pairs."""

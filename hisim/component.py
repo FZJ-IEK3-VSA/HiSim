@@ -103,13 +103,17 @@ class ComponentOutput:
         the unit: a power in W is averaged, an energy in Wh summed. A component declares it where
         that is wrong, e.g. ``LAST`` for a running total in Wh, whose monthly sum means nothing.
 
+        ``statistic`` names what the output represents for the statistics of the balance report, for example a
+        battery's state of charge (:class:`~hisim.energy_port.StatisticTag`).
+
         Raises:
             ValueError: If ``field_name`` or ``object_name`` is not a well-formed identifier.
                 The prefix is normally the already-validated component name, but a direct
                 construction can pass anything, and an unusable prefix would defeat the rule
                 on the very column name it exists for. Also if ``energy_port`` is given for an
                 output that is neither a power nor an energy nor a fuel's mass flow
-                (:meth:`hisim.energy_port.EnergyPort.validate_unit`).
+                (:meth:`hisim.energy_port.EnergyPort.validate_unit`), or if the unit does not fit ``statistic``
+                (:meth:`hisim.energy_port.StatisticTag.check_fits`).
             FluidLoopError: If ``fluid_loop`` does not fit the output: a quantity of an input, a
                 unit other than its quantity's, or an ``energy_port`` beside it.
         """
@@ -719,11 +723,11 @@ class Component:
         infinity in any other. ``aggregation`` declares how its time steps are combined into monthly values and a
         run total; left out, the unit decides (:meth:`hisim.loadtypes.OutputAggregation.of_unit`). ``fluid_loop``
         tags the output as a leg of one of the component's fluid loops; an output takes it or ``energy_port``, never
-        both.
+        both. ``statistic`` asks for the output's statistics in the balance report (:class:`~hisim.energy_port.StatisticTag`).
 
         Raises:
             ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
-            ValueError: If ``output_description`` is missing.
+            ValueError: If ``output_description`` is missing, or the output's unit does not fit ``statistic``.
             FluidLoopError: If the tag does not fit the output (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`)
                 or repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
         """
@@ -827,9 +831,8 @@ class Component:
         """Return the port sets the energy balance books: all of :meth:`port_sets`, unless the component says otherwise.
 
         The build's loop walk reads :meth:`port_sets`, every loop the component is a member of. The balance reads
-        these. The one component that books fewer is the heat distribution system without a buffer, whose outputs
-        lag one step behind its loop, so that its balance would not close (bead hisim-pnw7); it books none until
-        stage 3 of ``roadmap/fluid_loops_spec.md`` and is drawn as undeclared, as before.
+        these. A component whose balance cannot close books fewer by overriding this method, and is then drawn as
+        undeclared; no component of HiSim does.
 
         Raises:
             FluidLoopError: If a loop is tagged by half (:meth:`FluidLoopPortSet.group`), which the build refuses

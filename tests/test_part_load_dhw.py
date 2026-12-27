@@ -23,7 +23,7 @@ from tests.part_load_rigs import BoilerControllerRig, BoilerRig, Parameters, Rig
 class ControllerPass:
     """One pass of the boiler controller on its rig."""
 
-    #: A step well after the controller's minimum resting time from the simulation start.
+    #: Any step: the controller's decision does not depend on it.
     TIMESTEP: int = 1000
 
     @classmethod
@@ -164,8 +164,8 @@ def test_the_boiler_books_the_commanded_fraction_of_its_heat_and_burns_at_the_pa
 def test_a_hot_water_charge_at_ratio_zero_books_nothing_and_reports_zero() -> None:
     """In hot-water mode a commanded ratio of 0 gives no flow, no heat and no fuel, and the boiler reports ratio 0.
 
-    This is the step the controller's minimum running time holds in hot-water mode while the tank already starts at
-    the aim: the rule commands 0, and the burner must not fire. The circuit then supplies its 55 °C return, as an
+    This is a hot-water step in which another heater brings the tank to the aim alone: the rule commands 0, and the
+    burner must not fire. The circuit then supplies its 55 °C return, as an
     idle circuit does, not the 70 °C of a full-load charge (hisim-hydronics-fxix.23).
     """
     idle = BoilerRig.charge(900, requested_ratio=0.0)

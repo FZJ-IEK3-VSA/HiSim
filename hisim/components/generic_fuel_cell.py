@@ -545,10 +545,7 @@ class FuelCell(cp.PhysicsComponent):
         pass
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
-        if force_convergence:
-            return
-
+        """Calculate the step from the inputs and the state at its start, in forced passes too."""
         # Variables
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep  # [s/timestep]
 

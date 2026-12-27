@@ -346,10 +346,8 @@ def test_power_not_provided_via_i_simulate() -> None:
 def test_power_not_provided_via_i_simulate_resolution_independent() -> None:
     """Catches resolution-dependent drift in the accumulated ``PowerNotProvided`` output over 60 steps."""
     setup = build_controller(seconds_per_timestep=60)
-    for _ in range(60):
-        setup.stsv.values[setup.demand.global_index] = 120.0
-        setup.controller.i_simulate(0, setup.stsv, False)
-    result = setup.stsv.values[setup.controller.power_not_provided.global_index]
+    for step in range(60):
+        result = _step_controller(setup, 120.0, timestep=step).power_not_provided_in_kwh
     assert result == pytest.approx(10.0, rel=1e-12)
 
 
@@ -616,7 +614,7 @@ def test_aborted_start_discards_timer_structurally_and_restarts_full_duration() 
     )
 
     def current_machine_state() -> fc.FuelCellMachineState:
-        return setup.controller.state.machine_state
+        return setup.controller.state_of_last_free_pass.machine_state
 
     _step_controller(setup, 50.0, timestep=0)  # StartingFromOff(180)
     _step_controller(setup, 50.0, timestep=1)  # StartingFromOff(120)
@@ -675,7 +673,7 @@ def test_full_cold_start_standby_warm_start_shutdown_trajectory() -> None:
     ]
     for step, (demand_kw, exp_state, exp_mode, exp_power, exp_off, exp_standby) in enumerate(expected_sequence):
         out = _step_controller(setup, demand_kw, timestep=step)
-        assert setup.controller.state.machine_state == exp_state
+        assert setup.controller.state_of_last_free_pass.machine_state == exp_state
         assert out.mode == exp_mode
         assert out.power_target_in_kilowatt == pytest.approx(exp_power, abs=1e-12)
         assert out.off_count == exp_off
@@ -815,13 +813,14 @@ def test_save_restore_iteration_safety_across_all_states_and_timers(
 
     baseline = fc.FuelCellControllerState(
         machine_state=saved_machine_state,
+        command=fc.FuelCellCommand(power_target_in_kilowatt=37.0, mode_signal=1),
         off_count=3,
         standby_count=2,
         energy_not_provided_in_kwh=4.25,
     )
-    fresh.controller.state = baseline
+    fresh.controller.state_of_last_free_pass = baseline
     fresh.controller.i_save_state()
-    iterated.controller.state = baseline
+    iterated.controller.state_of_last_free_pass = baseline
     iterated.controller.i_save_state()
 
     interfering_passes: list[tuple[float, bool]] = [
@@ -850,5 +849,5 @@ def test_save_restore_iteration_safety_across_all_states_and_timers(
     actual_outputs = _read_outputs(iterated)
 
     assert actual_outputs == expected_outputs
-    assert iterated.controller.state == fresh.controller.state
-    assert iterated.controller.previous_state == baseline
+    assert iterated.controller.state_of_last_free_pass == fresh.controller.state_of_last_free_pass
+    assert iterated.controller.state_at_step_start == baseline

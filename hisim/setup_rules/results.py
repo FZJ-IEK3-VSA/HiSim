@@ -17,10 +17,10 @@ useful. ``AR-11`` (no supplier of a loop that may not cool removes heat from its
 flow within 1e-4 kg/s) and ``AR-13`` (per-member loop energy conservation, switched off until every member's booked
 heat output is declared) read the result columns directly and require ``AR-01`` and ``AR-02``; ``AR-11``, ``AR-12``
 and ``AR-13`` raise ``FluidLoopConservationError``, a subclass of ``EnergyBalanceError``.
-``AR-09`` (an unlinked port) and ``AR-10`` (an undeclared component) refuse every run but a demo's (the acceptance of
-the complete Sankeys, bead hisim-sankey-enforcement-4f03), so ``MT-01`` and ``MT-02`` are always enforced in non-demo
-runs. The codes follow the rows of the inventory. No rule raises: the balance
-records what it cannot read, and the rules report it.
+``AR-09`` (an unlinked port) and ``AR-10`` (an undeclared component) refuse every run but a demo's. The meter rules
+``MT-01`` and ``MT-02`` find nothing while a component is undeclared, so outside a demo either ``AR-10`` refuses the run
+or both meter rules judge it. The codes follow the rows of the inventory. No rule raises: the balance records what it
+cannot read, and the rules report it.
 
 The balance is imported where it is read, by the subject's ``read_energy_balance``, and the fluid-loop walk is
 imported lazily when a conservation rule runs, so that collecting the rules imports no module of the post-processing
@@ -601,9 +601,8 @@ class ComponentDeclared(EnergyBalanceRule):
 
     Why: the balance cannot see the flows of an undeclared component; the Sankey draws it as a node of its own, and
     while one exists, the meter rules (``MT-01``, ``MT-02``) would not know whether a meter reads an undeclared flow.
-    Refusing every non-demo run with an undeclared component (bead hisim-sankey-enforcement-4f03) ensures ``MT-01``
-    and ``MT-02`` are enforced in every residential and plant run. A demo does not run the rule: example setups such
-    as ``simple_system_setup_one`` and ``simple_system_setup_two`` use illustrative components that declare no ports.
+    So a run that is not a demo's may hold none, and both meter rules judge it. A demo does not run the rule: it may show
+    a component whose ports are not written yet. Its balance report lists that component, and the log counts it.
 
     Example of a fault: ``Building (Building) declares no energy port and states no reason to be exempt: the balance
     draws it as an undeclared node``.
@@ -621,8 +620,7 @@ class ComponentDeclared(EnergyBalanceRule):
     WAIVED_FOR = MappingProxyType(
         {
             SetupKind.DEMO: (
-                "a demo may run illustrative components that declare no energy ports; undeclared components are still "
-                "reported in the balance"
+                "a demo may run a component whose energy ports are not written yet; the balance reports it as undeclared"
             )
         }
     )

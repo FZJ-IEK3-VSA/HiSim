@@ -7,12 +7,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from hisim.components.weather.calculation import (
-    WeatherSeriesInputs,
-    WeatherSourceFiles,
-    read_source_data,
-    read_station_coordinates,
-)
+from hisim.components.weather.calculation import WeatherSeriesInputs, WeatherSourceFiles, read_source_data, read_station_coordinates
 from hisim.components.weather.config import LocationEnum, WeatherConfig
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.renovisor.constants import DesignTemperatures

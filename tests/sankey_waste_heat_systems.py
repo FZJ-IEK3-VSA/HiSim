@@ -1,7 +1,8 @@
-"""Synthetic Sankey test systems for the three RenoVisor waste-heat and undeclared-HDS houses (ea92)."""
+"""Synthetic Sankey test systems with waste heat to the rooms: three RenoVisor houses and a summer week without space heating."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Callable, List, Mapping, Tuple
 
 from hisim.postprocessing.energy_balance.figure import SankeyInputs
@@ -149,3 +150,46 @@ def district_heating_pv_solar_battery_undeclared_hds(build: InputsBuilder) -> Sa
         ("Building", "Building · Vent", 300.0, "room_heat", "loss", "Building.Vent"),
     ]
     return build(kinds, edges)
+
+
+def summer_house_with_heat_from_the_pipes(build: InputsBuilder, pipe_heat_kwh: float) -> SankeyInputs:
+    """Return a July week without space heating: only the water cooling down in the pipes heats the rooms, by the given energy.
+
+    The household gives the rooms 87.3 kWh in two flows; the heat distribution takes nothing from any generator.
+    The household and the PV system state their classes, which give their flows short names.
+    """
+    kinds = {
+        "sun": "boundary", "grid import": "boundary", "grid export": "boundary", "outdoors": "boundary", "body heat": "boundary",
+        "Building": "component", "Building · Vent": "loss", "Building · Airing": "loss", "Building · Windows": "loss",
+        "Building · Opaque": "loss", "Building · Gains": "loss", "Building · Sky": "loss", "Building · stored": "storage",
+        "HDS": "component", "HDS · stored": "storage", "Household": "component", "Household · Rest": "loss", "Meter": "meter",
+        "PV": "component", "PV · Loss": "loss", "Battery": "component", "Battery · stored": "storage", "Battery · Loss": "loss",
+    }
+    edges: List[Edge] = [
+        ("sun", "Building", 133.9, "solar", "boundary", "Building.SolarGainThroughWindows"),
+        ("sun", "Building", 65.0, "solar", "boundary", "Building.SolarGainThroughOpaqueElementsInWatt"),
+        ("Building", "Building · Vent", 26.4, "room_heat", "loss", "Building.VentilationLossInWatt"),
+        ("Building", "Building · Airing", 142.1 + pipe_heat_kwh, "room_heat", "loss", "Building.AiringLossInWatt"),
+        ("Building", "Building · Windows", 18.7, "room_heat", "loss", "Building.TransmissionLossWindowsAndDoorsInWatt"),
+        ("Building", "Building · Opaque", 64.4, "room_heat", "loss", "Building.TransmissionLossOpaqueInWatt"),
+        ("Building", "Building · Gains", 1.6, "room_heat", "loss", "Building.GainsLostThroughWindowsInWatt"),
+        ("Building", "Building · Sky", 32.3, "room_heat", "loss", "Building.SkyRadiationLossInWatt"),
+        ("Building", "Building · stored", 0.7, "room_heat", "storage", "Building.ThermalMassStoredEnergyIncreaseInWattHour"),
+        ("HDS · stored", "HDS", pipe_heat_kwh, "space_heating_heat", "storage", "HDS.ThermalEnergyIncreaseInPipeWater"),
+        ("HDS", "Building", pipe_heat_kwh, "space_heating_heat", "transfer", "Building.HeatReceivedInWatt"),
+        ("Household", "Building", 29.4, "room_heat", "transfer", "Building.HeatingByResidents"),
+        ("Household", "Building", 57.9, "room_heat", "transfer", "Building.HeatingByDevices"),
+        ("Meter", "Household", 64.6, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+        ("body heat", "Household", 29.4, "room_heat", "boundary", "Household.BodyHeatToBuildingInWatt"),
+        ("Household", "Household · Rest", 6.7, "electricity", "loss", "Household.ApplianceElectricityNotReleasedIndoorsInWatt"),
+        ("sun", "PV", 839.7, "solar", "boundary", "PV.SolarPowerOnModulesInWatt"),
+        ("PV", "Meter", 809.9, "electricity", "metered", "PV.ElectricityOutput"),
+        ("PV", "PV · Loss", 29.8, "electricity", "loss", "PV.HeatLossInWatt"),
+        ("grid import", "Meter", 0.1, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+        ("Meter", "grid export", 734.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+        ("Meter", "Battery", 29.8, "electricity", "metered", "Battery.ChargingPower"),
+        ("Battery", "Meter", 18.4, "electricity", "metered", "Battery.DischargingPower"),
+        ("Battery", "Battery · stored", 6.8, "electricity", "storage", "Battery.StoredEnergyIncreaseInWattHour"),
+        ("Battery", "Battery · Loss", 4.6, "electricity", "loss", "Battery.HeatLossInWatt"),
+    ]
+    return dataclasses.replace(build(kinds, edges), class_of={"Household": "LpgHousehold", "PV": "PVSystem"})

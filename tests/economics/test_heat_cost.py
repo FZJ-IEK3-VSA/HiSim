@@ -531,6 +531,7 @@ class TestEndToEndOptionBAndRegression:
         assert staged.plan.heat_subjects == frozenset({"heating-Boiler", "heating-Boiler#exchange_stage1"})
         assert staged.plan.levelized_cost_of_heat_in_euro_per_kwh is not None
         assert staged.plan.heat_cost_npv_in_euro is not None
+        assert staged.reference.levelized_cost_of_heat_in_euro_per_kwh is not None
         assert staged.plan.levelized_cost_of_heat_in_euro_per_kwh.best_estimate != pytest.approx(
             staged.reference.levelized_cost_of_heat_in_euro_per_kwh.best_estimate
         )

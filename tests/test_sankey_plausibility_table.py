@@ -225,6 +225,9 @@ def test_hot_water_is_counted_per_member_of_the_household() -> None:
     taps_kwh = -sum(flow.value_kwh for flow in tank.flows if flow.label == "DHWStorage.Taps")
     assert taps_kwh > 0 and Metrics.hot_water_per_person(tank, inputs) == pytest.approx(taps_kwh / 3.0)
     assert Metrics.hot_water_per_person(tank, replace(inputs, statistics={})) is None
+    old_report = {"states": {"Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 2.1}}}}
+    with pytest.raises(KeyError, match="maximum_occupants"):  # not silently left out, and not divided by another number
+        Metrics.hot_water_per_person(tank, replace(inputs, statistics=old_report))
 
 
 @pytest.mark.base

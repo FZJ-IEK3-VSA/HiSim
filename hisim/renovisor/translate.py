@@ -31,7 +31,7 @@ from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import EnergySystemFile
-from hisim.renovisor import TRANSLATOR_VERSION, write_provenance
+from hisim.renovisor import TRANSLATOR_VERSION, heat_pump_vintage, write_provenance
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine, RoomSetPoint
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
@@ -40,7 +40,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import GeneratorAssets
-from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, GeneratorReach, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.energy_management import EnergyManagement
 from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
@@ -984,6 +984,8 @@ def _heating(state: _TranslationState) -> None:
     _flow_temperature(state, generator, heating)
     _generator_ratings(state, generator)
     _boiler_installation_year(state, generator)
+    if generator in HeatGenerator.heat_pumps():
+        heat_pump_vintage.write_refrigerant(state.stated, state.writer, state.report, state.raw.get("heating", {}).get("installation_year"))
 
 
 def _catalogue_word(state: _TranslationState, measure_id: str, option: str, fallback: str) -> str:
@@ -1628,27 +1630,25 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     year dates the boiler's register row as well); its note says what the year does to the boiler.
     """
     year = state.raw.get("heating", {}).get("installation_year")
-    if year is None:
+    if year is None or generator not in HeatGenerator.boilers():
         return
     path = InventoryPaths.occurrence_option("heating_system", "installation_year")
-    if generator in HeatGenerator.heat_pumps():
-        GeneratorReach.write_inferred_heat_pump_refrigerant(state, int(year), path, WriteRole.HEATING_REFRIGERANT, write_provenance.heat_pump_refrigerant)
-        return
-    if generator not in HeatGenerator.boilers():
-        return
+    note = "the boiler's installation year, which picks its efficiency row"
     provenance = write_provenance.boiler_installation_year(state.stated, path)
-    landed = state.writer.write(
-        WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path, note="the boiler's installation year, which picks its efficiency row", provenance=provenance
-    )
-    line, target = state.report.line(path), state.writer.target_of(WriteRole.HEATING_INSTALLATION_YEAR)
-    energy_carrier, _ = SemanticChecks.BOILER_FUEL_AND_TYPE[generator]
-    effect = (
-        f"it also reaches the boiler ({target}), whose efficiency does not depend on it: a pellet or wood-chip boiler takes its product data whatever the year"
-        if energy_carrier in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS)
-        else f"it also picks the boiler's efficiency row ({target}): the IWU 2002 decade row before 2000, a current product's data from 2000 on"
-    )
-    if landed and line is not None:
-        state.report.field(path, line.status, target=line.target, value=line.value, note=f"{line.note}; {effect}")
+    landed = state.writer.write(WriteRole.HEATING_INSTALLATION_YEAR, int(year), source=path, note=note, provenance=provenance)
+    target = state.writer.target_of(WriteRole.HEATING_INSTALLATION_YEAR)
+    if SemanticChecks.BOILER_FUEL_AND_TYPE[generator][0] in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS):
+        effect = (
+            f"it also reaches the boiler ({target}), whose efficiency does not depend on it: a pellet or "
+            "wood-chip boiler takes its product data whatever the year"
+        )
+    else:
+        effect = (
+            f"it also picks the boiler's efficiency row ({target}): the IWU 2002 decade row before 2000, "
+            "a current product's data from 2000 on"
+        )
+    if landed:
+        state.report.append_note(path, effect)
 
 
 def _hot_water(state: _TranslationState) -> None:

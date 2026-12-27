@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import pandas as pd
 
-from hisim.contracts.run_record import PostProcessingInput, RunParameters
+from hisim.contracts.run_record import PostProcessingInput
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 
@@ -40,7 +40,8 @@ class PostProcessingDataTransfer:
         scenario_name: str = "",
         description: str = "",
         setup_kind: Optional[SetupKind] = None,
-        run_record: Optional[PostProcessingInput] = None,
+        *,
+        run_record: PostProcessingInput,
     ) -> None:
         """Initialize a PostProcessingDataTransfer instance.
 
@@ -66,8 +67,6 @@ class PostProcessingDataTransfer:
                 Empty when the run has no description.
             setup_kind: What the simulated system is, as the setup declared it.
             run_record: Frozen :class:`PostProcessingInput` built by the simulator.
-                When omitted and both ``all_outputs`` and ``wrapped_components`` are empty,
-                an empty frozen record is constructed from the remaining arguments.
         """
         if kpi_collection_dict is None:
             kpi_collection_dict = {}
@@ -88,28 +87,4 @@ class PostProcessingDataTransfer:
         self.scenario_name: str = scenario_name
         self.description: str = description
         self.setup_kind: Optional[SetupKind] = setup_kind
-        if run_record is not None:
-            self.run_record: PostProcessingInput = run_record
-        elif not self.all_outputs and not self.wrapped_components:
-            self.run_record = PostProcessingInput(
-                results=results,
-                outputs=(),
-                components=(),
-                run_parameters=RunParameters.from_simulation_parameters(simulation_parameters),
-                mode=mode,
-                setup_function=setup_function,
-                module_filename=module_filename,
-                execution_time_in_s=execution_time_in_s,
-                scenario_name=scenario_name,
-                description=description,
-                setup_kind=setup_kind,
-                results_monthly=results_monthly,
-                results_hourly=results_hourly,
-                results_cumulative=results_cumulative,
-                results_daily=results_daily,
-            )
-        else:
-            raise ValueError(
-                "PostProcessingDataTransfer requires a frozen run_record (PostProcessingInput) when "
-                "all_outputs or wrapped_components are non-empty."
-            )
+        self.run_record: PostProcessingInput = run_record

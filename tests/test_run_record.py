@@ -202,16 +202,7 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
 
 
 def test_importing_postprocessing_loads_no_component_model_or_simulator() -> None:
-    """Importing post-processing modules in a fresh interpreter loads no live component or simulator layer."""
-    modules_to_import = (
-        "hisim.postprocessing.postprocessing_main",
-        "hisim.postprocessing.kpi_computation.kpi_preparation",
-        "hisim.postprocessing.energy_balance.ports",
-        "hisim.postprocessing.energy_balance.export",
-        "hisim.postprocessing.system_chart",
-        "hisim.postprocessing.chart_selection",
-        "hisim.postprocessing.postprocessing_datatransfer",
-    )
+    """Importing every post-processing module in a fresh interpreter loads no live component or simulator layer."""
     forbidden_prefixes = (
         "hisim.component",
         "hisim.component_wrapper",
@@ -221,9 +212,10 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
         "hisim.simulator",
     )
     script = (
-        "import importlib, json, sys\n"
-        f"for name in {modules_to_import!r}:\n"
-        "    importlib.import_module(name)\n"
+        "import importlib, json, pkgutil, sys\n"
+        "import hisim.postprocessing as package\n"
+        "for info in pkgutil.walk_packages(package.__path__, package.__name__ + '.'):\n"
+        "    importlib.import_module(info.name)\n"
         "print(json.dumps(sorted(sys.modules)))\n"
     )
     repo_root = Path(__file__).resolve().parents[1]
@@ -235,6 +227,7 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
         check=True,
     )
     loaded = json.loads(result.stdout)
+    assert "hisim.postprocessing.kpi_computation.compute_kpis" in loaded, "the scan found no post-processing modules"
     offending = [
         mod
         for mod in loaded

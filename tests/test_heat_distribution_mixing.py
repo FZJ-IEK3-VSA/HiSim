@@ -208,22 +208,17 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
     """Catches a boiler or district-heating substation that still reads the emitter circuit's design flow.
 
     The generator of a chain without a buffer reads ``WaterMassFlowHDS``; with a hot inlet that channel carries
-    the reduced drawn flow in the same step, and the pipe-water node closes the step energy balance.
+    the reduced drawn flow in the same step. That flow carries, from the 50 °C inlet to the emitters' return, the heat
+    the emitters give, which at 40 °C is more than their rating at 35 °C.
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
-    emitter_return_c = HeatDistribution.exchange_with_the_building(
-        emitter_law=rig.hds.emitter_law,
-        supply_temperature_in_celsius=cap_in_celsius,
-        room_temperature_in_celsius=20.0,
-        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_heating=True,
-    ).return_temperature_in_celsius
-    expected_in_kg_per_second = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - emitter_return_c) / (50.0 - emitter_return_c)
-    )
+    heat_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
+    assert heat_in_watt > HdsRig.EMITTER_DESIGN_LOAD_IN_WATT
+    emitter_return_in_celsius = cap_in_celsius - heat_in_watt / (HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K)
+    expected_in_kg_per_second = heat_in_watt / (Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - emitter_return_in_celsius))
     assert outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(expected_in_kg_per_second)
     assert outputs[HeatDistribution.WaterMassFlowHDS] < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
@@ -246,6 +241,8 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
         * 900.0
         / 3600.0
     )
+    # 35 °C into a 20 °C room is the floor heating's design point, at which it gives its rating
+    assert running[HeatDistribution.ThermalPowerDelivered] == pytest.approx(HdsRig.EMITTER_DESIGN_LOAD_IN_WATT, rel=1e-9)
     delivered_wh = running[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
     stored_wh = running[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
     assert loop_wh == pytest.approx(delivered_wh + stored_wh, rel=1e-12, abs=1e-9)
@@ -380,12 +377,20 @@ def test_a_circuit_without_its_own_pump_passes_its_flow_on_unmixed(
 ) -> None:
     """Catches a refusal of an inlet at or below the cap or of a hot inlet without flow, or a flow that is not passed on.
 
-    Such a circuit does not mix: its emitters see the inlet, and it publishes the flow its generator pumps unchanged.
+    Such a circuit does not mix: its emitters see the inlet, and it publishes the flow its generator pumps unchanged. The
+    heat that flow brings is what the emitters give and the pipe water stores.
     """
     rig = NonPumpingRig(position)
     outputs = rig.step(supply_in_celsius=supply_in_celsius, flow_in_kg_per_second=flow_in_kg_per_second, timestep=0)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == flow_in_kg_per_second
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == outputs[HeatDistribution.WaterTemperatureInlet]
+    return_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
+    heat_brought_in_watt = flow_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (supply_in_celsius - return_in_celsius)
+    heat_stored_in_watt = outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0
+    assert heat_brought_in_watt == pytest.approx(outputs[HeatDistribution.ThermalPowerDelivered] + heat_stored_in_watt, rel=1e-9)
+    if flow_in_kg_per_second > 0.0:
+        assert outputs[HeatDistribution.ThermalPowerDelivered] > HdsRig.EMITTER_DESIGN_LOAD_IN_WATT
+        assert heat_stored_in_watt > 0.0
 
 
 @pytest.mark.base

@@ -368,6 +368,8 @@ class Chains:
         lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value,
         lt.EnergyBalanceCarrier.ROOM_HEAT.value,
     )
+    #: An input link below this share of the node's largest input link is negligible: it never decides the chain.
+    NEGLIGIBLE_SHARE: ClassVar[float] = 0.05
 
     @staticmethod
     def carrier_rank(carrier: Optional[str]) -> int:
@@ -382,9 +384,10 @@ class Chains:
 
         With a building: start at the building with the largest heat input and walk upstream, always along the
         input link of the best carrier rank and, within it, the largest value, until a meter or a node without an
-        input link. Without a building: start at the meter with the largest throughput (else the node with the
-        largest throughput) and follow the largest output link. Example: GasMeter -> GenericBoiler ->
-        SimpleHotWaterStorage -> HeatDistributionSystem -> Building. An empty graph has an empty chain.
+        input link. A negligible link (``deciding_inputs``) does not lead the walk. Without a building: start at the
+        meter with the largest throughput (else the node with the largest throughput) and follow the largest output
+        link. Example: GasMeter -> GenericBoiler -> SimpleHotWaterStorage -> HeatDistributionSystem -> Building. An empty
+        graph has an empty chain.
         """
         if not graph.nodes:
             return ()
@@ -393,7 +396,8 @@ class Chains:
             start = max(buildings, key=lambda n: (Chains.heat_input_kwh(n), n.name))
             walk = [start.name]
             while graph.node(walk[-1]).kind != NodeKind.METER.value:
-                candidates = [f for f in graph.node(walk[-1]).flows_where(is_input=True, kind=FlowKind.LINK) if f.other_end not in walk]
+                inputs = graph.node(walk[-1]).flows_where(is_input=True, kind=FlowKind.LINK)
+                candidates = Chains.deciding_inputs([f for f in inputs if f.other_end not in walk])
                 if not candidates:
                     break
                 best = min(candidates, key=lambda f: (Chains.carrier_rank(f.carrier), -f.magnitude_kwh, f.other_end))
@@ -407,6 +411,17 @@ class Chains:
             if not candidates:
                 return tuple(walk)
             walk.append(max(candidates, key=lambda f: (f.magnitude_kwh, f.other_end)).other_end)
+
+    @staticmethod
+    def deciding_inputs(inputs: Sequence[Flow]) -> List[Flow]:
+        """Return the input links of a node that are not negligible against the largest of them, in their order.
+
+        The carrier ranks space heating before room heat, whatever the two carry; without this rule a trace of heat would
+        choose the figure's main row. Example: in a July week the cooling water in the pipes gives the rooms 0.1 kWh
+        and the household gives them 58 kWh; the row then leads from the electricity meter over the household to the building.
+        """
+        largest_kwh = max((f.magnitude_kwh for f in inputs), default=0.0)
+        return [f for f in inputs if f.magnitude_kwh >= Chains.NEGLIGIBLE_SHARE * largest_kwh]
 
     @staticmethod
     def heat_input_kwh(node: DrawnNode) -> float:

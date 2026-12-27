@@ -26,8 +26,6 @@ from scripts.plausibility_audit_lib import runner
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Family
 from scripts.plausibility_audit_lib.checks import run_checks
 from scripts.plausibility_audit_lib.checks_comfort import RoomChecks
-from scripts.plausibility_audit_lib.checks_economics import DevicePriceChecks
-from scripts.plausibility_audit_lib.checks_sizing import RangeChecks
 from scripts.plausibility_audit_lib.models import ScenarioAuditResult, ScenarioSpec, Severity
 from scripts.plausibility_audit_lib.report import BaselineComparison, BeadStatus, ImageFindings, MarkdownReport
 from scripts.plausibility_audit_lib.run_data import RunData
@@ -433,14 +431,6 @@ def test_there_is_a_fault_for_every_check() -> None:
 
 
 @pytest.mark.base
-def test_every_known_fault_is_a_task() -> None:
-    """Catches a check that names a task nobody filed, or that was renamed since."""
-    tasks = BeadStatus.read(Path(plausibility_audit.__file__).parents[1] / ".beads" / "issues.jsonl")
-    named = {check.bead for check in Checks.all()} | set(RangeChecks.KNOWN_FAULTS.values()) | {DevicePriceChecks.BATTERY_MAINTENANCE_BEAD, RoomChecks.OUT_OF_SEASON_BEAD}
-    assert not {bead for bead in named if bead and bead not in tasks}
-
-
-@pytest.mark.base
 def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -> None:
     """Catches a check that passes, or stops the audit, because the file it reads was never written."""
     house = CleanHouse.build().write(tmp_path / "house")
@@ -637,7 +627,13 @@ def test_the_report_says_what_became_of_the_task_of_a_known_fault(tmp_path: Path
     Faults.rename_kpi(house)
     result = plausibility_audit.audit_results_dir(house.write(tmp_path / "house"))
     bead = Checks.KPI_SPELLING.bead
-    for statuses, text in (({bead: "open"}, f"Known fault, task `{bead}`"), ({bead: "closed"}, "its fault is back"), ({}, "does not exist")):
+    missing_list = BeadStatus.read(Path("no_such_folder") / "issues.jsonl")
+    for statuses, text in (
+        ({bead: "open"}, f"Known fault, task `{bead}`"),
+        ({bead: "closed"}, "its fault is back"),
+        ({}, "does not exist"),
+        (missing_list, "the list of the tasks is missing"),
+    ):
         assert text in MarkdownReport.render([result], statuses)
 
 

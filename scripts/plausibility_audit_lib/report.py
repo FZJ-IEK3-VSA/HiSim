@@ -123,17 +123,21 @@ class BeadStatus:
     """Whether the fault a finding names is still an open task, from ``.beads/issues.jsonl``."""
 
     @staticmethod
-    def read(path: Path) -> Dict[str, str]:
-        """Return the status of every task by its id."""
+    def read(path: Path) -> Optional[Dict[str, str]]:
+        """Return the status of every task by its id, or None where the list is missing, as in a copy of the scripts alone."""
+        if not path.is_file():
+            return None
         beads = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         return {bead["id"]: bead["status"] for bead in beads}
 
     @staticmethod
-    def note(bead: str, statuses: Mapping[str, str]) -> str:
+    def note(bead: str, statuses: Optional[Mapping[str, str]]) -> str:
         """Return what the report says about the task a failed check names.
 
         A closed task beside a failed check means that its fault is back, or that the check names the wrong one.
         """
+        if statuses is None:
+            return f"Names the task `{bead}`; whether it is open is unknown, because the list of the tasks is missing"
         status = statuses.get(bead)
         if status is None:
             return f"Names the task `{bead}`, which does not exist"
@@ -163,7 +167,7 @@ class MarkdownReport:
     }
 
     @classmethod
-    def render(cls, results: Sequence[ScenarioAuditResult], bead_statuses: Mapping[str, str]) -> str:
+    def render(cls, results: Sequence[ScenarioAuditResult], bead_statuses: Optional[Mapping[str, str]]) -> str:
         """Return the report over one or more scenarios as Markdown."""
         lines = ["# HiSim Plausibility Audit", "", *cls._scorecard(results)]
         for severity, title in cls.TITLES.items():
@@ -198,7 +202,7 @@ class MarkdownReport:
         return lines
 
     @classmethod
-    def _finding(cls, number: int, result: ScenarioAuditResult, finding: Finding, bead_statuses: Mapping[str, str]) -> List[str]:
+    def _finding(cls, number: int, result: ScenarioAuditResult, finding: Finding, bead_statuses: Optional[Mapping[str, str]]) -> List[str]:
         """Return the lines of one finding: summary and file, then detail, known fault, and whether the baseline has it."""
         lines = [f"{number}. **`[{finding.scenario_id}]` `{finding.check_id}`** — {cls._cell(finding.summary)} (`{finding.evidence_path}`)"]
         if finding.detail:

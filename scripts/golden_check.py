@@ -35,30 +35,10 @@ if str(_REPO_ROOT) not in sys.path:
 
 try:  # run as a script from scripts/ ...
     from golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden  # type: ignore[import-not-found]
-    from runner import (  # type: ignore[import-not-found]
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        select_pairs,
-        with_lpg_source,
-    )
+    from runner import GoldenConfig, RunResult, add_lpg_source_argument, filter_config, load_config, parse_pair, run_all, select_pairs, with_lpg_source  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
     from scripts.golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden
-    from scripts.runner import (
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        select_pairs,
-        with_lpg_source,
-    )
+    from scripts.runner import GoldenConfig, RunResult, add_lpg_source_argument, filter_config, load_config, parse_pair, run_all, select_pairs, with_lpg_source
 
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent

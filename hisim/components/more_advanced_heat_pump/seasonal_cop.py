@@ -285,7 +285,7 @@ class ScopCalibration(Subcomponent):
     MAXIMUM_ITERATIONS: ClassVar[int] = 100
 
     #: How many temperatures along the tank's rise the COP of a hot-water charge is taken at; ten times as many change it
-    #: by less than 0.01 %.
+    #: by less than 0.1 %, even for a rise from 20 to 90 °C.
     POINTS_ALONG_THE_TANK_S_RISE: ClassVar[int] = 20
     #: The outlet temperatures the W35 and the W55 factor hold at, °C (28.9 and 40.7): the
     #: heat-weighted mean outlets of the two rating lines, computed once.

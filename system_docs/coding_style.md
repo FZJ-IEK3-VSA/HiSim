@@ -53,8 +53,9 @@ change, by people and by agents alike. Reviews check it. The rules on what a com
   than one production caller uses it; tests do not count. Code with one caller lives in that caller's class, as a
   static method, or beside it in the caller's module, and moves into the shared module when a second caller
   appears. A reader then finds the code where it is used, and the shared module shows what really is shared. For
-  example, the tap valve's arithmetic is `SimpleDHWStorage.mixing_valve_draw`, since only the hot-water tank has a
-  tap.
+  example, the tap valve's arithmetic is `hydronics.mixing_valve_draw`, since the mixed and the layered hot-water tank
+  both have a tap; the solver of the mixed tank's step is `SimpleDHWStorage.solve_bracketed_fixed_point`, since only
+  that tank needs one.
 
 - **Part of a device's behaviour is a subcomponent.** A burner's modulation, a pump's largest flow or a collector's
   efficiency curve is a plain class the component builds once from its configuration and calls in `i_simulate`,

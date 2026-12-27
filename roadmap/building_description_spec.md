@@ -411,7 +411,7 @@ Every rule names the field and the offending value and, where a closed set exist
   the message listing them; and a `number_of_apartments` override that is not integral, which today the row's
   `int()` truncates silently.
 - **R4** A key of the description written flat in `config:` beside `building_code`. The setup rule
-  `known-config-field` (`hisim/setup_rules/bindings.py`, EF-17) refuses every key of a `config:` block that names no
+  `known-config-field` (`hisim/energy_system/rules/bindings.py`, EF-17) refuses every key of a `config:` block that names no
   field, with or without a preset; it does not look inside a nested block, which is what R5 covers.
 - **R5** Inside `description`: a missing field, an unknown key, `null`, `"AUTO"`, a `bool` or a string where a number
   belongs, a non-finite number, a value outside its range, a float for the apartments, an effective mass area

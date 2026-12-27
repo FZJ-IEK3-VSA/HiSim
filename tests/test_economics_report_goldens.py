@@ -39,6 +39,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -53,7 +54,7 @@ from hisim.economics.reporting import build_cost_summary_markdown, build_lifecyc
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -122,6 +123,23 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 energy_sold_in_kwh=2500.0,
             )
         ],
+        # The heat pump's declared ports beside the appliances': heat bears 70 % of the net electricity bill.
+        port_energies=PortEnergies(
+            ports=(
+                PortEnergy(
+                    "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 15000.0,
+                ),
+                PortEnergy(
+                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.7 * energy_kwh,
+                ),
+                PortEnergy(
+                    "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.3 * energy_kwh,
+                ),
+            ),
+        ),
         existing_assets=register,
         subsidy_context=SubsidyContext(
             applicant=ApplicantProfile(

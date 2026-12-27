@@ -34,6 +34,7 @@ import re
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -49,7 +50,7 @@ from hisim.economics.reporting.assembly import _levelized_heat_cost_caption, _sw
 from hisim.economics.reporting.sections import _anyway_credit_cell, _anyway_share_caption, _timeline_detail_table
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, HeatCostNaming
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -128,6 +129,22 @@ def make_inputs() -> EvaluationInputs:
         billing=[
             BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=5000.0)
         ],
+        port_energies=PortEnergies(
+            ports=(
+                PortEnergy(
+                    "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 15000.0,
+                ),
+                PortEnergy(
+                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 3500.0,
+                ),
+                PortEnergy(
+                    "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 1500.0,
+                ),
+            ),
+        ),
         existing_assets=register,
         annual_heat_demand_in_kwh=15000.0,
         living_area_in_m2=150.0,
@@ -146,6 +163,11 @@ _BROWNFIELD_NET = Perspective(
 _GREENFIELD = Perspective(
     id="greenfield",
     installation_context=InstallationContext.GREENFIELD,
+    subsidy_mode=SubsidyMode.none(),
+)
+_OPERATING_ONLY = Perspective(
+    id="operating_only",
+    installation_context=InstallationContext.OPERATING_ONLY,
     subsidy_mode=SubsidyMode.none(),
 )
 
@@ -241,12 +263,13 @@ def fixture_report(matrix, cube, audit) -> str:
 
 
 class TestHeatCostKpiIsNamedForWhatItMeasures:
-    """Q27 R1: the heat KPI reads "system cost per unit of heat" everywhere a reader sees it.
+    """The heat KPI reads "Levelized cost of heat" (column LCOH) everywhere a reader sees it.
 
-    These pin the rename at each published surface and, jointly, that the old name is gone from
-    rendered output. The break is intended and unaliased: a consumer reading the KPI set by name
-    sees the new one and nothing else.
+    These pin the name at each published surface and, jointly, that the former whole-household
+    label ("system cost per unit of heat") is gone from rendered output.
     """
+
+    FORMER_NAME = "system cost"
 
     def test_the_kpi_export_publishes_the_new_name(self, matrix):
         """The name in `lifecycle_kpis.json` is the name in the report's KPI table: one list."""
@@ -254,28 +277,22 @@ class TestHeatCostKpiIsNamedForWhatItMeasures:
         heat = [name for name in names if "heat" in name.lower()]
         assert heat, "the fixture declares an annual heat demand, so the KPI must exist"
         assert all(name.startswith(f"{HeatCostNaming.FULL} [EUR/kWh]") for name in heat)
-        assert not [name for name in names if "levelized" in name.lower()]
+        assert not [name for name in names if self.FORMER_NAME in name.lower()]
 
     def test_the_summary_carries_the_new_column_and_the_new_check_row(self, matrix):
-        """The markdown perspectives column and the plausibility row both renamed, no alias left."""
+        """The markdown perspectives column and the plausibility row both carry the name, no alias left."""
         text = build_cost_summary_markdown(matrix, run_plausibility_checks(matrix))
         assert f"| {HeatCostNaming.COLUMN} |" in text
         assert f"| {HeatCostNaming.CHECK_LABEL} |" in text
-        assert "levelized" not in text.lower()
+        assert self.FORMER_NAME not in text.lower()
 
     def test_the_html_perspectives_table_carries_the_new_column(self, report):
-        """The HTML column header is the same constant as the markdown one, from one place.
-
-        `LCOH` survives in exactly one place on the page and must: the authored "Terms used here"
-        entry explains that this figure is deliberately *not* one, which is the whole reason for
-        the rename. The assertion is therefore on the header cell rather than on the document.
-        """
+        """The HTML column header is the same constant as the markdown one, from one place."""
         assert f"<th>{HeatCostNaming.COLUMN}</th>" in report
-        assert "<th>LCOH</th>" not in report
-        assert "Levelized cost of heat" not in report
+        assert self.FORMER_NAME not in report.lower()
 
     def test_the_derivation_caption_leads_with_the_annual_division(self, report):
-        """Q27 R4: EAC / annual heat first, the discounted-sum form as the stated equivalent."""
+        """EAC / annual heat first, the discounted-sum form as the stated equivalent, and what heat costs are."""
         caption = re.search(
             rf"<b>{HeatCostNaming.FULL}, in full\.</b>(.*?)</p>", report, re.S
         )
@@ -283,33 +300,33 @@ class TestHeatCostKpiIsNamedForWhatItMeasures:
         body = caption.group(1)
         assert body.index("EUR/a &divide;") < body.index("equivalently NPV")
         assert "&divide; discounted heat sum" in body
-        assert "No heating-only attribution is applied" in body
+        assert HeatCostNaming.COUNTED in body
 
     def test_the_caption_names_every_subject_the_numerator_covers(self, report):
-        """The attribution set is the honest half: the windows count toward the cost of heat."""
+        """The heat pump and the electricity count toward the cost of heat; the windows do not."""
         caption = re.search(
             rf"<b>{HeatCostNaming.FULL}, in full\.</b>(.*?)</p>", report, re.S
         )
         assert caption
-        assert "Envelope.Windows" in caption.group(1)
+        namely = caption.group(1).split("namely", 1)[1]
+        assert "HeatPump" in namely and "ELECTRICITY" in namely
+        assert "Envelope.Windows" not in namely
 
     def test_each_perspective_that_publishes_the_figure_gets_its_own_division(self, database):
         """The KPI table publishes the figure per perspective, and so does the caption below it.
 
-        Written for the matrix's first perspective, the caption stated one row's division and
-        silently mis-described the others: the numerator is that perspective's *whole* NPV, and a
-        net view books a different set of flows from a gross one. Two perspectives that divide
-        differently now get a line each, named.
+        Two perspectives with different heat-cost NPVs (brownfield vs operating-only, which omits
+        the heat pump's investment) each get their own line, named.
         """
-        caption = _levelized_heat_cost_caption(_matrix_for(database, [_BROWNFIELD, _GREENFIELD]))
-        assert "Each perspective divides its own" in caption
-        assert "<b>brownfield</b> — " in caption and "<b>greenfield</b> — " in caption
+        caption = _levelized_heat_cost_caption(_matrix_for(database, [_BROWNFIELD, _OPERATING_ONLY]))
+        assert "Each perspective divides the NPV of its own heat costs" in caption
+        assert "<b>brownfield</b> — " in caption and "<b>operating_only</b> — " in caption
         assert caption.count("Subjects counted:") == 2
 
     def test_perspectives_that_divide_alike_state_the_division_once(self, matrix):
         """The shipped fixture has one perspective, so the caption is the single sentence form."""
         caption = _levelized_heat_cost_caption(matrix)
-        assert "Each perspective divides its own" not in caption
+        assert "Each perspective divides the NPV of its own heat costs" not in caption
         assert caption.count("EUR/kWh</b>") == 1
 
 

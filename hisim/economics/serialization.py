@@ -950,6 +950,9 @@ def result_from_json(
         levelized_cost_of_heat_in_euro_per_kwh=UncertainValue.optional_from_json(
             raw.get("levelized_cost_of_heat_in_euro_per_kwh")
         ),
+        heat_cost_npv_in_euro=UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro")),
+        heat_cost_subjects=tuple(str(subject) for subject in raw.get("heat_cost_subjects", ())),
+        heat_subjects=frozenset(str(subject) for subject in raw.get("heat_subjects", ())),
         timeline=timeline if timeline is not None else CashFlowTimeline(),
         lifecycle_co2_result=LifecycleCo2Result(
             embodied_co2_in_kg=co2.get("embodied_co2_in_kg", 0.0),

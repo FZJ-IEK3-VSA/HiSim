@@ -83,9 +83,9 @@ def _pointed(stage: Any) -> ParameterProvenance:
 class TestTheSections:
     """The document carries the three keys last, and they hold together."""
 
-    def test_the_keys_come_last_and_the_version_is_14(self, document):
+    def test_the_keys_come_last_and_the_version_is_15(self, document):
         """Only keys are added; the version says so."""
-        assert list(document)[-3:] == list(StagedInputs.KEYS) and document["schema_version"] == 14
+        assert list(document)[-3:] == list(StagedInputs.KEYS) and document["schema_version"] == 15
 
     def test_every_id_is_a_record_of_the_ledger(self, document, result):
         """An input's id is its record's index in `cost_provenance.json`, with the same parameter and value."""

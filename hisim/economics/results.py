@@ -13,7 +13,7 @@ import enum
 import math
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.provenance import ParameterProvenance
@@ -652,21 +652,28 @@ class AnywayCredit:
 
 
 class HeatCostNaming:
-    """The display names of the heat-cost figure.
+    """The display names of the levelized cost of heat (LCOH).
 
-    The figure divides a perspective's whole NPV (PV and battery included) by the heat delivered, so it is not a
-    levelized cost of heat (LCOH), which counts heating-related cost only. Every place a reader sees it says "system
-    cost per unit of heat": the KPI in `lifecycle_kpis.json`, the report KPI and perspectives tables, the plausibility
-    row and the derivation caption. The field `LifecycleCostResult.levelized_cost_of_heat_in_euro_per_kwh` keeps its
-    name because it is the serialization key of stored results.
+    The figure divides the net present value of the heat costs alone — the heat generators', storages' and emitters'
+    own cash flows, the fuels, and the heating devices' proportional share of the net electricity bill (after PV
+    self-consumption) and standing charge (`calculators.heat_cost.HeatCostAttribution`) — annualized, by the annual
+    delivered heat. Appliance electricity, PV, a battery, feed-in revenue and the envelope are not in it. Every place
+    a reader sees it uses these names: the KPI in `lifecycle_kpis.json`, the report KPI and perspectives tables, the
+    plausibility row and the derivation caption.
     """
 
     #: The published KPI name and the caption's lead-in.
-    FULL = "System cost per unit of heat"
+    FULL = "Levelized cost of heat"
     #: Column-header form, for the perspectives table where the full name would not fit.
-    COLUMN = "System cost/kWh heat"
+    COLUMN = "LCOH"
     #: Lower-case form for the plausibility panel, whose check names are sentences-in-lower-case.
-    CHECK_LABEL = "system cost per unit of heat"
+    CHECK_LABEL = "levelized cost of heat"
+    #: What the numerator counts, the sentence every derivation caption states.
+    COUNTED = (
+        "Heat costs are the heat generators', storages' and emitters' own cash flows, the fuels, and the heating "
+        "devices' proportional share of the net electricity bill (after PV self-consumption) and standing charge; "
+        "appliance electricity, PV, a battery, feed-in revenue and the envelope are not"
+    )
 
 
 @dataclass
@@ -758,6 +765,16 @@ class LifecycleCostResult:
     #: serialized before the field existed; the assumptions section then renders the parameter
     #: half only and says which half is missing rather than inventing it.
     assumptions: Optional[EconomicAssumptions] = None
+    #: The net present value of the heat costs alone (`calculators.heat_cost.HeatCostAttribution`), the numerator of
+    #: `levelized_cost_of_heat_in_euro_per_kwh`. None when the port-derived heat attribution is unknown and for a
+    #: result serialized before the field existed, whose heat-cost figure divided the whole NPV.
+    heat_cost_npv_in_euro: Optional[UncertainValue] = None
+    #: The distinct timeline subjects that entered `heat_cost_npv_in_euro` with non-zero weight, in timeline order.
+    #: Empty when no heat costs were booked or for a result serialized before the field existed.
+    heat_cost_subjects: Tuple[str, ...] = ()
+    #: The component subjects recognized as heat subjects from the run's energy ports (unioned over stages for a
+    #: staged plan); used by `staged_document` to withhold LCOH only when an unpriced subject is a heat subject.
+    heat_subjects: FrozenSet[str] = frozenset()
     #: The dated replacement schedule behind the timeline: ``(subject, year, nominal escalated
     #: amount)`` per scheduled re-purchase, in the order the subjects were priced. It is the same
     #: schedule the REPLACEMENT entries carry — and the only record of it under OPERATING_ONLY,
@@ -873,7 +890,16 @@ class LifecycleCostResult:
                 actor = Actor(key)
                 return [entry for entry in self.timeline.entries if entry.payer == actor]
             raise KeyError(f"Unknown result container {container!r} in {value_path!r}.")
-        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"):
+        if value_path == "levelized_cost_of_heat_in_euro_per_kwh":
+            if self.heat_cost_npv_in_euro is not None:
+                counted = set(self.heat_cost_subjects)
+                return [
+                    entry
+                    for entry in scoped.entries
+                    if entry.subject in counted and entry.category is not CostCategory.FEED_IN_REVENUE
+                ]
+            return list(scoped.entries)
+        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro"):
             return list(scoped.entries)
         raise KeyError(f"Unknown result value path {value_path!r}.")
 
@@ -920,6 +946,11 @@ class LifecycleCostResult:
             "levelized_cost_of_heat_in_euro_per_kwh": self.levelized_cost_of_heat_in_euro_per_kwh.to_json()
             if self.levelized_cost_of_heat_in_euro_per_kwh
             else None,
+            "heat_cost_npv_in_euro": (
+                self.heat_cost_npv_in_euro.to_json() if self.heat_cost_npv_in_euro is not None else None
+            ),
+            "heat_cost_subjects": list(self.heat_cost_subjects),
+            "heat_subjects": sorted(self.heat_subjects),
             "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
             # The ledger ids behind the two figures above that no cash-flow entry carries.
             "sunk_cost_provenance_ids_by_subject": {

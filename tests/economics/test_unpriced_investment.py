@@ -286,14 +286,13 @@ class TestTheWithheldComparison:
         }
 
 
-#: The figures of `totals` an unknown investment withholds.
+#: The figures of `totals` an unknown non-heat investment withholds (LCOH counts heat costs only and stays).
 WITHHELD_TOTALS = (
     "npv_in_euro",
     "equivalent_annual_cost_in_euro",
     "monthly_equivalent_cost_in_euro",
     "monthly_cost_year1_in_euro",
     "investment_year0_in_euro",
-    "levelized_cost_of_heat_in_euro_per_kwh",
 )
 
 #: The differences of `comparison` an unknown investment withholds.
@@ -325,6 +324,7 @@ class TestTheDocument:
         for key in WITHHELD_TOTALS:
             assert plan["totals"][key] is None, key
         assert plan["totals"]["sunk_cost_written_off_in_euro"] is not None
+        assert plan["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] is not None
         comparison = document["comparison"]
         for key in WITHHELD_DIFFERENCES:
             assert comparison[key] is None, key
@@ -391,3 +391,14 @@ class TestTheDocument:
         assert document["comparison"]["discounted_payback_year"] == result.comparison.discounted_payback_envelope.to_band()
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
         assert rows[KEPT_DOOR]["unpriced"] is True and rows[KEPT_DOOR]["measure_id"] is None
+
+    def test_an_unpriced_heat_subject_withholds_the_levelized_cost_of_heat(self, database, parameters, tmp_path):
+        """An unpriced heat pump enters heat costs directly, so LCOH is withheld too."""
+        stage = _stage(4000.0)
+        unpriced_hp = replace(stage.inputs.cost_facts[0].facts, investment_cost_override_in_euro=UncertainValue.exact(0.0), price_is_unknown=True)
+        stage.inputs.cost_facts[0] = SubjectCostFacts(SyntheticPlan.HEAT_PUMP_SUBJECT, unpriced_hp)
+        result = StagedEvaluator(database).evaluate([baseline_stage(), stage], parameters, brownfield_perspective())
+
+        document = _write(result, parameters, tmp_path / "unpriced_hp.json", unpriced=[SyntheticPlan.HEAT_PUMP_SUBJECT])
+
+        assert document["plan"]["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] is None

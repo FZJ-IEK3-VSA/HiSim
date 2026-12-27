@@ -226,7 +226,12 @@ class StagedInputs:
         pointers: Dict[str, List[int]] = {}
         for key in self.DISCOUNTED_TOTALS:
             pointers[f"{prefix}/totals/{key}"] = self._discounted(scoped)
-        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self._discounted(scoped, result.delivered_heat_provenance_ids)
+        heat_entries = (
+            [entry for entry in scoped if entry.subject in set(result.heat_cost_subjects) and entry.category is not CostCategory.FEED_IN_REVENUE]
+            if result.heat_cost_npv_in_euro is not None
+            else scoped
+        )
+        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self._discounted(heat_entries, result.delivered_heat_provenance_ids)
         pointers[f"{prefix}/totals/monthly_cost_year1_in_euro"] = self.ids_of(entry for entry in scoped if entry.year == 1)
         pointers[f"{prefix}/totals/investment_year0_in_euro"] = self.ids_of(
             entry for entry in full if entry.year == 0 and entry.category in self.INVESTMENT_CATEGORIES

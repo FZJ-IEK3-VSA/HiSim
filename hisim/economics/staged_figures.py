@@ -91,6 +91,9 @@ class UnpricedInvestment:
     #: The `totals` an unknown investment leaves stated: the book value of the reference's equipment written off.
     PRICE_FREE_TOTALS: ClassVar[FrozenSet[str]] = frozenset({"sunk_cost_written_off_in_euro"})
 
+    #: The `totals` figure that counts heat costs only and stays stated unless an unpriced subject is a heat subject.
+    HEAT_COST_TOTAL: ClassVar[str] = "levelized_cost_of_heat_in_euro_per_kwh"
+
     #: The `comparison` figures an unknown investment leaves stated: differences of quantities priced without it.
     PRICE_FREE_DIFFERENCES: ClassVar[FrozenSet[str]] = frozenset(
         {"lifecycle_co2_delta_in_kg", "energy_bill_year1_delta_in_euro"}
@@ -168,23 +171,45 @@ class UnpricedInvestment:
         }
 
     @classmethod
-    def withheld_evaluation(cls, evaluation: Mapping[str, Any]) -> Dict[str, Any]:
+    def kept_totals(cls, unpriced_subjects: Sequence[str], heat_subjects: FrozenSet[str]) -> FrozenSet[str]:
+        """Return the keys of `totals` an unknown investment does not withhold.
+
+        `sunk_cost_written_off_in_euro` always stays; `levelized_cost_of_heat_in_euro_per_kwh` counts heat costs only,
+        so it stays unless one of `unpriced_subjects` is in `heat_subjects`.
+
+        Args:
+            unpriced_subjects: The unpriced subjects the evaluation buys (:meth:`subjects`).
+            heat_subjects: The evaluation's port-derived heat subjects (`LifecycleCostResult.heat_subjects`).
+
+        Returns:
+            The keys of `totals` to leave un-withheld.
+        """
+        if any(subject in heat_subjects for subject in unpriced_subjects):
+            return cls.PRICE_FREE_TOTALS
+        return cls.PRICE_FREE_TOTALS | {cls.HEAT_COST_TOTAL}
+
+    @classmethod
+    def withheld_evaluation(
+        cls, evaluation: Mapping[str, Any], kept_totals: Optional[FrozenSet[str]] = None
+    ) -> Dict[str, Any]:
         """Return an evaluation block with every figure its investment enters set to None.
 
-        Withheld: the `totals` but `PRICE_FREE_TOTALS`; the `by_group` stack and each year's stack but
-        `PRICE_FREE_GROUPS`; the `by_category` entries of the other groups; every `by_payer` entry; each year's
-        `total_nominal_in_euro` and `total_discounted_in_euro`; every `cumulative` row's money; each loan's principal
-        and debt service. Kept: `by_subject`, `energy_year1`, `co2`, `subsidies`, the events and the years.
+        Withheld: the `totals` not in `kept_totals` (defaulting to `PRICE_FREE_TOTALS`); the `by_group` stack and each
+        year's stack but `PRICE_FREE_GROUPS`; the `by_category` entries of the other groups; every `by_payer` entry;
+        each year's `total_nominal_in_euro` and `total_discounted_in_euro`; every `cumulative` row's money; each loan's
+        principal and debt service. Kept: `by_subject`, `energy_year1`, `co2`, `subsidies`, the events and the years.
 
         Args:
             evaluation: The `reference` or `plan` block as `StagedDocument` builds it.
+            kept_totals: The keys of `totals` the unknown investment does not enter; defaults to `PRICE_FREE_TOTALS`.
 
         Returns:
             A new block; the one given is not changed.
         """
+        kept = cls.PRICE_FREE_TOTALS if kept_totals is None else kept_totals
         withheld = dict(evaluation)
         withheld["totals"] = {
-            key: value if key in cls.PRICE_FREE_TOTALS else None for key, value in evaluation["totals"].items()
+            key: value if key in kept else None for key, value in evaluation["totals"].items()
         }
         withheld["by_group"] = cls.withheld_groups(evaluation["by_group"])
         withheld["by_category"] = {

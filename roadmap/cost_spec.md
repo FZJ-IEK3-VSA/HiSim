@@ -563,6 +563,53 @@ the reference's, over every carrier, charges minus feed-in revenue. Like every d
 a price band both evaluations share cancels rather than widening the range, as subtracting two independent
 bands would (renovisorissues #95). Per-stage bills are not stated yet.
 
+#### Levelized cost of heat (heat costs only)
+
+`levelized_cost_of_heat_in_euro_per_kwh` is the net present value of the evaluation's heat costs alone
+(`heat_cost_npv_in_euro`), annualized with the VDI 2067-1 annuity factor and divided by the annual delivered
+heat (rooms plus hot water; for a staged plan the equivalent annual heat of its horizon). By owner decisions
+of 2026-11-13, 2026-11-25 (`roadmap/economics_on_energy_ports_spec.md` D1–D3) and 2026-12-26 (Option B on
+`hisim-lcoh-heat-costs-only-9f07`, renovisorissues #107), it counts heat costs only and the former
+whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_cost.py`,
+`HeatCostAttribution`):
+
+1. **Heat subjects come from the energy ports.** A component is a heat subject when it declares a
+   `PRODUCTION` or `STORED_CHANGE` port of a heat carrier (`SPACE_HEATING_HEAT` or
+   `DOMESTIC_HOT_WATER_HEAT`) or tags a fluid loop of a heat carrier (either end). Every cash flow of a pure
+   heat subject counts in full (investment, planning, removal, replacements, maintenance, fixed operation,
+   residual value, subsidies and the anyway credit). Over a staged plan, heat subjects are the union across
+   every stage starting within the horizon.
+2. **Multi-output devices split by useful output (D3, 2026-11-25).** For a device with a second useful output
+   beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling —
+   each step `t` gets the useful-output heat share `s_t = H_t / (H_t + O_t)` (with standby steps where
+   `H_t + O_t = 0` using the stage share `H / (H + O)`, and an idle device with zero total useful output
+   counting at 1.0). Its fuel and electricity consumption of step `t` enter the carrier heat share weighted by
+   `s_t` (persisted per port in `economic_inputs.json`), and its own cash flows count by the stage share
+   `H / (H + O)`.
+3. **Priced carriers count by their port-derived heat share.** For each priced carrier `c`
+   (`EnergyPort.METERED_CARRIERS`), each component's net consumption is `consumption - production`, counting
+   only consumers (`net > 0`, so PV, CHPs and fuel cells are producers, a home battery counts its losses, and
+   an EV battery counts its charge). The carrier heat share of stage `k` is
+   `heat_consumers_kwh / total_consumers_kwh`, applied in every year stage `k` is active to the carrier's
+   working, standing, capacity and CO2-price charges. Fuels consumed only by heat subjects (gas, oil, pellets,
+   wood chips, district heat) therefore get share 1.0; carriers no heat subject consumes get share 0.0.
+4. **Shared electricity, standing charge, PV and battery (Option B, owner decision 2026-12-26).** Net
+   electricity purchase costs (after PV self-consumption) and the electricity standing charge (as well as
+   capacity and CO2-price charges on grid import) are allocated proportionally by
+   `heating_electricity_kwh / total_electricity_consumption_kwh`. PV arrays, home batteries and feed-in
+   revenue (`FEED_IN_REVENUE`) are not heat costs (weight 0). PV's benefit therefore reaches heat-pump LCOH
+   proportionally through the reduced net grid electricity bill after self-consumption, visibly lowering
+   heat-pump LCOH, while adding PV or appliances to a gas-boiler house (`heating_electricity_kwh = 0`) leaves
+   its LCOH unchanged.
+5. **Everything else is excluded**: appliances, EV charging, cooling-only devices, the building envelope (its
+   effect enters the denominator through lower delivered heat), meters, loan flows, replacement reserve and
+   macroeconomic CO2 damage.
+6. **Completeness and withholding.** If no port record is present or a priced-carrier meter disagrees with the
+   declared ports (an undeclared consumer or producer moved energy), the carrier heat share is unknown and
+   LCOH is `None` (and the bridge records an `UnresolvedSubject` for the disagreeing meter). Zero delivered
+   heat also yields `None`. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
+   only when it is a heat subject; unpriced envelope or PV measures leave LCOH stated.
+
 #### An unpriced purchase withholds every figure its investment enters
 
 A subject the engine holds no price for (an envelope measure without a cost block, a measure HiSim cannot
@@ -570,7 +617,8 @@ price, neither priced by a reader's quote) is booked at a placeholder zero. The 
 (`economics_result.json`) does not state a sum over that zero as if it were the investment: an evaluation
 that buys such a subject (a `by_subject` row with `unpriced: true` and a `measure_id`) states `null` in every
 figure the investment enters, directly or through what derives from it (maintenance, replacements,
-residual value, subsidies, loans, the levy): the totals but the written-off sunk cost, the NPV split by
+residual value, subsidies, loans, the levy): the totals but the written-off sunk cost (and the levelized cost
+of heat, unless an unpriced subject is a heat subject, since it counts heat costs only), the NPV split by
 group, category and payer but the energy and CO2 groups, the annual and cumulative series, the loans,
 and in the comparison every difference but the CO2 and the year-1 energy-bill differences, the payback year
 included. There is no
@@ -1374,7 +1422,7 @@ KPIs are namespaced per perspective, e.g.:
 - `Warm rent change [EUR/month] (tenant)` + `Warm-rent neutral (tenant)` (bool)
 - `Discounted payback vs reference [a] (brownfield_net)`
 - `Total subsidies received [EUR]` + one KPI per applied scheme id
-- `System cost per unit of heat [EUR/kWh] (operating)`
+- `Levelized cost of heat [EUR/kWh] (operating)` (heat costs only, §3.7)
 
 Every monetary KPI carries its uncertainty band: `KpiEntry` gains optional `value_min` / `value_max`
 fields (an additive change — the webtool JSON stays backward compatible), with `value` itself being

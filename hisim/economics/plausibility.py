@@ -45,7 +45,7 @@ class CheckIds:
     CHECK_SUBSIDIES_BELOW_BASIS = "subsidies_below_basis"
     CHECK_EFFECTIVE_PRICE = "effective_price"
     CHECK_EAC_PER_M2 = "equivalent_annual_cost_per_m2"
-    # The check reads "system cost per unit of heat" (`results.HeatCostNaming`); the id keeps
+    # The check reads "levelized cost of heat" (`results.HeatCostNaming`); the id keeps
     # its spelling because ids are a contract and names are prose.
     CHECK_LEVELIZED_COST_OF_HEAT = "levelized_cost_of_heat"
     CHECK_MAINTENANCE_RATIO = "maintenance_to_investment_ratio"

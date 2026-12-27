@@ -13,6 +13,7 @@ from typing import Dict, Tuple
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -24,7 +25,7 @@ from hisim.economics.plausibility import PlausibilityConfig, PlausibilityReport,
 from hisim.economics.reporting import all_bands_degenerate, build_cost_summary_markdown, build_lifecycle_report_html, render_plausibility_findings
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
 from hisim.economics.timeline import CostCategory
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -63,6 +64,23 @@ def make_inputs(energy_kwh: float = 5000.0, investment: float = 16000.0) -> Eval
         simulated_period_fraction=1.0,
         cost_facts=[SubjectCostFacts("HeatPump", facts)],
         billing=[BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=energy_kwh)],
+        # The heat pump's declared ports beside the appliances': heat bears 70 % of the electricity bill.
+        port_energies=PortEnergies(
+            ports=(
+                PortEnergy(
+                    "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 15000.0,
+                ),
+                PortEnergy(
+                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.7 * energy_kwh,
+                ),
+                PortEnergy(
+                    "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.3 * energy_kwh,
+                ),
+            ),
+        ),
         annual_heat_demand_in_kwh=15000.0,
         living_area_in_m2=150.0,
     )
@@ -115,7 +133,7 @@ PANEL_BEFORE_W42 = [
     ("effective ELECTRICITY price (year 1)", "PASS", "0.362 EUR/kWh", "0.1 - 0.6 EUR/kWh",
      "1,810 EUR for 5,000 kWh — catches unit mix-ups"),
     ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "23.692 EUR/m2a", "5 - 80 EUR/m2a", ""),
-    ("system cost per unit of heat", "PASS", "0.237 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
+    ("levelized cost of heat", "PASS", "0.194 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
     ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.089 ", "0.02 - 0.8 ",
      "a huge ratio usually means an absolute fee stored as a rate (issues #1)"),
     ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.624 x", "0 - 1.1 x",

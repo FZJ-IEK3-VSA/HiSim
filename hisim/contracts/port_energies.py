@@ -69,6 +69,11 @@ class PortEnergy:
         energy_per_step_in_kwh: The port's energy in each step, in kWh, as the balance computed it; None for a record
             read from a file, which keeps only the totals. Left out of equality, so a record read back equals the one
             written.
+        heat_energy_of_simulated_period_in_kwh: For a priced-carrier consumption port of a heat subject, the portion
+            of ``energy_of_simulated_period_in_kwh`` attributed to heating over the simulated period after applying any
+            per-step useful-output split (D3 of ``roadmap/economics_on_energy_ports_spec.md``), in kWh. Persisted into
+            ``economic_inputs.json`` when computed from the per-step series so re-pricing reproduces the per-step split
+            without storing full-year arrays; None when not recorded.
     """
 
     subject: str
@@ -80,10 +85,11 @@ class PortEnergy:
     peer_kind: PeerKind
     energy_of_simulated_period_in_kwh: float
     energy_per_step_in_kwh: Optional[np.ndarray] = field(default=None, compare=False, repr=False)
+    heat_energy_of_simulated_period_in_kwh: Optional[float] = None
 
     def to_json(self) -> Dict[str, Any]:
         """Return the port as ``economic_inputs.json`` stores it: its total, without the steps, enums by member name."""
-        return {
+        payload: Dict[str, Any] = {
             "subject": self.subject,
             "port": self.port,
             "role": self.role.name,
@@ -93,6 +99,9 @@ class PortEnergy:
             "peer_kind": self.peer_kind.name,
             "energy_of_simulated_period_in_kwh": self.energy_of_simulated_period_in_kwh,
         }
+        if self.heat_energy_of_simulated_period_in_kwh is not None:
+            payload["heat_energy_of_simulated_period_in_kwh"] = self.heat_energy_of_simulated_period_in_kwh
+        return payload
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "PortEnergy":
@@ -103,6 +112,7 @@ class PortEnergy:
             KeyError: If a field is missing.
         """
         environment = raw["environment"]
+        heat_energy = raw.get("heat_energy_of_simulated_period_in_kwh")
         return cls(
             subject=str(raw["subject"]),
             port=str(raw["port"]),
@@ -112,6 +122,7 @@ class PortEnergy:
             peer=str(raw["peer"]),
             peer_kind=PortEnergies.member_named(PeerKind, raw["peer_kind"]),
             energy_of_simulated_period_in_kwh=float(raw["energy_of_simulated_period_in_kwh"]),
+            heat_energy_of_simulated_period_in_kwh=None if heat_energy is None else float(heat_energy),
         )
 
 

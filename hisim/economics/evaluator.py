@@ -30,6 +30,7 @@ from hisim.economics.calculators.context_resolution import CostingInput, DeviceC
 from hisim.economics.calculators.energy import build_energy_flows
 from hisim.economics.calculators.escalation import EscalationRecords, resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
+from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
@@ -1030,7 +1031,11 @@ class EconomicEvaluator:
             },
             co2_result=co2_result,
             parameters=params,
-            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
+            heat=HeatCostBasis.for_single_stage(
+                inputs.annual_heat_demand(),
+                inputs.port_energies,
+                params.observation_period_in_years,
+            ),
         )
 
         return LifecycleCostResult(
@@ -1045,7 +1050,10 @@ class EconomicEvaluator:
             component_breakdowns=aggregation.component_breakdowns,
             annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
             monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
+            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
             levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
+            heat_cost_subjects=aggregation.heat_cost_subjects,
+            heat_subjects=aggregation.heat_subjects,
             timeline=timeline,
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,

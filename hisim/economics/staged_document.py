@@ -160,7 +160,7 @@ class StagedDocument:
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
-    SCHEMA_VERSION: ClassVar[int] = 14
+    SCHEMA_VERSION: ClassVar[int] = 15
 
     #: The one currency the engine prices in.
     CURRENCY: ClassVar[str] = "EUR"
@@ -332,9 +332,9 @@ class StagedDocument:
         reference_unpriced = UnpricedInvestment.subjects(reference["by_subject"], self._has_measure_map)
         plan_unpriced = UnpricedInvestment.subjects(plan["by_subject"], self._has_measure_map)
         if reference_unpriced:
-            reference = UnpricedInvestment.withheld_evaluation(reference)
+            reference = UnpricedInvestment.withheld_evaluation(reference, UnpricedInvestment.kept_totals(reference_unpriced, self._result.reference.heat_subjects))
         if plan_unpriced:
-            plan = UnpricedInvestment.withheld_evaluation(plan)
+            plan = UnpricedInvestment.withheld_evaluation(plan, UnpricedInvestment.kept_totals(plan_unpriced, self._result.plan.heat_subjects))
         unpriced = sorted(set(reference_unpriced) | set(plan_unpriced))
         if unpriced:
             comparison = UnpricedInvestment.withheld_comparison(comparison)

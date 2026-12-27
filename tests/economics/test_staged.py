@@ -604,10 +604,10 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
             for year in range(1, SyntheticPlan.HORIZON + 1)
         )
         levelized = plan.levelized_cost_of_heat_in_euro_per_kwh
-        assert levelized is not None
+        assert levelized is not None and plan.heat_cost_npv_in_euro is not None
         for slot in ("minimum", "best_estimate", "maximum"):
             assert getattr(levelized, slot) == pytest.approx(
-                getattr(plan.total_npv_in_euro, slot) / heat_npv, rel=1e-12
+                getattr(plan.heat_cost_npv_in_euro, slot) / heat_npv, rel=1e-12
             )
         # The published assumption is the equivalent annual heat the KPI divided by, so the
         # heat-cost derivation (equivalent annual cost / this figure) states the same division.
@@ -626,7 +626,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
 
         plan = StagedEvaluator(database).evaluate(stages, parameters, brownfield_perspective()).plan
 
-        assert plan.levelized_cost_of_heat_in_euro_per_kwh == plan.total_npv_in_euro.scale(
+        assert plan.heat_cost_npv_in_euro is not None and plan.levelized_cost_of_heat_in_euro_per_kwh == plan.heat_cost_npv_in_euro.scale(
             parameters.annuity_factor() / self.RENOVATED_HEAT_IN_KWH
         )
         assert plan.assumptions is not None

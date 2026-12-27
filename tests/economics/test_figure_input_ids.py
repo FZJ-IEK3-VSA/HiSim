@@ -146,10 +146,12 @@ class TestDeliveredHeat:
         assert DeliveredHeatRecords.record_of(None, heat, 1.0) is None
 
     def test_the_explanation_of_the_figure_lists_the_heat_as_its_divisor(self, result):
-        """`explain` accepts the figure, lists the NPV's entries and the declared heat of 15000 kWh/a."""
+        """`explain` accepts the figure, lists only the heat-cost entries and the declared heat of 15000 kWh/a."""
         report = result.explain("levelized_cost_of_heat_in_euro_per_kwh")
         assert report.value == result.levelized_cost_of_heat_in_euro_per_kwh
-        assert len(report.entries) == len(result.scoped_timeline().entries)
+        subjects = {entry.subject for entry in report.entries}
+        assert "HeatPump" in subjects and "ELECTRICITY" in subjects
+        assert "Envelope.Windows" not in subjects and "ELECTRICITY_FEED_IN" not in subjects
         assert [(record.parameter, record.value) for record in report.divisor_parameters] == [("economic_context.annual_heat_demand_in_kwh", 15000.0)]
         assert "divided by:" in report.render_text() and report.to_json()["divisor_parameters"]
         assert result.explain("total_npv_in_euro").divisor_parameters == []

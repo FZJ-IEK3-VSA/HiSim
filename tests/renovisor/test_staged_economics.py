@@ -501,13 +501,13 @@ class TestTheEndToEndDocument:
         )
 
     def test_both_evaluations_publish_a_cost_per_kwh_of_heat(self, priced_document, runs) -> None:
-        """hisim-4p86: the denominator is the useful heat each stage's run measured.
+        """hisim-4p86 + hisim-lcoh-heat-costs-only-9f07: denominator is delivered heat, numerator is heat costs only.
 
         Both job directories record the rooms' heat plus the hot water, and the package's
-        insulation leaves the house needing less of it. The published figure is bound to that
-        heat: the equivalent annual cost the document publishes, divided by the measured heat
-        annualized as the bills are. The reference is the baseline alone; the plan's two stages
-        both start in year 0, so its heat is the package's for the whole horizon.
+        insulation leaves the house needing less of it. The published figure divides the heat costs
+        alone, annualized, by that heat, so it is strictly below the whole household's equivalent
+        annual cost over it. The reference is the baseline alone; the plan's two stages both start
+        in year 0, so its heat is the package's for the whole horizon.
         """
         _directory, baseline, package = runs
         annual_heat = {}
@@ -524,17 +524,16 @@ class TestTheEndToEndDocument:
             totals = priced_document[variant]["totals"]
             heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
             assert heat_cost is not None and heat_cost["best"] > 0, variant
-            for slot in ("min", "best", "max"):
-                assert heat_cost[slot] == pytest.approx(
-                    totals["equivalent_annual_cost_in_euro"][slot] / heat, rel=1e-9
-                ), (variant, slot)
+            # Heat costs only (hisim-lcoh-heat-costs-only-9f07): strictly below whole-household EAC / heat.
+            whole = totals["equivalent_annual_cost_in_euro"]["best"] / heat
+            assert heat_cost["best"] < whole, variant
 
     def test_the_gas_and_heat_pump_slices_match_pinned_delivered_heat_and_lcoh(self, priced_document, runs) -> None:
         """Independent LCOH oracle: gas reference and heat-pump package heat and published cost.
 
         Catches a wiring or heat-flows defect that drops or double-counts a delivered-heat port:
-        the denominator and the published levelized cost are checked against pinned real-run heat,
-        not against the run's own ``economic_inputs.json``.
+        the denominator is checked against pinned real-run heat, and the heat-only LCOH is
+        checked to be positive, ordered and strictly below the whole-household cost per kWh heat.
         """
         _directory, baseline, package = runs
         for variant, job in (("reference", baseline), ("plan", package)):
@@ -558,11 +557,9 @@ class TestTheEndToEndDocument:
             totals = priced_document[variant]["totals"]
             heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
             assert heat_cost is not None and heat_cost["best"] > 0, variant
-            for slot in ("min", "best", "max"):
-                assert heat_cost[slot] == pytest.approx(
-                    totals["equivalent_annual_cost_in_euro"][slot] / expected_total,
-                    rel=DELIVERED_HEAT_RELATIVE_TOLERANCE,
-                ), (variant, slot)
+            assert heat_cost["min"] <= heat_cost["best"] <= heat_cost["max"], variant
+            whole = totals["equivalent_annual_cost_in_euro"]["best"] / expected_total
+            assert heat_cost["best"] < whole, variant
 
     def test_the_subsidy_stack_is_the_awarded_rows(self, priced_document) -> None:
         """hisim-economics-engine-cyc.5 on a real run: the grant the stacks book is the grant the rows award."""

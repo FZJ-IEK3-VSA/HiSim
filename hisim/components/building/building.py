@@ -219,9 +219,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork, Buildin
     SkyRadiationLossInWatt = "SkyRadiationLossInWatt"
     ThermalMassStoredEnergyIncreaseInWattHour = "ThermalMassStoredEnergyIncreaseInWattHour"
 
-    #: The indoor air temperature above which a summer hour counts as overheating: the limit of
-    #: DIN 4108-2's summer climate region B, independent of any cooling setpoint.
-    OVERHEATING_THRESHOLD_IN_CELSIUS = 26.0
+    #: The indoor air temperature above which an hour counts as overheating, a part of the KPI's name.
+    OVERHEATING_THRESHOLD_IN_CELSIUS = ComfortKpiNames.OVERHEATING_THRESHOLD_IN_CELSIUS
     #: How far below its heating setpoint the room has to be before an hour counts as cold, a part of the KPI's name.
     UNDERHEATING_TOLERANCE_IN_KELVIN = ComfortKpiNames.UNDERHEATING_TOLERANCE_IN_KELVIN
     #: KPI names that stay the same whatever the setpoints are, for readers outside HiSim (the

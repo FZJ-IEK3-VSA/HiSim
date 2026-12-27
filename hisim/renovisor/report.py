@@ -33,7 +33,7 @@ approximated or defaulted silently" (rule 6) a property of the build rather than
 discipline.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.hisim_commit import HiSimCommit
@@ -217,6 +217,20 @@ class MappingReport:
         self._fields[path] = FieldLine(
             path=path, status=ReportStatus.DEFAULTED, value=value, note=note, missing_from_contract=True
         )
+
+    def append_note(self, path: str, addition: str) -> None:
+        """Add a clause to the note of a recorded line, which keeps its status, target and value.
+
+        Example: the installation year of a boiler has its line from the costs, and the translator adds what the year does
+        to the boiler. A path without a line is left without one.
+
+        Args:
+            path: The leaf's dotted path.
+            addition: The clause, joined to the note with a semicolon.
+        """
+        line = self._fields.get(path)
+        if line is not None:
+            self._fields[path] = replace(line, note=f"{line.note}; {addition}" if line.note else addition)
 
     def has(self, path: str) -> bool:
         """Return whether a line has already been recorded for one path."""

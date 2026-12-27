@@ -697,6 +697,22 @@ def _non_zero_energy_flows(determinants: Optional[BillingDeterminants]) -> Tuple
     return tuple(name for name, value in figures if value)
 
 
+def _refuse_live_arguments(**live_arguments: Any) -> None:
+    """Refuse arguments given beside a frozen `EconomicsInput`, which holds all of them itself.
+
+    Without this check a caller's `generate_report=True` or corrected results frame would be ignored without a word.
+
+    Args:
+        live_arguments: The other arguments of the call by name; None and False count as not given.
+
+    Raises:
+        TypeError: If any of them was given.
+    """
+    given = sorted(name for name, value in live_arguments.items() if value is not None and value is not False)
+    if given:
+        raise TypeError(f"The frozen EconomicsInput states these itself, so they cannot be passed beside it: {', '.join(given)}.")
+
+
 def build_evaluation_inputs(
     wrapped_components: Any,
     all_outputs: Optional[Sequence[Any]] = None,
@@ -725,26 +741,31 @@ def build_evaluation_inputs(
         postprocessing_results: The in-memory per-timestep results frame.
         simulation_parameters: The run's `SimulationParameters`: year, timestep, simulated period and optional
             `economic_context`.
-        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. Required
-            so a caller with a run cannot forget it and silently lose the delivered-heat denominator; pass an
-            explicit `PortEnergies()` when there is no run, or None for inputs that state no useful heat.
+        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. With wrapped
+            components it is required, so a caller with a run cannot forget it and silently lose the
+            delivered-heat denominator; pass an explicit `PortEnergies()` when there is no run.
 
     Returns:
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
 
     Raises:
         CostDataError: If the run simulates more than a year.
+        TypeError: If another argument is given beside an `EconomicsInput`, or one is missing beside wrapped components.
     """
     if isinstance(wrapped_components, EconomicsInput):
+        _refuse_live_arguments(
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results, simulation_parameters=simulation_parameters, port_energies=port_energies
+        )
         components: Sequence[Any] = wrapped_components.components
         outputs: Sequence[Any] = wrapped_components.outputs
         results: pd.DataFrame = wrapped_components.results
         run_params: Any = wrapped_components.run_parameters
-        resolved_port_energies: Optional[PortEnergies] = wrapped_components.port_energies
+        resolved_port_energies: PortEnergies = wrapped_components.port_energies
         context: Optional[EconomicContext] = wrapped_components.economic_context
         billing_intervals = _capacity_billing_intervals(wrapped_components.components)
     else:
-        assert all_outputs is not None and postprocessing_results is not None
+        if all_outputs is None or postprocessing_results is None or simulation_parameters is None or port_energies is None:
+            raise TypeError("Wrapped components need all_outputs, postprocessing_results, simulation_parameters and port_energies beside them.")
         components = [wrapper.my_component for wrapper in wrapped_components]
         outputs = all_outputs
         results = postprocessing_results
@@ -760,9 +781,7 @@ def build_evaluation_inputs(
     component_sources: Dict[str, KpiSource] = {}
     for component in components:
         subject = component.component_name
-        component_sources[subject] = (
-            component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
-        )
+        component_sources[subject] = component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
         # The energy balance is a physical record: it is collected for every component, before
         # the cost-relevance branch, because a FREE_OF_COST PV system or an UNDECLARED load
         # profile still moves kilowatt hours.
@@ -830,10 +849,9 @@ def build_evaluation_inputs(
             not_installed.append(f"{subject}: {extraction.not_installed_reason}")
     # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
     # the energy balance rather than from an ideal demand or a class-name table.
-    resolved_port_energies = None if resolved_port_energies is None else HeatCostAttribution.with_heat_attribution(resolved_port_energies)
-    if resolved_port_energies is not None:
-        unresolved.extend(UnresolvedSubject(subject=name, reason=reason) for name, reason in HeatCostAttribution.completeness_problems(resolved_port_energies))
-    heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(PortEnergies() if resolved_port_energies is None else resolved_port_energies)
+    resolved_port_energies = HeatCostAttribution.with_heat_attribution(resolved_port_energies)
+    unresolved.extend(UnresolvedSubject(subject=name, reason=reason) for name, reason in HeatCostAttribution.completeness_problems(resolved_port_energies))
+    heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(resolved_port_energies)
     measured_heat = sum(heat_by_carrier.values())
     if not_installed:
         log.warning(f"Lifecycle cost engine: components configured at zero size, excluded from the cost model as not installed: {'; '.join(sorted(not_installed))}")
@@ -1075,7 +1093,7 @@ def compute_lifecycle_costs(
     generate_report: bool = False,
     audit_heatmap: bool = False,
 ) -> None:
-    """Run the lifecycle cost engine from postprocessing (option COMPUTE_LIFECYCLE_COSTS).
+    """Run the lifecycle cost engine on a finished run (option COMPUTE_LIFECYCLE_COSTS).
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
     `economic_inputs.json`, load the subsidy catalog if configured, run the resolution check, select the applicable
@@ -1105,16 +1123,17 @@ def compute_lifecycle_costs(
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
             cannot be evaluated, or a cost subject is unresolvable.
+        TypeError: If another argument is given beside an `EconomicsInput`, or the outputs, the results or the port
+            energies are missing beside wrapped components.
     """
     if isinstance(wrapped_components, EconomicsInput):
-        economics_input: Optional[EconomicsInput] = wrapped_components
+        _refuse_live_arguments(generate_report=generate_report, audit_heatmap=audit_heatmap)
         generate_report = wrapped_components.generate_report
         audit_heatmap = wrapped_components.audit_heatmap
         result_directory = wrapped_components.run_parameters.result_directory
         parameters = _resolve_economic_parameters(wrapped_components)
         context: Optional[EconomicContext] = wrapped_components.economic_context
     else:
-        economics_input = None
         result_directory = simulation_parameters.result_directory
         parameters = _resolve_economic_parameters(simulation_parameters)
         context = getattr(simulation_parameters, "economic_context", None)
@@ -1125,17 +1144,13 @@ def compute_lifecycle_costs(
     # A database that will not load is a CostDataError and propagates: a run that asked for
     # lifecycle costs must fail, not finish without cost files.
     database = CostDatabase(parameters.cost_database_path)
-    if economics_input is not None:
-        inputs = build_evaluation_inputs(economics_input)
-    else:
-        assert all_outputs is not None and postprocessing_results is not None
-        inputs = build_evaluation_inputs(
-            wrapped_components,
-            all_outputs,
-            postprocessing_results,
-            simulation_parameters,
-            port_energies=port_energies,
-        )
+    inputs = build_evaluation_inputs(
+        wrapped_components,
+        all_outputs,
+        postprocessing_results,
+        simulation_parameters,
+        port_energies=port_energies,
+    )
     # The faithful extract goes to disk before anything economic touches it; its content depends
     # on the simulation only. It also records the country and the price basis year the run priced
     # at, which a consumer of this file alone (the staged evaluator) cannot learn otherwise; the

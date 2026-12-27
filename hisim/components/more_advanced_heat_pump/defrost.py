@@ -753,7 +753,9 @@ class AirSourceDefrost(Subcomponent):
         )
 
     @classmethod
-    def integrated_capacity_factor(cls, *, outdoor_temperature_in_celsius: float, flow_temperature_in_celsius: float) -> float:
+    def integrated_capacity_factor(
+        cls, *, outdoor_temperature_in_celsius: float, flow_temperature_in_celsius: float, cop_calibration_factor: float
+    ) -> float:
         """Return the share of its rated heat an air/water heat pump delivers over whole frosting cycles at full load, dimensionless.
 
         The outdoor air has the humidity and pressure of the EN 14511 A2 rating
@@ -761,30 +763,35 @@ class AirSourceDefrost(Subcomponent):
         heats for the share ``1 - f`` of the time at the average frost factor, and for the defrost time fraction ``f``
         it draws heat out of the water circuit (:meth:`coarse_step` at full load). Ice threshold and evaporator heat
         both scale with the rated power, so the factor holds for a machine of any size and is calculated for 1 W. For
-        example, -7 °C outside and 52 °C water give 0.9370, -3 °C and 45 °C give 0.9059, 2 °C and 35 °C give 0.8465,
-        and any temperature from 5 °C on gives 1.
+        example, at a calibration factor of 1, -7 °C outside and 52 °C water give 0.9370, -3 °C and 45 °C give 0.9059,
+        2 °C and 35 °C give 0.8465, and any temperature from 5 °C on gives 1.
 
-        A step up to the part-load threshold follows the single defrosts instead (:meth:`fine_step`). At 60 s it
-        delivers the same heat within 0.3 %, at longer steps up to 5 % more. The COP is the pooled machine's: one
-        calibrated to stated SCOPs takes another share of its heat from the air, which moves the delivered heat by
-        +1.8 % (SCOPs 3.5/2.5) to -1.3 % (6.0/4.5).
+        Like the simulated machine, one that needs more electricity than it delivers heat takes none from the air and
+        grows no ice. A step up to the part-load threshold follows the single defrosts instead (:meth:`fine_step`).
+        From -20 to 5 °C outside and 30 to 65 °C water it delivers up to 0.6 % more at 60 s and up to 7 % more at
+        600 s, most just below 5 °C; at -7 °C and 52 °C it is 0.03 % and 0.5 %.
 
         Args:
             outdoor_temperature_in_celsius: Outdoor air temperature, in °C.
             flow_temperature_in_celsius: Condenser outlet temperature, in °C, above the outdoor temperature.
+            cop_calibration_factor: The factor on the pooled COP at that flow temperature, dimensionless, above 0: 1 for
+                the pooled machine, :meth:`ScopCalibration.factor` for one with stated SCOPs.
 
         Returns:
             The factor, above 0 and at most 1.
 
         Raises:
             ValueError: If a temperature is not finite, the outdoor one is at or below the -243.04 °C pole of the
-                saturation pressure, or the water is not warmer than the outdoor air.
+                saturation pressure, or the water is not warmer than the outdoor air; or if the calibration factor is
+                not above 0.
         """
         if not -cls.MAGNUS_OFFSET_IN_CELSIUS < outdoor_temperature_in_celsius < flow_temperature_in_celsius < math.inf:
             raise ValueError(
                 "A heat pump's design point is an outdoor temperature above -243.04 °C and a warmer, finite flow temperature, "
                 f"got {outdoor_temperature_in_celsius!r} °C outside and {flow_temperature_in_celsius!r} °C water."
             )
+        if not cop_calibration_factor > 0.0:
+            raise ValueError(f"A COP calibration factor lies above 0, got {cop_calibration_factor!r}.")
         frost = cls.frost_conditions(
             DefrostAir(
                 outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
@@ -793,46 +800,16 @@ class AirSourceDefrost(Subcomponent):
             )
         )
         frost_factor = cls.average_frost_factor(frost.humidity_ratio_difference_in_kg_per_kg)
-        cop = CarnotEfficiencyCop.cop(HeatSourceType.AIR, outdoor_temperature_in_celsius, flow_temperature_in_celsius)
+        cop = cop_calibration_factor * CarnotEfficiencyCop.cop(
+            HeatSourceType.AIR, outdoor_temperature_in_celsius, flow_temperature_in_celsius
+        )
         cycle = cls.for_rated_thermal_power(1.0).coarse_step(
             frost=frost,
-            evaporator_heat_in_watt=frost_factor - 1.0 / cop,
+            evaporator_heat_in_watt=max(frost_factor - 1.0 / cop, 0.0),
             running_share=1.0,
             duration_in_seconds=cls.DEFROST_DURATION_IN_SECONDS,
         )
         return (1.0 - cycle.share_of_running_time) * frost_factor - cycle.heat_drawn_from_circuit_in_watt
-
-    @classmethod
-    def defrost_sizing_margin(
-        cls, *, group_id: int, heating_reference_temperature_in_celsius: float, flow_temperature_in_celsius: float
-    ) -> float:
-        """Return by how much larger than the heating load a heat pump is rated to cover it while defrosting, dimensionless.
-
-        An air/water machine (groups 1 and 4) gets the inverse of :meth:`integrated_capacity_factor` at its rating
-        point: the design temperature and the flow temperature its rated power is stated at. Emitters that need colder
-        water leave it a reserve, since its capacity rises faster there than its defrost loss. For example, -7 °C and
-        52 °C give 1.0673, and -3 °C and 45 °C give 1.1039. It is 1 where no frost grows at the design temperature
-        (from 5 °C on, and below about -38 °C, where the coil stays above the dew point), and always for
-        brine/water and water/water machines, whose temperatures are not read.
-
-        Args:
-            group_id: The heat pump's device group, 1 to 6.
-            heating_reference_temperature_in_celsius: Outside design temperature, in °C.
-            flow_temperature_in_celsius: Condenser outlet temperature the machine is rated at, in °C.
-
-        Returns:
-            The margin, 1 or more.
-
-        Raises:
-            ValueError: If the group is not 1 to 6, or an air/water machine's temperatures are refused by
-                :meth:`integrated_capacity_factor`.
-        """
-        if CarnotEfficiencyCop.source_type_of(group_id) is not HeatSourceType.AIR:
-            return 1.0
-        return 1.0 / cls.integrated_capacity_factor(
-            outdoor_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            flow_temperature_in_celsius=flow_temperature_in_celsius,
-        )
 
 
 def operation_with_defrost(

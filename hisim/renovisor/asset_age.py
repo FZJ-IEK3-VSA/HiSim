@@ -93,7 +93,7 @@ class UnknownAge:
     @classmethod
     def price_basis_year(cls, country: str) -> int:
         """The price basis year a RenoVisor run of this country prices at, as the engine derives it."""
-        return effective_price_basis_year(EconomicParameters(country=country), cls.database(), SimulationSetup.YEAR)
+        return effective_price_basis_year(EconomicParameters(country=country), cls.database(), SimulationSetup.CALENDAR_YEAR)
 
     @classmethod
     def service_life(cls, asset_class: ComponentType, year: int, country: str) -> Tuple[float, bool]:

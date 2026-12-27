@@ -203,7 +203,7 @@ def fixture_backend_document(runs, parameters_file) -> Dict[str, Any]:
 class TestThePlanStartYear:
     """The weather year and the plan's calendar are different things (renovisorissues #57).
 
-    The mockup's runs are simulated with the weather of :attr:`SimulationSetup.YEAR`. A plan the
+    The mockup's runs are simulated with the weather of :attr:`SimulationSetup.WEATHER_YEAR`. A plan the
     reader starts in 2026 is dated from 2026, and the weather year is published under its own name.
     """
 
@@ -224,9 +224,9 @@ class TestThePlanStartYear:
     ) -> None:
         """Year 0 is 2026; ``weather_year`` is the year of the weather the runs used."""
         StagedDocument.validate(dated_document)
-        assert SimulationSetup.YEAR != self.START
+        assert SimulationSetup.WEATHER_YEAR != self.START
         assert dated_document["parameters"]["plan_start_year"] == self.START
-        assert dated_document["parameters"]["weather_year"] == SimulationSetup.YEAR
+        assert dated_document["parameters"]["weather_year"] == SimulationSetup.WEATHER_YEAR
         for variant in ("reference", "plan"):
             annual = dated_document[variant]["annual"]
             assert annual[0]["calendar_year"] == self.START
@@ -235,7 +235,7 @@ class TestThePlanStartYear:
     def test_without_it_nothing_is_dated(self, document) -> None:
         """No start year in the block, no calendar year in the document -- never the weather's."""
         assert document["parameters"]["plan_start_year"] is None
-        assert document["parameters"]["weather_year"] == SimulationSetup.YEAR
+        assert document["parameters"]["weather_year"] == SimulationSetup.WEATHER_YEAR
         assert all(row["calendar_year"] is None for row in document["plan"]["annual"])
 
     def test_the_cylinder_is_due_in_its_calendar_year(self, dated_document) -> None:

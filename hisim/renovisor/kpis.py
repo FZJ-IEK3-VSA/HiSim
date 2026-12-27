@@ -19,9 +19,10 @@ The three simulated figures and where they come from, two of them KPIs by name (
     self_sufficiency_in_percent              <- "Self-sufficiency rate according to solar htw berlin"
 
 The two names are HiSim internals that a later refactor may rename, which is exactly the drift the
-bindings table is guarded against, so they are gathered in :class:`KpiSources` and
-``tests/renovisor/test_kpis.py`` greps them out of ``kpi_preparation.py``: a rename becomes a
-failing build rather than a field that quietly disappears from every result.
+bindings table is guarded against, so they are gathered in :class:`KpiSources`. The rate's name is the
+constant the KPI preparation itself publishes under; ``tests/renovisor/test_kpis.py`` greps the others
+out of ``kpi_preparation.py``: a rename becomes a failing build rather than a field that quietly
+disappears from every result.
 
 Two properties of the period matter for every annual figure (requirement A14). A caller may run
 one January day, so an annual figure from such a run is the simulated figure divided by the share
@@ -41,6 +42,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
@@ -159,7 +161,7 @@ class KpiDocument:
         """Return one KPI's value as a number, or ``None`` when it is absent or not numeric.
 
         Args:
-            name: The KPI's plain name, e.g. ``"Self-sufficiency rate of electricity"``.
+            name: The KPI's plain name, e.g. ``"Self-sufficiency rate according to solar htw berlin"``.
 
         Returns:
             The value, or ``None``.
@@ -207,10 +209,11 @@ class KpiSources:
     """Which HiSim KPI each contract field reads, and what its boundary is.
 
     One table, so that the mapping is a thing a test can check rather than a set of string
-    literals scattered through a builder. Every name here has to appear verbatim in
+    literals scattered through a builder. Every name here either comes from
+    :mod:`hisim.contracts.kpi_names` or has to appear verbatim in
     ``hisim/postprocessing/kpi_computation/kpi_preparation.py``; the unit test greps the source
-    file for each of them, which is the same drift guard the bindings table carries (challenge
-    C22).
+    file for each of the latter, which is the same drift guard the bindings table carries
+    (challenge C22).
     """
 
     #: Delivered energy, summed over carriers by HiSim itself: grid electricity plus grid gas plus
@@ -237,7 +240,7 @@ class KpiSources:
 
     #: The share of the dwelling's electricity that came from its own generation, in per cent
     #: (decision A10: a number, not a grade). A rate, so it is never scaled to a year.
-    SELF_SUFFICIENCY_NAME: ClassVar[str] = "Self-sufficiency rate according to solar htw berlin"
+    SELF_SUFFICIENCY_NAME: ClassVar[str] = ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE
 
     @classmethod
     def annual_names(cls) -> Dict[KpiField, str]:
@@ -671,6 +674,11 @@ class KpiBuilder:
     #: to report rather than none of it.
     EMBODIED_CO2_ABSENT_REASON: ClassVar[str] = "the package adds no insulation layer (R8)"
 
+    #: Why the self-sufficiency is absent when the run wrote its KPI without a value.
+    UNDEFINED_RATE_REASON: ClassVar[str] = (
+        "the self-sufficiency is undefined: the run consumed no electricity or has no electricity meter"
+    )
+
     #: The mocked fields, each valued with HiSim's placeholder (:class:`MockedKpis`).
     MOCKED_SCALAR_FIELDS: ClassVar[Tuple[KpiField, ...]] = (
         KpiField.DISRUPTION_DAYS,
@@ -827,12 +835,14 @@ class KpiBuilder:
             name: The HiSim KPI to read.
 
         Returns:
-            The provenance object, or ``None`` when the KPI is absent from the run.
+            The provenance object, or ``None`` when the run has no such KPI or gives it no value.
         """
         value = self._document.number(name) if self._document is not None else None
         if value is None:
+            undefined = self._document is not None and self._document.has(name)
             self._absent(
-                KpiField.SELF_SUFFICIENCY, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'"
+                KpiField.SELF_SUFFICIENCY,
+                self.UNDEFINED_RATE_REASON if undefined else f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'",
             )
             return None
         clause, incomplete = self._energy_effect()
@@ -1130,7 +1140,7 @@ class PayloadFieldRow:
     provenance it is published with and the conditions that change it; or it is never published,
     and then it carries the sentence ``result.json["missing"]`` states instead. A field that is
     published *sometimes* carries both: its provenance, and the reason and the condition of its
-    absence (embodied carbon is the one such field today).
+    absence, as embodied carbon does.
 
     Args:
         block: Which block of ``result.json`` the field sits in -- ``kpis`` or ``costs``, the
@@ -1257,6 +1267,9 @@ class KpiSchema:
         "(district heating); the backup rod's leaves for a generator that is not a heat pump"
     )
 
+    #: When the self-sufficiency is absent.
+    SELF_SUFFICIENCY_WHEN: ClassVar[str] = "absent when the run consumed no electricity or has no electricity meter"
+
     #: The energy label's one condition: the field exists and its value is always null.
     ENERGY_LABEL_CONDITION: ClassVar[str] = "the value is always null; no letter is invented"
 
@@ -1284,6 +1297,8 @@ class KpiSchema:
                 KpiField.SELF_SUFFICIENCY.value,
                 f"all_kpis.json '{KpiSources.SELF_SUFFICIENCY_NAME}' (a rate, never scaled)",
                 Provenance.SIMULATED,
+                reason=KpiBuilder.UNDEFINED_RATE_REASON,
+                when=cls.SELF_SUFFICIENCY_WHEN,
                 conditions=(cls.ENERGY_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(

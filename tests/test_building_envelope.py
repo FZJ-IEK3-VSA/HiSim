@@ -30,6 +30,7 @@ WALL = SkyFacingSurfaceDescription(
     tilt_angle_in_degrees=90.0,
     azimuth_angle_in_degrees=180.0,
     external_shading_reduction_factor=1.0,
+    sky_view_reduction_factor=1.0,
     solar_absorptance=None,
 )
 
@@ -147,6 +148,7 @@ def test_the_building_sums_its_surfaces_windows_and_door() -> None:
         tilt_angle_in_degrees=0.0,
         azimuth_angle_in_degrees=None,
         external_shading_reduction_factor=0.8,
+        sky_view_reduction_factor=1.0,
         solar_absorptance=0.9,
     )
     loss = building_sky_radiation_loss_in_watt(
@@ -157,6 +159,15 @@ def test_the_building_sums_its_surfaces_windows_and_door() -> None:
         parameters=DEFAULTS,
     )
     assert loss == pytest.approx(9.9 + 19.8 + 9.009 + 3.564)
+
+
+@pytest.mark.base
+def test_a_wall_against_a_neighbour_loses_nothing_to_the_sky() -> None:
+    """Fails if the sky view of a surface does not count: 0 leaves nothing of the example wall's 9.9 W, 0.5 half of it."""
+    nothing = ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=1.0)
+    for sky_view, expected_in_watt in ((0.0, 0.0), (0.5, 4.95)):
+        wall = dataclasses.replace(WALL, sky_view_reduction_factor=sky_view)
+        assert building_sky_radiation_loss_in_watt((wall,), (), nothing, nothing, DEFAULTS) == pytest.approx(expected_in_watt)
 
 
 @pytest.mark.base

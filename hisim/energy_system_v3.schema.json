@@ -983,6 +983,9 @@
                                 "external_shading_reduction_factor": {
                                   "type": "number"
                                 },
+                                "sky_view_reduction_factor": {
+                                  "type": "number"
+                                },
                                 "solar_absorptance": {
                                   "anyOf": [
                                     {
@@ -1000,6 +1003,7 @@
                                 "tilt_angle_in_degrees",
                                 "azimuth_angle_in_degrees",
                                 "external_shading_reduction_factor",
+                                "sky_view_reduction_factor",
                                 "solar_absorptance"
                               ]
                             }
@@ -1258,6 +1262,9 @@
                                 "external_shading_reduction_factor": {
                                   "type": "number"
                                 },
+                                "sky_view_reduction_factor": {
+                                  "type": "number"
+                                },
                                 "solar_absorptance": {
                                   "anyOf": [
                                     {
@@ -1275,6 +1282,7 @@
                                 "tilt_angle_in_degrees",
                                 "azimuth_angle_in_degrees",
                                 "external_shading_reduction_factor",
+                                "sky_view_reduction_factor",
                                 "solar_absorptance"
                               ]
                             }
@@ -1517,6 +1525,18 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "opaque_solar_absorptance": {
+                    "type": "number"
+                  },
+                  "sky_temperature_difference_in_kelvin": {
+                    "type": "number"
+                  },
+                  "external_surface_resistance_in_m2_kelvin_per_watt": {
+                    "type": "number"
+                  },
+                  "external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
                   }
                 }
               },

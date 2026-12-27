@@ -12,7 +12,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": 32.1
+    "value": 37.0
   },
   "BUI1.Air Conditioner.Thermal energy delivered - cooling (AirConditioner)": {
     "building": "BUI1",
@@ -27,7 +27,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": -212.3
+    "value": -232.9
   },
   "BUI1.Air Conditioner.Thermal energy delivered - heating (AirConditioner)": {
     "building": "BUI1",
@@ -201,7 +201,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 24.57238463414613
+    "value": 24.94817814318282
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 21.946534155877032
+    "value": 21.762325641775
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -248,6 +248,21 @@
     "unit": "m2",
     "value": 63.75
   },
+  "BUI1.Building.Sky radiation losses (Building)": {
+    "building": "BUI1",
+    "name": "Sky radiation losses",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "kWh",
+    "value": 36.2877364687802
+  },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
     "name": "Solar energy gains",
@@ -262,6 +277,21 @@
     "tag": "Building",
     "unit": "kWh",
     "value": 75.17638002069467
+  },
+  "BUI1.Building.Solar energy gains through opaque elements (Building)": {
+    "building": "BUI1",
+    "name": "Solar energy gains through opaque elements",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "kWh",
+    "value": 59.80455063962696
   },
   "BUI1.Building.Specific heating load (Building)": {
     "building": "BUI1",
@@ -306,7 +336,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 0.43974863889469157
+    "value": 1.7658800755625137
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -336,7 +366,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -173.86090325477204
+    "value": -203.24724021358125
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -366,7 +396,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 3.8553734928596732
+    "value": 3.8497641248931616
   },
   "BUI1.Electricity Meter.Max power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -381,7 +411,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 2.513878598786038
+    "value": 2.4805910356577656
   },
   "BUI1.Electricity Meter.Mean power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -396,7 +426,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.32165340631056905
+    "value": 0.3308456790644905
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -411,7 +441,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.5802849311744238
+    "value": 0.5603668622758484
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -456,7 +486,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 54.0377722601756
+    "value": 55.58207408283441
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -471,7 +501,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 97.48786843730322
+    "value": 94.14163286234255
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -479,7 +509,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 97.4878684373032
+    "value": 94.14163286234253
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -495,7 +525,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 54.0377722601756
+    "value": 55.58207408283441
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -511,7 +541,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 145.83858164545506
+    "value": 138.68338699381266
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -527,7 +557,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 145.83858164545506
+    "value": 138.68338699381266
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -535,7 +565,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 57.008270490100344
+    "value": 55.76056754071802
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -543,7 +573,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 40.75158338175608
+    "value": 44.09781895671676
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -551,7 +581,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 29.478982190334168
+    "value": 31.89959043995349
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -559,7 +589,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 29.478982190334168
+    "value": 31.899590439953496
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -567,7 +597,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 42.991729509899656
+    "value": 44.23943245928198
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -575,7 +605,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 42.991729509899656
+    "value": 44.23943245928197
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -583,7 +613,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 94.78935564193168
+    "value": 99.67989303955117
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -599,7 +629,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 42.99
+    "value": 44.24
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",

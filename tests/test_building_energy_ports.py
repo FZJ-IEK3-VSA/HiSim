@@ -1,12 +1,15 @@
 """The building's energy ports close the 5R1C model of ISO 13790 in every step.
 
 The building declares what enters its heated zone (the space heating its heating system delivers, the heat of a CHP,
-the sun through the windows, the internal gains), the heat a cooling device takes out, the zone's losses to the
-outside and the change of the heat its thermal mass holds. The 5R1C model has three nodes: the indoor air and the
-internal surface hold no heat, the thermal mass holds C_m. Adding the three node equations of a step cancels every
-conductance between the nodes, so the heating and the gains equal the ventilation loss H_ve (theta_air - theta_e),
+the sun through the windows and the opaque elements, the internal gains), the heat a cooling device takes out, the
+zone's losses to the outside (the radiation to the sky among them) and the change of the heat its thermal mass holds.
+The 5R1C model has three nodes: the indoor air and the internal surface hold no heat, the thermal mass holds C_m.
+Adding the three node equations of a step cancels every conductance between the nodes, so the heating and the gains
+equal the ventilation loss H_ve (theta_air - theta_e),
 the transmission losses H_tr_w (theta_s - theta_e) and H_tr_em (theta_m - theta_e), the share of the gains the gain
 split gives to no node, H_tr_w / (h_ms A_t) (0.5 Phi_int + Phi_sol), and C_m times the mass's temperature change.
+Phi_sol is the net solar gain of ISO 13790 Eq. 44, the gains through the windows and the opaque elements less the
+heat radiated to the sky, so the sky term is a loss port of its own.
 
 These tests drive the ``Building`` through the synthetic day of the one-day snapshot
 (``tests/test_building_one_day_snapshot.py``) and through a cooling day, and call its loss law directly. What enters
@@ -16,13 +19,15 @@ two directions of the delivered heat, as a distribution system does.
 
 from typing import ClassVar, Dict, List, Tuple
 
+import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
-from hisim.components.building import Building
+from hisim.components.building import Building, BuildingModelParameters
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.config import ComponentID
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
@@ -42,6 +47,7 @@ class BuildingDay:
         Building.HeatDeliveredByAirConditionerInWatt,
         Building.ThermalPowerCHP,
         Building.SolarGainThroughWindows,
+        Building.SolarGainThroughOpaqueElementsInWatt,
         Building.HeatingByResidents,
         Building.HeatingByDevices,
     ]
@@ -57,6 +63,7 @@ class BuildingDay:
         Building.TransmissionLossWindowsAndDoorsInWatt,
         Building.TransmissionLossOpaqueInWatt,
         Building.GainsLostThroughWindowsInWatt,
+        Building.SkyRadiationLossInWatt,
     ]
 
     @staticmethod
@@ -179,6 +186,9 @@ def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_n
     assert not unbalanced, f"the building does not close in {len(unbalanced)} steps, first {unbalanced[:3]}"
     assert sum(step[Building.ThermalPowerCHP] for step in steps) > 0.0
     assert sum(step[Building.SolarGainThroughWindows] for step in steps) > 0.0
+    if variant_name != OneDaySnapshot.SWITCHED_OFF_VARIANT_NAME:
+        assert sum(step[Building.SolarGainThroughOpaqueElementsInWatt] for step in steps) > 0.0
+        assert all(step[Building.SkyRadiationLossInWatt] > 0.0 for step in steps)
     airing_steps = [step for step in steps if step[Building.OpenWindow] > 0]
     closed_steps = [step for step in steps if step[Building.OpenWindow] == 0]
     if variant_name == OneDaySnapshot.SCALED_VARIANT_NAME:
@@ -189,6 +199,51 @@ def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_n
         assert not airing_steps
     assert all(step[Building.AiringLossInWatt] == 0.0 for step in closed_steps)
     assert all(step[Building.WindowOpenShareOfStep] == 0.0 for step in closed_steps)
+
+
+@pytest.mark.base
+def test_the_power_to_the_residence_carries_the_net_solar_gain_and_the_sky_term_is_constant(redirected_solar_gain_cache) -> None:
+    """The power to the residence is the internal gains, Phi_sol and the delivered heat; the sky loss is the model's one number.
+
+    Phi_sol = Phi_windows + Phi_opaque - Phi_sky. Catches: a total that still adds the window gain
+    alone, and a sky term that varies with the step or differs from the one the model parameters report.
+    """
+    del redirected_solar_gain_cache
+    steps = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {})
+    sky_radiation_loss_in_watt = BuildingModelParameters(OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)).sky_radiation_loss_in_watt
+    assert sky_radiation_loss_in_watt > 0.0
+    assert all(step[Building.SkyRadiationLossInWatt] == sky_radiation_loss_in_watt for step in steps)
+    for step in steps:
+        net_solar_gain_in_watt = (
+            step[Building.SolarGainThroughWindows] + step[Building.SolarGainThroughOpaqueElementsInWatt] - step[Building.SkyRadiationLossInWatt]
+        )
+        delivered_in_watt = step[Building.HeatReceivedInWatt] - step[Building.HeatRemovedByCoolingInWatt] + step[Building.ThermalPowerCHP]
+        internal_in_watt = step[Building.InternalHeatGainsFromOccupancy] + step[Building.HeatReleasedByDevicesInWatt]
+        assert step[Building.TotalThermalPowerToResidence] == pytest.approx(
+            internal_in_watt + net_solar_gain_in_watt + delivered_in_watt, rel=1e-12, abs=1e-9
+        )
+
+
+@pytest.mark.base
+def test_the_absorbed_radiation_and_the_sky_loss_each_get_an_annual_kpi(building: Building) -> None:
+    """Each of the two outputs gets its energy over the run in kWh: 1000 W over four steps of 900 s are 1 kWh.
+
+    Catches: a KPI that is missing, misnamed, or computed from another column.
+    """
+    outputs = [
+        output
+        for output in building.outputs
+        if output.field_name in (Building.SolarGainThroughOpaqueElementsInWatt, Building.SkyRadiationLossInWatt)
+    ]
+    results = pd.DataFrame({output.field_name: [1000.0, 1000.0, 1000.0, 1000.0] for output in outputs})
+    results[Building.SkyRadiationLossInWatt] *= 2.0
+    entries: List[KpiEntry] = []
+    for index, output in enumerate(outputs):
+        entries = building.get_building_kpis_from_outputs(output=output, index=index, postprocessing_results=results, list_of_kpi_entries=entries)
+    assert {entry.name: (entry.value, entry.unit) for entry in entries} == {
+        "Solar energy gains through opaque elements": (pytest.approx(1.0), "kWh"),
+        "Sky radiation losses": (pytest.approx(2.0), "kWh"),
+    }
 
 
 @pytest.mark.base
@@ -368,6 +423,8 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
     output_ports = {output.field_name for output in building.outputs if output.energy_port is not None}
     assert output_ports == {
         Building.SolarGainThroughWindows,
+        Building.SolarGainThroughOpaqueElementsInWatt,
+        Building.SkyRadiationLossInWatt,
         Building.VentilationLossInWatt,
         Building.AiringLossInWatt,
         Building.TransmissionLossWindowsAndDoorsInWatt,

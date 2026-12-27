@@ -438,7 +438,7 @@ miss-driven prewarming can populate the cache without running simulations.
 | `weather` | resampled full-year series | config + sim params + weather files | **already is** — `read_test_reference_year_data` + resampling, only needs extraction |
 | `loadprofilegenerator_utsp_connector` | occupancy/consumption profiles | config + sim params (UTSP or local LPG) | **already is** — external calculation by design |
 | `generic_pv_system` | AC power ratio series | weather series + PV config | **yes** — the predictive branch already computes the full series up front; needs weather passed as an argument instead of `SingletonSimRepository`/stsv |
-| `building` (solar gains) | gains-through-windows series | weather series + window config | **yes** — `get_solar_heat_gain_through_windows` is nearly pure; full-series form exists in the predictive branch |
+| `building` (solar gains) | gains through the windows and through walls and roof, two columns | weather series + windows + wall and roof surfaces with F_sh · A_sol | **already is** — `solar_gains.produce_solar_gains` |
 | `generic_car` | location / driven-meters series | LPG car data + sim params | **yes**, chained: consumes the LPG artifact |
 | `generic_windturbine` | (today: in-memory memo per operating point) | weather series + turbine config | **yes, and it's an upgrade** — inputs are purely weather-driven, so the memo can become a full-series precompute like PV |
 | `advanced_/more_advanced_heat_pump_hplib` | in-memory memo per rounded operating point | runtime loop state (return temperature) | **no full series** — operating points come from the convergence loop. Option: quantized full-grid map per heat-pump model as a curated dataset. Excluded from v1. |

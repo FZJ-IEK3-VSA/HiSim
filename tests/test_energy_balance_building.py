@@ -5,15 +5,16 @@ Bead hisim-energy-sankeys-9uoo.6.
 Complete Sankey spec, §5.4 (``roadmap/complete_energy_sankeys_spec.md``), with decisions D9 and D20 of
 ``roadmap/fluid_loops_spec.md``. The building takes the space heating its distribution system delivers
 (``SPACE_HEATING_HEAT``, on its input ``HeatReceivedInWatt``, which reads the distribution system's
-``HeatDeliveredInWatt``), the sun through its windows (``SOLAR``, from the sun) and the internal gains of the
+``HeatDeliveredInWatt``), the sun through its windows and opaque elements (``SOLAR``, from the sun) and the internal gains of the
 occupancy (``ROOM_HEAT``, on its inputs ``HeatingByResidents`` and ``HeatingByDevices``). A cooling device takes heat
 out of it (``COOLING``, on its input ``HeatRemovedByCoolingInWatt``, which reads the distribution system's
 ``HeatDrawnForCoolingInWatt``) and a CHP would heat it (its input ``ThermalPowerCHP``). These households have no CHP,
 so that input is not connected and books nothing, and their distribution system may cool only where its controller's
 configuration enables it, which no preset and no twin does, so their cooling moves nothing. It loses heat to the
 outside by base ventilation and by airing through open windows, through windows and doors, through the
-opaque elements and through the share of the gains on the window surfaces, and its thermal mass stores the rest (all
-``ROOM_HEAT``). The 5R1C model closes over these ports to float precision; airing books its heat on its own port.
+opaque elements, through the share of the gains on the window surfaces and by radiation to the sky, and its thermal mass
+stores the rest (all ``ROOM_HEAT``). The 5R1C model closes over these ports to float precision; airing books its heat on
+its own port.
 
 The second January week (heating, little sun) and the last week of July (sun, airing, a building that asks for
 cooling) at 900 s of the heat-pump and the gas household, each run once per module with every output written to
@@ -59,11 +60,13 @@ class Expected:
         "HeatToHeatedZoneInWattFromdhw_DHWStorage": ("consumption", "room_heat", "component", "dhw-DHWStorage"),
         "HeatToHeatedZoneInWattFrompv_pv_system_PVSystem": ("consumption", "room_heat", "component", "pv-pv_system-PVSystem"),
         "SolarGainThroughWindows": ("consumption", "solar", "boundary", "sun"),
+        "SolarGainThroughOpaqueElementsInWatt": ("consumption", "solar", "boundary", "sun"),
         "VentilationLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "AiringLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "TransmissionLossWindowsAndDoorsInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "TransmissionLossOpaqueInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "GainsLostThroughWindowsInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
+        "SkyRadiationLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "ThermalMassStoredEnergyIncreaseInWattHour": ("stored_change", "room_heat", "store", "Building · stored"),
     }
 
@@ -72,6 +75,7 @@ class Expected:
     INPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (
         ("HeatDistributionSystem", "HeatDeliveredInWatt"),
         ("Building", "SolarGainThroughWindows"),
+        ("Building", "SolarGainThroughOpaqueElementsInWatt"),
         ("Household", "HeatingByResidents"),
         ("Household", "HeatingByDevices"),
         ("battery-battery-Battery", "HeatToHeatedZoneInWatt"),
@@ -85,6 +89,7 @@ class Expected:
         "TransmissionLossWindowsAndDoorsInWatt",
         "TransmissionLossOpaqueInWatt",
         "GainsLostThroughWindowsInWatt",
+        "SkyRadiationLossInWatt",
     )
 
     #: The run with the distribution system's cooling switched on: the household and its days (first day, day after
@@ -102,6 +107,7 @@ class Expected:
         ("room_heat", "Building", "Building · TransmissionLossWindowsAndDoorsInWatt"),
         ("room_heat", "Building", "Building · TransmissionLossOpaqueInWatt"),
         ("room_heat", "Building", "Building · GainsLostThroughWindowsInWatt"),
+        ("room_heat", "Building", "Building · SkyRadiationLossInWatt"),
     }
 
     #: The airing links, drawn in July where the building airs and left out of January where the airing loss is zero.
@@ -213,14 +219,16 @@ def test_the_building_s_flows_are_physical(week: Tuple[str, str, Path]) -> None:
     internal_gains_in_kilowatt_hour = totals["HeatingByResidents"] + totals["HeatingByDevices"]
     assert totals["SolarGainThroughWindows"] > 0.0 and internal_gains_in_kilowatt_hour > 0.0
     base_losses = [loss for loss in Expected.LOSSES if loss != "AiringLossInWatt"]
+    assert totals["SolarGainThroughOpaqueElementsInWatt"] > 0.0
     assert all(totals[loss] > 0.0 for loss in base_losses)
     if week_name == "january":
         assert totals["AiringLossInWatt"] == 0.0
     else:
         assert totals["AiringLossInWatt"] > 0.0
-    lost_share = totals["GainsLostThroughWindowsInWatt"] / (
-        0.5 * internal_gains_in_kilowatt_hour + totals["SolarGainThroughWindows"]
+    net_solar_gains_in_kilowatt_hour = (
+        totals["SolarGainThroughWindows"] + totals["SolarGainThroughOpaqueElementsInWatt"] - totals["SkyRadiationLossInWatt"]
     )
+    lost_share = totals["GainsLostThroughWindowsInWatt"] / (0.5 * internal_gains_in_kilowatt_hour + net_solar_gains_in_kilowatt_hour)
     assert 0.005 < lost_share < 0.01
     assert totals["HeatRemovedByCoolingInWatt"] == 0.0
     if week_name == "january":

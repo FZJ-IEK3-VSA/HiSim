@@ -230,6 +230,19 @@ class BuildingRcNetwork:
     # Calculation of the heat flows from internal and solar heat sources.
     # (**/*** Check header)
 
+    def net_solar_heat_gains_in_watt(self, through_windows_in_watt: float, through_opaque_elements_in_watt: float) -> float:
+        """Return the building's net solar heat gains Phi_sol (ISO 13790 Eq. 42, the sum of Eq. 44 over the elements), in W.
+
+        They are the solar gains through the windows and through the walls and the roof less the heat the envelope radiates
+        to the sky, which is one number for the whole run. For example, 500 W through the windows and 80 W through the walls
+        and the roof of a house that radiates 120 W give 460 W; at night they are -120 W.
+
+        Args:
+            through_windows_in_watt: The solar gains through the windows in this step.
+            through_opaque_elements_in_watt: The solar gains through the walls and the roof in this step.
+        """
+        return through_windows_in_watt + through_opaque_elements_in_watt - self.model_parameters.sky_radiation_loss_in_watt
+
     def calc_internal_heat_flows_from_internal_gains_and_solar_gains(
         self,
         # this is labeled as Phi_int in paper [1] (** Check header)
@@ -601,7 +614,7 @@ class BuildingRcNetwork:
                 / 2, the one the step's surface and air equations use, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
             internal_heat_gains_in_watt: The internal heat gains of residents and devices, in W.
-            solar_heat_gains_in_watt: The solar heat gains through the windows, in W.
+            solar_heat_gains_in_watt: The net solar heat gains (:meth:`net_solar_heat_gains_in_watt`), in W.
             airing_conductance_in_watt_per_kelvin: The conductance open windows added to the building's base ventilation
                 in the step's solve, in W/K; 0 with shut windows.
 

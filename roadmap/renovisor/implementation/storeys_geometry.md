@@ -290,7 +290,7 @@ Two results that do not fit together:
   with the square root of its floor. With every house at 140 m² there are 8. The 35 types are the generic rows (`.Gen`) of
   free-standing single-family houses before any refurbishment in IE, NL, DE, AT and ES (Mediterranean), each at the size of
   its row unless said otherwise.
-- **One roof with two slopes.** The wall and roof planes of #1405 take 45° for every pitched roof (D5 of
+- **One roof with two slopes.** The wall and roof planes of #1405 take 35° for every pitched roof (D5 of
   `roadmap/opaque_solar_and_sky_radiation_spec.md`). The roof costs take the stated slope, else 30°.
 
 ### 14.2 The proposal

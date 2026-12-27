@@ -102,12 +102,11 @@ class PostProcessingOptionTestFramework:
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
             post_processor.open_dir_in_file_explorer = lambda ppdt: None  # type: ignore[method-assign]
-        port_energies = post_processor.run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
+        energy_balance = post_processor.run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
         if PostProcessingOptions.requests_lifecycle_costs(options):
             economics_input = case.simulator.freeze_economics_input(
                 run_record=ppdt.run_record,
-                port_energies=port_energies,
-                simulation_parameters=simulation_parameters,
+                port_energies=energy_balance.port_energies(),
             )
             Simulator.compute_lifecycle_costs(economics_input)
         files_after_postprocessing = _file_signatures_below(run_directory)

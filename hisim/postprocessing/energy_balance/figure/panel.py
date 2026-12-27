@@ -43,8 +43,7 @@ class PanelLayout:
         """Return every pair of texts that overlap and every text of the data panel that lies on the box of warnings."""
         shapes = []
         if self.warning_box is not None:
-            box = self.warning_box
-            shapes.append(Shape.of(PanelBuilder.BOX_KEY, np.array([(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1)]), ()))
+            shapes.append(Shape.of(PanelBuilder.BOX_KEY, np.array(self.warning_box.corners), ()))
         return OverlapCheck.labels(self.texts, shapes)
 
 
@@ -60,9 +59,11 @@ class PanelBuilder:
     #: The distance between two lines and, as a share of it, the gap after a block of lines.
     LINE_PITCH_PX: ClassVar[float] = 18.0
     BLOCK_GAP_SHARE: ClassVar[float] = 0.6
-    #: The distance from the figure's and the box's edges, between a row's name and its value, and between two columns.
+    #: The distance of the texts from the figure's and the box's edges, half of it at their upper edges.
     MARGIN_PX: ClassVar[float] = 20.0
+    #: The smallest distance between a row's name and its value.
     ROW_GAP_PX: ClassVar[float] = 24.0
+    #: The distance between two columns, in the data panel and in the box, and between the panel and the box.
     COLUMN_GAP_PX: ClassVar[float] = 32.0
     #: The distance of the box's upper edge from the band's, which keeps its outline inside the band.
     BOX_TOP_PX: ClassVar[float] = 2.0

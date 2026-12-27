@@ -73,15 +73,16 @@ class SizedField:
     information a wrong result needs.
 
     ``kind`` separates a real derivation from an author's constant written as a law, so that a
-    reader is never told that a hard-coded default was computed from the system.
+    reader is never told that a hard-coded default was computed from the system. ``sentence`` says
+    what ``law`` says, without the names of the code.
     """
 
     field: str
     law: str
+    sentence: str
     kind: str
     inputs: Tuple[Tuple[str, Any], ...]
     value: Any
-    sentence: str = ""
 
     def to_document(self) -> Dict[str, Any]:
         """Renders the sized field as the mapping the audit file carries.

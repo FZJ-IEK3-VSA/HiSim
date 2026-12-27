@@ -15,12 +15,12 @@ from typing import ClassVar, Dict, List, Tuple
 import pytest
 
 from hisim import hydronics
-from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.part_load import PartLoadRule
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 

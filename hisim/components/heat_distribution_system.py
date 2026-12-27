@@ -12,7 +12,6 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
 from hisim.components.configuration import PhysicsConfig
-
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field

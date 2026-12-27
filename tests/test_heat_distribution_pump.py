@@ -14,11 +14,11 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
-from hisim.components.heating_curve import EmitterDesign
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, LoopQuantity
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.emitters import EmitterDesign
 from tests.part_load_rigs import AllInputsRig
 
 

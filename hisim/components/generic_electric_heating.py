@@ -835,6 +835,7 @@ class ElectricHeatingController(L1ControllerComponent):
     ) -> List[ComponentConnection]:
         """Get DHW storage default connections."""
         return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
             ComponentConnection(
                 ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage,
                 storage_classname,

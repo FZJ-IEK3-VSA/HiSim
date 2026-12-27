@@ -147,12 +147,11 @@ class CarnotEfficiencyCop:
             The source type whose parameters the machine's laws take.
 
         Raises:
-            ValueError: For a group the laws do not define.
+            ValueError: For a group the laws do not define, such as 7 or 1.5.
         """
-        number = int(group)
-        if number not in cls.SOURCE_TYPE_OF_GROUP:
+        if group not in cls.SOURCE_TYPE_OF_GROUP:
             raise ValueError(f"The heat pump's group is 1 to 6, got {group:g}.")
-        return cls.SOURCE_TYPE_OF_GROUP[number]
+        return cls.SOURCE_TYPE_OF_GROUP[int(group)]
 
 
 class RelativeCapacityLaw:
@@ -287,11 +286,10 @@ class CarnotEfficiencyEer:
 class CarnotCopHeatPump(Subcomponent):
     """The compressor at one operating point: the capacity law, the Carnot COP and the Carnot EER.
 
-    The machine is sized to the building's heating load at its rating point (the heating reference temperature
-    and the flow temperature the configuration states), so :attr:`rated_thermal_power_in_watt` is the capacity
-    there. :meth:`heating` and :meth:`cooling` evaluate the laws directly at a water outlet temperature and
-    return a typed :class:`CompressorResult`. The published ``mass_flow_in_kg_per_second`` is the constant
-    nominal pump flow sized from the rated power over :attr:`delta_t_in_kelvin`, while ``thermal_power_in_watt``
+    :attr:`rated_thermal_power_in_watt` is the capacity, without defrosting, at the machine's rating point: the heating
+    reference temperature and the flow temperature the configuration states. :meth:`heating` and :meth:`cooling`
+    evaluate the laws directly at a water outlet temperature and return a typed :class:`CompressorResult`. The
+    published ``mass_flow_in_kg_per_second`` is the constant nominal pump flow sized from the rated power over :attr:`delta_t_in_kelvin`, while ``thermal_power_in_watt``
     in heating is the full-load capacity from :class:`RelativeCapacityLaw` (so ``m_dot * c * delta_t`` equals
     ``thermal_power_in_watt`` at the rating point only).
 

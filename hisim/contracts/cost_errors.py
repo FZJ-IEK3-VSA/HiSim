@@ -1,5 +1,7 @@
 """Error contracts for lifecycle cost data and engine failures."""
 
+import enum
+
 
 class CostDataError(ValueError):
     """Raised when cost data files are missing, malformed or unsourced.
@@ -9,18 +11,26 @@ class CostDataError(ValueError):
     """
 
 
+class LifecycleCostStep(enum.Enum):
+    """The two steps that lead from a finished run to its lifecycle costs, by the name a message gives them."""
+
+    INPUT = "collecting the input of the lifecycle cost engine"
+    ENGINE = "the lifecycle cost engine"
+
+
 class LifecycleCostEngineError(RuntimeError):
-    """The lifecycle cost engine failed in a run that cannot finish without its answer.
+    """The lifecycle costs failed in a run that cannot finish without them.
 
     Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps every other result. The message names the
-    engine's own error by type and text, because the caller shows it as the job's error message.
+    plain simulation logs the failure and keeps every other result. The message names the step that failed and
+    its own error by type and text, because the caller shows it as the job's error message.
     """
 
-    def __init__(self, cause: BaseException) -> None:
-        """Wrap one engine error.
+    def __init__(self, cause: BaseException, step: LifecycleCostStep = LifecycleCostStep.ENGINE) -> None:
+        """Wrap one error.
 
         Args:
-            cause: What the engine raised.
+            cause: What the step raised.
+            step: The step that failed.
         """
-        super().__init__(f"the lifecycle cost engine failed: {type(cause).__name__}: {cause}")
+        super().__init__(f"{step.value} failed: {type(cause).__name__}: {cause}")

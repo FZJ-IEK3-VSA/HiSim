@@ -608,10 +608,8 @@ class TestStoredResultsRoundTrip:
             "eligible_basis_cap_in_euro",
         )
         stripped = 0
-        for result in document.values():
-            if not isinstance(result, dict):
-                continue
-            for decision in result.get("subsidy_decisions", []):
+        for perspective_id in rendered.matrix.results:
+            for decision in document[perspective_id].get("subsidy_decisions", []):
                 for award in decision.get("applied", []):
                     stripped += sum(award.pop(field, None) is not None for field in removed)
         assert stripped > 0, "the fixture wrote no award fields — nothing was stripped"

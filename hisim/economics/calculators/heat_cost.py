@@ -109,14 +109,11 @@ class HeatCostBasis:
         }
 
     @classmethod
-    def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "HeatCostBasis":
-        """Rebuild a `HeatCostBasis` from its stored JSON form; None yields an unknown basis."""
-        if raw is None:
-            return cls.unknown()
-        demand = raw.get("annual_heat_demand_in_kwh")
-        raw_subjects = raw.get("subject_weights_by_year")
-        raw_carriers = raw.get("carrier_shares_by_year")
-        raw_fallback = raw.get("fallback_subject_weights") or {}
+    def from_json(cls, raw: Mapping[str, Any]) -> "HeatCostBasis":
+        """Rebuild a basis from what `to_json` returned."""
+        demand = raw["annual_heat_demand_in_kwh"]
+        raw_subjects = raw["subject_weights_by_year"]
+        raw_carriers = raw["carrier_shares_by_year"]
         return cls(
             annual_heat_demand_in_kwh=None if demand is None else float(demand),
             subject_weights_by_year=(
@@ -129,7 +126,7 @@ class HeatCostBasis:
                 if raw_carriers is None
                 else tuple({str(carrier): float(share) for carrier, share in year.items()} for year in raw_carriers)
             ),
-            fallback_subject_weights={str(subject): float(weight) for subject, weight in raw_fallback.items()},
+            fallback_subject_weights={str(subject): float(weight) for subject, weight in raw["fallback_subject_weights"].items()},
         )
 
     @classmethod

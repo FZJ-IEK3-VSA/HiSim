@@ -23,6 +23,7 @@ from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import ModernizationLevySubjectBasis
+from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.co2 import (
     accumulate_embodied_co2,
     accumulate_operational_emissions,
@@ -49,7 +50,7 @@ from hisim.economics.calculators.financing_application import (
 from hisim.economics.calculators.investment import InvestmentSchedule, build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import build_subsidy_flows, nominal_support_from_entries
+from hisim.economics.calculators.subsidy_application import build_subsidy_flows
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -58,7 +59,8 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, Qu
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.results import AnywayBasisKinds, AnywayCredit
 from hisim.economics.subsidies import StagePurchases, SubsidyCatalog, SubsidyContext, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 

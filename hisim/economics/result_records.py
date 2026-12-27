@@ -1,10 +1,8 @@
-"""Leaf value records shared between `results.py` and `calculators/aggregation.py`.
+"""The records a lifecycle cost result is made of, which the calculators build and `results.py` holds.
 
-Holds the data records that both `LifecycleCostResult` and the aggregation calculator construct or read:
-`SubjectMetadata`, `ComponentCostBreakdown`, `EmbodiedCo2Basis`, `LifecycleCo2Result` and `AnnualEnergyQuantities`.
-Keeping them in a leaf module with no imports from `results.py` or `calculators/` avoids an import cycle when
-`LifecycleCostResult` derives its aggregates from `calculators/aggregation.py`. `results.py` re-exports every class
-here so callers keep importing them from `hisim.economics.results`.
+They are the per-subject cost breakdown and its metadata, the CO2 accounting and the energy volumes. `results.py`
+imports the aggregation calculator, and the calculators build these records, so the records stand in a module of their
+own that imports neither.
 """
 
 from __future__ import annotations
@@ -23,9 +21,8 @@ from hisim.loadtypes import ComponentType
 class SubjectMetadata:
     """The non-timeline metadata of one component subject needed to build its `ComponentCostBreakdown`.
 
-    Cash-flow entries carry the subject's name and kind, not its HiSim `ComponentType` or KPI tag; carrying just these
-    two fields on `LifecycleCostResult` lets `component_breakdowns` derive directly from the timeline on both live
-    evaluations and reloads without keeping the full `ComponentCostFacts`.
+    A cash-flow entry carries its subject's name and kind, but not its asset class or KPI tag, so the result keeps
+    these two beside the timeline.
     """
 
     asset_class: Optional[ComponentType] = None

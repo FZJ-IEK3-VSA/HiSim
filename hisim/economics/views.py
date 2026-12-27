@@ -20,8 +20,8 @@ from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optio
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.financing_application import FinancingConstants
-from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.carriers import EnergyCarrier, bill_subjects
 from hisim.economics.electricity_balance import (  # noqa: F401 # re-exported as part of the views API
     EnergyBalanceFlows,

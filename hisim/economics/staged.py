@@ -45,13 +45,13 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCostResult,
     ModernizationLevySummary,
     ReferenceAreas,
     ResolvedRate,
-    SubjectMetadata,
     TariffAssumption,
     VariantComparison,
     compare,
@@ -2194,8 +2194,8 @@ class StagedEvaluator:
     ) -> LifecycleCostResult:
         """Turn the spliced timeline into a result, as an ordinary evaluation does.
 
-        The KPIs come from `aggregate_timeline`, the same function `EconomicEvaluator.evaluate` calls, so every figure
-        is a filter of the spliced timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
+        `LifecycleCostResult` derives the KPIs, as for an ordinary evaluation, so every figure is a filter of the spliced
+        timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
         subsidy decisions (concatenated) cannot come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
         is read.
 

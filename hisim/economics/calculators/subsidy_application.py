@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Mapping, Optional, Seque
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
-from hisim.economics.calculators.categories import nominal_support_from_entries as nominal_support_from_entries  # noqa: F401  # re-exported for callers
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device
 from hisim.economics.calculators.escalation import resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
@@ -51,7 +50,7 @@ class SubsidyApplicationResult:
     """The SUBSIDY cash flows of one measure and the solver's cumulation record.
 
     It carries no support total, because the financing repayment grant is emitted later; callers derive the total from
-    the finished timeline with :func:`nominal_support_from_entries`.
+    the finished timeline with `categories.nominal_support_from_entries`.
     """
 
     entries: List[CashFlowEntry] = field(default_factory=list)

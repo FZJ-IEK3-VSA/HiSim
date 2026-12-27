@@ -47,6 +47,7 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, Qu
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
+from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     EconomicAssumptions,
     EvaluationMatrix,
@@ -55,7 +56,6 @@ from hisim.economics.results import (
     RateOrigin,
     ReferenceAreas,
     ResolvedRate,
-    SubjectMetadata,
     TariffAssumption,
 )
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyDecision, SubsidyPackageContext
@@ -653,10 +653,10 @@ class EconomicEvaluator:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
         The engine's main entry point. When the perspective is actor-scoped, the country's allocation ruleset assigns a
-        payer to every entry; the modernization levy may add a tenant/landlord transfer pair.
-        `calculators/aggregation.aggregate_timeline` then derives NPV, equivalent annual cost, pivots, per-subject
-        breakdowns, the nominal liquidity series and the levelized cost of heat. The result's `timeline` holds every
-        payer, so the zero-sum check stays possible; the perspective's own flows are `scoped_timeline()`.
+        payer to every entry; the modernization levy may add a tenant/landlord transfer pair. The result derives NPV,
+        equivalent annual cost, pivots, per-subject breakdowns, the nominal liquidity series and the levelized cost of
+        heat from that timeline. Its `timeline` holds every payer, so the zero-sum check stays possible; the
+        perspective's own flows are `scoped_timeline()`.
 
         Args:
             inputs: The variant's extract; never modified.

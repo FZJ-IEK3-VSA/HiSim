@@ -8,6 +8,7 @@ The small cases are built by hand; the full cases are the synthetic heat pump ho
 automatic layout comes in Sankey PR 5).
 """
 
+import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -381,16 +382,21 @@ def test_specs(layout: Layout, context: TextContext) -> None:
 
 
 def test_a_long_label_is_offered_on_narrow_lines_too(context: TextContext) -> None:
-    """A wrapped label keeps its value on a line of its own; a connector with a long name offers both forms."""
+    """A wrapped label keeps its value on a line of its own; a connector with a long name offers both forms, each in its own size."""
     long, short = TextBlock(("Appliance heat to the building", "53 kWh"), 9.0), TextBlock(("Heat stored", "5 kWh"), 9.0)
     assert FigureTexts.wrapped_block(long.lines[0], long).lines == ("Appliance heat to", "the building", "53 kWh")
     assert FigureTexts.wrapped_block(short.lines[0], short) == short
+    two_lines = TextBlock(("Heat pump electricity", "(hot water)", "22 kWh"), 9.0)
+    assert FigureTexts.wrapped_block("Heat pump electricity\n(hot water)", two_lines) == two_lines
     layout = PlacementSearch.run(context.inputs)
     assert layout.drawing is not None
     forms = {}
     for connector in layout.parameters.connectors:
         spec = FigureTexts.connector_spec(context, layout.parameters, connector.link_id, layout.drawing.routes[connector.link_id], layout.drawing.drawn)
         forms[connector.label] = {candidate.lines or spec.block.lines for candidate in spec.candidates}
+        for candidate in spec.candidates:
+            width, height = context.measure.size(dataclasses.replace(spec.block, lines=candidate.lines or spec.block.lines))
+            assert (candidate.box.x1 - candidate.box.x0, candidate.box.y1 - candidate.box.y0) == pytest.approx((width, height))
     assert forms["Building.HeatingByDevices"] == {("Appliance heat to the building", "45 kWh"), ("Appliance heat to", "the building", "45 kWh")}
 
 

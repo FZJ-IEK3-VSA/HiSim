@@ -636,11 +636,9 @@ class SankeySystems:
         boundaries = ("sun", "grid import", "grid export", "ambient heat source", "body heat", "outdoors")
         losses = ("PV · Loss", "Household · Rest", "Building · Opaque", "Building · Vent", "Building · Sky", "Building · Windows")
         kinds = {
-            **dict.fromkeys(boundaries, "boundary"),
-            **dict.fromkeys(losses, "loss"),
+            **dict.fromkeys(boundaries, "boundary"), **dict.fromkeys(losses, "loss"),
             **dict.fromkeys(("PV", "AirConditioner", "Household", "Building"), "component"),
-            "Meter": "meter",
-            "Building · stored": "storage",
+            "Meter": "meter", "Building · stored": "storage",
         }
         edges: List[Edge] = [
             ("sun", "PV", 46000.0, "solar", "boundary", "PV.Sun"),

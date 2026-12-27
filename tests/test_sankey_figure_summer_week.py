@@ -38,6 +38,7 @@ def test_a_source_beside_a_held_tail_comes_from_above() -> None:
     entries = {f.label: f for f in graph.node("Building").flows if f.kind is FlowKind.LINK}
     assert Orientation.is_source_beside(graph, entries["Building.HeatReceivedInWatt"])
     assert not Orientation.is_source_beside(graph, entries["Building.HeatingByDevices"])
+    assert not Orientation.tail_is_free_for(graph, "Building", "HDS") and Orientation.tail_is_free_for(graph, "Meter", "PV")
     front = next(f for f in graph.node("Meter").flows if f.other_end == "PV")
     assert not Orientation.is_source_beside(graph, front)
     layout = PlacementSearch.run(summer_house_with_heat_from_the_pipes(SankeySystems.inputs, 0.1))
@@ -58,9 +59,10 @@ def test_a_connector_that_fails_after_a_slide_is_turned() -> None:
     between = ConnectorParams(0, "Building.heat", "Household|Building.heat", "Building|Building.heat")
     inside = ConnectorParams(1, "Building.other", "HDS|Building.other", "Building|Building.other")
     adjustments = Adjustments()
-    assert Repair.is_turned(trees, inside, adjustments)
+    assert Repair.is_turned(trees, inside, adjustments) and Repair.has_turn_left(between, adjustments)
     assert not Repair.is_turned(trees, between, adjustments)
     adjustments.shift("Meter", 0.0, -2.0)
     assert Repair.is_turned(trees, between, adjustments)
     adjustments.turns = {between.source_flow: Repair.MAXIMAL_TURNS, between.target_flow: Repair.MAXIMAL_TURNS}
     assert not Repair.is_turned(trees, between, adjustments)
+    assert not Repair.has_turn_left(between, adjustments)

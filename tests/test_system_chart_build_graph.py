@@ -5,8 +5,8 @@ logic with ``graph.write_png`` filesystem I/O and a live Graphviz install, so
 it cannot be exercised under ``pytest -m base``. ``_build_graph`` was extracted
 as a pure method that only reads ``self.ppdt`` and returns the assembled
 :class:`pydot.Dot`, which these tests drive with a small stub
-``PostProcessingDataTransfer`` and the real :class:`ComponentInput` /
-:class:`ComponentOutput` types.
+``PostProcessingDataTransfer`` and the real :class:`ComponentInputRecord` /
+:class:`ComponentOutputRecord` types.
 """
 
 # These tests deliberately exercise the private graph-assembly method ``_build_graph``.
@@ -43,7 +43,6 @@ def _make_component(
         component_name=component_name,
         component_id=ComponentID(component_name),
         class_name=class_name,
-        class_path=f"tests.test_system_chart_build_graph.{class_name}",
         inputs=tuple(inputs),
     )
 
@@ -90,7 +89,6 @@ def _make_input(
     return ComponentInputRecord(
         component_name=target_name,
         field_name=field_name,
-        fullname=f"{target_name} # {field_name}",
         load_type=LoadTypes.ANY,
         unit=unit,
         src_object_name=src_object_name,
@@ -134,7 +132,7 @@ def test_build_graph_returns_pydot_digraph() -> None:
 
 @pytest.mark.base
 def test_build_graph_creates_one_node_per_component() -> None:
-    """Each wrapped component becomes exactly one node, named by component_name."""
+    """Each component of the run record becomes exactly one node, named by component_name."""
     chart = SystemChart(_two_component_setup())
     graph = chart._build_graph(with_labels=False, with_class_names=False, with_results=False)
     names = sorted(n.get_name() for n in _real_nodes(graph))

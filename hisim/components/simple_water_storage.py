@@ -35,7 +35,6 @@ from hisim.config import (
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
-from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).
@@ -365,23 +364,17 @@ class SimpleDHWStorageConfig(ConfigBase):
 
 @dataclass
 class SimpleWaterStorageState:
-    """The space-heating buffer's state between steps: its mean water temperature and its last standby loss.
+    """The space-heating buffer's state between steps: its mean water temperature.
 
     The mean water temperature has no default: the buffer states its start value once, as
     :attr:`SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS`, and builds its first state from it.
     """
 
     mean_water_temperature_in_celsius: float
-    temperature_loss_in_celsius_per_timestep: float = 0.0
-    heat_loss_in_watt: float = 0.0
 
     def self_copy(self):
         """Copy the Simple Hot Water Storage State."""
-        return SimpleWaterStorageState(
-            self.mean_water_temperature_in_celsius,
-            self.temperature_loss_in_celsius_per_timestep,
-            self.heat_loss_in_watt,
-        )
+        return SimpleWaterStorageState(self.mean_water_temperature_in_celsius)
 
 
 class SimpleWaterStorage(cp.PhysicsComponent):
@@ -802,7 +795,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     WaterMassFlowRateFromSecondaryHeatGenerator = "WaterMassFlowRateFromSecondaryHeatGenerator"
     WaterMassFlowRateFromHeatGenerator = "WaterMassFlowRateFromHeatGenerator"
     WaterMassFlowRateFromHeatDistributionSystem = "WaterMassFlowRateFromHeatDistributionSystem"
-    State = "State"
 
     # Output
 
@@ -889,7 +881,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
 
         self.state: SimpleWaterStorageState = SimpleWaterStorageState(
             mean_water_temperature_in_celsius=self.mean_water_temperature_in_water_storage_in_celsius,
-            temperature_loss_in_celsius_per_timestep=0,
         )
         self.previous_state = self.state.self_copy()
 
@@ -966,9 +957,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
                 fluid_loop=self.secondary_generator_loop.flow_in,
             )
 
-        self.state_channel: cp.ComponentInput = self.add_input(
-            self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, False
-        )
         #: Where the buffer stands, which decides the temperature it loses its standby heat to and where that heat goes.
         self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
         self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
@@ -1602,31 +1590,12 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         )
         self.mean_water_temperature_in_water_storage_in_celsius = end_temperature_in_celsius
         self.state.mean_water_temperature_in_celsius = end_temperature_in_celsius
-        self.state.heat_loss_in_watt = loss_in_joule / dt_in_seconds
-        self.state.temperature_loss_in_celsius_per_timestep = loss_in_joule / self.heat_capacity_in_joule_per_kelvin
 
     def build(self) -> None:
         """Build function.
 
         The function sets important constants and parameters for the calculations.
         """
-        self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-        )
-        self.specific_heat_capacity_of_water_in_watthour_per_kilogram_per_celsius = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_watthour_per_kg_per_kelvin
-        )
-        self.density_water_at_40_degree_celsius_in_kg_per_liter = hydronics.Water.DENSITY_KG_PER_LITER
-
-        # physical parameters of storage
-        self.water_mass_in_storage_in_kg = (
-            self.density_water_at_40_degree_celsius_in_kg_per_liter
-            * concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter)
-        )
         self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin = (
             self.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin
         )

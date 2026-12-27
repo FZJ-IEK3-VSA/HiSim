@@ -542,9 +542,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     without the energy manager's raise lies above the compressor's maximal outlet, and adds the lift beyond it at a COP
     of 1, up to its rated power (``heating_rod_rated_electrical_power_in_watt``), into the same circuit
     (:meth:`rod_assisted_heating`). In space heating it also adds what the compressor's capacity falls short of that
-    outlet while the space-heating controller releases it (``BackupRodReleased``). Both L1 controllers send the raised outlet and the outlet they would hold without
-    the raise on separate ports; the physics component never reads the energy manager's modifier. A raise above the
-    compressor's limit is capped there, with the rod off for the raised part. The rod's electricity is the output
+    outlet while the space-heating controller releases it (``BackupRodReleased``). Both L1 controllers send the raised
+    outlet and the outlet they would hold without the raise on separate ports; the physics component never reads the
+    energy manager's modifier. A raise above the compressor's limit is capped there, with the rod off for the raised part. The rod's electricity is the output
     ``ElectricalInputPowerHeatingRod`` with its own energy port and is part of ``ElectricalInputPowerTotalHeatpump``;
     ``ElectricalInputPowerSH`` and ``ElectricalInputPowerDHW`` are the compressor's.
 
@@ -561,7 +561,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     fraction of the step that ends the space-heating buffer at the controller's target. Below 1 the heat pump publishes
     the averaged flow at the outlet of its power and books ``P_th = m c (T_out - T_ret)`` from that flow; the
     compressor delivers it for as much of the step as it needs at an outlet no higher than its maximal one, and the rod
-    only the heat the unraised outlet needs beyond that limit (:meth:`BackupHeatingRod.heating`); the brine pump
+    only the heat the unraised outlet needs beyond that limit, or beyond the compressor's capacity while it is released
+    (:meth:`BackupHeatingRod.heating`); the brine pump
     draws its rated power while the compressor runs (:class:`CompressorRunningTime`). A space-heating step the
     heat pump keeps running against its controller (its minimum running time) runs the whole step. It reports the actual
     ratio it ran with (``ActualPartLoadRatioSh``): the requested ratio, 1 for a step it keeps running on its own, 0 in
@@ -2900,8 +2901,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         For example, 0.3723 kg/s, a 33 °C set point and a 31 °C return of a machine that has run for ten minutes ask
         for 3112 W at full start-up and run at 99.5 % of it, an outlet of 32.99 °C.
 
-        The minimum output is the compressor's alone. So the rod stays off for a set point within the supply limit:
-        with a 75 °C limit, a 74.5 °C return and a 75 °C set point the compressor stops at 75 °C, although its minimum
+        The minimum output is the compressor's alone. So a rod that is not released stays off for a set point within the
+        supply limit: with a 75 °C limit, a 74.5 °C return and a 75 °C set point the compressor stops at 75 °C, although its minimum
         output would lift the water further.
 
         Why the set point and not the rated 5 K lift: an inverter unit modulates its compressor so that its outlet

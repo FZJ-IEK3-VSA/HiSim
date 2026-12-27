@@ -239,10 +239,10 @@ class CombustionEfficiencyCurve(Subcomponent):
             The scaled curve, whose efficiency at every load and return is ``factor`` times this one's.
 
         Raises:
-            ValueError: If ``factor`` is not finite or not above 0.
+            ValueError: If ``factor`` is not above 0.
         """
-        if not math.isfinite(factor) or factor <= 0.0:
-            raise ValueError(f"CombustionEfficiencyCurve.scaled factor must be finite and above 0, got {factor!r}.")
+        if factor <= 0.0:
+            raise ValueError(f"CombustionEfficiencyCurve.scaled factor must be above 0, got {factor!r}.")
         return CombustionEfficiencyCurve(
             efficiency_at_full_load=self.efficiency_at_full_load * factor,
             efficiency_at_part_load=self.efficiency_at_part_load * factor,
@@ -314,11 +314,11 @@ class BurnerModulation(Subcomponent):
             The burner whose powers and fuel are on the reported basis.
 
         Raises:
-            ValueError: If ``reported_over_curve_basis`` is not finite or not above 0.
+            ValueError: If ``reported_over_curve_basis`` is not above 0.
         """
-        if not math.isfinite(reported_over_curve_basis) or reported_over_curve_basis <= 0.0:
+        if reported_over_curve_basis <= 0.0:
             raise ValueError(
-                f"BurnerModulation.on_reported_basis reported_over_curve_basis must be finite and above 0, got {reported_over_curve_basis!r}."
+                f"BurnerModulation.on_reported_basis reported_over_curve_basis must be above 0, got {reported_over_curve_basis!r}."
             )
         return cls(
             minimal_power_in_watt=minimal_power_in_watt * reported_over_curve_basis,
@@ -720,11 +720,11 @@ class BurnerTimes(Subcomponent):
             The names of the times without effect, possibly none.
 
         Raises:
-            ValueError: If ``seconds_per_timestep`` is not finite or not above 0 s.
+            ValueError: If ``seconds_per_timestep`` is not above 0 s.
         """
-        if not math.isfinite(seconds_per_timestep) or seconds_per_timestep <= 0.0:
+        if seconds_per_timestep <= 0.0:
             raise ValueError(
-                f"BurnerTimes.times_shorter_than_a_step seconds_per_timestep must be finite and above 0 s, got {seconds_per_timestep!r}."
+                f"BurnerTimes.times_shorter_than_a_step seconds_per_timestep must be above 0 s, got {seconds_per_timestep!r}."
             )
         return [
             name

@@ -679,8 +679,8 @@ line 424).
 
 No change. It reads `WaterTemperatureToSecondaryHeatGenerator` as its return ($\bar{T}$ with the iterated buffer, $T_0$
 with the start-of-step buffer). Above the threshold its collector part load uses the memoryless `PartLoadRule` of
-decision 11 against the buffer, which takes $T_0$ as the end temperature at ratio 0 and can alternate under a draw (the
-hisim-hydronics-fxix.17 case); that is stage D's state today and unchanged here (§6.2).
+decision 11 against the buffer, whose line starts at the buffer's end temperature without the collector's circuit
+(`WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius`), so a draw does not make it alternate (§6.2).
 
 ### 5.8 `hisim/part_load.py`
 
@@ -754,8 +754,8 @@ for gas. The #1035 assertion (delivered within 1 %) holds with margin; it is re-
   recorded file uses it. **hisim-pnw7** (open, P3: "Hydronic chain without a buffer: the pipe water as a start-of-step
   node, D25's flow ownership and district heating's bill") stays: chains without a buffer (district heating,
   `gas_boiler_household`) are outside the two-mode buffer, which concerns the buffer only; their pipe-water node is
-  decided there. **hisim-hydronics-fxix.17** (open: "The memoryless part-load rule alternates where the draw takes more than the
-  rise the step still needs") remains for the collector's circuit on the buffer with the start-of-step buffer (§5.7).
+  decided there. **hisim-hydronics-fxix.17** (closed: "The memoryless part-load rule alternates where the draw takes more than the
+  rise the step still needs") covered the collector's circuit on the start-of-step buffer too (§5.7).
 - **Forced steps.** M2 forces 49–70 % of the steps at 600 s (information only, owner rule); at 60 s it forces fewer than
   main (heat pump 3921 against 5346 under M5's 60 s run, which equals M2 there).
 - **The step-mean bias of the iterated buffer** (§3.1), 0.5 K at 600 s in the example system; accepted with the

@@ -580,9 +580,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         with: whether the charge is the controller's own need (:attr:`ChargesWithoutRaise`).
 
         The requested ratio of a running charge is :meth:`hisim.part_load.PartLoadControl.next_requested_ratio` on the
-        tank's start and end temperature, aiming at the charge end (:meth:`charge_end_temperature_in_celsius`): 1 at and
-        below the part-load threshold. The priority limit counts that share of the step as charge time; a step the
-        limit yields to space heating requests 0.
+        tank's start temperature and its end temperatures with and without the heat pump, aiming at the charge end
+        (:meth:`charge_end_temperature_in_celsius`): 1 at and below the part-load threshold. The
+        priority limit counts that share of the step as charge time; a step the limit yields to space heating requests 0.
 
         Args:
             timestep: The step.

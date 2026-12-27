@@ -1,8 +1,8 @@
 """The layout of the band below the diagram: the data panel on the left and the box of warnings on the right.
 
 Every text's width is measured before it gets its place: a column of the panel is as wide as its widest row, the box of
-warnings as wide as its texts or the room that is left, and the band asks for a wider figure when both do not fit. The positions are in pixels, x from the
-figure's left edge, y upwards from the band's top edge (so every y is negative).
+warnings as wide as its texts or the room that is left, and the band asks for a wider figure when both do not fit. The
+positions are in pixels, x from the figure's left edge, y upwards from the band's top edge (so every y is negative).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import ClassVar, List, Optional, Sequence, Tuple, TypeVar
 import numpy as np
 
 from hisim.postprocessing.energy_balance.figure.geometry import Box
-from hisim.postprocessing.energy_balance.figure.labels import Overlap, OverlapCheck, PlacedLabel, Shape, TextBlock, TextMeasure
+from hisim.postprocessing.energy_balance.figure.labels import Candidates, Overlap, OverlapCheck, PlacedLabel, Shape, TextBlock, TextMeasure
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts
 from hisim.postprocessing.energy_balance.figure.warnings import DataPanelSection, SankeyWarning, WarningSeverity
 
@@ -103,12 +103,12 @@ class PanelBuilder:
         inner_edges = 2 * PanelBuilder.MARGIN_PX + (columns - 1) * PanelBuilder.COLUMN_GAP_PX
         header = PanelBuilder.warning_header(len(warnings))
         header_width = PanelBuilder.width_px(header, PanelBuilder.WARNING_HEADER_PT, True, measure) + 2 * PanelBuilder.MARGIN_PX
-        available = max(width_px - x - PanelBuilder.MARGIN_PX, columns * PanelBuilder.MIN_WARNING_COLUMN_PX + inner_edges, header_width)
-        widest = max(
-            PanelBuilder.width_px(text, PanelBuilder.HEADING_PT, bold, measure)
-            for warning in warnings
-            for text, _, bold in PanelBuilder.warning_lines(warning, float("inf"), measure)
-        )
+        parts = [(text, bold) for warning in warnings for text, _, bold in PanelBuilder.warning_parts(warning)]
+        widest = max(PanelBuilder.width_px(text, PanelBuilder.HEADING_PT, bold, measure) for text, bold in parts)
+        # A word is never broken, so a column is at least as wide as the widest one.
+        widest_word = max(PanelBuilder.width_px(word, PanelBuilder.HEADING_PT, bold, measure) for text, bold in parts for word in text.split())
+        narrowest_column = max(PanelBuilder.MIN_WARNING_COLUMN_PX, widest_word)
+        available = max(width_px - x - PanelBuilder.MARGIN_PX, columns * narrowest_column + inner_edges, header_width)
         box_width = min(available, max(columns * widest + inner_edges, header_width))
         width_px = max(width_px, x + box_width + PanelBuilder.MARGIN_PX)
         box_bottom = PanelBuilder.place_warnings(warnings, (x, box_width), (box_width - inner_edges) / columns, measure, texts)
@@ -150,15 +150,15 @@ class PanelBuilder:
         return max(widths)
 
     @staticmethod
-    def text(key: str, line: Line, font_pt: float, position: Tuple[float, float], align: str, measure: TextMeasure) -> PlacedLabel:
-        """Return one line of text whose left or right edge (``align``) and top edge are at a position; a warning's may lie on the box."""
+    def text(
+        key: str, line: Line, font_pt: float, position: Tuple[float, float], align: str, measure: TextMeasure, exempt: Tuple[str, ...] = ()
+    ) -> PlacedLabel:
+        """Return one line of text whose left or right edge (``align``) and top edge are at a position; it may lie on the shapes in ``exempt``."""
         content, color, bold = line
         width = PanelBuilder.width_px(content, font_pt, bold, measure)
         height = measure.size(TextBlock((content,), font_pt))[1] * measure.constants.px_per_unit
-        x, top = position
-        x0 = x if align == "left" else x - width
-        exempt = (PanelBuilder.BOX_KEY,) if key.startswith(PanelBuilder.BOX_KEY) else ()
-        return PlacedLabel(key, TextBlock((content,), font_pt, int(bold), color), Box(x0, top - height, x0 + width, top), align, False, "", exempt)
+        box = Candidates.anchored(position, align, "top", (width, height)).box
+        return PlacedLabel(key, TextBlock((content,), font_pt, int(bold), color), box, align, False, "", exempt)
 
     @staticmethod
     def place_sections(sections: Sequence[DataPanelSection], x: float, width: float, measure: TextMeasure, texts: List[PlacedLabel]) -> float:
@@ -181,8 +181,11 @@ class PanelBuilder:
 
         Example: "Hot-water tank could not meet 0.4 kWh" at 200 px becomes "Hot-water tank could not" and "meet 0.4 kWh".
         """
+        words = text.split()
+        if words and PanelBuilder.width_px(" ".join(words), PanelBuilder.HEADING_PT, bold, measure) <= width_px:
+            return [" ".join(words)]
         lines: List[str] = []
-        for word in text.split():
+        for word in words:
             longer = f"{lines[-1]} {word}" if lines else word
             if lines and PanelBuilder.width_px(longer, PanelBuilder.HEADING_PT, bold, measure) <= width_px:
                 lines[-1] = longer
@@ -191,18 +194,24 @@ class PanelBuilder:
         return lines
 
     @staticmethod
-    def warning_lines(warning: SankeyWarning, width_px: float, measure: TextMeasure) -> List[Line]:
-        """Return a warning's lines: its heading in the colour of its severity, what it means, and the source of the range."""
+    def warning_parts(warning: SankeyWarning) -> Tuple[Line, ...]:
+        """Return a warning's texts, unwrapped: its heading in the colour of its severity, what it means, and the source of the range."""
         color = FigureTexts.ERROR_RED if warning.severity is WarningSeverity.ERROR else PanelBuilder.WARNING_ORANGE
-        parts = ((warning.heading(), color, True), (warning.context, FigureTexts.TEXT, False), (f"Source: {warning.source}", PanelBuilder.SOURCE_GREY, False))
-        return [(line, part_color, bold) for part, part_color, bold in parts for line in PanelBuilder.wrap(part, width_px, bold, measure)]
+        return ((warning.heading(), color, True), (warning.context, FigureTexts.TEXT, False), (f"Source: {warning.source}", PanelBuilder.SOURCE_GREY, False))
+
+    @staticmethod
+    def warning_lines(warning: SankeyWarning, width_px: float, measure: TextMeasure) -> List[Line]:
+        """Return the lines of a warning's texts (:meth:`warning_parts`), each wrapped to the given width."""
+        return [(line, color, bold) for part, color, bold in PanelBuilder.warning_parts(warning) for line in PanelBuilder.wrap(part, width_px, bold, measure)]
 
     @staticmethod
     def place_warnings(warnings: Sequence[SankeyWarning], box: Tuple[float, float], column_width: float, measure: TextMeasure, texts: List[PlacedLabel]) -> float:
         """Append the header and every warning to ``texts``, inside the box given as (left edge, width); return the box's lower edge."""
         first_x = box[0] + PanelBuilder.MARGIN_PX
         header = (PanelBuilder.warning_header(len(warnings)), FigureTexts.TEXT, True)
-        texts.append(PanelBuilder.text(PanelBuilder.BOX_KEY + ":header", header, PanelBuilder.WARNING_HEADER_PT, (first_x, -PanelBuilder.MARGIN_PX / 2), "left", measure))
+        place = (first_x, -PanelBuilder.MARGIN_PX / 2)
+        exempt = (PanelBuilder.BOX_KEY,)
+        texts.append(PanelBuilder.text(PanelBuilder.BOX_KEY + ":header", header, PanelBuilder.WARNING_HEADER_PT, place, "left", measure, exempt))
         blocks = [(warning.number, PanelBuilder.warning_lines(warning, column_width, measure)) for warning in warnings]
         lowest = 0.0
         for index, column in enumerate(PanelBuilder.split_columns(blocks, [len(lines) for _, lines in blocks])):
@@ -210,7 +219,8 @@ class PanelBuilder:
             y = -PanelBuilder.MARGIN_PX / 2 - 1.5 * PanelBuilder.LINE_PITCH_PX
             for number, lines in column:
                 for position, line in enumerate(lines):
-                    texts.append(PanelBuilder.text(f"{PanelBuilder.BOX_KEY}:{number}:{position}", line, PanelBuilder.HEADING_PT, (x, y), "left", measure))
+                    key = f"{PanelBuilder.BOX_KEY}:{number}:{position}"
+                    texts.append(PanelBuilder.text(key, line, PanelBuilder.HEADING_PT, (x, y), "left", measure, exempt))
                     y -= PanelBuilder.LINE_PITCH_PX
                 y -= PanelBuilder.LINE_PITCH_PX * PanelBuilder.BLOCK_GAP_SHARE
             lowest = min(lowest, y)

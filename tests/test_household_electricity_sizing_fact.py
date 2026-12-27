@@ -359,7 +359,7 @@ class _ProfileLoads:
             minute_profile: LpgHouseholdResult = read_minute_profile(result_files)
             return minute_profile
 
-        def counted_resolve(cls: Any, step: Any, requests: Sequence[Any], simulation_parameters: Any, **kwargs: Any) -> List[Any]:
+        def counted_resolve(_cls: Any, step: Any, requests: Sequence[Any], simulation_parameters: Any, **kwargs: Any) -> List[Any]:
             if step.kind is PreparedKind.LPG_HOUSEHOLD_RESULT and any(isinstance(r, LpgCalcSpec) for r in requests):
                 self.requests_loaded += 1
             return resolve(step, requests, simulation_parameters, **kwargs)

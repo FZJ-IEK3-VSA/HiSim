@@ -476,9 +476,11 @@ hysteresis band was about 12 K of tank temperature at 4 m² and 2 K at 24 m², a
   keeps running while it reads more than 3 K above `T0` (owner, 2026-10-14). The full-tank stop with its restart
   band, the start-of-step decision and the forced-pass rule (`pump_ran_as_reported`) are unchanged. In an unforced
   pass the controller saves the pump as running only with a requested part-load ratio above 0.
-- **The minimum flow sets the switching.** At 5 kg/(m² h) a collector that stagnated 7 K above the tank lifts the
-  water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K switch-off
-  difference. At 10 kg/(m² h) the lift there is about 2 K. Before the collector had a heat capacity, the pump then
+- **The minimum flow sets the switching.** It is 10 kg/(m² h), because the same pump also runs 40 and pumps rarely go
+  below 30 % of full speed (owner, 2026-12-27; 5 before). At 5 kg/(m² h) a collector that stagnated 7 K above the tank
+  lifts the water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K
+  switch-off difference. At 10 kg/(m² h) the lift there is about 2 K. Over a year at 900 s, 10 instead of 5 gives
+  3.2 % (gas house) and 4.9 % (heat pump house) more collector heat and 6 to 8 % more pump starts. Before the collector had a heat capacity, the pump then
   switched on and off in alternate steps while the sun stood near the switch-on point, about 7 switch-ons a day at
   60 s against 1 at 900 s on a 45 °C tank; the capacity keeps the outlet warm for minutes after the pump starts, and
   both step lengths give about 0.9.

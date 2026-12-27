@@ -403,9 +403,9 @@ reducing to the previous rule at 20 °C:
   `HeatDistributionControllerConfig.emitter_design_load_for` over its own load, set temperature and emitter type:
   Q_n = 1.1 · L · (ΔT_lm,n(20 °C) / ΔT_lm,n(T_set))^n, so new emitters give 1.1 · L in their own room at the type's
   design supply and return, as an installer sizes them for the design room temperature. A written Q_n stays as stated:
-  an EN 442 catalogue value at 20 °C. `describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt") *
-  (ΔT_lm,n at 20 °C / ΔT_lm,n at Self("set_heating_temperature_for_building_in_celsius")) ** n of
-  Self("heating_system")`.
+  an EN 442 catalogue value at 20 °C. `describe` prints the law as `1.1 * heating_load_of_building_in_watt *
+  (ΔT_lm,n at 20 °C / ΔT_lm,n at set_heating_temperature_for_building_in_celsius) ** n of heating_system at its
+  design point under emitter_design_supply_class`.
 - **(a) The curve's scale** divides by the heat in the room, L / Q_n,set · 1.1 (§4.3), for every emitter, sized or
   written: a new emitter gets the scale 1 and the type's design supply at any set point; kept radiators in a warmer
   house get a larger scale and a hotter supply.

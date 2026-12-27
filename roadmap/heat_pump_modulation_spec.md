@@ -100,6 +100,13 @@ declares"): the buffer's config class declares a `FactContribution` of a new siz
 config reads it through a `sized_field`; a stated value wins (§4.7). The buffer publishes no output for it, and the
 bead that would have amended B.2 is not filed.
 
+*Addition (2026-12-27, bead `hisim-heat-pump-dhw-starts-in-cycling-step-81c7`):* above the threshold the heat pump also
+estimates the starts of hot-water charges that follow a cycling space-heating step, because the space-heating controller
+does not know when hot water follows. Such a charge counts the step's idle share, 1 less the running share of
+`CompressorRunningTime`, as a fraction of a start; the heat pump carries the fraction in its state and adds whole starts
+to `CounterOnOff` alone. Space heating within two hours after hot water gives no share: it is taken for the pause of
+a charge, after which the compressor runs through.
+
 **D13 — PR 4 asserts the yearly 900 s starts estimate within ±25 % of the 60 s count and records the monthly ratios**
 (owner, 2026-11-26; the old Q13, option (a)). The starts KPI is an order-of-magnitude figure for the cycling bead and
 the buffer study, not an energy.

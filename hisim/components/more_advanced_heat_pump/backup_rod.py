@@ -120,7 +120,7 @@ class RodHeatingCircuit(NamedTuple):
     #: Optional cold emitter return temperature entering a mixed buffer, in °C, when colder than the buffer return.
     #: Lets the compressor preheat the emitter return up to its maximal outlet while the downstream inline rod adds
     #: only the lift above that limit, instead of starving the compressor once the mixed buffer sits above the limit.
-    emitter_return_temperature_in_celsius: Optional[float] = None
+    emitter_return_temperature_in_celsius: float | None = None
 
 
 @dataclass(frozen=True)

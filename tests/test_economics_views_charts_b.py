@@ -35,14 +35,7 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import (
-    CashFlowTimeline,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    PaybackEnvelope,
-    compare,
-    cumulative_discounted_savings,
-)
+from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
 from hisim.economics.views import _terminal_zero_crossings
 

@@ -4,10 +4,10 @@ Each case runs one week of 2021 of a twin with the shipped predefined occupancy 
 
 * at 900 s with the default 600 s threshold, a controller commands part load on some hot-water steps, every ratio
   lies in [0, 1], and a step whose ratio lies strictly between 0 and 1 and that converged before the simulator forced
-  convergence ends the tank in the controller's target band, from its published target to the target plus
+  convergence ends the tank, at the sensor the controller aims with, in its target band, from the published target to the target plus
   ``PartLoadRule.TARGET_BAND_IN_KELVIN``. Two cases: the gas boiler's hot-water charge in the gas twin's first week,
-  and the solar pump in the gas + solar twin's first week of June, where the default 4 m² collector fills the tank to
-  its 80 °C maximum storage temperature (hisim-hydronics-fxix.11);
+  and the solar pump in the gas + solar twin's first week of June, where the default 4 m² collector fills the layered tank until
+  its lower sensor reads the 80 °C maximum storage temperature (hisim-hydronics-fxix.11);
 * at 900 s with the threshold at 900 s the twin is refused when it is built, since its space-heating buffer is a
   start-of-step node that cannot take whole steps above 600 s
   (``tests/test_space_heating_buffer_whole_step_refusal.py``); that a threshold at the step length keeps every
@@ -28,6 +28,7 @@ from hisim.calculation_scope import CalculationScope
 from hisim.components.generic_boiler import GenericBoilerController
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.solar_thermal_system import SolarThermalSystemController
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.part_load import PartLoadRule
 
@@ -41,24 +42,27 @@ class PartLoadTwins:
     #: The passes the simulator runs before it forces convergence; a step that needed more had a forced pass.
     UNFORCED_PASSES: int = 12
 
-    #: The cases by name: the twin, the controller's part-load ratio output and target output, and the window. The
+    #: The cases by name: the twin, the controller's part-load ratio output and target output, the tank's output the
+    #: controller aims with, and the window. The
     #: simulator evaluates each controller before its device and the device before the tank (the kind order of #922).
     #: Gas boiler: in the first week of 2021 every partial step of the gas twin converges (15 of 15, measured
     #: 2026-10-12), ending 0.02 to 0.05 K above the target. Solar pump: the default 4 m² collector first runs on
     #: 20 January, so the case takes the first week of June, which mid-year windows read with the window's own weather,
     #: sun and occupancy (#988, #1031, #1032); there the pump runs part load on its way to the 80 °C maximum, and
-    #: every partial step converges (4 of 4, measured 2026-10-19), ending 0.016 to 0.023 K above the target.
-    CASES: ClassVar[Dict[str, Tuple[str, str, str, Tuple[str, str]]]] = {
+    #: every partial step converges (3 of 3, measured 2026-12-26), the lower sensor ending 0.020 to 0.025 K above the target.
+    CASES: ClassVar[Dict[str, Tuple[str, str, str, str, Tuple[str, str]]]] = {
         "gas_boiler_first_week": (
             "household_gas_building_sizer",
             f"heating-Controller - {GenericBoilerController.RequestedPartLoadRatioDhw} [",
             f"heating-Controller - {GenericBoilerController.TargetTemperatureDhwInCelsius} [",
+            SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
             ("2021-01-01T00:00:00", "2021-01-08T00:00:00"),
         ),
         "solar_pump_june_week": (
             "household_gas_solar_thermal_building_sizer",
             f"solar-Controller - {SolarThermalSystemController.RequestedPartLoadRatio} [",
             f"solar-Controller - {SolarThermalSystemController.TargetTemperatureInCelsius} [",
+            StratifiedDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
             ("2021-06-01T00:00:00", "2021-06-08T00:00:00"),
         ),
     }
@@ -123,11 +127,11 @@ def test_a_partial_charge_ends_the_tank_at_its_target(case: str, tmp_path: Path)
     A controller whose rule aimed elsewhere would end a converged partial step outside the band. A step the simulator
     had to force ends wherever its last pass left it; the year benchmark counts those.
     """
-    twin, ratio_prefix, target_prefix, window = PartLoadTwins.CASES[case]
+    twin, ratio_prefix, target_prefix, end_temperature, window = PartLoadTwins.CASES[case]
     frame, passes = PartLoadTwins.run(twin, window, tmp_path)
     ratio = PartLoadTwins.column(frame, ratio_prefix)
     target_c = PartLoadTwins.column(frame, target_prefix)
-    end_c = PartLoadTwins.column(frame, f"dhw-DHWStorage - {SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius} [")
+    end_c = PartLoadTwins.column(frame, f"dhw-DHWStorage - {end_temperature} [")
     assert np.all((ratio >= 0.0) & (ratio <= 1.0))
     partial = (ratio > 0.0) & (ratio < 1.0) & (passes <= PartLoadTwins.UNFORCED_PASSES)
     assert partial.sum() > 0

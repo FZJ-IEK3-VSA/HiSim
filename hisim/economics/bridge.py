@@ -35,8 +35,8 @@ from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import adapter, heat_flows
-from hisim.economics.calculators.heat_cost import HeatCostAttribution
 from hisim.economics.audit import build_input_audit, write_cost_audit
+from hisim.economics.calculators.heat_cost import HeatCostAttribution
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects

@@ -231,6 +231,33 @@ class PvSeriesStep:
         return None if file_key is None else str(utils.HISIMPATH["photovoltaic"][file_key])
 
     @classmethod
+    def module_area_in_square_metre(cls, config: Any, peak_power_in_watt: float) -> float:
+        """Return the area of an array's modules, in m²: its peak power over one module's, times that module's area.
+
+        Both module numbers come from the database row the producer reads, so the area is the one the solar power on
+        the modules is computed for. For example, 4000 W of the Sandia module "Hanwha HSL60P6-PA-4-250T [2013]"
+        (1.65 m², 236.01 W) have 27.97 m².
+
+        Args:
+            config: the array's configuration, for its module and database.
+            peak_power_in_watt: the array's peak power, in W.
+
+        Returns:
+            The area, in m².
+
+        Raises:
+            KeyError: if the database is not one the producer implements, or holds no module of that name.
+        """
+        module = calculation.read_module_of_database(
+            module_database=config.module_database,
+            module_name=config.module_name,
+            load_module_data=config.load_module_data,
+            module_database_path=cls.database_path(config.module_database, config.load_module_data),
+        )
+        area_in_square_metre, module_peak_power_in_watt = calculation.module_area_and_peak_power(config.module_database, module)
+        return peak_power_in_watt / module_peak_power_in_watt * area_in_square_metre
+
+    @classmethod
     def produce_missing(
         cls, requests: Sequence[PvSeriesInputs], simulation_parameters: SimulationParameters
     ) -> Iterator[PvPowerRatioSeries]:

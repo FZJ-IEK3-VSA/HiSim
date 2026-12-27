@@ -59,6 +59,8 @@ class HotPathScan:
             ("hisim/components/more_advanced_heat_pump/defrost.py", "for_rated_thermal_power"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
+            ("hisim/components/pipe_water_node.py", "heat_capacity_in_joule_per_kelvin"),
+            ("hisim/components/pipe_water_node.py", "standing_conductance_in_watt_per_kelvin"),
             ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),
             ("hisim/components/more_advanced_heat_pump/defrost.py", "integrated_capacity_factor"),
             ("hisim/components/more_advanced_heat_pump/defrost.py", "sized_thermal_output_power_in_watt"),

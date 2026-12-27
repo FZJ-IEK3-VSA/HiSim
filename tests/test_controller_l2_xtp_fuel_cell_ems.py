@@ -21,11 +21,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import controller_l2_xtp_fuel_cell_ems as xtp
-from hisim.components.controller_l2_xtp_fuel_cell_ems import (
-    XTPController,
-    XTPControllerConfig,
-    XtpOperationMode,
-)
+from hisim.components.controller_l2_xtp_fuel_cell_ems import XTPController, XTPControllerConfig, XtpOperationMode
 from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -339,10 +335,11 @@ def test_legacy_implicit_state_attributes_are_removed() -> None:
         "standby_time_count_previous",
     ):
         assert not hasattr(controller, removed), removed
-    assert controller.state == xtp.XTPControllerState(
-        machine_state=xtp.XtpOperatingPhase.STANDBY
+    assert controller.state_of_last_free_pass == xtp.XTPControllerState(
+        machine_state=xtp.XtpOperatingPhase.STANDBY,
+        command=xtp.XtpCommand(demand_to_system_in_kilowatt=0.0, power_from_battery_in_kilowatt=0.0),
     )
-    assert controller.previous_state == controller.state
+    assert controller.state_at_step_start == controller.state_of_last_free_pass
 
 
 # ---------------------------------------------------------------------------
@@ -518,13 +515,13 @@ def test_standby_load_mode_holds_standby_indefinitely_and_handles_signed_demand(
     # 6 steps * 1800 s = 10800 s (> 7200 s): must stay in timerless STANDBY, never switch OFF.
     for step in range(6):
         out = _step_controller(controller, stsv, demand_source, -500.0, timestep=step)  # |-500 W| = 0.5 kW < 1 kW
-        assert controller.state.machine_state is xtp.XtpOperatingPhase.STANDBY
+        assert controller.state_of_last_free_pass.machine_state is xtp.XtpOperatingPhase.STANDBY
         assert out.demand_to_system_in_kilowatt == pytest.approx(1.0, abs=1e-12)
         assert out.power_from_battery_in_watt == pytest.approx(-1000.0, abs=1e-12)
 
     # Signed demand >= standby_load (|-12000 W| = 12 kW) forwards magnitude and stops battery draw.
     high = _step_controller(controller, stsv, demand_source, -12000.0, timestep=6)
-    assert controller.state.machine_state is xtp.XtpOperatingPhase.RUNNING
+    assert controller.state_of_last_free_pass.machine_state is xtp.XtpOperatingPhase.RUNNING
     assert high.demand_to_system_in_kilowatt == pytest.approx(12.0, abs=1e-12)
     assert high.power_from_battery_in_watt == pytest.approx(0.0, abs=1e-12)
 
@@ -550,7 +547,7 @@ def test_standby_and_off_load_full_7200s_timeout_recovery_and_timer_discard() ->
     ]
     for step, (raw_w, exp_state, exp_sys_kw, exp_bat_w) in enumerate(expected_sequence):
         out = _step_controller(controller, stsv, demand_source, raw_w, timestep=step)
-        assert controller.state.machine_state == exp_state
+        assert controller.state_of_last_free_pass.machine_state == exp_state
         assert out.demand_to_system_in_kilowatt == pytest.approx(exp_sys_kw, abs=1e-12)
         assert out.power_from_battery_in_watt == pytest.approx(exp_bat_w, abs=1e-12)
 
@@ -641,10 +638,13 @@ def test_save_restore_iteration_safety_across_all_states(
     iterated = _build_controller(XtpOperationMode.STANDBY_AND_OFF_LOAD, seconds_per_timestep=1800)
     iterated_stsv, iterated_source = _wire_demand(iterated)
 
-    baseline = xtp.XTPControllerState(machine_state=saved_machine_state)
-    fresh.state = baseline
+    baseline = xtp.XTPControllerState(
+        machine_state=saved_machine_state,
+        command=xtp.XtpCommand(demand_to_system_in_kilowatt=7.0, power_from_battery_in_kilowatt=-1.0),
+    )
+    fresh.state_of_last_free_pass = baseline
     fresh.i_save_state()
-    iterated.state = baseline
+    iterated.state_of_last_free_pass = baseline
     iterated.i_save_state()
 
     interfering_passes: list[tuple[float, bool]] = [
@@ -673,5 +673,5 @@ def test_save_restore_iteration_safety_across_all_states(
     actual_outputs = _read_outputs(iterated, iterated_stsv)
 
     assert actual_outputs == expected_outputs
-    assert iterated.state == fresh.state
-    assert iterated.previous_state == baseline
+    assert iterated.state_of_last_free_pass == fresh.state_of_last_free_pass
+    assert iterated.state_at_step_start == baseline

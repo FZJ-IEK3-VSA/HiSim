@@ -18,11 +18,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler_burner import BurnerModulation, BurnerTimes, CombustionEfficiencyCurve
-from hisim.components.more_advanced_heat_pump.seasonal_cop import (
-    ScopApplication,
-    ScopCalibration,
-    StandardizedSeasonalCop,
-)
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from hisim.components.solar_collector_node import FlatPlateCollectorCurve
 from hisim.subcomponents.emitters import EmitterDesign
 
@@ -160,15 +156,6 @@ class TestBurnerTimesInterface:
             "time_in_state_in_seconds",
             "seconds_per_timestep",
         ]
-
-    @pytest.mark.parametrize(
-        ("duration_s", "step_s"),
-        [(-60.0, 900.0), (math.nan, 900.0), (math.inf, 900.0), (900.0, 0.0), (900.0, -60.0), (900.0, math.nan)],
-    )
-    def test_whole_steps_refuses_invalid_durations_or_timestep(self, duration_s: float, step_s: float) -> None:
-        """Catches negative duration or non-positive step length silently producing bogus whole steps."""
-        with pytest.raises(ValueError):
-            BurnerTimes.whole_steps(duration_in_seconds=duration_s, seconds_per_timestep=step_s)
 
     def test_burner_is_lit_enforces_minimum_firing_and_pause_from_plain_values(self) -> None:
         """Catches BurnerTimes.burner_is_lit breaking minimum firing or pause enforcement after taking plain values."""

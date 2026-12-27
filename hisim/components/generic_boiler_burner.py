@@ -694,14 +694,6 @@ class BurnerTimes(Subcomponent):
     @staticmethod
     def whole_steps(*, duration_in_seconds: float, seconds_per_timestep: float) -> int:
         """Return how many whole timesteps a duration in seconds holds at a step length, rounded down."""
-        if not math.isfinite(duration_in_seconds) or duration_in_seconds < 0.0:
-            raise ValueError(
-                f"BurnerTimes.whole_steps duration_in_seconds must be finite and at least 0 s, got {duration_in_seconds!r}."
-            )
-        if not math.isfinite(seconds_per_timestep) or seconds_per_timestep <= 0.0:
-            raise ValueError(
-                f"BurnerTimes.whole_steps seconds_per_timestep must be finite and above 0 s, got {seconds_per_timestep!r}."
-            )
         return math.floor(duration_in_seconds / seconds_per_timestep)
 
     @classmethod

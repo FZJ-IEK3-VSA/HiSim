@@ -12,16 +12,16 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
 
 import pytest
 
 from hisim.economics.__main__ import main as economics_main
 from hisim.economics.bridge import _merge_context
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.serialization import write_inputs
 from hisim.economics.staged_cli import StagedCli
 from hisim.loadtypes import ComponentType
@@ -180,7 +180,7 @@ class TestBatteryExchange:
 class TestPvArrayExchangesAndReaddition:
     """Scenarios 3 and 4 through `staged`: replaced modules on smaller roof share, and removed-then-re-added array."""
 
-    BAND = {**Roof.BAND, "min_in_euro_per_kwp": 1200, "max_in_euro_per_kwp": 1200}
+    BAND: ClassVar[Dict[str, Any]] = {**Roof.BAND, "min_in_euro_per_kwp": 1200, "max_in_euro_per_kwp": 1200}
 
     @pytest.mark.parametrize("stage2_power_in_watt, expected_base_cost_in_euro", [(3000, 3600.0), (3500, 4200.0)])
     def test_south_array_exchanged_on_smaller_roof_share_pays_full_second_array(

@@ -4,7 +4,7 @@
 coarse-step model on energy figures. Every wider tolerance the time-resolution tests assert is registered here as a
 :class:`RelaxedResolutionTolerance` naming its tracking bead, the measured drift and why the drift is accepted; tests
 import :data:`COARSE_STEP_ENERGY_RELATIVE_TOLERANCE` or the registered entry instead of spelling a literal tolerance
-of their own. This includes the cooling week's 6 % bound and the legacy cluster-house similarity factor and floor.
+of their own. This includes the legacy cluster-house similarity factor and floor.
 :mod:`tests.test_time_resolution_tolerances` scans the time-resolution test modules for an unregistered literal
 tolerance wider than the baseline.
 
@@ -63,6 +63,18 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "60 s/900 s golden comparison green until the coarse-step quantisation of the counter is resolved."
         ),
     ),
+    "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
+        tolerance=0.03,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0252,
+        reason=(
+            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.84 against 103.14 kWh of cooling to the "
+            "building (-2.2 %), 103.03 against 104.98 kWh from the buffer (-1.9 %) and 17.07 against 17.51 kWh of electricity "
+            "(-2.5 %). A 3600 s step holds the buffer at one temperature where the 60 s run lets it swing, and the two shares "
+            "that decide between holding and ending the cooling are estimates from this house and week. Over the whole of July "
+            "the electricity is 4.2 % lower. At 900 s the 1 % baseline stands."
+        ),
+    ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,
@@ -93,17 +105,6 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "The two frosty January weeks in tests/test_heat_pump_defrost_season.py hold the 900 s defrost heat "
             "against the 60 s ice-mass events to 3 % (measured +0.61 % on 2026-12-18: 40.47 vs 40.72 kWh; the year "
             "is +2.53 %) to leave room for an end-of-period defrost event started and not finished at 60 s."
-        ),
-    ),
-    "cooling_building_heat_900s": RelaxedResolutionTolerance(
-        tolerance=0.06,
-        bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0519,
-        reason=(
-            "The July cooling week of the heat-pump twin delivers +5.19 % more cooling to the building at 900 s "
-            "than at 60 s (76.089 vs 80.035 kWh) with the constant nominal secondary flow: the 60 s run crosses the "
-            "20 °C switch-off and opens windows across its 5 K hysteresis band while 900 s part-load holds 20 °C. "
-            "The 3600 s divergence (-26.2 %) remains tracked in bead hisim-cooling-step-length-27a7."
         ),
     ),
     "air_conditioner_energies": RelaxedResolutionTolerance(

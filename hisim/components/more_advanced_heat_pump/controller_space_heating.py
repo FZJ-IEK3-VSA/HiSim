@@ -273,11 +273,13 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
 
     In control mode 2 the controller also cools the buffer, and the same part-load control commands that charge's
     ratio by the lowering rule of :class:`hisim.part_load.StartOfStepPartLoadRule`: the largest share of a coarse step
-    that ends the buffer at or above its cooling target, the switch-off temperature of the cooling state raised to the
-    condensation floor the heating curve publishes (``CondensationFloorTemperatureInCelsius``, 19 °C). At and below
-    the part-load threshold the charge runs whole steps, which a fine step integrates without passing the floor. The
-    controller never starts or continues cooling a buffer at or below that floor, and forwards the floor it reads as an
-    L1 signal (``CoolingSupplyTemperatureFloorInCelsius``) for the heat pump's cooling outlet.
+    that ends the buffer at or above its cooling target, or a little above that target while the house needs much
+    cooling (:meth:`coarse_step_cooling_floor_in_celsius`). The cooling target is the switch-off temperature of the
+    cooling state raised to the condensation floor the heating curve publishes
+    (``CondensationFloorTemperatureInCelsius``, 19 °C). At and below the part-load threshold the charge runs whole
+    steps, which a fine step integrates without passing the floor. The controller never starts or continues cooling a
+    buffer at or below that floor, and forwards the floor it reads as an L1 signal
+    (``CoolingSupplyTemperatureFloorInCelsius``) for the heat pump's cooling outlet.
 
     PV mode: the energy manager raises the set temperatures on a PV surplus and sends an electrical power target
     (``ElectricalPowerTargetFromEnergyManagerInWatt``, 0 outside PV mode). While the target is above 0 and the raised
@@ -365,6 +367,17 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: above the part-load threshold ends the buffer where the on/off controller holds it on average at 60 s, and the
     #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
+    #: Share of the cooling hysteresis band above the cooling target at which a cooling charge above the part-load
+    #: threshold holds the buffer, dimensionless: 20.75 °C for a band from 20 to 25 °C. A charge that ended at the target
+    #: itself would switch cooling off in the next step although the house still warms the buffer. An estimate from the
+    #: 60 s run of one floor-heated house in one July week, whose buffer settles 0.3 to 1 K above the target in the
+    #: afternoon.
+    SHARE_OF_COOLING_BAND_IN_HOLD_TARGET: ClassVar[float] = 0.15
+    #: The fraction of a step below which a charge that would hold the buffer ends cooling instead, dimensionless.
+    #: A heat pump that is needed for less time cycles at 60 s, and between two charges the buffer warms up to the
+    #: switch-on point. An estimate, checked on the same house in July and August: values from 0.4 to 0.6 change
+    #: the house's cooling in one July week by less than 1 %.
+    SHARE_OF_STEP_THAT_KEEPS_COOLING_ON: ClassVar[float] = 0.5
 
     #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K; a step above the
     #: part-load threshold ends it earlier by half the upper offset. The supply stops at that limit, so the buffer
@@ -832,8 +845,23 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
                 condensation_floor_in_celsius=condensation_floor_in_celsius,
             )
+            cooling_floor_in_celsius = cooling_target_in_celsius
+            if self.space_heating_part_load.runs_fractions():
+                cooling_floor_in_celsius = self.coarse_step_cooling_floor_in_celsius(
+                    cooling_target_in_celsius=cooling_target_in_celsius,
+                    cooling_switch_on_in_celsius=self.cooling_switch_on_temperature_in_celsius(
+                        cooling_set_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
+                        cooling_target_in_celsius=cooling_target_in_celsius,
+                    ),
+                    buffer_start_in_celsius=stsv.get_input_value(self.water_temperature_input_channel),
+                    buffer_end_in_celsius=stsv.get_input_value(self.space_heating_part_load.end_temperature_channel),
+                    buffer_end_without_heat_pump_in_celsius=stsv.get_input_value(
+                        self.space_heating_part_load.end_temperature_without_circuit_channel
+                    ),
+                    actual_part_load_ratio=self.space_heating_part_load.actual_ratio(stsv),
+                )
             requested_part_load_ratio = self.space_heating_part_load.next_requested_lowering_ratio(
-                stsv, device_runs=True, floor_temperature_in_celsius=cooling_target_in_celsius
+                stsv, device_runs=True, floor_temperature_in_celsius=cooling_floor_in_celsius
             )
         # only heating is the own need the energy manager weighs: it ranks the space-heating electricity, not cooling
         own_part_load_ratio = (
@@ -1156,8 +1184,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         It is the cooling set temperature less the lower offset of the hysteresis band, but never below the
         condensation floor the heating curve publishes: colder water would let room air condense on a floor-heating
         circuit. For example, a 20 °C set temperature, a 5 K lower offset and a 19 °C floor give 19 °C, and the same
-        set temperature with no offset gives 20 °C. The same temperature is the floor of the cooling charge's
-        part-load ratio, so a coarse step ends the buffer at it instead of passing it.
+        set temperature with no offset gives 20 °C. A cooling charge above the part-load threshold ends
+        at this temperature or a little above it (:meth:`coarse_step_cooling_floor_in_celsius`), never below.
 
         Args:
             cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C; the cooling set
@@ -1170,6 +1198,70 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             The cooling target, in °C, at or above the condensation floor.
         """
         return max(cooling_set_temperature_in_celsius - lower_temperature_offset_in_kelvin, condensation_floor_in_celsius)
+
+    def cooling_switch_on_temperature_in_celsius(
+        self, *, cooling_set_temperature_in_celsius: float, cooling_target_in_celsius: float
+    ) -> float:
+        """Return the buffer temperature above which control mode 2 starts cooling, in °C.
+
+        It is the cooling set temperature plus the upper offset of the hysteresis band, and never below the cooling
+        target. For example, a 20 °C set temperature with a 5 K upper offset gives 25 °C.
+
+        Args:
+            cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C.
+            cooling_target_in_celsius: The temperature at which cooling ends, in °C.
+
+        Returns:
+            The switch-on temperature, in °C.
+        """
+        return max(cooling_set_temperature_in_celsius + self.upper_temperature_offset_for_state_conditions_in_celsius, cooling_target_in_celsius)
+
+    @classmethod
+    def coarse_step_cooling_floor_in_celsius(
+        cls, *, cooling_target_in_celsius: float, cooling_switch_on_in_celsius: float, buffer_start_in_celsius: float,
+        buffer_end_in_celsius: float, buffer_end_without_heat_pump_in_celsius: float, actual_part_load_ratio: float,
+    ) -> float:
+        """Return the buffer temperature a cooling charge above the part-load threshold aims to end at, in °C.
+
+        A charge that ends at the cooling target switches cooling off in the next step. In a warm afternoon the buffer
+        then warms up for hours in which a heat pump at 60 s cools on. So the charge holds the buffer a little above the
+        target (:attr:`SHARE_OF_COOLING_BAND_IN_HOLD_TARGET`) as long as the house needs much cooling, and ends at the
+        target when it needs little:
+
+        * a buffer that starts above the hold temperature is cooled to the hold temperature;
+        * a buffer that starts at it is held there if that takes at least :attr:`SHARE_OF_STEP_THAT_KEEPS_COOLING_ON`
+          of the step, and else cooled to the target.
+
+        For example, with a band from 20 to 25 °C the charge holds 20.75 °C. A buffer that starts there, ends at
+        25.25 °C without the heat pump and at 20 °C with a whole step of it needs 0.86 of the step to be held and is held.
+        One that ends at 21.5 °C without it and at 16.25 °C with it needs 0.14 and is cooled to 20 °C.
+
+        The two end temperatures and the ratio come from the same pass, and the buffer's fall grows in proportion to
+        the ratio, so the share needed is the same at every ratio above 0. At a ratio of 0 it is unknown and the charge
+        holds. A buffer that warms past the hold temperature always gets a charge, so the request settles.
+
+        Args:
+            cooling_target_in_celsius: The temperature at which cooling ends, in °C.
+            cooling_switch_on_in_celsius: The temperature above which cooling starts, in °C.
+            buffer_start_in_celsius: The buffer's temperature at the start of the step, in °C.
+            buffer_end_in_celsius: Its temperature at the end of the step, in °C.
+            buffer_end_without_heat_pump_in_celsius: The same if the heat pump had stood still, in °C.
+            actual_part_load_ratio: The fraction of the step the heat pump cooled, from 0 to 1.
+
+        Returns:
+            The temperature to end the step at, in °C: the hold temperature or the cooling target.
+        """
+        hold_in_celsius = cooling_target_in_celsius + cls.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (
+            cooling_switch_on_in_celsius - cooling_target_in_celsius
+        )
+        if buffer_start_in_celsius > hold_in_celsius + PartLoadRule.TARGET_BAND_IN_KELVIN:
+            return hold_in_celsius
+        warming_past_hold_in_kelvin = buffer_end_without_heat_pump_in_celsius - hold_in_celsius
+        fall_in_kelvin = buffer_end_without_heat_pump_in_celsius - buffer_end_in_celsius
+        needs_little_cooling = warming_past_hold_in_kelvin <= 0.0 or (
+            actual_part_load_ratio * warming_past_hold_in_kelvin < cls.SHARE_OF_STEP_THAT_KEEPS_COOLING_ON * fall_in_kelvin
+        )
+        return cooling_target_in_celsius if needs_little_cooling else hold_in_celsius
 
     def conditions_on_off(
         self,
@@ -1344,9 +1436,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         # keeps a buffer at or below the condensation floor out of the cooling state altogether.
         cooling_is_due = (
             water_temperature_input_in_celsius
-            > max(
-                cooling_set_temperature_in_celsius + self.upper_temperature_offset_for_state_conditions_in_celsius,
-                cooling_target_in_celsius,
+            > self.cooling_switch_on_temperature_in_celsius(
+                cooling_set_temperature_in_celsius=cooling_set_temperature_in_celsius,
+                cooling_target_in_celsius=cooling_target_in_celsius,
             )
             and summer_cooling_mode == "on"
         )

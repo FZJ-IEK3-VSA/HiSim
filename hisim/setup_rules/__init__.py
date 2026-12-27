@@ -14,8 +14,8 @@ Every setup declares its kind (``SetupKind``, ``hisim.contracts.setup_kind``): `
 ``plant``. A rule applies to every kind unless its own ``WAIVED_FOR`` names the kind with a reason; there is no
 central table of waivers. ``hisim setup-rules waivers`` prints them all, read from the rules.
 
-This package holds the rules of the components and of the results (``CORE_RULES``), ``hisim/energy_system/rules/``
-those of an energy-system file (``DOCUMENT_RULES``, and ``ALL_RULES`` for both), one module per rule family. The
+This package holds the rules of the components, their energy ports and fluid loops, of the results and of the meters
+(``CORE_RULES``), ``hisim/energy_system/rules/`` those of an energy-system file (``DOCUMENT_RULES``, and ``ALL_RULES`` for both), one module per rule family. The
 registry (``SetupRuleRegistry``, ``registry.py``) runs the rules of the catalogue it is built from. Hooks call it in
 the order a calculation meets them:
 

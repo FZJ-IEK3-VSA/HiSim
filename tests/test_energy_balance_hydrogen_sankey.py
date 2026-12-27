@@ -1,4 +1,4 @@
-"""Unit and simulation tests for the ``hydrogen_subsystem`` Sankey view (bead hisim-svh4)."""
+"""Unit and simulation tests for the ``hydrogen_subsystem`` Sankey view."""
 
 import json
 from pathlib import Path
@@ -10,17 +10,8 @@ from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind, SankeyDiagram, SankeyLink
 from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, GAS, HYDROGEN, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, GasMeter, Meter, flows, report, wired_input
+from tests.test_energy_balance_cooling_subsystem import summed_flows
 from tests.test_energy_balance_generators import balance_entry, run_household
-
-
-def summed_flows(diagram: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
-    """Return a diagram's link values by ``(source, target)``, summing parallel links."""
-    names = [node["name"] for node in diagram["nodes"]]
-    totals: Dict[Tuple[str, str], float] = {}
-    for link in diagram["links"]:
-        pair = (names[link["source"]], names[link["target"]])
-        totals[pair] = totals.get(pair, 0.0) + link["value_kwh"]
-    return totals
 
 
 def assert_node_closes(diagram_flows: Dict[Tuple[str, str], float], node: str, tolerance: float = 1e-9) -> None:
@@ -263,17 +254,18 @@ def test_hydrogen_subsystem_tiny_flow_stays_in_json_and_omits_html(tmp_path: Pat
     sankey_dir = tmp_path / "energy_sankeys"
     written = json.loads((sankey_dir / "energy_sankey.json").read_text(encoding="utf-8"))
     assert set(written) == {"overall", "electricity", "hydrogen", "hydrogen_subsystem"}
+    for view in ("hydrogen", "hydrogen_subsystem"):
+        assert summed_flows(written[view])[("TinyCell", "TinyCell · Loss")] == pytest.approx(0.0005)
     assert {path.name for path in sankey_dir.glob("*.html")} == {"electricity.html"}
 
 
 @pytest.mark.base
-def test_hydrogen_links_direct_calls_with_and_without_kinds() -> None:
-    """``SankeyDiagram.hydrogen_links`` returns empty without H2/CHP and infers non-devices when ``kinds`` is omitted."""
+def test_hydrogen_links_takes_devices_by_the_kind_of_their_node() -> None:
+    """``SankeyDiagram.hydrogen_links`` is empty without a hydrogen or CHP device and keeps no other link of a meter."""
     non_hydrogen = [
         SankeyLink("grid import", "ElectricityMeter", 5.0, ELECTRICITY.value, "Import", EdgeKind.METER_BOUNDARY),
         SankeyLink("ElectricityMeter", "Household", 5.0, ELECTRICITY.value, "Load", EdgeKind.METERED),
     ]
-    assert SankeyDiagram.hydrogen_links(non_hydrogen) == []
 
     plant_links = [
         SankeyLink("grid import", "ElectricityMeter", 15.0, ELECTRICITY.value, "Import", EdgeKind.METER_BOUNDARY),
@@ -283,6 +275,8 @@ def test_hydrogen_links_direct_calls_with_and_without_kinds() -> None:
         SankeyLink("Electrolyzer · Loss", "heat loss to outdoors", 3.5, ELECTRICITY.value, "Loss", EdgeKind.LOSS),
         SankeyLink("Electrolyzer", "HydrogenMeter", 6.5, HYDROGEN.value, "H2", EdgeKind.METERED),
         SankeyLink("HydrogenMeter", "hydrogen export", 6.5, HYDROGEN.value, "Export", EdgeKind.METER_BOUNDARY),
+        SankeyLink("Electrolyzer", "undeclared: Burner", 1.0, HYDROGEN.value, "H2", EdgeKind.TRANSFER),
+        SankeyLink("undeclared: Burner", "Buffer", 0.9, SH.value, "Heat", EdgeKind.TRANSFER),
     ]
     kinds = {
         "grid import": NodeKind.BOUNDARY,
@@ -293,16 +287,20 @@ def test_hydrogen_links_direct_calls_with_and_without_kinds() -> None:
         "heat loss to outdoors": NodeKind.BOUNDARY,
         "HydrogenMeter": NodeKind.METER,
         "hydrogen export": NodeKind.BOUNDARY,
+        "undeclared: Burner": NodeKind.UNDECLARED,
+        "Buffer": NodeKind.COMPONENT,
     }
+    assert SankeyDiagram.hydrogen_links(non_hydrogen, kinds) == []
     expected_pairs = [
         ("ElectricityMeter", "Electrolyzer"),
         ("Electrolyzer", "Electrolyzer · Loss"),
         ("Electrolyzer · Loss", "heat loss to outdoors"),
         ("Electrolyzer", "HydrogenMeter"),
         ("HydrogenMeter", "hydrogen export"),
+        ("Electrolyzer", "undeclared: Burner"),
+        ("undeclared: Burner", "Buffer"),
     ]
     assert [(link.source, link.target) for link in SankeyDiagram.hydrogen_links(plant_links, kinds)] == expected_pairs
-    assert [(link.source, link.target) for link in SankeyDiagram.hydrogen_links(plant_links)] == expected_pairs
 
 
 @pytest.mark.extendedbase2

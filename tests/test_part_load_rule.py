@@ -100,7 +100,8 @@ class RuleIteration:
         ("the store ends at the upper edge of the band", 0.4, 55.0, 54.0, 60.05, 0.4),
         ("the device brings nothing", 0.4, 58.0, 57.0, 57.0, 1.0),
         ("the device cools the store", 0.4, 58.0, 57.0, 56.5, 1.0),
-        ("the device ran nothing and the store ends below the target", 0.0, 55.0, 56.0, 56.0, 1.0),
+        # the end temperatures of a pass in which the device still ran, or the line would keep the ratio at 0
+        ("the device ran nothing and the store ends below the target", 0.0, 55.0, 55.5, 56.0, 1.0),
         ("the whole step overshoots", 1.0, 58.4, 57.6, 63.5, (60.025 - 57.6) / (63.5 - 57.6)),
         ("a part step falls short", 0.5, 50.0, 49.0, 59.9, 0.5 * 11.025 / 10.9),
         ("a part step ends below the start under a draw", 0.1, 59.9, 57.0, 58.0, 0.1 * 3.025 / 1.0),

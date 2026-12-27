@@ -33,8 +33,8 @@ from hisim.calculation_scope import CalculationScope
 from hisim.components import lpg_household as lpg_connector
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
 from hisim.lpg.store import LpgProfileStore
-from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import LocalLpgStandIn
 from tests.testing_utils import TestingUtils

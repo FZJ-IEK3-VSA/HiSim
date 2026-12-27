@@ -536,7 +536,7 @@ class TestEndToEndOptionBAndRegression:
             staged.reference.levelized_cost_of_heat_in_euro_per_kwh.best_estimate
         )
 
-    def test_result_serialization_round_trips_heat_cost_fields_and_loads_older_files(self, database):
+    def test_result_serialization_round_trips_heat_cost_fields(self, database):
         """`heat_cost_npv_in_euro`, `heat_cost_subjects` and `heat_subjects` survive JSON round-trip."""
         evaluator = EconomicEvaluator(database, self._parameters())
         inputs = EvaluationInputs(
@@ -553,19 +553,6 @@ class TestEndToEndOptionBAndRegression:
         assert reloaded.heat_cost_npv_in_euro == result.heat_cost_npv_in_euro
         assert reloaded.heat_cost_subjects == result.heat_cost_subjects
         assert reloaded.heat_subjects == result.heat_subjects
-
-        for key in (
-            "heat_cost_basis",
-            "heat_cost_npv_in_euro",
-            "heat_cost_subjects",
-            "heat_subjects",
-            "levelized_cost_of_heat_in_euro_per_kwh",
-        ):
-            del raw[key]
-        legacy = result_from_json(raw, result.timeline, result.ledger)
-        assert legacy.heat_cost_npv_in_euro is None
-        assert legacy.heat_cost_subjects == ()
-        assert legacy.heat_subjects == frozenset()
 
     def test_feed_in_revenue_entry_always_has_weight_zero(self):
         """Even if a feed-in revenue entry sits under ELECTRICITY (future PR 6), its heat-cost weight is 0."""

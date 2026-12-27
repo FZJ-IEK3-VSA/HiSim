@@ -138,7 +138,7 @@ class PVSystemConfig(ConfigBase):
         reads=(Size.ROOF_AREA_IN_M2,),
         fields=("share_of_maximum_pv_potential", "module_name", "module_database"),
         description=(
-            f"{USABLE_ROOF_FRACTION:g} * building roof area (m²) / module area, times module watt"
+            f"{USABLE_ROOF_FRACTION:g} * {Size.ROOF_AREA_IN_M2.label} / module area, times module watt"
             " peak, times share_of_maximum_pv_potential, rounded to 2 decimals"
         ),
     )

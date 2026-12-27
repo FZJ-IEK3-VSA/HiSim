@@ -2,7 +2,7 @@
 
 A staged plan may start in another calendar year than the price basis year the database is read at. `YearZeroPriceLevel`
 scales every entry by the rate that entry escalates with in later years, so the plan's year 0 is in its own year's
-money. `evaluator.build_timeline` fills it while it builds the timeline and applies it once, after the energy bills.
+money. `timeline_calculators` fills it while the timeline is built and applies it once, after the energy bills.
 """
 
 from __future__ import annotations

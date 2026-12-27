@@ -137,7 +137,7 @@ def test_a_condensing_oil_boiler_gains_0_20_points_per_kelvin_on_the_gross_value
 
 @pytest.mark.base
 def test_below_30_percent_load_the_burner_keeps_its_30_percent_value() -> None:
-    """The standards measure no lower point; cycling losses below it are not modelled (hisim-3y10)."""
+    """The standards measure no lower point; cycling losses below it are not modelled (hisim-boiler-cycling-below-30-percent-k5n8)."""
     curve = curve_of(lt.LoadTypes.PELLETS, BoilerType.CONVENTIONAL, None)
 
     assert curve.efficiency_at(0.1, 40.0) == curve.efficiency_at(0.3, 40.0)

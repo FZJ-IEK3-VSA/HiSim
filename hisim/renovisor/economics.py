@@ -40,7 +40,7 @@ a reviewed constant of :mod:`hisim.renovisor.constants`.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import StatedProvenance
@@ -163,7 +163,7 @@ class RealizedTwin:
             return None if facts is None or facts.is_not_installed() else facts
         return None
 
-    def cost_facts(self, component_classes: Sequence[str]) -> Optional[Tuple[str, ComponentCostFacts]]:
+    def cost_facts(self, component_classes: Tuple[str, ...]) -> Optional[Tuple[str, ComponentCostFacts]]:
         """The component of one of some classes and its cost facts, as the cost adapter extracts them.
 
         Args:

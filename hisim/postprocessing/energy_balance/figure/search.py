@@ -391,7 +391,7 @@ class Repair:
 
         Either both its ends are in the first tree (the chain's), which never slides, or the tree that ``apply`` slides
         for it has moved in an earlier round and the connector is still blind: the label then lies at its other end. The
-        label on it must move instead: its branch grows past the connector. Example: in a summer week the household's
+        label on it must move as well: its branch grows past the connector. Example: in a summer week the household's
         body heat runs to the building right beside the household's appliance loss, whose label lies on that route.
 
         Args:

@@ -6,7 +6,7 @@ from enum import Enum, unique
 from typing import ClassVar, List, NamedTuple, Optional
 
 from hisim import hydronics, loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.physics_constants import PhysicsConfig
 from hisim.subcomponents.base import Subcomponent
 
 

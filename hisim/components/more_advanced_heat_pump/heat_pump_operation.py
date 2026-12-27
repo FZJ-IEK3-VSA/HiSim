@@ -66,7 +66,7 @@ class HeatPumpStepConditions:
     #: The station pressure at which the humidity ratio of the outdoor air is computed, in Pa; 0 in a test without a
     #: weather source. A positive humidity at a pressure of 0 is refused by the defrost law.
     pressure_in_pascal: float = 0.0
-    #: Start-of-step and end-of-step DHW tank temperatures, in °C, when wired (for coarse-step trajectory COP).
+    #: Start-of-step and end-of-step charge-control temperatures of the DHW tank, in °C, when wired (for coarse-step trajectory COP).
     hot_water_tank_start_temperature_in_celsius: Optional[float] = None
     hot_water_tank_end_temperature_in_celsius: Optional[float] = None
     #: Whether the space-heating L1 controller released the backup heating rod to cover a sustained capacity shortfall.

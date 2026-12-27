@@ -20,6 +20,7 @@ from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
@@ -102,7 +103,7 @@ class PostProcessingOptionTestFramework:
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
             post_processor.open_dir_in_file_explorer = lambda ppdt: None  # type: ignore[method-assign]
-        port_energies = post_processor.run(ppdt=ppdt)
+        port_energies = post_processor.run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
         if PostProcessingOptions.requests_lifecycle_costs(options):
             economics_input = case.simulator.freeze_economics_input(
                 run_record=ppdt.run_record,

@@ -1,6 +1,7 @@
 """The compressor's control type, EN 14825's cycling term of a rating and the loss of one start.
 
-:class:`CompressorControl` says how a compressor follows a load below its capacity. :class:`PartLoadRating`
+:class:`CompressorControl` says how a compressor follows a load below its capacity, and :class:`CompressorRunningTime`
+how long it runs in a step. :class:`PartLoadRating`
 carries that choice into :class:`~.seasonal_cop.StandardizedSeasonalCop`, whose bins lose efficiency to cycling
 wherever the demand lies below the machine's minimum output. :class:`En14825Cycling` holds the standard's
 degradation coefficient, the cycling test HiSim assumes for it and the start-up loss that test's whole deficit
@@ -14,6 +15,8 @@ import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import TYPE_CHECKING, ClassVar, Dict, Optional, Tuple
+
+import numpy as np
 
 from hisim.config import concrete
 
@@ -40,6 +43,83 @@ class CompressorControl(str, Enum):
 
     INVERTER = "INVERTER"
     ON_OFF = "ON_OFF"
+
+
+class CompressorRunningTime:
+    """How long the compressor runs: the one rule for the brine pump, the defrost and the heating-time KPI.
+
+    The compressor modulates down to its minimum output and cycles below it. A hot-water charge does not modulate: it
+    runs at the full output for the part-load ratio's share of the step.
+    """
+
+    @staticmethod
+    def share_of_space_heating_step(
+        *, heat_in_watt: float, share_of_full_output: float, minimum_output_in_watt: float
+    ) -> float:
+        """Return the fraction of a space-heating step the compressor runs, from 0 to 1.
+
+        A step whose mean heat lies at or above the minimum output is one continuous run, even where the part-load
+        ratio asks for the full output in only a part of it. Below the minimum the compressor cycles and runs the
+        heat's share of the minimum. Where its full output is below its minimum, while it starts up or at a cold
+        source, it runs the heat's share of that full output, the larger of the two.
+
+        For example, with a minimum of 2000 W and a full output of 8000 W, 4000 W give 1 and 1000 W give 0.5; with a
+        full output of 1500 W, 1500 W give 1.
+
+        Args:
+            heat_in_watt: The heat of the step, its mean over the step, in W.
+            share_of_full_output: That heat over the most the compressor could deliver in the whole step, from 0 to 1.
+            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more.
+
+        Returns:
+            The running share.
+        """
+        if share_of_full_output <= 0.0:
+            return 0.0
+        if minimum_output_in_watt == 0.0 or heat_in_watt >= minimum_output_in_watt:
+            return 1.0
+        return max(share_of_full_output, heat_in_watt / minimum_output_in_watt)
+
+    @classmethod
+    def heating_time_in_hours(
+        cls,
+        *,
+        on_off_state: np.ndarray,
+        space_heating_thermal_power_in_watt: np.ndarray,
+        space_heating_ratio: np.ndarray,
+        hot_water_ratio: np.ndarray,
+        minimum_output_in_watt: float,
+        seconds_per_timestep: int,
+    ) -> float:
+        """Return the time the heat pump heated in the simulated period, space heating and hot water, in h.
+
+        A hot-water step (published state 2) counts its part-load ratio. A space-heating step (1) counts
+        :meth:`share_of_space_heating_step` of its heat, with its part-load ratio as the share of the full output; at a
+        ratio of 1 that is the whole step, also where only the backup rod or a defrost ran. For example, at 900 s a
+        space-heating step at a ratio of 0.2 that delivers half the minimum output adds 450 s, and a hot-water step at
+        a ratio of 0.4 adds 360 s.
+
+        Args:
+            on_off_state: The published ``OnOffStateHeatpump`` per step.
+            space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
+            space_heating_ratio: The published ``ActualPartLoadRatioSh`` per step, from 0 to 1.
+            hot_water_ratio: The published ``ActualPartLoadRatioDhw`` per step, from 0 to 1.
+            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The heating time, in h.
+        """
+        space_heating = on_off_state == 1
+        running_steps = float(hot_water_ratio[on_off_state == 2].sum()) + sum(
+            cls.share_of_space_heating_step(
+                heat_in_watt=heat_in_watt, share_of_full_output=ratio, minimum_output_in_watt=minimum_output_in_watt
+            )
+            for heat_in_watt, ratio in zip(
+                space_heating_thermal_power_in_watt[space_heating], space_heating_ratio[space_heating], strict=True
+            )
+        )
+        return running_steps * seconds_per_timestep / 3600
 
 
 class En14825Cycling:

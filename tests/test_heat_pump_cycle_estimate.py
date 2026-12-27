@@ -21,7 +21,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.cycling import HotWaterSwitchOverTracker
+from hisim.components.more_advanced_heat_pump.cycling import CompressorRunningTime, HotWaterSwitchOverTracker
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
@@ -333,38 +333,41 @@ def test_the_start_kpis_read_the_counter() -> None:
         MoreAdvancedHeatPumpHPLib.space_heating_starts(counter_on_off=counter, on_off_state=state[:-1])
 
 
-def test_a_cycling_step_runs_its_share_of_the_minimum_output() -> None:
-    """3000 W of 1945 W run the whole step, 972.5 W half of it, 0 W none; without a minimum output every step runs whole."""
-    share = MoreAdvancedHeatPumpHPLib.cycling_running_share(
-        delivered_thermal_power_in_watt=np.array([3000.0, 972.5, 0.0]), minimum_thermal_power_in_watt=1945.0
-    )
-    assert share.tolist() == pytest.approx([1.0, 0.5, 0.0])
-    assert MoreAdvancedHeatPumpHPLib.cycling_running_share(
-        delivered_thermal_power_in_watt=np.array([10.0]), minimum_thermal_power_in_watt=0.0
-    ).tolist() == [1.0]
-    with pytest.raises(ValueError, match="0 W or more"):
-        MoreAdvancedHeatPumpHPLib.cycling_running_share(
-            delivered_thermal_power_in_watt=np.array([10.0]), minimum_thermal_power_in_watt=-1.0
-        )
-
-
-@pytest.mark.parametrize(("seconds_per_timestep", "expected_hours"), [(60, 3 * 60 / 3600), (900, (1.0 + 0.5 + 1.0) * 900 / 3600)])
-def test_the_heating_hours_count_a_cycling_step_at_its_share_above_the_threshold(
-    seconds_per_timestep: int, expected_hours: float
+@pytest.mark.parametrize(
+    ("heat_in_watt", "share_of_full_output", "minimum_output_in_watt", "expected"),
+    [
+        (4000.0, 0.5, 2000.0, 1.0),  # modulated above the minimum: one continuous run, although the ratio is 0.5
+        (1000.0, 0.125, 2000.0, 0.5),  # below the minimum: it cycles
+        (1500.0, 1.0, 2000.0, 1.0),  # the full output of a machine that starts up lies below its minimum
+        (600.0, 0.4, 2000.0, 0.4),  # the same machine for 0.4 of the step
+        (10.0, 0.1, 0.0, 1.0),  # without a minimum output it never cycles
+        (0.0, 0.0, 0.0, 0.0),  # it delivers nothing
+        (-500.0, 1.0, 2000.0, 1.0),  # a defrost drew more heat from the circuit than the machine delivered
+    ],
+)
+def test_the_share_of_a_space_heating_step_the_compressor_runs(
+    heat_in_watt: float, share_of_full_output: float, minimum_output_in_watt: float, expected: float
 ) -> None:
-    """Steps in space heating at 3000 W and 972.5 W and one hot-water step: 3 whole steps at 60 s, 2.5 at 900 s.
+    """The heat over the smaller of the minimum and the full output, at most the whole step."""
+    assert CompressorRunningTime.share_of_space_heating_step(
+        heat_in_watt=heat_in_watt, share_of_full_output=share_of_full_output, minimum_output_in_watt=minimum_output_in_watt
+    ) == pytest.approx(expected)
 
-    Catches a heating-time KPI that counts a cycling 900 s step whole, or that applies the share at 60 s.
+
+def test_the_heating_time_counts_the_running_share_of_every_heating_step() -> None:
+    """Two whole steps, a cycling step of 0.5, a hot-water step of 0.4, a cooling and an off step: 2.9 steps of 900 s.
+
+    Catches a hot-water step counted whole, and a machine that starts up below its minimum output counted as cycling.
     """
-    heat_pump = MoreAdvancedHeatPumpHPLib(
-        config=PinnedTwin.configure().config_of(PinnedTwin.HEAT_PUMP),
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep),
+    hours = CompressorRunningTime.heating_time_in_hours(
+        on_off_state=np.array([1.0, 1.0, 1.0, 2.0, -1.0, 0.0]),
+        space_heating_thermal_power_in_watt=np.array([3000.0, 1700.0, 1000.0, 0.0, -3000.0, 0.0]),
+        space_heating_ratio=np.array([0.6, 1.0, 0.2, 0.0, 1.0, 0.0]),
+        hot_water_ratio=np.array([0.0, 0.0, 0.0, 0.4, 0.0, 0.0]),
+        minimum_output_in_watt=2000.0,
+        seconds_per_timestep=900,
     )
-    hours = heat_pump.heating_running_time_in_hours(
-        on_off_state=np.array([1.0, 1.0, 2.0, 0.0]),
-        space_heating_thermal_power_in_watt=np.array([3000.0, 0.5 * heat_pump.minimum_thermal_output_power_in_watt, 0.0, 0.0]),
-    )
-    assert hours == pytest.approx(expected_hours)
+    assert hours == pytest.approx(2.9 * 900 / 3600)
 
 
 class Sizing:

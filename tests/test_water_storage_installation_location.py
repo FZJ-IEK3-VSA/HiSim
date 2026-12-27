@@ -26,14 +26,17 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components.building.building import Building
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorageState
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
 from hisim.energy_port import EnergyPort
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
-#: Either tank class.
-TankClass = Union[type[SimpleHotWaterStorage], type[SimpleDHWStorage]]
+#: Any tank.
+Tank = Union[SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage]
+#: Any tank class.
+TankClass = Union[type[SimpleHotWaterStorage], type[SimpleDHWStorage], type[StratifiedDHWStorage]]
 
 
 class Tanks:
@@ -47,6 +50,7 @@ class Tanks:
     CARRIER: ClassVar[Dict[str, lt.EnergyBalanceCarrier]] = {
         SimpleHotWaterStorage.__name__: lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
         SimpleDHWStorage.__name__: lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
+        StratifiedDHWStorage.__name__: lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
     }
 
     #: The source of each temperature input, the same in every location.
@@ -70,9 +74,12 @@ class Tanks:
 
     @staticmethod
     def expected_standby_loss_in_watt(
-        tank: Union[SimpleHotWaterStorage, SimpleDHWStorage], outputs: Mapping[str, float], surrounding_in_celsius: float
+        tank: Tank, outputs: Mapping[str, float], surrounding_in_celsius: float
     ) -> float:
         """Return ``UA (T - T_surrounding)`` of one step: the buffer's start temperature at 900 s, the tank's step mean.
+
+        The layered tank has the same temperature in every layer before its first step and takes that step at once
+        while no water moves, so its loss is computed from the start temperature too.
 
         Args:
             tank: The stepped tank.
@@ -87,6 +94,8 @@ class Tanks:
                 tank.tank.loss_coefficient_in_watt_per_kelvin
                 * (outputs[SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius] - surrounding_in_celsius)
             )
+        if isinstance(tank, StratifiedDHWStorage):
+            return float(sum(tank.layers.layer_loss_coefficients_w_per_k) * (tank.INITIAL_TEMPERATURE_IN_CELSIUS - surrounding_in_celsius))
         assert isinstance(tank, SimpleHotWaterStorage)
         return float(
             tank.heat_loss_coefficient_in_watt_per_kelvin
@@ -96,7 +105,7 @@ class Tanks:
     @classmethod
     def build(
         cls, tank_class: TankClass, location: lt.InstallationLocation, seconds_per_timestep: int = 900
-    ) -> Union[SimpleHotWaterStorage, SimpleDHWStorage]:
+    ) -> Tank:
         """Return a buffer of 500 l or a hot-water tank of 250 l standing at ``location``, for one day.
 
         Args:
@@ -114,6 +123,14 @@ class Tanks:
             buffer_config.installation_location = location
             buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(parameters, buffer_config)
             return buffer
+        if tank_class is StratifiedDHWStorage:
+            layered_config = StratifiedDHWStorageConfig(
+                component_id=ComponentID(name="DHWStorage"),
+                volume_heating_water_storage_in_liter=cls.TANK_VOLUME_IN_LITER,
+                installation_location=location,
+            )
+            layered_tank: StratifiedDHWStorage = StratifiedDHWStorage(my_simulation_parameters=parameters, config=layered_config)
+            return layered_tank
         tank_config = SimpleDHWStorageConfig(
             component_id=ComponentID(name="DHWStorage"),
             volume_heating_water_storage_in_liter=cls.TANK_VOLUME_IN_LITER,
@@ -124,7 +141,7 @@ class Tanks:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 @pytest.mark.parametrize("location", list(lt.InstallationLocation))
 def test_the_three_temperature_inputs_are_wired_by_the_same_defaults_in_every_location(
     tank_class: TankClass, location: lt.InstallationLocation
@@ -148,7 +165,7 @@ def test_the_three_temperature_inputs_are_wired_by_the_same_defaults_in_every_lo
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 def test_the_two_released_heat_outputs_have_the_same_ports_in_every_location(tank_class: TankClass) -> None:
     """The two released-heat outputs carry the same energy ports in every location.
 
@@ -171,7 +188,7 @@ def test_every_location_picks_a_temperature_input() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 @pytest.mark.parametrize("location", list(lt.InstallationLocation))
 def test_each_location_picks_its_temperature_and_fills_its_own_released_heat_output(
     tank_class: TankClass, location: lt.InstallationLocation
@@ -265,7 +282,9 @@ def test_the_standby_loss_kpi_sums_both_channels_and_counts_only_the_steps_that_
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("preset", [SimpleHotWaterStorageConfig.preset_buffer, SimpleDHWStorageConfig.preset_standard])
+@pytest.mark.parametrize(
+    "preset", [SimpleHotWaterStorageConfig.preset_buffer, SimpleDHWStorageConfig.preset_standard, StratifiedDHWStorageConfig.preset_standard]
+)
 def test_an_auto_location_without_a_building_fails_naming_the_fact(preset: Any) -> None:
     """A tank sized in a system without a building would otherwise stand nowhere and lose its heat against nothing."""
     config = preset("Tank")
@@ -275,7 +294,9 @@ def test_an_auto_location_without_a_building_fails_naming_the_fact(preset: Any) 
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("preset", [SimpleHotWaterStorageConfig.preset_buffer, SimpleDHWStorageConfig.preset_standard])
+@pytest.mark.parametrize(
+    "preset", [SimpleHotWaterStorageConfig.preset_buffer, SimpleDHWStorageConfig.preset_standard, StratifiedDHWStorageConfig.preset_standard]
+)
 def test_an_auto_location_follows_the_technical_room_and_a_pinned_one_stays(preset: Any) -> None:
     """A tank that ignored the building, or overrode a file's pin, would stand where nobody put it."""
     config = preset("Tank")

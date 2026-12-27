@@ -357,7 +357,7 @@ class EnergyPort:
 
     @property
     def is_metered(self) -> bool:
-        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of electricity or a bought carrier.
+        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of :attr:`METERED_CARRIERS`.
 
         For example, a heat pump's electricity ``CONSUMPTION`` port and a boiler's natural-gas ``CONSUMPTION`` port are
         metered; a battery's electricity ``LOSS`` port and a car's vehicle-diesel ``CONSUMPTION`` port, which is bought

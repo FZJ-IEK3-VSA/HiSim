@@ -268,21 +268,20 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: Sizing law of the maximal space-heating supply temperature: follows ``refrigerant`` when left ``AUTO``.
     MAXIMAL_SPACE_HEATING_SUPPLY_LAW: ClassVar[SizingLaw] = law(
         lambda ctx, own: HeatPumpRefrigerant.default_maximal_space_heating_supply_temperature_in_celsius(own.value_of("refrigerant")),
-        reads=(), fields=("refrigerant",),
-        description="sourced compressor space-heating supply limit of refrigerant (R290 75 °C, R32 60 °C, R410A 55 °C, R407C 55 °C, R744 85 °C; 75 °C when unset)",
+        reads=(), fields=("refrigerant",), description=SpaceHeatingSupplyLimit.description(),
     )
     #: Working fluid of the vapour-compression cycle, or ``None`` when unstated; picks the default of
     #: :attr:`maximal_space_heating_supply_temperature_in_celsius` when left ``AUTO``.
     refrigerant: Optional[HeatPumpRefrigerant] = None
     #: The highest supply temperature the compressor gives the space-heating circuit, in °C. Sizable: left ``AUTO``
     #: it resolves from :attr:`refrigerant` (:class:`HeatPumpRefrigerant`), defaulting to 75 °C (R290 upper bound)
-    #: when ``refrigerant`` is unset; an explicitly written value always wins. For a flow temperature above it the
+    #: when ``refrigerant`` is unset; an explicitly written value always wins, also one above the refrigerant's limit,
+    #: because a datasheet knows its unit better than the refrigerant does. For a flow temperature above it the
     #: backup heating rod adds the lift above the limit up to its rated power. Independent of the hot-water limit
     #: (:attr:`maximal_dhw_supply_temperature_in_celsius`). Values up to 26 °C and above 90 °C are refused.
     maximal_space_heating_supply_temperature_in_celsius: Sizable[float] = sized_field(
-        rule=MAXIMAL_SPACE_HEATING_SUPPLY_LAW, unit=Units.CELSIUS,
-        note="sourced datasheet compressor limit by refrigerant (R290 75 °C, R32 60 °C, R410A 55 °C, R407C 55 °C, R744 85 °C; 75 °C when unset)",
-        metadata={"exclusiveMinimum": 26.0, "maximum": 90.0},
+        rule=MAXIMAL_SPACE_HEATING_SUPPLY_LAW, unit=Units.CELSIUS, note="typical value of the refrigerant; a written limit of a known datasheet takes precedence",
+        metadata={"exclusiveMinimum": SpaceHeatingSupplyLimit.LOWER_BOUND_IN_CELSIUS, "maximum": SpaceHeatingSupplyLimit.UPPER_BOUND_IN_CELSIUS},
     )
     #: The unit's standardised SCOP as its datasheet states it (EN 14825, average climate) for the
     #: low- (W35) and medium-temperature (W55) application. Either, both or neither: a stated one
@@ -389,11 +388,20 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a concrete maximal space-heating supply temperature outside the physically plausible range."""
-        if not is_auto(self.maximal_space_heating_supply_temperature_in_celsius):
-            SpaceHeatingSupplyLimit.require_valid(
-                float(concrete(self.maximal_space_heating_supply_temperature_in_celsius))
-            )
+        """Turn a refrigerant's code into its member and refuse a written supply limit outside the plausible range.
+
+        ``refrigerant="R32"`` becomes :attr:`HeatPumpRefrigerant.R32`. A supply limit that a sizing law still has to
+        compute is checked once it is resolved.
+
+        Raises:
+            ValueError: If the refrigerant is unknown, or the written supply limit is not finite, at or below 26 °C, or
+                above 90 °C.
+        """
+        if self.refrigerant is not None:
+            self.refrigerant = HeatPumpRefrigerant(self.refrigerant)
+        limit_in_celsius = self.maximal_space_heating_supply_temperature_in_celsius
+        if not (is_auto(limit_in_celsius) or isinstance(limit_in_celsius, SizingLaw)):
+            SpaceHeatingSupplyLimit.require_valid(concrete(limit_in_celsius))
 
     @staticmethod
     def sizing_facts(config: "MoreAdvancedHeatPumpHPLibConfig", ctx: SizingContext) -> dict:
@@ -676,7 +684,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The requested part-load ratio of a hot-water charge: the fraction of the step the hot-water controller commands
     #: it to run.
     RequestedPartLoadRatioDhw = "RequestedPartLoadRatioDhw"
-    #: Optional emitter return temperature entering the space-heating buffer, in °C, for rod/compressor split above the limit.
+    #: The return temperature of the emitters behind a buffer, in °C, which shares a lift above the supply limit between
+    #: compressor and rod. Only a buffer that mixes both circuits needs it. Elsewhere it stays unconnected: the heat
+    #: pump's own return is then already the emitters' colder water.
     EmitterReturnTemperatureSH = "EmitterReturnTemperatureSH"
 
     # Outputs
@@ -792,9 +802,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
-        raw_limit = config.maximal_space_heating_supply_temperature_in_celsius
         self.maximal_space_heating_supply_temperature_in_celsius: float = SpaceHeatingSupplyLimit.require_valid(
-            float(HeatPumpRefrigerant.default_maximal_space_heating_supply_temperature_in_celsius(config.refrigerant) if is_auto(raw_limit) else concrete(raw_limit))
+            concrete(config.maximal_space_heating_supply_temperature_in_celsius)
         )
         component_name = self.get_component_name()
         super().__init__(
@@ -960,10 +969,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         # What the compressor can draw for space heating in this step, signals for its controller and the energy
         # manager. No energy port: they say what the machine would draw, not what it draws.
         self.space_heating_storage_start_temperature_channel: ComponentInput = self.add_input(
-            self.component_name, self.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, mandatory=False
+            object_name=self.component_name, field_name=self.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius,
+            load_type=LoadTypes.TEMPERATURE, unit=Units.CELSIUS, mandatory=False,
         )
         self.emitter_return_temperature_sh: ComponentInput = self.add_input(
-            self.component_name, self.EmitterReturnTemperatureSH, LoadTypes.TEMPERATURE, Units.CELSIUS, mandatory=False
+            object_name=self.component_name, field_name=self.EmitterReturnTemperatureSH,
+            load_type=LoadTypes.TEMPERATURE, unit=Units.CELSIUS, mandatory=False,
         )
         self.electrical_power_at_full_load_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1925,7 +1936,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         :meth:`BackupHeatingRod.heating` shares the request between the two and keeps the rod's shortfall to the
         circuit's unraised outlet. For example, with a 60 °C space-heating limit, a return of 58 °C asking for 65 °C
         gets 2 K from the compressor and 5 K from the rod; a raised 70 °C outlet with the same unraised 65 °C outlet
-        gets the same rod heat. When ``capacity_shortfall_released`` is true, the rod also covers any capacity
+        gets the same rod heat. Behind a buffer whose emitters return 30 °C, the lift is shared from there on: the
+        compressor gives 30/35 of the heat and the rod 5/35. When ``capacity_shortfall_released`` is true, the rod also covers any capacity
         shortfall below the unraised request up to its rated power.
 
         Args:
@@ -2678,8 +2690,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 stsv.get_input_value(self.backup_rod_released_channel) > 0.5
             ),
             emitter_return_temperature_in_celsius=(
-                val if (val := stsv.get_input_value(self.emitter_return_temperature_sh)) > 0.0 else None
-            ) if self.emitter_return_temperature_sh.source_output is not None else None,
+                stsv.get_input_value(self.emitter_return_temperature_sh) if self.emitter_return_temperature_sh.source_output is not None else None
+            ),
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
             pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),

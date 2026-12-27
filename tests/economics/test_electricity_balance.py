@@ -14,7 +14,8 @@ from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEn
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.results import AnnualEnergyQuantities, CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import AnnualEnergyQuantities, LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, LifecycleCostResult
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 

@@ -101,10 +101,8 @@ class HeatCostBasis:
         return _HeatCostCodecs.BASIS.to_json(self)
 
     @classmethod
-    def from_json(cls, raw: Optional[Mapping[str, Any]]) -> "HeatCostBasis":
-        """Rebuild a `HeatCostBasis` from its stored JSON form; None yields an unknown basis."""
-        if raw is None:
-            return cls.unknown()
+    def from_json(cls, raw: Mapping[str, Any]) -> "HeatCostBasis":
+        """Rebuild a basis from what `to_json` returned."""
         return _HeatCostCodecs.BASIS.from_json(raw)
 
     @classmethod
@@ -187,15 +185,7 @@ class HeatCostBasis:
 class _HeatCostCodecs:
     """Declarative Pydantic v2 codec for :class:`HeatCostBasis`."""
 
-    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec.for_dataclass(
-        HeatCostBasis,
-        json_defaults={
-            "annual_heat_demand_in_kwh": None,
-            "subject_weights_by_year": None,
-            "carrier_shares_by_year": None,
-        },
-        null_as_default_fields=("fallback_subject_weights",),
-    )
+    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec.for_dataclass(HeatCostBasis)
 
 
 @dataclass(frozen=True)

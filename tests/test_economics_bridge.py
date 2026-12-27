@@ -242,13 +242,18 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     assert any("Equivalent annual cost" in name for name in kpis)
 
     # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
-    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges(). The two add the same steps up on
+    # their own, so the last digit may differ.
     with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
         extract = json.load(file)
     assert len(extract["billing"]) == 1
     assert len(extract["port_energies"]["meters"]) == 1
-    assert extract["billing"][0]["energy_bought_in_kwh"] == extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"]
-    assert extract["billing"][0]["energy_sold_in_kwh"] == extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"]
+    assert extract["billing"][0]["energy_bought_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"], rel=1e-12
+    )
+    assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
+    )
 
 
 # --------------------------------------------------------------------- bridge policy (no run)
@@ -582,10 +587,8 @@ class TestThePortEnergiesReachTheExtract:
         costs_ports = json.loads((with_ports / "lifecycle_costs.json").read_text(encoding="utf-8"))
         costs_nothing = json.loads((with_nothing / "lifecycle_costs.json").read_text(encoding="utf-8"))
         assert set(costs_ports) == set(costs_nothing)
+        assert costs_ports.pop("schema_version") == costs_nothing.pop("schema_version") == 1
         for perspective in costs_ports:
-            if perspective == "schema_version":
-                assert costs_ports[perspective] == costs_nothing[perspective]
-                continue
             assert costs_ports[perspective]["annual_port_energies"]["ports"][0]["subject"] == "HeatPump"
             assert costs_nothing[perspective]["annual_port_energies"] == PortEnergies().to_json()
             assert {

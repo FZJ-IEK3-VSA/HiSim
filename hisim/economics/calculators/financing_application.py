@@ -108,7 +108,7 @@ def compute_year0_net_investment(timeline: CashFlowTimeline) -> Year0NetInvestme
 
     SUBSIDY entries are negative, so including them makes the figure net (see `calculators/categories.py`). Reading it
     off the timeline makes the principal match what the timeline charges at year 0, removal and planning costs
-    included. `evaluator.build_timeline` calls this after every subject is costed.
+    included. `timeline_calculators.FinancingCalculator` calls this after every subject is costed.
 
     Args:
         timeline: The timeline so far; only year-0 entries in `FINANCING_YEAR0_PRINCIPAL_CATEGORIES` are read.

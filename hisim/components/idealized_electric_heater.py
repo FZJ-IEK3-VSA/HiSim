@@ -8,7 +8,7 @@ room thermostat's effective band, and commands ``ThermalPowerSetInWatt``; the he
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar, List, NamedTuple
 
 import pandas as pd
@@ -16,7 +16,7 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, is_auto, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.energy_port import EnergyPort
@@ -30,7 +30,7 @@ from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMe
 class IdealizedHeaterConfig(ConfigBase):
     """Configuration of the Idealized Heater class.
 
-    A heater with no machine behind it: it delivers exactly the thermal power the building
+    A heater with no machine behind it: it delivers exactly the thermal power its controller
     asks for, every timestep, with no capacity limit and no losses. It exists to hold a
     building's indoor temperature at a setpoint so that the building's own heating demand can
     be measured, which is why it has no size, no efficiency and no cost.
@@ -70,26 +70,36 @@ class IdealizedHeaterControllerConfig(ConfigBase):
 
     The named default is :meth:`preset_standard`::
 
-        IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController")
+        IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController").resolve(
+            SizingContext(heating_load_in_watt=7727.0)
+        )
 
-    The room band belongs to the house's room thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`).
+    gives a controller that commands up to 46.4 kW. The room band belongs to the house's room thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`).
     """
 
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController"
 
     component_id: ComponentID
-    #: Reference maximum thermal power the controller commands at full opening (for heating or cooling), in W.
-    #: Generous enough (50 kW) to cover residential buildings without saturating while keeping the 2 K PI band sharp.
-    maximum_thermal_power_in_watt: float = field(default=50_000.0, metadata={"unit": lt.Units.WATT})
+    #: The maximum thermal power per watt of the building's heating load. The pair measures a building's demand, so its power
+    #: must not bind, in heating or in cooling; the larger it is, the less the room leaves its set point.
+    MAXIMUM_POWER_PER_HEATING_LOAD: ClassVar[float] = 6.0
+    #: The thermal power the controller commands at full opening, for heating or cooling, in W. Sizable: left ``AUTO`` it is
+    #: six times the building's heating load, so a large building is not held below its set point by a fixed number.
+    maximum_thermal_power_in_watt: Sizable[float] = sized_field(
+        rule=Size.HEATING_LOAD_IN_WATT * MAXIMUM_POWER_PER_HEATING_LOAD, unit=lt.Units.WATT
+    )
     #: Whether the controller also cools outside the heating season against the cooling set point.
     cooling_enabled: bool = True
 
     def __post_init__(self) -> None:
-        """Refuse a non-finite or non-positive maximum thermal power."""
-        if not math.isfinite(self.maximum_thermal_power_in_watt) or self.maximum_thermal_power_in_watt <= 0.0:
+        """Refuse a concrete maximum thermal power that is not finite or not above 0 W."""
+        if is_auto(self.maximum_thermal_power_in_watt) or isinstance(self.maximum_thermal_power_in_watt, SizingLaw):
+            return
+        power_in_watt = concrete(self.maximum_thermal_power_in_watt)
+        if not math.isfinite(power_in_watt) or power_in_watt <= 0.0:
             raise ValueError(
                 "IdealizedHeaterControllerConfig.maximum_thermal_power_in_watt must be finite and above 0 W, "
-                f"got {self.maximum_thermal_power_in_watt!r} W."
+                f"got {power_in_watt!r} W."
             )
 
     @preset
@@ -97,11 +107,13 @@ class IdealizedHeaterControllerConfig(ConfigBase):
     def preset_standard(cls, name: str) -> "IdealizedHeaterControllerConfig":
         """The controller the building tests hold their indoor temperature with.
 
+        Its maximum thermal power stays ``AUTO``: it comes from the building's heating load.
+
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            IdealizedHeaterControllerConfig: The preset configuration.
+            IdealizedHeaterControllerConfig: The preset configuration, power unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -159,6 +171,8 @@ class IdealizedElectricHeaterController(
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
         self.pi_valve = PiThermostatValve()
+        #: The thermal power at full opening, in W: the configuration's, which has to be sized by now.
+        self.maximum_thermal_power_in_watt: float = concrete(config.maximum_thermal_power_in_watt)
         super().__init__(
             name=self.get_component_name(),
             my_simulation_parameters=my_simulation_parameters,
@@ -275,7 +289,7 @@ class IdealizedElectricHeaterController(
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: IdealizedHeaterControllerState) -> None:
         """Publish the signed thermal power command ``ThermalPowerSetInWatt``."""
-        thermal_power_in_watt = float(state.state) * state.opening * self.config.maximum_thermal_power_in_watt
+        thermal_power_in_watt = float(state.state) * state.opening * self.maximum_thermal_power_in_watt
         stsv.set_output_value(self.thermal_power_set_channel, thermal_power_in_watt)
 
     def write_to_report(self) -> List[str]:

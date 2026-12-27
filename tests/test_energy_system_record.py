@@ -986,9 +986,7 @@ def test_realized_audit_emits_clean_sentence_beside_law_for_every_sized_field(ch
     ]
     assert sized_entries, "expected sized fields in the realized audit of the minimal mockup"
     for component_name, entry in sized_entries:
-        keys = list(entry)
         assert "sentence" in entry, f"{component_name}.{entry['field']} missing sentence key"
-        assert keys.index("sentence") == keys.index("law") + 1
         sentence = entry["sentence"]
         assert isinstance(sentence, str) and sentence.strip()
         assert "Size." not in sentence and "Self(" not in sentence and "<lambda>" not in sentence

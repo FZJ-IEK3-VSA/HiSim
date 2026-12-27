@@ -43,7 +43,7 @@ component whose class inherits none or more than one.
   a balance, such as the energy manager's grid balance, sums the physics ports itself; the meter sums them
   independently for the bill.
 - The simulator evaluates a pass kind by kind: data sources, L2 controllers, L1 controllers, physics, meters
-  (`Simulator.EVALUATION_ORDER_OF_KINDS`). Within one kind the components keep the order they were added in, except
+  (`EvaluationOrder.KINDS`). Within one kind the components keep the order they were added in, except
   that an L2 controller goes after the L2 controllers it reads, and every device an L1 controller commands goes
   before the other physics that controller reads (`hisim/evaluation_order.py`). Components that require one another
   first in a cycle are placed as one block, in the order added, where the first of them would go, and the simulator

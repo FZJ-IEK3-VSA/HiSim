@@ -497,7 +497,8 @@ real one cannot show (§9.3).
 `heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
 `heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
 cylinder's solar coil),
-`dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
+`dhw/indirect_cylinder` (one water temperature), `dhw/stratified_cylinder` (ten water layers, in the houses with a collector),
+`pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its

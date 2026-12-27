@@ -14,7 +14,8 @@ The package's modules:
 - ``heat_pump_operation.py`` -- the frozen values one step passes between the component's functions.
 - ``seasonal_cop.py`` -- the EN 14825 seasonal rating (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
   calibration to a datasheet SCOP pair (:class:`~.seasonal_cop.ScopCalibration`).
-- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a rating
+- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), how long the compressor runs in a step
+  (:class:`~.cycling.CompressorRunningTime`), EN 14825's cycling term of a rating
   (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies (:class:`~.cycling.En14825Cycling`).
 - ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
   with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step

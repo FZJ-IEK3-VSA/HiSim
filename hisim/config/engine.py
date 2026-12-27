@@ -681,25 +681,11 @@ class SizingFactEngine:
                     f"{sorted(computed)} but declared {sorted(contribution.facts)}; output "
                     "names are static per class, so the dependency graph stays checkable up front."
                 )
-            try:
-                provenance = contribution.resolve_provenance(node.name, node.config, view, read_sources)
-            except SizingError:
-                raise
-            except Exception as error:  # pylint: disable=broad-except
-                raise ConfigSizingError(
-                    f"the contribution of '{node.name}' ({type(node.config).__name__}) failed to compute "
-                    f"provenance for {', '.join(contribution.facts)}: {type(error).__name__}: {error}"
-                ) from error
+            provenance = contribution.resolve_provenance(node.name, node.config, view, read_sources)
             for fact, value in computed.items():
                 self._pool.setdefault(node.name, {})[fact] = value
-                records.append(
-                    ContributionRecord(
-                        producer=node.name,
-                        fact=fact,
-                        value=value,
-                        inputs=provenance[fact] if provenance is not None else None,
-                    )
-                )
+                inputs = None if provenance is None else provenance[fact]
+                records.append(ContributionRecord(producer=node.name, fact=fact, value=value, inputs=inputs))
                 log.debug(f"Sizing: '{node.name}' contributed {fact}={value!r}.")
         node.mark_contributed()
         return records

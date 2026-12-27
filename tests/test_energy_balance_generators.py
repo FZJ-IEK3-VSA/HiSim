@@ -351,9 +351,9 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
         tmp_path, "household_gas_solar_thermal_building_sizer", start="2021-01-01", end="2021-01-21"
     )
     entry = balance_entry(results, "solar-Collector")
-    # to a millionth of what it takes in, as the generators above: the loop's heat is that of the converged flow and
-    # temperatures, the change of the heat stored in the collector that of its last pass
-    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-6 * entry["consumption_kwh"]
+    # relative to what it takes in: the loop's heat uses the tank's return after the collector's last pass, the loss the
+    # return the collector read in it, and the two agree to the simulator's convergence
+    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-8 * entry["consumption_kwh"]
     carriers = entry["carriers"]
     heat_out = carriers["domestic_hot_water_heat"]["production_kwh"]
     stored_change = carriers["domestic_hot_water_heat"]["stored_change_kwh"]

@@ -1715,57 +1715,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
 
-    def get_default_connections_from_heat_pump_controller_space_heating(
-        self,
-    ):
+    def get_default_connections_from_heat_pump_controller_space_heating(self):
         """Get default connections."""
-        connections = []
-        hpc_classname = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH,
-                hpc_classname,
-                "State_SH",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh,
-                hpc_classname,
-                "RequestedPartLoadRatioSh",
-            )
-        )
-        # the controller's target is the outlet the machine holds while it heats the building
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH,
-                hpc_classname,
-                "TargetTemperatureShInCelsius",
-            )
-        )
-        # the same target without the energy manager's raise bounds the backup rod's shortfall
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
-                hpc_classname,
-                "TargetTemperatureWithoutRaiseInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CompressorStartsInStep,
-                hpc_classname,
-                "CompressorStartsInStep",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
-                hpc_classname,
-                "CoolingSupplyTemperatureFloorInCelsius",
-            )
-        )
-        return connections
+        hpc = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.OnOffSwitchSH, hpc, "State_SH"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh, hpc, "RequestedPartLoadRatioSh"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, hpc, "TargetTemperatureShInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius, hpc, "TargetTemperatureWithoutRaiseInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CompressorStartsInStep, hpc, "CompressorStartsInStep"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius, hpc, "CoolingSupplyTemperatureFloorInCelsius"),
+        ]
 
     def get_default_connections_from_heat_pump_controller_dhw(self):
         """Get default connections."""

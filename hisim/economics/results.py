@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
 
-from pydantic import BaseModel, BeforeValidator, Field, create_model
+from pydantic import BaseModel, BeforeValidator, Field
 
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterProvenance
@@ -24,7 +24,7 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import build_breakdowns, derive_heat_cost, levelized_cost_of_heat
 from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCostCodecs, HeatCostNpvResult
-from hisim.economics.codec import DataclassCodec, EconomicsCodecModel, FiniteFloat, PerSlotSpec, StrictInt, UncertainField, contract_field, enum_field, validated
+from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, StrictInt, UncertainField, contract_field, enum_field, file_model, validated
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters, ParameterCodecs
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
@@ -128,7 +128,7 @@ class ModernizationLevySummary:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.MODERNIZATION_LEVY.to_json(self)
+        return ResultCodecs.MODERNIZATION_LEVY.as_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
@@ -169,7 +169,7 @@ class ResolvedRate:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.RESOLVED_RATE.to_json(self)
+        return ResultCodecs.RESOLVED_RATE.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "ResolvedRate":
@@ -244,7 +244,7 @@ class TariffAssumption:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.TARIFF_ASSUMPTION.to_json(self)
+        return ResultCodecs.TARIFF_ASSUMPTION.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "TariffAssumption":
@@ -278,7 +278,7 @@ class EconomicAssumptions:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.to_json(self)
+        return ResultCodecs.ECONOMIC_ASSUMPTIONS.as_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
@@ -305,7 +305,7 @@ class ReferenceAreas:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.REFERENCE_AREAS.to_json(self)
+        return ResultCodecs.REFERENCE_AREAS.as_json(self)
 
 
 class AnywayBasisKinds:
@@ -847,7 +847,7 @@ class VariantComparison:
             )
         if self.warm_rent_change_per_month_in_euro is not None:
             self.require_warm_rent_neutral_per_slot()
-        return ResultCodecs.VARIANT_COMPARISON.to_json(self)
+        return ResultCodecs.VARIANT_COMPARISON.as_json(self)
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
@@ -1083,10 +1083,9 @@ class ResultCodecs:
 
     #: One perspective of ``lifecycle_costs.json``, written from a `LifecycleCostResult` and its anyway credits and read back by
     #: `serialization.result_from_json`. A key is neither missing nor unknown there.
-    PERSPECTIVE: ClassVar[Type[BaseModel]] = create_model(
+    PERSPECTIVE: ClassVar[Type[BaseModel]] = file_model(
         "PerspectiveCodec",
-        __base__=EconomicsCodecModel,
-        __cls_kwargs__={"extra": "forbid"},
+        refuses_unknown_keys=True,
         perspective_id=(str, Field(alias="perspective")),
         parameters=(ParameterCodecs.ECONOMIC_PARAMETERS.as_field(), ...),
         total_npv_in_euro=(UncertainField, ...),

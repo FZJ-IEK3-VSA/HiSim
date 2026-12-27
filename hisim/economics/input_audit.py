@@ -83,7 +83,7 @@ class ResolvedInputRow:
         Every field is written, including those only the HTML report shows, so either rendering can be rebuilt from the
         file. None stays None, so an unresolved row differs from a zero-priced one.
         """
-        return _InputAuditCodecs.ROW.to_json(self)
+        return _InputAuditCodecs.ROW.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "ResolvedInputRow":
@@ -141,7 +141,7 @@ class InputAuditReport:
 
         Sources are written out in full, since a reader of the archived file has no registry to resolve ids against.
         """
-        return _InputAuditCodecs.REPORT.to_json(self)
+        return _InputAuditCodecs.REPORT.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "InputAuditReport":

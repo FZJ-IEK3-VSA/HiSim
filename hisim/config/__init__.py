@@ -92,7 +92,7 @@ from hisim.config.channels import (
     ResolvedDynamicWire,
 )
 from hisim.config.context import ContributionContext, Size, SizingContext
-from hisim.config.contributions import FactContribution, ProvenanceCallable, ProvenanceInputs, ProvenanceSpec, declared_facts_of
+from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.engine import SizingFactEngine, resolve_all
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo, ParameterInfo, PresetInfo, SizableFieldInfo, SizableFieldKind, describe_config
 from hisim.config.law_formatter import SizingLawFormatter
@@ -148,9 +148,6 @@ __all__ = [
     "DisplayConfig",
     "DynamicConnectionChannel",
     "FactContribution",
-    "ProvenanceCallable",
-    "ProvenanceInputs",
-    "ProvenanceSpec",
     "declared_facts_of",
     "FieldInfo",
     "Many",

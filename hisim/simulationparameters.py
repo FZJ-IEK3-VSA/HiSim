@@ -675,7 +675,7 @@ class SimulationParameters:
         A plain HiSim simulation treats the cost engine as an addition: when it fails, the error
         is logged and every other result is written. A caller whose answer *is* the
         money -- a RenoVisor calculation, whose frontend cannot show a result without it -- calls
-        this before the run, and postprocessing then re-raises the engine's error as a
+        this before the run, and the simulator then re-raises the error as a
         `LifecycleCostEngineError` naming it (owner decision 2026-09-27, renovisorissues #66).
         """
         self.lifecycle_costs_required = True

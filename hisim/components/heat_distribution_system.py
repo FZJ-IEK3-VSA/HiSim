@@ -1570,14 +1570,19 @@ class HeatDistributionControllerConfig(ConfigBase):
         FactContribution.with_provenance(
             {
                 "water_mass_flow_rate_in_kg_per_second": (
-                    "heating_system", "emitter_design_supply_class", "emitter_design_load_in_watt", "set_heating_temperature_for_building_in_celsius",
+                    "heating_system",
+                    "emitter_design_supply_class",
+                    "emitter_design_load_in_watt",
+                    "set_heating_temperature_for_building_in_celsius",
                 ),
                 "emitter_design_load_in_watt": ("emitter_design_load_in_watt",),
                 "heat_distribution_system_type": ("heating_system",),
                 "heat_distribution_cooling_enabled": ("cooling_enabled",),
                 "emitter_design_supply_temperature_in_celsius": ("heating_system", "emitter_design_supply_class"),
                 "emitter_design_return_temperature_in_celsius": ("heating_system", "emitter_design_supply_class"),
-            }, compute=sizing_facts),
+            },
+            compute=sizing_facts,
+        ),
     )
 
     @preset
@@ -1797,17 +1802,10 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
-
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """Doublecheck."""
-        pass
 
     def write_to_report(self) -> List[str]:
         """Write important variables to report."""
-        lines = []
-        lines.append("Heat Distribution Controller")
-        return lines
+        return ["Heat Distribution Controller"]
 
     def decide(
         self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState

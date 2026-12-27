@@ -531,16 +531,33 @@ class MixedNode:
             heat_capacity_j_per_k: The node's heat capacity ``C = M c``, in J/K, above 0.
 
         Raises:
-            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative or NaN.
+            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative, infinite or NaN.
             NonPositiveTimestepError: If ``dt_s`` is not positive or is NaN.
-            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive or is NaN.
+            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive, infinite or NaN.
         """
-        if not ua_w_per_k >= 0.0:
-            raise NegativeHeatLossCoefficientError(f"ua_w_per_k must be >= 0 W/K, got {ua_w_per_k!r}.")
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=ua_w_per_k, heat_capacity_j_per_k=heat_capacity_j_per_k)
         if not dt_s > 0.0:
             raise NonPositiveTimestepError(f"dt_s must be > 0 s, got {dt_s!r}.")
-        if not heat_capacity_j_per_k > 0.0:
-            raise NonPositiveHeatCapacityError(f"heat_capacity_j_per_k must be > 0 J/K, got {heat_capacity_j_per_k!r}.")
+
+    @staticmethod
+    def check_loss_and_heat_capacity(*, ua_w_per_k: float, heat_capacity_j_per_k: float) -> None:
+        """Refuse a node's loss coefficient or heat capacity that it cannot be integrated with, whatever the step length.
+
+        For example, the pipe water of a house checks its two constants here when it is built, before it knows a step;
+        :meth:`check_constants` checks the step length as well.
+
+        Args:
+            ua_w_per_k: The loss coefficient, in W/K, finite and at least 0.
+            heat_capacity_j_per_k: The node's heat capacity ``C = M c``, in J/K, finite and above 0.
+
+        Raises:
+            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative, infinite or NaN.
+            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive, infinite or NaN.
+        """
+        if not 0.0 <= ua_w_per_k < math.inf:
+            raise NegativeHeatLossCoefficientError(f"ua_w_per_k must be finite and >= 0 W/K, got {ua_w_per_k!r}.")
+        if not 0.0 < heat_capacity_j_per_k < math.inf:
+            raise NonPositiveHeatCapacityError(f"heat_capacity_j_per_k must be finite and > 0 J/K, got {heat_capacity_j_per_k!r}.")
 
     @staticmethod
     def step(

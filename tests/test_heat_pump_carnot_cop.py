@@ -129,9 +129,9 @@ class TestTheLaw:
         """Air groups take the air fit; brine and water groups the brine fit (no water/water data exist)."""
         assert CarnotEfficiencyCop.source_type_of(group) is source_type
 
-    @pytest.mark.parametrize("group", [0, 7, 1.5])
-    def test_a_group_the_law_does_not_define_is_refused(self, group: float) -> None:
-        """Catches an unknown group silently getting some parameters."""
+    @pytest.mark.parametrize("group", [0, 7, 1.5, "1", None])
+    def test_a_group_the_law_does_not_define_is_refused(self, group: Any) -> None:
+        """Catches an unknown group silently getting some parameters, and a text that breaks the message instead."""
         with pytest.raises(ValueError, match="group is 1 to 6"):
             CarnotEfficiencyCop.source_type_of(group)
 

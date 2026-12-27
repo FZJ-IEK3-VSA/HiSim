@@ -37,6 +37,7 @@ from hisim.components.more_advanced_heat_pump.cycling import (
     StartUpProfile,
 )
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
+from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpEnergyTotals,
     HeatPumpModeTrack,
@@ -107,7 +108,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     heating reference temperature the capacity law is rated at — are sizable, so the
     preset leaves them ``AUTO`` and ``.resolve(ctx)`` copies the temperature from the
     weather's fact and sizes the power from the building's heating load, with a margin
-    for defrosting on an air/water machine (:attr:`THERMAL_OUTPUT_POWER_LAW`). An
+    for defrosting on an air/water machine (:attr:`DefrostSizing.THERMAL_OUTPUT_POWER_LAW`). An
     author who knows the machine pins the fields instead::
 
         MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
@@ -204,19 +205,9 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         """
         if not (math.isfinite(rated_thermal_power_in_watt) and rated_thermal_power_in_watt > 0.0):
             raise ValueError(f"A rated thermal power is a finite power above 0 W, got {rated_thermal_power_in_watt!r} W.")
-        return rated_thermal_power_in_watt / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN)
-
-    #: Sizing law of the rated thermal power: the building's heating load times
-    #: :meth:`AirSourceDefrost.defrost_sizing_margin`, so the machine still covers the load while it defrosts.
-    THERMAL_OUTPUT_POWER_LAW: ClassVar[SizingLaw] = law(
-        lambda ctx, own: float(ctx.one("heating_load_in_watt")) * AirSourceDefrost.defrost_sizing_margin(
-            group_id=own.value_of("group_id"),
-            heating_reference_temperature_in_celsius=float(own.value_of("heating_reference_temperature_in_celsius")),
-            flow_temperature_in_celsius=float(own.value_of("flow_temperature_in_celsius")),
-        ),
-        reads=(Size.HEATING_LOAD_IN_WATT,), fields=("group_id", "heating_reference_temperature_in_celsius", "flow_temperature_in_celsius"),
-        description="building heating load times the defrost margin of an air/water machine at its rating point (1.0 for brine and water sources and from 5 °C on)",
-    )
+        return rated_thermal_power_in_watt / (
+            hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN
+        )
 
     #: Sizing law of the compressor control: :meth:`compressor_control_of_group` of the sibling ``group_id``.
     COMPRESSOR_CONTROL_LAW: ClassVar[SizingLaw] = law(
@@ -236,13 +227,19 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         ),
         reads=(),
         fields=("set_thermal_output_power_in_watt", "compressor_control"),
-        description="set_thermal_output_power_in_watt times 0.25 for an INVERTER compressor_control, times 1.0 for an ON_OFF one",
+        description=(
+            "set_thermal_output_power_in_watt times 0.25 for an INVERTER compressor_control, "
+            "times 1.0 for an ON_OFF one"
+        ),
     )
 
     #: Sizing law of the nominal secondary flow: :meth:`nominal_mass_flow_in_kg_per_second_of` of the rated power.
     NOMINAL_MASS_FLOW_LAW: ClassVar[SizingLaw] = law(
-        lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.nominal_mass_flow_in_kg_per_second_of(float(own.value_of("set_thermal_output_power_in_watt"))),
-        reads=(), fields=("set_thermal_output_power_in_watt",),
+        lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.nominal_mass_flow_in_kg_per_second_of(
+            float(own.value_of("set_thermal_output_power_in_watt"))
+        ),
+        reads=(),
+        fields=("set_thermal_output_power_in_watt",),
         description="set_thermal_output_power_in_watt / (4180 J/(kg K) * 5 K), the flow of the rated power at the rated lift",
     )
 
@@ -371,11 +368,8 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     )
     #: Thermal output power the machine is sized to, in W.
     #: Sizable: left ``AUTO`` it is the building's heating load, larger by the defrost margin on an air/water machine
-    #: (:attr:`THERMAL_OUTPUT_POWER_LAW`).
-    set_thermal_output_power_in_watt: Sizable[float] = sized_field(
-        rule=THERMAL_OUTPUT_POWER_LAW, unit=Units.WATT,
-        note="AirSourceDefrost.integrated_capacity_factor, at the EN 14511-2 A2 humidity of 84 % and the ISO 2533 sea-level pressure of 101325 Pa",
-    )
+    #: (:attr:`DefrostSizing.THERMAL_OUTPUT_POWER_LAW`).
+    set_thermal_output_power_in_watt: Sizable[float] = sized_field(rule=DefrostSizing.THERMAL_OUTPUT_POWER_LAW, unit=Units.WATT, note=DefrostSizing.SOURCE_NOTE)
     #: Rated electrical power of the backup heating rod inside the machine (:class:`BackupHeatingRod`), in W; it
     #: heats at a COP of 1 where the compressor falls short. Sizable: left ``AUTO`` it is 9 kW, the element class of
     #: the residential indoor units, or the machine's rated thermal power where that is smaller. 0 is a machine
@@ -2108,7 +2102,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         publishes from the buffer's start-of-step temperature (:meth:`space_heating_power_range_in_watt`); hot water (2)
         the same quantity at the hot-water circuit's return (:meth:`full_load_heating`); active cooling (-1) the
         compressor's electricity of a whole step after the start-up (:meth:`active_cooling` at ratio 1). For example, the
-        household twin's 7.8 kW air/water machine draws about 1,240 W at full space-heating load on a mild April day. A
+        household twin's 8.2 kW air/water machine draws about 1,320 W at full space-heating load on a mild April day. A
         step that heats to a hotter outlet than the buffer's own can draw more than this without any start; a start
         then adds nothing.
 

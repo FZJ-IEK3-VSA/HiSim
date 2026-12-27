@@ -48,11 +48,6 @@ components:
       lower_threshold_charging_power_in_watt: 1100.0
       source_weight: 1
       battery_set_soc: {$param: battery_set_soc}
-      device_co2_footprint_in_kg: 100.0
-      investment_costs_in_euro: 1000.0
-      lifetime_in_years: 10.0
-      maintenance_costs_in_euro_per_year: 50.0
-      subsidy_as_percentage_of_investment_costs: 0.0
     inputs:
       - CarBattery
       - {$port: driving}

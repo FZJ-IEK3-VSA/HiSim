@@ -2,8 +2,7 @@
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.controller_l1_battery import BatteryController, BatteryControllerConfig
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters

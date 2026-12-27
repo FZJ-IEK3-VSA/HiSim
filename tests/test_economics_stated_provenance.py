@@ -43,7 +43,6 @@ from hisim.economics.tariffs import (
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
 pytestmark = pytest.mark.base

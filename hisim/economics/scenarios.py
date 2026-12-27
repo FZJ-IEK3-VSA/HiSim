@@ -16,7 +16,7 @@ import dataclasses
 import itertools
 import json
 from dataclasses import dataclass, field
-from typing import ClassVar, Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier

@@ -11,12 +11,7 @@ from dataclasses import dataclass, field, replace
 from typing import ClassVar, Dict, FrozenSet, Mapping, Sequence, Set, Tuple
 
 from hisim.economics.calculators.context_resolution import DeviceCosting
-from hisim.economics.calculators.escalation import (
-    RecordedRate,
-    carrier_escalation_rate,
-    escalation_factor,
-    resolve_feed_in_escalation_rate,
-)
+from hisim.economics.calculators.escalation import RecordedRate, carrier_escalation_rate, escalation_factor, resolve_feed_in_escalation_rate
 from hisim.economics.carriers import revenue_subject
 from hisim.economics.database import CostDatabase
 from hisim.economics.parameters import EconomicParameters

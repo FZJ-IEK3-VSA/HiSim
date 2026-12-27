@@ -75,7 +75,6 @@ import yaml
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
-
 from tests.economics.synthetic_stages import engine_default_source, human_judgement_provenance
 from tests.worked_example_runners import (
     EXAMPLE_YEAR,
@@ -89,13 +88,7 @@ from tests.worked_example_runners import (
     _subsidy_values,
     _tariff_values,
 )
-from tools.worked_examples.attestation import (
-    EnforcementMode,
-    FingerprintFormat,
-    content_for_fingerprint,
-    fingerprint_of,
-    read_enforcement_mode,
-)
+from tools.worked_examples.attestation import EnforcementMode, FingerprintFormat, content_for_fingerprint, fingerprint_of, read_enforcement_mode
 from tools.worked_examples.cli import find_workbooks
 
 pytestmark = [pytest.mark.base, pytest.mark.worked_examples]

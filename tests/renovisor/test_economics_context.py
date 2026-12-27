@@ -21,25 +21,12 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 import pytest
 
 from hisim.economics import bridge
+from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import (
-    asset_from_json,
-    asset_to_json,
-    subsidy_context_from_json,
-    subsidy_context_to_json,
-)
-from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
-from hisim.loadtypes import ComponentType, Units
-from hisim.simulationparameters import SimulationParameters
-from hisim.renovisor.apply import MeasureRegistry, apply
-from hisim.renovisor.constants import AnywayShareByPlacement, Placement
-from hisim.renovisor.composer import GeneratorBlueprints
-from hisim.renovisor.contract import ContractFiles
+from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -52,6 +39,13 @@ from hisim.economics.subsidies import (
     SubsidyPackageContext,
     assess_schemes,
 )
+from hisim.economics.timeline import CostCategory
+from hisim.economics.uncertainty import UncertainValue
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.apply import MeasureRegistry, apply
+from hisim.renovisor.composer import GeneratorBlueprints
+from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import (
     DeviceAssets,
     DwellingTypes,
@@ -69,10 +63,10 @@ from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
-from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import Targets, Translator
+from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
-
+from hisim.simulationparameters import SimulationParameters
 from tests.renovisor.test_economics_only_costs import acting_on
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
@@ -460,10 +454,10 @@ def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _building_areas(translated: Any) -> Any:
-    """The ``BuildingInformation`` of the translated twin's realized ``Building``, as the run builds it."""
-    from hisim.components.building import BuildingInformation  # pylint: disable=import-outside-toplevel
+    """The ``BuildingModelParameters`` of the translated twin's realized ``Building``, as the run builds it."""
+    from hisim.components.building import BuildingModelParameters  # pylint: disable=import-outside-toplevel
 
-    return BuildingInformation(_realized(translated.model, "Building"))
+    return BuildingModelParameters(_realized(translated.model, "Building"))
 
 
 @pytest.mark.base
@@ -516,13 +510,12 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
     def test_the_embodied_carbon_uses_the_buildings_own_area_too(self) -> None:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
-        The realized ``Building`` config is what ``realized.energy_system.yaml`` records: every field,
-        the unstated areas ``None``. Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
+        ``realized.energy_system.yaml`` states the ``Building`` as its description, whose areas its TABULA row decided.
+        Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
-        realized = _realized(translated.model, "Building")
-        record = {entry.name: getattr(realized, entry.name) for entry in dataclasses.fields(realized)}
+        record = _realized(translated.model, "Building").record_view().to_dict()
         assert record["facade_area_in_m2"] is None and record["floor_area_in_m2"] is None
         request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
@@ -534,7 +527,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert not layers.unresolved()
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
-        assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
+        assert areas.source_of(ThermalElement.FACADE).startswith("realized.energy_system.yaml: Building.config.description.wall.area_in_m2, from TABULA ")
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
             25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
@@ -1239,7 +1232,7 @@ class TestTheTables:
         archetype and the country's design temperature, which is the definition the mapping report
         publishes.
         """
-        from hisim.components.building import BuildingConfig, BuildingInformation
+        from hisim.components.building import BuildingConfig, BuildingModelParameters
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
@@ -1253,7 +1246,7 @@ class TestTheTables:
             absolute_conditioned_floor_area_in_m2=140.0,
         )
         config.heating_reference_temperature_in_celsius = MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS
-        expected_in_kw = BuildingInformation(config).max_thermal_building_demand_in_watt / 1000.0
+        expected_in_kw = BuildingModelParameters(config).max_thermal_building_demand_in_watt / 1000.0
 
         assert boiler.size == pytest.approx(expected_in_kw)
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"
@@ -1745,17 +1738,11 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.parameters import EconomicParameters
-        from hisim.renovisor.request import CatalogueTable
-        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged import StagedEvaluator
+        from hisim.economics.staged_cli import StagedCli
         from hisim.economics.staged_document import StagedDocument
-        from tests.economics.synthetic_stages import (
-            SyntheticPlan,
-            baseline_stage,
-            brownfield_perspective,
-            envelope_stage,
-            write_database,
-        )
+        from hisim.renovisor.request import CatalogueTable
+        from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, write_database
 
         document = _mockup()
         del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]

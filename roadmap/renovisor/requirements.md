@@ -174,8 +174,6 @@ reviewer for §8.2. The **declarative-energy-systems epic** — this is its P5 R
 - **The `fast-estimate` tier.** `[given 2026-08-27, owner]` HiSim performs one kind of
   calculation. What varies between runs is the parameters file (A18).
 - **The PDF report.** `[given 2026-08-27, owner]` Rendered outside HiSim from the result payload.
-  Note that HiSim's own `GENERATE_PDF_REPORT` post-processing option is a different artifact — a
-  developer's view of a run — and not the contract's report.
 - Countries other than Ireland. The mechanism must not preclude them; only IE is verified.
 - Reworking the KPI computation or the cost engine beyond what the payloads need.
 - The building sizer and HPC harness tracks of P5, though they share the base files.

@@ -23,8 +23,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence
 
 from hisim import loadtypes as lt
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.components import ConnectionRules
+from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 from hisim.setup_rules.subjects import BuiltSystem
 

@@ -12,34 +12,18 @@ import json
 import math
 import os
 from dataclasses import dataclass, field
-from typing import (
-    Any,
-    Callable,
-    ClassVar,
-    Dict,
-    Iterable,
-    List,
-    Optional,
-    Set,
-    Tuple,
-)
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Optional, Set, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
-from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import (
-    ParameterOrigin,
-    ParameterProvenance,
-    ProvenanceLedger,
-    ResolvedSource,
-)
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.economics.sources import EvidenceStatement, RowEvidence
+from hisim.economics.subsidies.context import SubsidyContextFields, SubsidyDataError
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
-from hisim.economics.subsidies.context import SubsidyContextFields, SubsidyDataError
 
 
 @dataclass(frozen=True)

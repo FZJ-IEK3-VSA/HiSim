@@ -44,7 +44,6 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.simulationparameters import SimulationParameters
 
-
 HOUSEHOLD_FACT = "household_electricity_consumption_in_kwh_per_year"
 
 
@@ -228,8 +227,6 @@ class TwoArrays:
         "country": "DE",
         "logging_level": 3,
         "post_processing_options": [
-            "COMPUTE_CAPEX",
-            "COMPUTE_OPEX",
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
             "COMPUTE_LIFECYCLE_COSTS",

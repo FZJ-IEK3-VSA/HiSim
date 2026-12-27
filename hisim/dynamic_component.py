@@ -1,18 +1,15 @@
 """ Dynamic components are able to have an arbitrary number of inputs and outputs. """
 
-from dataclasses import dataclass
-from typing import ClassVar, List, Union, Dict, Tuple, cast, Optional
 import dataclasses as dc
+from dataclasses import dataclass
+from typing import ClassVar, Dict, List, Optional, Tuple, Union, cast
+
 import hisim.loadtypes as lt
 from hisim import log
 from hisim.component import Component, ComponentInput, ComponentOutput
-from hisim.energy_port import EnergyPort
 from hisim.config import ConfigBase, DisplayConfig, NameSyntax
-from hisim.config.channels import (
-    ChannelDeclarationError,
-    DynamicConnectionChannel,
-    ResolvedDynamicConnection,
-)
+from hisim.config.channels import ChannelDeclarationError, DynamicConnectionChannel, ResolvedDynamicConnection
+from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 
 

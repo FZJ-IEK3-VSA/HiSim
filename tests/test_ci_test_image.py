@@ -239,17 +239,19 @@ def test_quality_jobs_use_baked_linters_with_clean_guarded_transition_installs()
 
 
 def test_worked_examples_runs_in_the_prebuilt_test_image_without_installs() -> None:
-    """The drift check uses the prebuilt test image and its baked converter dependencies."""
-    workflow = _load_workflow("worked-examples.yml")
+    """The drift check runs inside quality.yml's prebuilt test image using its baked converter dependencies."""
+    workflow = _load_workflow("quality.yml")
     image_workflow = _load_workflow("docker-test-image.yml")
     test_image = image_workflow["env"]["TEST_IMAGE"]
-    job = workflow["jobs"]["drift-check"]
+    job = workflow["jobs"]["static-checks"]
 
     assert job["container"]["image"] == test_image
     assert workflow["permissions"]["packages"] == "read"
     steps = job["steps"]
     assert not any(str(step.get("uses", "")).startswith("actions/setup-python") for step in steps)
-    assert "pip install" not in "\n".join(_job_run_commands(job))
+    worked_steps = [step for step in steps if "convert_worked_examples.py" in str(step.get("run", ""))]
+    assert len(worked_steps) == 1
+    assert "pip install" not in str(worked_steps[0].get("run", ""))
 
 
 def test_every_workflow_with_a_job_in_the_test_image_may_download_it() -> None:

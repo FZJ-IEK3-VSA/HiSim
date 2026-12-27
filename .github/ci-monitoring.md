@@ -8,7 +8,7 @@ runner-minutes go.
 summary. That is the whole interface — nothing is committed to the repository.
 
 **To see one job's own numbers:** open the job and scroll to the bottom of its summary. Every
-job prints its own wall time, CPU time and peak memory the moment it ends, including jobs on
+job prints its own wall time, CPU time, peak memory and the free disk space it leaves the moment it ends, including jobs on
 pull-request branches, which the hourly trend does not sweep.
 
 ## What is measured where
@@ -18,8 +18,9 @@ pull-request branches, which the hourly trend does not sweep.
 | wall time per job and per step | GitHub jobs API | every job of every run, retroactively |
 | peak memory | cgroup `memory.peak`, via the resource-monitor action | jobs with a checkout |
 | real CPU time | cgroup `cpu.stat`, same action | jobs with a checkout |
+| free disk space | the disks behind `/` and the workspace at the end of the job, same action | jobs with a checkout |
 
-GitHub reports none of the last two anywhere, which is why the action exists. It reports the
+GitHub reports none of the last three anywhere, which is why the action exists. It reports the
 first, so no instrumentation is needed for durations and the report covers history that
 predates this monitoring.
 
@@ -85,8 +86,8 @@ main, start the failed workflow there by hand; the check passes on the next push
 The last of those is the one that caught the full-year golden gate. `golden-year.yml` used to
 wait for `quality`, `tests` and `golden-check` in an ordinary job that polled the runs API, so
 the wait held a runner: 28 idle minutes in a good run, an hour when it timed out, once per pull
-request. Since CI moved to the self-hosted runners the full years wait for nothing: on a pull
-request `golden-year-in-pants.yml` starts with every other workflow, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
+request. Now no job waits for the full years to start: on a pull request each of the 16 jobs of
+`tests-pants.yml` runs its share of them after its other tests, and `golden-year.yml` runs nightly. A wait that costs a runner is a bug, not a cost.
 
 The week gate runs as shards (`scripts/golden_matrix.py --shards 4`): four jobs, each running
 four pairs at once, one simulation each (`golden_check.py --mode all`). A shard is expected to use

@@ -41,16 +41,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, 
 from hisim.component import Component
 from hisim.config.introspection import describe_config
 from hisim.config.presets import constructors_of, presets_of
-from hisim.energy_system.bindings import (
-    BindingFailure,
-    ClassBinding,
-    ClassBindings,
-)
-from hisim.energy_system.errors import (
-    CatalogueRefusal,
-    EnergySystemBindingError,
-    EnergySystemErrorId,
-)
+from hisim.energy_system.bindings import BindingFailure, ClassBinding, ClassBindings
+from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation

@@ -20,12 +20,12 @@ from hisim.economics.subsidies.assessment import (
     SubsidyContext,
     SubsidyDecision,
     SubsidySchemeLabels,
+    assess_schemes,
     describe_condition,
     evaluate_condition,
     failed_condition_descriptions,
     ineligibility_reason,
     required_questions,
-    assess_schemes,
 )
 from hisim.economics.subsidies.catalog import (
     Benefit,
@@ -53,7 +53,6 @@ from hisim.economics.subsidies.catalog import (
     referenced_fields,
     scheme_context_fields,
 )
-from hisim.economics.subsidies.context import _enumerate_context_fields  # noqa: F401 # unit-tested directly
 from hisim.economics.subsidies.context import (
     ApplicantActor,
     ApplicantProfile,
@@ -63,15 +62,17 @@ from hisim.economics.subsidies.context import (
     SubsidyContextFields,
     SubsidyDataError,
     SubsidyPackageContext,
+    _enumerate_context_fields,  # noqa: F401 # unit-tested directly
     question_targets,
 )
-from hisim.economics.subsidies.solver import _combination_awards, _eligible_cost_basis  # noqa: F401 # used by tests
-from hisim.economics.subsidies.solver import (
+from hisim.economics.subsidies.solver import (  # noqa: F401 # used by tests
     CapRatios,
     CumulationLimits,
     SchemeMaximumNotes,
     StagePurchases,
     UnpricedMeasures,
+    _combination_awards,
+    _eligible_cost_basis,
     scheme_maximum,
     solve_cumulation,
 )

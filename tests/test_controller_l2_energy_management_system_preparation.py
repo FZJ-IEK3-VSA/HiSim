@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import electricity_meter
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
@@ -13,13 +12,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
-from tests.test_controller_l2_energy_management_system import (
-    TestSurplusHysteresis,
-    _energy_manager,
-    _heat_pump,
-    _simulator,
-    _wire_measured_participant,
-)
+from tests.test_controller_l2_energy_management_system import TestSurplusHysteresis, _energy_manager, _heat_pump, _simulator, _wire_measured_participant
 
 
 def _space_heating_controller(name: str) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:

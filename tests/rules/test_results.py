@@ -14,18 +14,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput
 from hisim.config import ComponentID
-from hisim import hydronics
 from hisim.energy_port import EnergyPort, MeteredExchange
-from hisim.postprocessing.energy_balance.ports import LoopColumns
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
+from hisim.postprocessing.energy_balance.ports import LoopColumns
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
     AllRows,
-    LoopFaults,
     ColumnsReadable,
     ComponentBalanceCloses,
     ComponentDeclared,
@@ -34,6 +32,7 @@ from hisim.setup_rules.results import (
     Finite,
     HeatingOnlyLoopNeverCools,
     LinkCloses,
+    LoopFaults,
     NonFiniteColumn,
     NonFiniteResultsError,
     NoPortOnANode,

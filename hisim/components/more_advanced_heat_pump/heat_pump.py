@@ -14,24 +14,30 @@ the system (:class:`PositionHotWaterStorageInSystemSetup`).
 """
 
 import math
-from enum import Enum, unique
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, List, Optional, Dict, Tuple
+from enum import Enum, unique
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 from dataclasses_json import dataclass_json
 
-# Import modules from HiSim
-from hisim.component import (
-    PhysicsComponent,
-    ComponentInput,
-    ComponentOutput,
-    SingleTimeStepValues,
-    ComponentConnection,
-    OpexCostDataClass,
-    CapexCostDataClass,
+from hisim import hydronics, log
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
+from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, CompressorResult, HeatSourceType
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpLossLedger
+from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
+    HeatPumpEnergyTotals,
+    HeatPumpModeTrack,
+    HeatPumpOperation,
+    HeatPumpRunTimers,
+    HeatPumpStepConditions,
+    HeatPumpSwitchCounters,
+    SpaceHeatingPowerRange,
 )
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration, StandardizedSeasonalCop
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -48,67 +54,13 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim import hydronics, log
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.part_load import PartLoadCommand
-from hisim.loadtypes import (
-    OutputAggregation,
-    ComponentType,
-    DesignSupplyClass,
-    EnergyBalanceCarrier,
-    EnergyRole,
-    InandOutputType,
-    LoadTypes,
-    Units,
-)
-from hisim.components.configuration import (
-    EmissionFactorsAndCostsForFuelsConfig,
-)
-
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, Units
+from hisim.part_load import PartLoadCommand
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater, PumpOperatingPoint
-from hisim.components.more_advanced_heat_pump.backup_rod import (
-    RodAssistedHeating,
-    RodHeatingCircuit,
-    BackupHeatingRod,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpStepConditions,
-    HeatPumpRunTimers,
-    HeatPumpModeTrack,
-    HeatPumpSwitchCounters,
-    HeatPumpOperation,
-    HeatPumpEnergyTotals,
-    SpaceHeatingPowerRange,
-)
-from hisim.components.more_advanced_heat_pump.carnot_cop import (
-    CarnotEfficiencyCop,
-    CarnotCopHeatPump,
-    CompressorResult,
-    HeatSourceType,
-)
-from hisim.components.more_advanced_heat_pump.cycling import (
-    CompressorControl,
-    En14825Cycling,
-    PartLoadRating,
-    StartUpLossEnergyByMode,
-    StartUpLossLedger,
-)
-from hisim.components.more_advanced_heat_pump.defrost import (
-    AirSourceDefrost,
-    DefrostAir,
-    DefrostContribution,
-    DefrostState,
-    FrostConditions,
-    operation_with_defrost,
-)
-from hisim.components.more_advanced_heat_pump.seasonal_cop import (
-    StandardizedSeasonalCop,
-    ScopCalibration,
-)
 
 
 @unique
@@ -395,17 +347,6 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     )
     #: Specific heat capacity of the primary fluid, needed only where that fluid is not air.
     specific_heat_capacity_of_primary_fluid: Optional[float] = 0.0
-    #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
-    #: postprocessing look the machine up in the cost database instead.
-    device_co2_footprint_in_kg: Optional[float] = None
-    #: cost for investment in Euro
-    investment_costs_in_euro: Optional[float] = None
-    #: lifetime in years
-    lifetime_in_years: Optional[float] = None
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: Optional[float] = None
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: Optional[float] = None
     #: Outside temperature the machine is rated at, in °C. Sizable:
     #: left ``AUTO`` it is the building's own heating reference temperature, so the machine is
     #: rated at the same design condition the heating load was computed for.
@@ -3647,98 +3588,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.defrost = defrost_state
         self.state.defrost_events += defrost.events
         self.state.defrost_time_in_seconds += defrost.duration_in_seconds
-
-    @staticmethod
-    def get_cost_capex(
-        config: MoreAdvancedHeatPumpHPLibConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # set variables
-        component_type = ComponentType.HEAT_PUMP
-        kpi_tag = KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER
-        unit = Units.KILOWATT
-        size_of_energy_system = concrete(config.set_thermal_output_power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(config=config, capex_cost_data_class=capex_cost_data_class)
-
-        return capex_cost_data_class
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of maintenance costs.
-
-        No electricity costs for components except for Electricity Meter,
-        because part of electricity consumption is feed by PV
-        """
-        total_consumption_in_kwh: float
-        space_heating_consumption_in_kwh: float
-        dhw_consumption_in_kwh: float
-
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerTotal
-            ):
-                total_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerSH
-            ):
-                space_heating_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-            if (
-                output.component_name == self.component_name
-                and output.load_type == LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricalInputPowerDHW
-            ):
-                dhw_consumption_in_kwh = round(
-                    sum(postprocessing_results.iloc[:, index])
-                    * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
-                )
-        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-            self.my_simulation_parameters.year, self.my_simulation_parameters.country
-        )
-        co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
-        euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=total_consumption_in_kwh,
-            consumption_for_domestic_hot_water_in_kwh=dhw_consumption_in_kwh,
-            consumption_for_space_heating_in_kwh=space_heating_consumption_in_kwh,
-            loadtype=LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

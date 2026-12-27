@@ -35,29 +35,9 @@ from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as MplPath
 
 from hisim.economics import views
-from hisim.economics.presentation_style import (
-    ChromeColors,
-    PresentationStyle,
-    SankeyLayout,
-    SequentialRamp,
-    group_name,
-    group_of,
-    sankey_node_boxes,
-    squarified_layout,
-)
-from hisim.economics.report_prose import (
-    ReportProse,
-    payback_interval_sentence,
-    treemap_disclosure,
-)
-from hisim.economics.results import (
-    EvaluationMatrix,
-    LifecycleCostResult,
-    VariantComparison,
-    compare,
-    cumulative_discounted_savings,
-    PaybackEnvelope,
-)
+from hisim.economics.presentation_style import ChromeColors, PresentationStyle, SankeyLayout, SequentialRamp, group_name, group_of, sankey_node_boxes, squarified_layout
+from hisim.economics.report_prose import ReportProse, payback_interval_sentence, treemap_disclosure
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison, compare, cumulative_discounted_savings
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot
 from hisim.postprocessing.chartbase import SavedChartResolution

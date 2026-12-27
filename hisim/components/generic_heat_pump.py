@@ -7,27 +7,23 @@ This module contains the following classes:
 
 """
 
-# Generic/Built-in
 import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
-from typing import List, Any, Optional
+from typing import Any, ClassVar, Dict, List, NamedTuple, Optional
+
 import numpy as np
-from dataclasses_json import dataclass_json
 import pandas as pd
+from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import log
-
-# Owned
-from hisim import utils
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
 import hisim.loadtypes as lt
-from hisim.energy_port import EnergyPort
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim import component as cp, log, utils
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.explicit_state_controller import ExplicitStateController
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 
 def _validated_heat_pump_control_mode(mode: Any) -> int:
@@ -779,21 +775,6 @@ class GenericHeatPump(cp.PhysicsComponent):
         # ws_in.change_slice_parameters(new_temperature=ws_out_temperature, new_enthalpy=ws_out_enthalpy, new_mass=ws_out_mass)
         # return ws_in, wasted_energy, thermal_energy_to_add
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(config: GenericHeatPumpConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -834,36 +815,26 @@ class GenericHeatPumpControllerMode(str, Enum):
     COOLING = "cooling"
 
 
-@dataclass
-class GenericHeatPumpControllerState:
-    """The controller's mode and the inputs it sampled at the end of the previous step.
-
-    The controller decides each step on the temperature and electricity balance committed at the
-    end of the previous step, and samples this step's values for the next decision. Keeping both
-    in one state means ``i_save_state`` commits the whole memory and ``i_restore_state`` resets
-    every pass of a step to the same starting point.
-    """
+class GenericHeatPumpControllerState(NamedTuple):
+    """Everything the controller remembers."""
 
     #: Whether the heat pump is off, heating or cooling.
-    mode: GenericHeatPumpControllerMode = GenericHeatPumpControllerMode.OFF
-    #: The building thermal-mass temperature sampled in the last pass, in °C; None before the first sample.
-    temperature_mean_in_celsius: Optional[float] = None
-    #: The electricity balance (production minus consumption) sampled in the last pass, in W: positive is
-    #: surplus and negative is grid import; None before the first sample.
-    electricity_input_in_watt: Optional[float] = None
+    mode: GenericHeatPumpControllerMode
+    #: The step the last pass belongs to; -1 before the first one.
+    timestep: int
 
 
-class GenericHeatPumpController(cp.L1ControllerComponent):
-    """Heat Pump Controller.
+class GenericHeatPumpController(ExplicitStateController[GenericHeatPumpControllerState], cp.L1ControllerComponent):
+    """Switches the generic heat pump by the temperature of the building's thermal mass: to heating, off and, in mode 2, to cooling.
 
-    It takes data from other
-    components and sends signal to the heat pump for
-    activation or deactivation.
+    In mode 2 the electricity balance also shifts the band for heating. The controller decides on the temperature of the
+    current step. The first pass of a step goes on in the mode of the step before. The next pass shows the temperature this
+    leads to: if it lies outside the band, the controller switches, and stays with that for the rest of the step. For
+    example, the heat pump of a house is off and starts below 18 °C. The house would end the step at 17.9 °C, so the heat
+    pump is switched on in this step.
 
-    It samples the building's thermal-mass temperature and the electricity balance once per step and decides
-    the next step on the sample committed at the end of the previous step. Every pass of a step
-    therefore sends the same signal, and the result does not depend on how the step's iteration
-    starts.
+    Switching at most once per step makes the result independent of how the passes start. Otherwise the heat of a running heat
+    pump would take the temperature back into the band, the next pass would switch it off again, and the passes would swing.
 
     Parameters
     ----------
@@ -887,6 +858,13 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
 
     # Outputs
     State = "State"
+
+    #: What the heat pump reads for each mode.
+    SIGNAL_OF_MODE: ClassVar[Dict[GenericHeatPumpControllerMode, float]] = {
+        GenericHeatPumpControllerMode.OFF: 0.0,
+        GenericHeatPumpControllerMode.HEATING: 1.0,
+        GenericHeatPumpControllerMode.COOLING: -1.0,
+    }
 
     # Similar components to connect to:
     # 1. Building
@@ -979,9 +957,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         The function sets important constants and parameters for the calculations and refuses a
         control-law mode other than 1 or 2.
         """
-        self.state = GenericHeatPumpControllerState()
-        self.previous_state = replace(self.state)
-
         # Configuration
         self.temperature_set_heating_in_celsius = temperature_air_heating_in_celsius
         self.temperature_set_cooling_in_celsius = temperature_air_cooling_in_celsius
@@ -993,14 +968,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Prepare the simulation."""
         pass
 
-    def i_save_state(self) -> None:
-        """Commit the state the last pass of the previous step left, for every pass of this step."""
-        self.previous_state = replace(self.state)
-
-    def i_restore_state(self) -> None:
-        """Start the pass from the committed state, discarding what an earlier pass of this step wrote."""
-        self.state = replace(self.previous_state)
-
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Doublecheck."""
         pass
@@ -1009,56 +976,40 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Write important variables to report."""
         return self.heatpump_controller_config.get_string_dict()
 
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Send this step's signal, decided on the committed state, and sample the inputs for the next step.
+    def initial_state(self) -> GenericHeatPumpControllerState:
+        """Return the state before the first step: the heat pump is off."""
+        return GenericHeatPumpControllerState(mode=GenericHeatPumpControllerMode.OFF, timestep=-1)
 
-        The decision reads only :attr:`previous_state`, so every pass of a step sends the same
-        signal and forced convergence changes nothing. The temperature and electricity balance
-        this pass reads are stored in the working state, and the last pass's values are what the
-        next step decides on.
+    def decide(
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: GenericHeatPumpControllerState
+    ) -> GenericHeatPumpControllerState:
+        """Return the mode of this pass, which differs from that of the step before once the building left the band.
+
+        Args:
+            timestep: The step.
+            stsv: The values of the pass.
+            state: The state at the end of the step before.
+
+        Returns:
+            The mode with the step it was decided in.
         """
-        decided_state = self.decide(self.previous_state)
-        self.state = replace(
-            decided_state,
-            temperature_mean_in_celsius=stsv.get_input_value(self.temperature_mean_channel),
-            electricity_input_in_watt=stsv.get_input_value(self.electricity_input_channel),
-        )
-        if decided_state.mode == GenericHeatPumpControllerMode.HEATING:
-            state = 1
-        elif decided_state.mode == GenericHeatPumpControllerMode.COOLING:
-            state = -1
-        elif decided_state.mode == GenericHeatPumpControllerMode.OFF:
-            state = 0
-        else:
-            raise ValueError(
-                f"{self.component_name}: unknown heat pump controller mode {decided_state.mode!r}."
-            )
-        stsv.set_output_value(self.state_channel, state)
-
-    def decide(self, committed_state: GenericHeatPumpControllerState) -> GenericHeatPumpControllerState:
-        """Return the state with this step's mode and the samples of the previous step.
-
-        The mode is decided from the state committed at the end of the previous step; before the first
-        sample the controller stays as it is. :meth:`i_simulate` replaces the samples with the values of
-        the current pass. :meth:`build` has checked that the control mode is 1 or 2.
-        """
-        if (
-            committed_state.temperature_mean_in_celsius is None
-            or committed_state.electricity_input_in_watt is None
-        ):
-            return replace(committed_state)
-
+        last_pass = self.state_of_last_free_pass
+        if last_pass.timestep != timestep:  # the building comes later in the pass, so its temperature is still that of the step before
+            return state._replace(timestep=timestep)
+        if last_pass.mode != state.mode:  # switched in an earlier pass of this step
+            return last_pass
+        temperature_mean_in_celsius = stsv.get_input_value(self.temperature_mean_channel)
         if self.mode == 1:
-            decided_mode = self.conditions(
-                committed_state.mode, committed_state.temperature_mean_in_celsius
-            )
+            mode = self.conditions(state.mode, temperature_mean_in_celsius)
         else:
-            decided_mode = self.smart_conditions(
-                committed_state.mode,
-                committed_state.temperature_mean_in_celsius,
-                committed_state.electricity_input_in_watt,
+            mode = self.smart_conditions(
+                state.mode, temperature_mean_in_celsius, stsv.get_input_value(self.electricity_input_channel)
             )
-        return replace(committed_state, mode=decided_mode)
+        return GenericHeatPumpControllerState(mode=mode, timestep=timestep)
+
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: GenericHeatPumpControllerState) -> None:
+        """Send the mode to the heat pump: 1 heats, -1 cools, 0 is off."""
+        stsv.set_output_value(self.state_channel, self.SIGNAL_OF_MODE[state.mode])
 
     def conditions(
         self,
@@ -1124,21 +1075,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         log.information("==========================================")
         log.information(f"T m: {t_m_in_celsius}")
         log.information(f"State: {state}")
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        opex_cost_data_class = OpexCostDataClass.get_default_opex_cost_data_class()
-        return opex_cost_data_class
-
-    @staticmethod
-    def get_cost_capex(config: GenericHeatPumpControllerConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Returns investment cost, CO2 emissions and lifetime."""
-        capex_cost_data_class = CapexCostDataClass.get_default_capex_cost_data_class()
-        return capex_cost_data_class
 
     def get_component_kpi_entries(
         self,

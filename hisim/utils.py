@@ -1,15 +1,13 @@
 """ Contains various utility functions and utility classes. """
 
+import copy
 import gc
 import inspect
 import json
 import os
-from functools import lru_cache
-from functools import reduce as freduce
-from functools import wraps
+from functools import lru_cache, reduce as freduce, wraps
 from timeit import default_timer as timer
 from typing import Any, Dict, List
-import copy
 
 import psutil
 
@@ -53,8 +51,6 @@ HISIMPATH: Dict[str, Any] = {
         "data_processed",
         "heater_efficiencies.csv",
     ),
-    "fuel_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_fuels.csv"),
-    "component_costs": os.path.join(hisim_inputs, "costs_and_emissions", "why_project", "emission_factors_and_costs_devices.csv"),
     "occupancy": {
         "CHR01 Couple both at Work": {
             "number_of_residents": [

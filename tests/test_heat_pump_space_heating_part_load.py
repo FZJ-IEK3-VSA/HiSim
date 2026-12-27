@@ -13,26 +13,19 @@ from typing import Any, ClassVar, Dict, List, Tuple
 import numpy as np
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpOperation,
-    HeatPumpStepConditions,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 

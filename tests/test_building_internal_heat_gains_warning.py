@@ -13,8 +13,7 @@ from typing import Dict, List, Set
 
 import pytest
 
-from hisim import component as cp
-from hisim import log
+from hisim import component as cp, log
 from hisim.caching import CacheSettings
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.building import Building

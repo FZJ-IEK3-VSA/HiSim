@@ -1,8 +1,8 @@
 """Adapter classes wrapping bslib's ``ACBatMod`` parameters and measured idle losses."""
 
 import dataclasses
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import ClassVar, Tuple
 
 from bslib import bslib as bsl

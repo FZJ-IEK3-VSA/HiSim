@@ -19,7 +19,6 @@ from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.uncertainty import UncertainValue
-
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 
 pytestmark = pytest.mark.base

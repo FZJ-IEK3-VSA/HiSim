@@ -19,8 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID
 from hisim.energy_port import FluidLoop, FluidLoopChannel, LoopFluid, LoopQuantity

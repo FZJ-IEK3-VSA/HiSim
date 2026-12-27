@@ -12,12 +12,8 @@ import random
 from typing import List, Optional
 
 import pytest
-from hisim.economics.calculators.financing_application import (
-    FinancingConstants,
-    LoanTermRecords,
-    build_financing_flows,
-    compute_year0_net_investment,
-)
+
+from hisim.economics.calculators.financing_application import FinancingConstants, LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset
 from hisim.economics.financing import FinancingPlan

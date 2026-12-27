@@ -18,8 +18,7 @@ import yaml
 
 from hisim.caching import CacheClient, CacheKey, CacheSettings
 from hisim.components import generic_pv_system
-from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.generic_pv_system import read_pv_series, write_pv_series
+from hisim.components.generic_pv_system import calculation as pv_calculation, read_pv_series, write_pv_series
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.energy_system.executor import run_energy_system

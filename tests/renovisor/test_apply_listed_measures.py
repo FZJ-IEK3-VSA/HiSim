@@ -10,16 +10,7 @@ from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.vocabulary import ReportStatus
 from hisim.renovisor.whitelist import Unmapped
-from tests.renovisor.test_apply import (
-    TOUCHED,
-    anchor_house,
-    collapse,
-    difference,
-    leaves,
-    measures_of,
-    request_of,
-    whitelist,
-)
+from tests.renovisor.test_apply import TOUCHED, anchor_house, collapse, difference, leaves, measures_of, request_of, whitelist
 
 pytestmark = pytest.mark.base
 

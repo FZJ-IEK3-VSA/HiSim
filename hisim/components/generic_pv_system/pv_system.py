@@ -13,40 +13,26 @@ What is left here is the component around that series: its inputs and outputs, t
 ratios with, and the cost and KPI declarations.
 """
 
-# Generic/Built-in
 import datetime
 import math
 from typing import Any, List, Tuple
 
 import pandas as pd
 
-# Owned
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
-from hisim import utils
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import DisplayConfig, concrete
-from hisim.energy_port import EnergyPort
+from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PvWattsInverter
 from hisim.components.generic_pv_system.config import PVSystemConfig
+
 # The package's ``__init__`` offers the two codec functions as names of this module. It is part of every PV cache key, so
 # the names stay here until a change that moves the keys anyway.
-from hisim.components.generic_pv_system.preparation import (  # noqa: F401  # pylint: disable=unused-import
-    PvPowerRatioSeries,
-    read_pv_series,
-    write_pv_series,
-)
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
+from hisim.config import DisplayConfig, concrete
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import (
-    KpiTagEnumClass,
-    KpiEntry,
-)
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-
 
 __authors__ = "Vitor Hugo Bellotto Zago, Kristina Dabrock"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -341,28 +327,6 @@ class PVSystem(cp.PhysicsComponent):
 
         self.add_default_connections(self.get_default_connections_from_weather())
 
-    @staticmethod
-    def get_cost_capex(config: PVSystemConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        component_type = lt.ComponentType.PV
-        kpi_tag = KpiTagEnumClass.ROOFTOP_PV
-        unit = lt.Units.KILOWATT
-        size_of_energy_system = concrete(config.power_in_watt) * 1e-3
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-
-        return capex_cost_data_class
-
     def get_cost_facts(self) -> ComponentCostFacts:
         """Cost facts for the lifecycle cost engine (roadmap/cost_spec.md §3.3, §9.1).
 
@@ -372,9 +336,7 @@ class PVSystem(cp.PhysicsComponent):
         10 kW array would be costed as if it were 10 MW. Note this is the module power, not an
         area — PV is never sized in m² here, even though the sizing helper starts from roof area.
 
-        Investment, lifetime and embodied CO2 are looked up from the versioned database unless the
-        config carries explicit values (building sizer / RenoVisor request), which are then passed
-        through as per-field overrides with a mandatory `override_source`.
+        Investment, lifetime and embodied CO2 come from the cost database.
 
         Returns:
             The facts for this PV system; never None, since the class declares `PRICED`.
@@ -385,52 +347,7 @@ class PVSystem(cp.PhysicsComponent):
             size=concrete(config.power_in_watt) * 1e-3,
             size_unit=lt.Units.KILOWATT,
             kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-            investment_cost_override_in_euro=config.investment_costs_in_euro,
-            lifetime_override_in_years=config.lifetime_in_years,
-            embodied_co2_override_in_kg=config.device_co2_footprint_in_kg,
-            # Any of the three overrides makes the facts overridden, so any of them needs the
-            # provenance §3.10 requires: keying only on the investment left a config-declared
-            # lifetime or embodied-CO2 override sourceless, which strict mode rejects and the
-            # provenance ledger records as unattributed.
-            override_source=(
-                "component config (e.g. building_sizer / RenoVisor request)"
-                if (
-                    config.investment_costs_in_euro is not None
-                    or config.lifetime_in_years is not None
-                    or config.device_co2_footprint_in_kg is not None
-                )
-                else None
-            ),
         )
-
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        # pylint: disable=unused-argument
-        """Calculate OPEX costs, consisting of maintenance costs for PV."""
-        production_in_kwh: float = 0.0
-        for index, output in enumerate(all_outputs):
-            if (
-                output.component_name == self.component_name
-                and output.load_type == lt.LoadTypes.ELECTRICITY
-                and output.field_name == self.ElectricityEnergyOutput
-                and output.unit == lt.Units.WATT_HOUR
-            ):
-                production_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
-
-        # for production use negative value (co2 and revenue is handled by electricity meter)
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=0,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=0,
-            total_consumption_in_kwh=(-1) * production_in_kwh,
-            loadtype=lt.LoadTypes.ELECTRICITY,
-            kpi_tag=KpiTagEnumClass.ROOFTOP_PV,
-        )
-
-        return opex_cost_data_class
 
     def get_component_kpi_entries(
         self,

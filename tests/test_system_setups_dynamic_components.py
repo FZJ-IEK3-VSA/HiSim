@@ -1,15 +1,15 @@
 """Test for system setup dynamic component."""
 
 import datetime
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Iterator
 
 import pandas as pd
 import pytest
 
-from hisim.calculation_scope import CalculationScope
 from hisim import utils
+from hisim.calculation_scope import CalculationScope
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.advanced_fuel_cell import CHP
 from hisim.components.controller_l1_chp import CHPController
@@ -19,16 +19,11 @@ from hisim.energy_system.executor import simulate_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
-
 from tests.functions_for_testing import SetupTestParameters
 from tests.testing_utils import TestingUtils
 
-
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 DYNAMIC_COMPONENTS_SETUP_PATH: Path = REPO_ROOT / "energy_systems" / "dynamic_components.energy_system.yaml"
-#: The runtime names the setup gives its two CHPs, which are also how they are written into the
-#: "Component" column of both cost tables.
-CHP_COMPONENT_NAMES: tuple[str, ...] = ("CHP1", "CHP2")
 
 
 @pytest.fixture(name="isolated_result_directory")
@@ -75,45 +70,13 @@ def _energy_in_kilowatt_hour(power_series: pd.Series, seconds_per_timestep: int)
     return float(power_series.sum()) * seconds_per_timestep / 3_600_000.0
 
 
-def _cost_row(table: pd.DataFrame, component_name: str, table_name: str) -> pd.Series:
-    """Return the one row of a cost table that belongs to ``component_name``.
-
-    The cost tables carry the component's runtime name -- and nothing else -- in their leading
-    "Component" column, so the row is matched on equality rather than on a substring: the two CHPs
-    are named CHP1 and CHP2, and a substring match on "CHP" would accept either of them for the
-    other. The separator and total rows the writer appends carry no component name and simply do
-    not match.
-
-    Args:
-        table: the parsed cost table.
-        component_name: the runtime component name whose row is wanted.
-        table_name: the file the table was read from, for the failure message.
-
-    Returns:
-        pd.Series: the single matching row, indexed by the table's column headers.
-    """
-    matching = table[table["Component"].astype(str).str.strip() == component_name]
-    assert len(matching) == 1, (
-        f"Expected exactly one {component_name} row in {table_name}, found {len(matching)}"
-    )
-    return matching.iloc[0]
-
-
 @pytest.mark.extendedbase
 @utils.measure_execution_time
 def test_dynamic_components_system_setup(isolated_result_directory: str) -> None:
-    """Test dynamic components system setup for a single day, costs and KPIs included.
+    """Test dynamic components system setup for a single day, KPIs included.
 
     Runs the dynamic-components setup for one day and verifies that the simulation runs to
-    completion and writes its outputs.
-
-    The parameters come from :class:`tests.functions_for_testing.SetupTestParameters`, which
-    switches on COMPUTE_OPEX, COMPUTE_CAPEX and the two KPI options. That matters here
-    specifically: those three run *before* the KPIs in post-processing, and until the CHP had a
-    cost model a stock all-options run of this setup died in COMPUTE_OPEX before any KPI was
-    computed. The cost tables asserted below are what catches that regression -- the log and the
-    flag alone would not, because they are written even by a run whose cost stage was never asked
-    to answer.
+    completion and writes its KPI outputs.
 
     Args:
         isolated_result_directory: the test-scoped result directory from the fixture.
@@ -140,32 +103,7 @@ def test_dynamic_components_system_setup(isolated_result_directory: str) -> None
     assert (results_dir / "hisim_simulation.log").is_file(), (
         f"hisim_simulation.log missing in results directory: {results_dir}"
     )
-    # The cost stages write one table each (semicolon-separated, one header row, the component
-    # name in the leading "Component" column), and only if they were reached and answered. Both
-    # CHPs have to appear by name and with an investment above zero: a component whose cost model
-    # went missing again would either raise or drop out of the table, and one that answered zero
-    # would understate the system total while still looking like an answer.
-    operational_costs = pd.read_csv(results_dir / "operational_costs_co2_footprint.csv", sep=";")
-    investment_costs = pd.read_csv(results_dir / "investment_cost_co2_footprint.csv", sep=";")
-    for component in CHP_COMPONENT_NAMES:
-        capex_row = _cost_row(investment_costs, component, "investment_cost_co2_footprint.csv")
-        assert capex_row["Investment [EUR]"] > 0.0, (
-            f"{component} reports no investment in investment_cost_co2_footprint.csv"
-        )
-        assert capex_row["Device CO2-footprint [kg]"] > 0.0, (
-            f"{component} reports no device CO2 in investment_cost_co2_footprint.csv"
-        )
-        # The operating cost is asserted as a row that exists and is not negative rather than as a
-        # positive number: whether these two CHPs are dispatched at all on the simulated day is the
-        # energy management's decision, and a day on which they stayed off is a legitimate zero.
-        opex_row = _cost_row(operational_costs, component, "operational_costs_co2_footprint.csv")
-        assert opex_row["Costs of energy consumption [EUR]"] >= 0.0, (
-            f"{component} reports a negative energy cost in operational_costs_co2_footprint.csv"
-        )
-        assert opex_row["Maintenance costs for simulated period [EUR]"] > 0.0, (
-            f"{component} reports no maintenance cost in operational_costs_co2_footprint.csv"
-        )
-    # WRITE_KPIS_TO_JSON is on, so the KPI stage after the cost stages ran too.
+    # WRITE_KPIS_TO_JSON is on, so the KPI stage ran and wrote all_kpis.json.
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json missing in results directory: {results_dir}"
     )

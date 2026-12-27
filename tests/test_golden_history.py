@@ -31,6 +31,7 @@ from scripts.golden_history import (
     MODE_EMPTY,
     MODE_PERCENT,
     Commit,
+    HistoryError,
     apply_kpi_renames,
     build_pair_history,
     build_panel,
@@ -47,15 +48,7 @@ from scripts.golden_history import (
     resolve_pairs,
     write_moves_csv,
 )
-from scripts.golden_history import HistoryError
-from scripts.golden_kpi_renames import (
-    FLEET_WIDE,
-    KPI_RENAMES,
-    PAIR_RENAMES,
-    MemberRenames,
-    canonical_pair,
-    kpi_renames_for,
-)
+from scripts.golden_kpi_renames import FLEET_WIDE, KPI_RENAMES, PAIR_RENAMES, MemberRenames, canonical_pair, kpi_renames_for
 from tests.golden_leaf_factory import component, derived, leaf_map
 
 pytestmark = pytest.mark.base
@@ -614,11 +607,9 @@ def test_the_table_is_keyed_by_pairs_that_exist_today(  # pylint: disable=redefi
 
 def test_kpi_renames_for_merges_the_fleet_wide_claims_with_the_pairs_own() -> None:
     """A pair's own claim wins over a fleet-wide one for the same key."""
-    stem = "household_oil_building_sizer__one_week_60s"
+    stem = "household_district_heating_building_sizer__one_week_60s"
     merged = kpi_renames_for(stem)
-    assert merged["BUI1.Fuel Meter.OPEX - CO2 Footprint"] == (
-        "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"
-    )
+    assert merged["BUI1.Fuel Meter.Total energy consumption"] == "BUI1.Fuel Meter.Total energy consumption (FuelMeter)"
     assert kpi_renames_for("a pair nobody has") == {
         entry.old: entry.new for entry in KPI_RENAMES.get(FLEET_WIDE, ())
     }

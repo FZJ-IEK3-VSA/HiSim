@@ -34,20 +34,12 @@ from __future__ import annotations
 import dataclasses
 import enum
 from dataclasses import dataclass
-from typing import (
-    TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union,
-)
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union
 
 from dataclasses_json import config as dataclasses_json_config
 
 from hisim import log
-from hisim.config.laws import (
-    ConfigSizingError,
-    NothingToSizeError,
-    OwnFieldsView,
-    SizingLaw,
-    normalize_law,
-)
+from hisim.config.laws import ConfigSizingError, NothingToSizeError, OwnFieldsView, SizingLaw, normalize_law
 from hisim.config.presets import replace_config
 
 if TYPE_CHECKING:

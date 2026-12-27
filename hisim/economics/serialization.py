@@ -22,13 +22,7 @@ from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-    InstallationYearOrigin,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, StatedProvenance
 from hisim.economics.results import (
@@ -473,8 +467,8 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
 def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> EvaluationInputs:
     """Deserialize `EvaluationInputs`; only `simulation_year` and `simulated_period_fraction` are required.
 
-    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands, the
-    parity pass, and tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
+    tests with hand-written input files. Other fields fall back to their dataclass defaults.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.

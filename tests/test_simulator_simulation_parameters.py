@@ -16,9 +16,9 @@ disappeared or it stopped agreeing with the object the simulator actually uses.
 
 import pytest
 
+from hisim.setup_rules.kinds import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.setup_rules.kinds import SetupKind
 
 pytestmark = pytest.mark.base
 

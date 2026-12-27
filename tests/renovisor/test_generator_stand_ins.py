@@ -17,7 +17,6 @@ from hisim.loadtypes import GasSupply, LoadTypes
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.vocabulary import HeatGenerator
-
 from tests.renovisor.test_emitters import realized, translate
 
 pytestmark = pytest.mark.base

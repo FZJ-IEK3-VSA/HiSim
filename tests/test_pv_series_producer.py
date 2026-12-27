@@ -23,16 +23,9 @@ import pytest
 
 from hisim.caching import CacheKey, CanonicalJson, Fingerprints, ImportClosure, ProducerLayering
 from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.generic_pv_system.calculation import (
-    ARTIFACT_KIND,
-    GenericInverter,
-    PVLibModuleAndInverterEnum,
-    PvSeriesInputs,
-    PvWeatherSeries,
-)
-from hisim.components.weather import WeatherDataSourceEnum
+from hisim.components.generic_pv_system.calculation import ARTIFACT_KIND, GenericInverter, PVLibModuleAndInverterEnum, PvSeriesInputs, PvWeatherSeries
+from hisim.components.weather import WeatherDataSourceEnum, calculation as weather_calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs
-from hisim.components.weather import calculation as weather_calculation
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
@@ -348,11 +341,11 @@ def test_the_content_hash_reads_the_file_and_refuses_a_missing_one(tmp_path: pat
 
 @pytest.mark.base
 def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
-    """The array's size, its price and its identity are not fields, and must not become fields.
+    """The array's size and its identity are not fields, and must not become fields.
 
     The produced series is a *ratio* -- AC power over peak power -- which the component multiplies by
     the configured power in ``i_simulate``, so two arrays of different size on the same roof share one
-    entry. Cost, CO2 and identity fields never decide a physics result (spec §3.1).
+    entry. The identity never decides a physics result.
 
     Catches: the whole ``PVSystemConfig`` being poured into the DTO, which is how the legacy key
     worked and why repricing a fuel used to invalidate a year of pvlib.
@@ -364,11 +357,6 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
         "share_of_maximum_pv_potential",
         "time",
         "component_id",
-        "device_co2_footprint_in_kg",
-        "investment_costs_in_euro",
-        "lifetime_in_years",
-        "maintenance_costs_in_euro_per_year",
-        "subsidy_as_percentage_of_investment_costs",
     }
     material = CacheKey.for_producer(ARTIFACT_KIND, pv_calculation, calculation_inputs()).material
     for absent in ("power", "cost", "co2", "component_id"):

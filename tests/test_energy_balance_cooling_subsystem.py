@@ -7,20 +7,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.energy_balance.sankey import EdgeKind, SankeyDiagram, SankeyLink
-from tests.test_energy_balance import (
-    CONSUMPTION,
-    ELECTRICITY,
-    LOSS,
-    PRODUCTION,
-    SH,
-    SOLAR,
-    STORED,
-    Column,
-    Meter,
-    flows,
-    report,
-    wired_input,
-)
+from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, Meter, flows, report, wired_input
 
 pytestmark = pytest.mark.base
 

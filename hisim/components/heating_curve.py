@@ -20,26 +20,8 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.component import (
-    CapexCostDataClass,
-    ComponentConnection,
-    ComponentInput,
-    ComponentOutput,
-    L2ControllerComponent,
-    OpexCostDataClass,
-    SingleTimeStepValues,
-    StatelessComponent,
-)
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    DisplayConfig,
-    Sizable,
-    Size,
-    concrete,
-    preset,
-    sized_field,
-)
+from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
@@ -814,25 +796,6 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             One line per configuration field.
         """
         return self.config.get_string_dict()
-
-    def get_cost_opex(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> OpexCostDataClass:
-        """Return no operating costs: the heating curve is control logic, not a device.
-
-        Returns:
-            The zero operating costs.
-        """
-        return OpexCostDataClass.get_default_opex_cost_data_class()
-
-    @staticmethod
-    def get_cost_capex(
-        config: HeatingCurveControllerConfig, simulation_parameters: SimulationParameters
-    ) -> CapexCostDataClass:  # pylint: disable=unused-argument
-        """Return no investment: the heating curve is control logic, not a device.
-
-        Returns:
-            The zero investment.
-        """
-        return CapexCostDataClass.get_default_capex_cost_data_class()
 
     @staticmethod
     def curve_column_of_building(

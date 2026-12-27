@@ -14,28 +14,17 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
+from hisim import log
 from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
 from hisim.renovisor.roles import RoleWriter, WriteRole
 from hisim.renovisor.translate import Translator
-from hisim import log
 from hisim.renovisor.verify import LOG_DIRECTORY, VerifyExitCode, hisim_log_in, verify
 from hisim.renovisor.verify.leaves import ABSENT, RequestLeaves
 from hisim.renovisor.verify.probes import Completeness, MissingProbe, ProbeBases
 from hisim.renovisor.verify.render import ReportWriter
-from hisim.renovisor.verify.runner import (
-    Announced,
-    ArtefactCache,
-    Announcements,
-    Artefacts,
-    CellState,
-    IssueCode,
-    Refusal,
-    Stage,
-    VerificationReport,
-    VerificationRunner,
-)
+from hisim.renovisor.verify.runner import Announced, Announcements, ArtefactCache, Artefacts, CellState, IssueCode, Refusal, Stage, VerificationReport, VerificationRunner
 from hisim.renovisor.whitelist import TranslatorError
 
 #: The probe of the spec's own worked example: the external insulation's thickness.

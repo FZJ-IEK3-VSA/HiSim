@@ -49,17 +49,11 @@ from hisim.component import (
     SingleTimeStepValues,
 )
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Many, Sizable, Size, Sum
-from hisim.config import concrete, preset, sized_field
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Many, Sizable, Size, Sum, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
-from hisim.dynamic_component import (
-    DynamicComponent,
-    DynamicComponentConnection,
-    DynamicConnectionInput,
-    DynamicConnectionOutput,
-)
-from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 

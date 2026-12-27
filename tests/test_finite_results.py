@@ -20,11 +20,11 @@ from hisim import loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
-from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import Simulator
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.results import Finite, NonFiniteResultsError
 from hisim.setup_rules.subjects import RunResults
+from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import Simulator
 
 pytestmark = pytest.mark.base
 

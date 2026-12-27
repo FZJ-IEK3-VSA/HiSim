@@ -14,21 +14,14 @@ from pathlib import Path
 from typing import ClassVar, Dict, List, Mapping, Tuple
 
 import numpy as np
-from numpy.typing import ArrayLike
 import pandas as pd
 import pytest
 import yaml
+from numpy.typing import ArrayLike
 
-from hisim import component as cp
-from hisim import hydronics
-from hisim import loadtypes as lt
-from hisim.components.more_advanced_heat_pump.backup_rod import (
-    BackupHeatingRod,
-    RodAssistedHeating,
-    RodHeatingCircuit,
-)
+from hisim import component as cp, hydronics, loadtypes as lt
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
@@ -36,6 +29,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters

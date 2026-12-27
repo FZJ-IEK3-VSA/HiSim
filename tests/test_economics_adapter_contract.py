@@ -31,7 +31,7 @@ import importlib
 import inspect
 import pkgutil
 from types import SimpleNamespace
-from typing import ClassVar, Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -41,19 +41,11 @@ from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
 from hisim.dynamic_component import DynamicComponent
-from hisim.economics.adapter import (
-    FactsExtractors,
-    MeterOutputContracts,
-    _hds_facts,
-    effective_cost_relevance,
-    extract_cost_facts,
-    get_meter_spec,
-)
+from hisim.economics.adapter import FactsExtractors, MeterOutputContracts, _hds_facts, effective_cost_relevance, extract_cost_facts, get_meter_spec
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes
-from hisim.loadtypes import HeatDistributionSystemType
+from hisim.loadtypes import ComponentType, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 
 class AdapterContractScan:
@@ -111,7 +103,7 @@ class AdapterContractScan:
         # it, but the sweep resolves the whole configuration, so the field needs a value.
         "GasMeterConfig.gas_loadtype": LoadTypes.GAS,
         # What a fuel meter copies from a conventional oil boiler beside it: the carrier and the
-        # two constants its legacy OPEX report converts kilowatt hours with. The extractor reads
+        # heating value and density of the fuel. The extractor reads
         # none of them, but the sweep resolves the whole configuration.
         "FuelMeterConfig.fuel_loadtype": LoadTypes.OIL,
         "FuelMeterConfig.heating_value_of_fuel_in_kwh_per_liter": 9.821666666666667,
@@ -119,6 +111,11 @@ class AdapterContractScan:
         # The buffer the volume law gives a 8558.83 W condensing gas boiler at the general
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
+        # sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_power_share": 0.37,
+        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
+        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,

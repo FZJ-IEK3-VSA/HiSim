@@ -9,11 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from hisim.inputs.photovoltaic.module_selection import (
-    select_inverter,
-    selected_inverter as real_selected_inverter,
-    default_module as real_selected_module,
-)
+from hisim.inputs.photovoltaic.module_selection import default_module as real_selected_module, select_inverter, selected_inverter as real_selected_inverter
 
 
 def _default_module(p_max: float, v_mp: float, i_mp: float) -> pd.Series:

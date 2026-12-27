@@ -11,15 +11,15 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` ยง9 and ย
   gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
   labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
   pairs of three weeks: January (heating), July (cooling, solar heat) and October (the heating season switching
-  off and on), and `golden-year-in-pants.yml` the full-year pairs, both at once and beside the rest of CI. January,
+  off and on), and `tests-pants.yml` the same weeks beside the ordinary tests and the full-year pairs after them. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
   pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
   when their turn comes. A fork pull
-  request never runs `golden-year-in-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
+  request never runs `tests-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
   only re-check those committed values on a fork rather than live code; that accepted coverage loss
   (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live week tier of `golden-check.yml`, while branches
-  with push access and nightly `main` run the live full-year tier. `golden-year-in-pants.yml` takes a run the pull request
+  with push access and nightly `main` run the live full-year tier. `tests-pants.yml` takes a run the pull request
   cannot have changed from the shared Pants cache; `golden-year.yml` computes every full year anew, nightly on `main`.
 - **A changed output that no golden KPI shows is still a result change** when the change intends it, for example
   a new output column or a component's time series that changed shape. Say so in the PR description as well.

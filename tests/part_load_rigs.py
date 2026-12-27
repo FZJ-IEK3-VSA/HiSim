@@ -8,12 +8,10 @@ district-heating and electric-heating tests.
 
 from typing import Any, Dict, List, Optional, Tuple
 
-
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components import generic_boiler, simple_water_storage, solar_thermal_system
-from hisim.loadtypes import HeatingMode
 from hisim.config import ComponentID, SizingContext
+from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing

@@ -37,15 +37,7 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.reporting.assembly import _one_assumption_text
-from hisim.economics.results import (
-    CashFlowTimeline,
-    EconomicAssumptions,
-    EvaluationMatrix,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    RateOrigin,
-    ResolvedRate,
-)
+from hisim.economics.results import CashFlowTimeline, EconomicAssumptions, EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult, RateOrigin, ResolvedRate
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 

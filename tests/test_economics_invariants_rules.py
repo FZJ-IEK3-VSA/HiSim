@@ -9,7 +9,9 @@ are in `test_economics_invariants.py`; allocation and money conservation are in
 
 import random
 from typing import List, Optional, Tuple
+
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
@@ -34,13 +36,7 @@ from hisim.economics.subsidies import (
     _eligible_cost_basis,
     solve_cumulation,
 )
-from hisim.economics.tariffs import (
-    SupplyKind,
-    TariffContract,
-    TariffSupply,
-    TimeOfUseBand,
-    apply_tariff,
-)
+from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply, TimeOfUseBand, apply_tariff
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units

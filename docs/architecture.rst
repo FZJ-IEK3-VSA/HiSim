@@ -147,8 +147,8 @@ behaviour:
 
 1. **New standard components** — subclass
    :py:class:`~hisim.component.Component`, implement the abstract methods
-   (``get_config``, ``get_outputs``, ``get_inputs``, ``i_prepare_component``,
-   ``i_simulate``), and define ``default_connections`` if
+   (``i_prepare_simulation``, ``i_simulate``, ``i_save_state``,
+   ``i_restore_state``), and define ``default_connections`` if
    automatic wiring is desired.  See the
    :py:mod:`~hisim.components.example_component` module for a minimal template.
 
@@ -162,8 +162,8 @@ behaviour:
    controller is a prominent example.
 
 3. **Component state** — persist per-component state across iterations by
-   implementing ``save_state`` and ``restore_state`` (the base class provides
-   no-op defaults).  State is the mechanism that lets storage devices, for
+   implementing ``i_save_state`` and ``i_restore_state``, which every component
+   defines; a :py:class:`~hisim.component.StatelessComponent` inherits empty ones.  State is the mechanism that lets storage devices, for
    example, carry energy content from one iteration to the next.
 
 4. **Postprocessing plugins** — extend the
@@ -171,8 +171,7 @@ behaviour:
    adding new :py:class:`~hisim.postprocessingoptions.PostProcessingOptions`
    flags and corresponding analysis routines.  The
    :doc:`modules/postprocessing` page documents the existing sub-packages
-   (charts, KPIs, cost/emission computation, scenario evaluation, and CSV
-   export).
+   (charts, KPIs, costs and emissions, and CSV export).
 
 5. **Declarative simulation** — an ``*.energy_system.yaml`` file in
    :file:`energy_systems/` describes a household with no Python involved and is

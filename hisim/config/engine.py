@@ -43,13 +43,7 @@ from hisim.config import sizing
 from hisim.config.context import ContributionContext, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.laws import Cardinality, ConfigSizingError, SizingError, SizingLaw
-from hisim.config.report import (
-    ContributionRecord,
-    FactLookupRecord,
-    LookupMode,
-    ResolutionReport,
-    SweepRecord,
-)
+from hisim.config.report import ContributionRecord, FactLookupRecord, LookupMode, ResolutionReport, SweepRecord
 
 #: One entry of a consumer's sources mapping: a qualified reference or a list of them.
 SourceReference = Union[str, Sequence[str]]

@@ -51,7 +51,8 @@ states one value, so neither a field's bound nor a refused pair can say "below t
 relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
 absence: the emitter measure alone in a house that already heats directly with electricity is refused
 (`heat_distribution.no_water_circuit`) and not announced, because a condition on the building's generator alone
-would also refuse the heat pump that brings the house its first water circuit. A value refused only beside
+would also refuse the heat pump that brings the house its first water circuit. The same holds for a planned measure that
+states only its condition (`measure.option.missing`, "The measure catalogue" below). A value refused only beside
 another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
@@ -216,6 +217,15 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    two rating points at one temperature, ... (and `measure.option.missing` for a rating point without its
    temperature, efficiency or capacity). Which generator a combi sits beside is left to the feasibility
    rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
+   A **planned** insulation measure has to fit the stated house too (`HouseNeeds`): the insulation of a basement ceiling beside
+   `basement: none` is refused at `package.measures[i].id`, and so is the fill of a cavity wall beside `cavity_wall_exists: false`,
+   a `wall_type` without a cavity (unless `cavity_wall_exists` is true) or a `cavity_width_in_mm` of 0. A house whose roof is stated as
+   flat has no attic, so the insulation of an attic floor is refused there. Where the request says nothing
+   about the basement, the attic, the shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what
+   the measure needs, and the mapping report has a `defaulted` line that names the assumed value and the measure. Unlike for a planned
+   fill, silence is not enough for a cavity fill the house already has: its cavity wall has to be stated. Two measures that need
+   different houses are both refused, e.g. the insulation of a basement ceiling and `external_foundation_insulation`, which is for a
+   house without a basement.
 4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
    construction year, the conditioned floor area, the residents and a stated heat generator with its
    `type_of_system`), its bounds
@@ -532,6 +542,12 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   2026-12-14): a measure is `used` when its `basic` options are mapped, `advanced` and `expert` options never
   change it, and a single value of one, such as
   `warm_air_heating`, carries its own status and leaves the measure's as it is.
+- **A condition alone is no measure.** A planned measure that states only its `condition`, with or without an
+  `installation_year` or a battery's `state_of_health_in_percent`, is refused (`measure.option.missing` at
+  `package.measures[i].options`): it can mean servicing the device or buying a new one, and HiSim does not calculate
+  servicing. So is a planned `solar_thermal_system` whose `faces` records state nothing else. State what is
+  installed, such as a type or a size, or leave the measure out. `facade_surface` is a repair itself and may state its
+  condition alone.
 - **The house model's vocabulary.** `apply.py` writes a hot-water `type_of_system` as the house model's
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
   `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`
@@ -611,7 +627,7 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   and the efficiency follow from both, beyond them the capacity stays and the efficiency follows the Carnot process. Example:
   3500 W with an efficiency of 5.0 at 25 °C has 3.3 at 35 °C. The size of the unit, which decides its price, is the capacity of
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
-  unit is simulated with its size there and with the stated efficiency, and the points are reported `approximated`. So are they when
+  unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
   a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
@@ -619,12 +635,12 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
-  built needs 3430 W at 25 °C and gets 3.5 kW. A planned unit is sized for the house after the package, one the house has
+  built needs 3887 W at 25 °C and gets 5.0 kW. A planned unit is sized for the house after the package, one the house has
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a
   type is a split unit in both. A
-  planned unit takes nothing over from the unit it replaces. An evaporative cooler is priced and not
-  simulated. The occupants of a house with a
+  planned unit takes nothing over from the unit it replaces. An evaporative cooler is not simulated; it is priced by the capacity
+  of its cooling point, and without one it has no price. The occupants of a house with a
   simulated unit keep the windows shut outside the heating season, when the unit cools, and open them in it when it is too warm.
   The cooling point nearest 35 °C is refused
   (`range.exceeded`) below 500 W, and with an efficiency no unit with a refrigerant reaches; the other points are not judged for
@@ -1047,7 +1063,11 @@ Every household is simulated as the precomputed `CHR01 Couple both at Work` prof
 image ships no LoadProfileGenerator (decision D-C). The composer
 (`hisim/renovisor/composer.py`) builds no night setback,
 and no electric vehicle, and a heat pump is all its energy manager can shift, so
-`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. With a heat pump and
-no photovoltaics it changes nothing and says so, and in a house without a heat pump it is `not_implemented_yet`. Every
-one of those is an entry in the list with a note, and the capability document announces them
-before a request is ever submitted.
+`optimize_behaviour_for_self_consumption_of_pv` acts in a house with a heat pump and photovoltaics. So does an energy
+management system as heating control (`temperature_control_system`), planned or in place: it is the energy manager. In any
+other house a planned one is priced and its missing effect is flagged (`energy_effect_not_simulated`), and one in place is
+`not_implemented_yet`: neither simulated nor priced. With a heat pump and no photovoltaics
+`optimize_behaviour_for_self_consumption_of_pv` changes nothing and says so, and in a house without a heat pump it is
+`not_implemented_yet`. What is `not_implemented_yet` is an entry in the list with a note, and the capability document
+announces it before a request is ever submitted. That an energy management system as heating control is simulated beside a
+heat pump and photovoltaics stands there in the notes of its value, because no `conditions` term can name photovoltaics.

@@ -14,9 +14,6 @@ calculation logs: price-basis-year warnings (such as "No device cost data valid 
 2019 for IE") are deduplicated on the active calculation's ``WriteGuard`` instance so each
 calculation emits its own warnings once. The four contract files alone carry no warn-once line, so
 they cannot detect a cross-calculation warning leak.
-
-A runtime call to ``PlaceholderCountryFactors.register`` changes process-wide legacy cost tables for every later
-calculation. This test makes no such call, so it does not catch that.
 """
 
 from __future__ import annotations
@@ -89,14 +86,13 @@ VOLATILE_JSON_FIELDS: FrozenSet[str] = frozenset(
 )
 #: Log lines that legitimately differ. The first four say whether a content-keyed disk cache entry
 #: was found, which depends on the order and on whether the cache is cold or warm; "took" is a
-#: measured wall time; the azimuth warning is emitted only when the solar-gains cache missed.
+#: measured wall time.
 VOLATILE_LOG_MARKERS: Tuple[str, ...] = (
     "cache hit",
     "cache miss",
     "Get PV results from cache",
     "filing it at",
     "took ",
-    "window azimuth angle was set to 0 south",
 )
 
 

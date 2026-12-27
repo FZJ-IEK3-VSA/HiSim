@@ -4,14 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import log
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import example_component
-from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import Simulator
 from hisim.config import AUTO, ComponentID, SizableFieldKind, describe_config
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
 
 

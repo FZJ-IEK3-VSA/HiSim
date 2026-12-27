@@ -14,7 +14,6 @@ from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayer, EnvelopeLayers, LayerCarbon
 from hisim.renovisor.request import CatalogueTable, Material, MaterialTable, Measure
 from hisim.renovisor.vocabulary import ThermalElement
-
 from tests.renovisor import test_economics_only_costs as only_costs  # its Test class by name here would run its tests twice
 from tests.renovisor.test_economics_context import _building, _built, _mockup
 from tests.renovisor.test_economics_only_costs import House, RowsFor, built, request_with

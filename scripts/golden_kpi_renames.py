@@ -34,7 +34,7 @@ appended the component's class name to every KPI of a component whose *name* col
 another component's in the same setup: ``BUI1.Fuel Meter.OPEX - CO2 Footprint`` became
 ``BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)``. The suffix arrived only where a
 collision actually existed, so the very same KPI name is renamed in one pair and untouched
-in another: ``household_oil_building_sizer__full_year_60s`` carries
+in another: ``household_oil_building_sizer__full_year_60s`` carried
 ``BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)`` and a plain, still-unsuffixed
 ``BUI1.Fuel Meter.OPEX - Energy costs`` side by side until the stable KPI addresses (#882)
 suffixed every component KPI. A fleet-wide rule for that name would therefore have merged two
@@ -245,18 +245,12 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
     "household_district_heating_building_sizer__full_year_60s": (
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Energy costs", "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
             ("BUI1.Fuel Meter.Total energy consumption", "BUI1.Fuel Meter.Total energy consumption (FuelMeter)"),
         ),
     ),
     "household_district_heating_building_sizer__one_week_60s": (
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Energy costs", "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
             ("BUI1.Fuel Meter.Total energy consumption", "BUI1.Fuel Meter.Total energy consumption (FuelMeter)"),
         ),
     ),
@@ -267,30 +261,8 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
             (
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint",
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.CAPEX - Investment cost",
-                "BUI1.Solar Thermal.CAPEX - Investment cost (SolarThermalSystem)",
-            ),
-            ("BUI1.Solar Thermal.OPEX - CO2 Footprint", "BUI1.Solar Thermal.OPEX - CO2 Footprint (SolarThermalSystem)"),
-            ("BUI1.Solar Thermal.OPEX - Fuel costs", "BUI1.Solar Thermal.OPEX - Fuel costs (SolarThermalSystem)"),
-            (
-                "BUI1.Solar Thermal.OPEX - Maintenance costs",
-                "BUI1.Solar Thermal.OPEX - Maintenance costs (SolarThermalSystem)",
-            ),
-            (
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water",
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
@@ -302,80 +274,13 @@ KPI_RENAMES: Mapping[str, Tuple[KpiRename, ...]] = {
         *_renamed(
             _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
             (
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint",
-                "BUI1.Solar Thermal.CAPEX - CO2 Footprint (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.CAPEX - Investment cost",
-                "BUI1.Solar Thermal.CAPEX - Investment cost (SolarThermalSystem)",
-            ),
-            ("BUI1.Solar Thermal.OPEX - CO2 Footprint", "BUI1.Solar Thermal.OPEX - CO2 Footprint (SolarThermalSystem)"),
-            ("BUI1.Solar Thermal.OPEX - Fuel costs", "BUI1.Solar Thermal.OPEX - Fuel costs (SolarThermalSystem)"),
-            (
-                "BUI1.Solar Thermal.OPEX - Maintenance costs",
-                "BUI1.Solar Thermal.OPEX - Maintenance costs (SolarThermalSystem)",
-            ),
-            (
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water",
                 "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-                "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SolarThermalSystem)",
-            ),
-            (
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-                "BUI1.Solar Thermal.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (SolarThermalSystem)",  # pylint: disable=line-too-long
             ),
             (
                 "BUI1.Solar Thermal.Total thermal energy delivered",
                 "BUI1.Solar Thermal.Total thermal energy delivered (SolarThermalSystem)",
             ),
-        ),
-    ),
-    # The four fuel-boiler pairs: only the two KPIs the boiler also reports were ambiguous,
-    # so only those two took the suffix. The meter's other keys are unsuffixed to this day,
-    # which is why none of this can be stated fleet-wide.
-    "household_oil_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_oil_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_pellets_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_pellets_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_wood_chips_building_sizer__full_year_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
-        ),
-    ),
-    "household_wood_chips_building_sizer__one_week_60s": (
-        *_renamed(
-            _COMPONENT_SPLIT, _COMPONENT_SPLIT_PR,
-            ("BUI1.Fuel Meter.OPEX - CO2 Footprint", "BUI1.Fuel Meter.OPEX - CO2 Footprint (FuelMeter)"),
-            ("BUI1.Fuel Meter.OPEX - Maintenance costs", "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)"),
         ),
     ),
 }

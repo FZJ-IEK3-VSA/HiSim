@@ -134,7 +134,7 @@ listed here for the design review's physics section.
     via `sum()`. Replacing the per-element `+` chains with `sum()` in the shared helpers
     turned 56 of the 3,006 layer-1 snapshots red (areas, weighted U-values and every
     conductance derived from them). The element helpers therefore sum through an explicit
-    left-associated loop (`_left_associated_float_sum`), with a docstring pinning the
+    left-associated loop (`left_associated_float_sum` of `summation.py`), with a docstring pinning the
     reason. Anyone "simplifying" a float `+` chain to `sum()`/`math.fsum()` anywhere in
     the golden's reach will hit the same wall.
 22. **Entries 19 and 20 are resolved.** The dead `is None` checks on `float(...)` results

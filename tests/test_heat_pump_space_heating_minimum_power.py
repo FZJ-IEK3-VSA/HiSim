@@ -13,18 +13,10 @@ import numpy as np
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    PositionHotWaterStorageInSystemSetup,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
-    HeatPumpOperation,
-    HeatPumpRunTimers,
-    HeatPumpStepConditions,
-)
-from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpRunTimers, HeatPumpStepConditions
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
 
 pytestmark = pytest.mark.base
 

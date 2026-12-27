@@ -10,7 +10,7 @@ rest of this library holds itself to. See that package's docstring for what the 
 and for a map of its modules.
 
 This shim keeps the original path working because two callers name it literally:
-`.github/workflows/worked-examples.yml` runs `python tools/convert_worked_examples.py --check`, and
+`.github/workflows/quality.yml` runs `python tools/convert_worked_examples.py --check`, and
 `roadmap/cost-spec-v2.md` §3.3 documents that command as the one authors run.
 """
 

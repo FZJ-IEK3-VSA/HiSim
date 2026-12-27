@@ -11,10 +11,10 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import pytest
 
 from scripts.pr_stack.__main__ import main
-from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.checkout import Checkout
+from scripts.pr_stack.checks import CI_WORKFLOWS, PANTS_WORKFLOWS, classify_pr, parse_pr_snapshot, workflows_without_success
 from scripts.pr_stack.ci_start import CiRule
-from scripts.pr_stack.follow import Follower, FollowClient, WrongStack
+from scripts.pr_stack.follow import FollowClient, Follower, WrongStack
 from scripts.pr_stack.next_up import ReadyRule
 from tests.pr_stack_repository import Stack, ci_checks, look_once, ready_to_test
 
@@ -335,7 +335,7 @@ def test_what_a_person_has_to_settle_is_printed_once(stack: Stack, capsys: pytes
 
 
 def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -> None:
-    """#2 was tested before they existed. It gets the files of #1 without another CI run, then only these two run."""
+    """#2 was tested before they existed. It gets the files of #1 without another CI run, then only they run."""
     stack.commit("branch-1", 4, "late", file="other")
     ready_to_test(stack, 1, 2)
     stack.pull_requests[2]["statusCheckRollup"] = ci_checks()[:len(CI_WORKFLOWS)]
@@ -348,7 +348,7 @@ def test_the_pants_workflows_run_on_the_merge_and_count_after_it(stack: Stack) -
     tested = stack.head(2)
     assert (result["started"], result["merged_in"]) == (2, 1)
     assert stack.git("log", "-1", "--format=%s", tested) == "Merge #1 into the pull request above it [skip ci]"
-    assert stack.started == [f"tests-pants.yml {tested}", f"golden-year-in-pants.yml {tested}"] and not stack.label_changes
+    assert stack.started == [f"tests-pants.yml {tested}"] and not stack.label_changes
 
     stack.pull_requests[2]["statusCheckRollup"] = []
     stack.by_hand[tested] = list(PANTS_WORKFLOWS)

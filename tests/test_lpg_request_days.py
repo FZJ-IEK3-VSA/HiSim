@@ -14,10 +14,7 @@ from typing import List
 import pytest
 from pylpg.lpgdata import Households
 
-from hisim.components.lpg_household import (
-    LpgDataAcquisitionMode,
-    LpgHouseholdConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.simulationparameters import SimulationParameters
 

@@ -9,13 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.components.controller_l2_energy_management_system import (
-    L2GenericEnergyManagementSystem,
-)
-from hisim.dynamic_component import DynamicConnectionInput, DynamicConnectionOutput
+from hisim import component as cp, loadtypes as lt
+from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.config import ComponentID
+from hisim.dynamic_component import DynamicConnectionInput, DynamicConnectionOutput
 
 
 def _make_ems() -> L2GenericEnergyManagementSystem:

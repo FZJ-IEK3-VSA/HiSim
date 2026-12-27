@@ -4,52 +4,47 @@ Run a normal house with heatpumps, PV and battery and compare EMS outputs with K
 Investigate total consumption, total grid consumption and grid injection.
 """
 
-import os
-import json
 import dataclasses
+import json
+import os
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
-import pytest
+
 import numpy as np
 import pandas as pd
+import pytest
+
 import hisim.component as cp
+import hisim.loadtypes as lt
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import utils
 from hisim.components import (
+    advanced_battery_bslib,
     building,
+    controller_l2_energy_management_system,
     electricity_meter,
     generic_pv_system,
     heat_distribution_system,
-    advanced_battery_bslib,
-    controller_l2_energy_management_system,
+    heating_curve,
+    lpg_household,
+    room_thermostat,
     simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-import hisim.loadtypes as lt
-
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH = "../system_setups/household_for_test_ems.py"
@@ -131,7 +126,7 @@ def test_house(
     my_building_config = my_building_config.resolve(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
     # emitters read
@@ -169,7 +164,7 @@ def test_house(
     )
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
-            roof_area_in_m2=my_building_information.roof_area_in_m2,
+            roof_area_in_m2=my_building_model_parameters.roof_area_in_m2,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -186,8 +181,8 @@ def test_house(
         ).resolve(
             SizingContext(
                 generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
-                heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
                 set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
@@ -209,8 +204,8 @@ def test_house(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
@@ -258,7 +253,7 @@ def test_house(
         "MoreAdvancedHeatPumpHPLib"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
         )
     )
@@ -285,7 +280,7 @@ def test_house(
     # DHW storage configs
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
         SizingContext(
-            number_of_apartments=my_building_information.number_of_apartments,
+            number_of_apartments=my_building_model_parameters.number_of_apartments,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -327,7 +322,7 @@ def test_house(
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
             emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
             emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
             heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
         )

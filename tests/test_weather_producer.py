@@ -16,20 +16,15 @@ import dataclasses
 import pathlib
 import subprocess
 import sys
-from unittest import mock
 from typing import Any, Dict, Optional
+from unittest import mock
 
 import pytest
 
 from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components import weather
 from hisim.components.weather import calculation
-from hisim.components.weather.calculation import (
-    ARTIFACT_KIND,
-    WeatherDataSourceEnum,
-    WeatherSeriesInputs,
-    WeatherSourceFiles,
-)
+from hisim.components.weather.calculation import ARTIFACT_KIND, WeatherDataSourceEnum, WeatherSeriesInputs, WeatherSourceFiles
 from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

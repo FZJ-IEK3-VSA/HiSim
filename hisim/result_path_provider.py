@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import sys
-import os
-import re
 import datetime
 import enum
+import os
+import re
+import sys
 from pathlib import Path
 from typing import ClassVar, Iterator, Optional, Union
 

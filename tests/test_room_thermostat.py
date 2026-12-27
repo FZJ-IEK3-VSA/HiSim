@@ -11,8 +11,7 @@ from typing import ClassVar, Dict, FrozenSet, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.controller_l2_energy_management_system import EMSConfig, L2GenericEnergyManagementSystem
 from hisim.components.heating_curve import HeatingCurveController, HeatingCurveControllerConfig
 from hisim.components.night_setback_controller import NightSetbackConfig, NightSetbackController
@@ -20,9 +19,9 @@ from hisim.components.room_thermostat import RoomThermostat, RoomThermostatConfi
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import load_energy_system
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.loadtypes import HeatDistributionSystemType
 
 
 class ThermostatRig:

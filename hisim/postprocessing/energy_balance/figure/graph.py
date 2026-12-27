@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
-
 from types import MappingProxyType
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink

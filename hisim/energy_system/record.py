@@ -38,13 +38,7 @@ from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.model import (
-    AnySizingSource,
-    ComponentEntry,
-    EnergySystemFile,
-    Group,
-    SourceReference,
-)
+from hisim.energy_system.model import AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
@@ -277,9 +271,9 @@ class RecordRealizer:
 
         Returns:
             The same entry with ``preset`` and ``constructor`` gone, a complete ``config`` block
-            in their place and a complete ``sizing_sources`` block.
+            of the configuration's ``record_view`` in their place and a complete ``sizing_sources`` block.
         """
-        config = self.built.configured.config_of(entry.name)
+        config = self.built.configured.config_of(entry.name).record_view()
         return entry.model_copy(
             update={
                 "preset": None,

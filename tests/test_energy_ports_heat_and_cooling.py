@@ -18,8 +18,7 @@ from typing import Callable, Dict
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig
 from hisim.components.generic_heat_pump import GenericHeatPump, GenericHeatPumpConfig
 from hisim.components.idealized_electric_heater import IdealizedElectricHeater, IdealizedHeaterConfig

@@ -40,9 +40,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
-from hisim import log
-from hisim import simulator as sim
-from hisim.preparation.store import PreparedSeriesStore
+from hisim import log, simulator as sim
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -52,13 +50,9 @@ from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import AnnotatedEmitter, write_record
 from hisim.energy_system.configure import ConfigurationOutcome, ConfiguredSystem, configure_energy_system
-from hisim.energy_system.errors import (
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemFormatError,
-)
-from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.document import RawDocument
+from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
@@ -66,11 +60,12 @@ from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import realize, verify_rerun
 from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.wiring import UnconsumedSource
-from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,

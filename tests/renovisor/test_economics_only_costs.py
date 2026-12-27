@@ -7,12 +7,12 @@ parts the house has are tested in ``test_economics_only_house_parts.py``.
 
 import copy
 import math
-from typing import ClassVar, Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.bridge import EconomicContext
+from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
@@ -21,6 +21,7 @@ from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
+from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
 from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
@@ -339,6 +340,16 @@ class TestTheSizeBases:
 
         assert over_attic.size == pytest.approx(plain.size / math.cos(math.radians(30.0)))
         assert over_attic.stated_provenance["size"].origin is ParameterOrigin.CONFIG_OVERRIDE
+
+    def test_a_planned_insulation_of_the_attic_floor_makes_the_unstated_attic_a_cold_one(self) -> None:
+        """The covering is sized as over a stated unheated attic, since only such an attic has a floor to insulate."""
+        covering = {"id": "roof_covering", "options": {"type_of_system": "slate"}}
+        document = request_with(covering, general={"attic": None}).document
+        plain, _assets, _result = built(Request.parse(document))
+        document["package"]["measures"].append(ProbeSet.package("rolled_out_attic_insulation"))
+        with_attic, _assets, _result = built(Request.parse(document))
+
+        assert with_attic["roof_covering"].size == pytest.approx(plain["roof_covering"].size / math.cos(math.radians(30.0)))
 
     def test_a_floor_area_basis_is_the_conditioned_floor_area(self) -> None:
         """Air sealing is priced per m2 of conditioned floor area, the request's field."""

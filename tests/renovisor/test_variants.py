@@ -23,16 +23,7 @@ from hisim.renovisor.__main__ import RenovisorCommandLine
 from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, TabulaIndex
-from hisim.renovisor.variants import (
-    Occurrences,
-    RefurbishmentVariants,
-    SubElement,
-    SubElementFigures,
-    TabulaCell,
-    TabulaMeasureEntry,
-    TabulaMeasures,
-    VariantsError,
-)
+from hisim.renovisor.variants import Occurrences, RefurbishmentVariants, SubElement, SubElementFigures, TabulaCell, TabulaMeasureEntry, TabulaMeasures, VariantsError
 from hisim.renovisor.vocabulary import ThermalElement
 
 

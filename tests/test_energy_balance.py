@@ -8,19 +8,17 @@ the devices whose metered ports it reads (directly or through exempt controllers
 equal what it reads in every step; a gap is never absorbed.
 """
 
+import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
-
-import json
-import re
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange

@@ -27,11 +27,7 @@ from pylpg.lpgdata import EnergyIntensityType, Households
 
 from hisim import utils
 from hisim.caching import CacheEntry, CacheEntryMetadata
-from hisim.components.lpg_household import (
-    LpgDataAcquisitionMode,
-    LpgHousehold,
-    LpgHouseholdConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHousehold, LpgHouseholdConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult

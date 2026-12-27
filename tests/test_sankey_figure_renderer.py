@@ -22,7 +22,7 @@ from hisim import cli
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputs, draw_overall
-from hisim.postprocessing.energy_balance.figure.connectors import Bands, GridSearch, Obstacle, Port, Route, RouteRequest, Router
+from hisim.postprocessing.energy_balance.figure.connectors import Bands, GridSearch, Obstacle, Port, Route, Router, RouteRequest
 from hisim.postprocessing.energy_balance.figure.drawing import SankeyBuild, SankeyBuildError
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Polygons, Side
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind

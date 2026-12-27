@@ -44,38 +44,11 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 try:  # run as a script from scripts/ ...
-    from golden_kpis import (  # type: ignore[import-not-found]
-        ABS_TOL,
-        REL_TOL,
-        UNIT,
-        GoldenFormatError,
-        compare,
-        load_golden,
-    )
-    from runner import (  # type: ignore[import-not-found]
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        environment_metadata,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        with_lpg_source,
-    )
+    from golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden  # type: ignore[import-not-found]
+    from runner import GoldenConfig, RunResult, add_lpg_source_argument, environment_metadata, filter_config, load_config, parse_pair, run_all, with_lpg_source  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_update (tests)
     from scripts.golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden
-    from scripts.runner import (
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        environment_metadata,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        with_lpg_source,
-    )
+    from scripts.runner import GoldenConfig, RunResult, add_lpg_source_argument, environment_metadata, filter_config, load_config, parse_pair, run_all, with_lpg_source
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = Path(__file__).parent / "golden_config.json"

@@ -38,22 +38,13 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import build_lifecycle_kpi_entries
-from hisim.economics.facts import (
-    BillingDeterminants,
-    ComponentCostFacts,
-    ExistingAsset,
-    ExistingAssetRegister,
-)
+from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.reporting import build_cost_summary_markdown, build_lifecycle_report_html
 from hisim.economics.reporting.assembly import _levelized_heat_cost_caption, _swing_text
-from hisim.economics.reporting.sections import (
-    _anyway_credit_cell,
-    _anyway_share_caption,
-    _timeline_detail_table,
-)
+from hisim.economics.reporting.sections import _anyway_credit_cell, _anyway_share_caption, _timeline_detail_table
 from hisim.economics.results import AnywayBasisKinds, EvaluationMatrix, HeatCostNaming
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.uncertainty import UncertainValue

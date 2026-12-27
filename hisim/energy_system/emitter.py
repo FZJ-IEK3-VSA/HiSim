@@ -26,16 +26,7 @@ from typing import Any, ClassVar, Dict, List, Type
 import numpy as np
 import yaml
 
-from hisim.energy_system.model import (
-    AggregatorFeed,
-    ComponentEntry,
-    DefaultInputs,
-    EnergySystemFile,
-    ExplicitWire,
-    Group,
-    InputItem,
-    Variant,
-)
+from hisim.energy_system.model import AggregatorFeed, ComponentEntry, DefaultInputs, EnergySystemFile, ExplicitWire, Group, InputItem, Variant
 
 
 class CanonicalDumper(yaml.SafeDumper):

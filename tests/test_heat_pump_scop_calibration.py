@@ -13,18 +13,11 @@ from typing import Any, Dict
 
 import pytest
 
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CompressorResult
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
-from hisim.components.more_advanced_heat_pump.seasonal_cop import (
-    ScopApplication,
-    ScopCalibration,
-    StandardizedSeasonalCop,
-)
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from hisim.config import ConfigurationRefusedError
 from hisim.simulationparameters import SimulationParameters
 

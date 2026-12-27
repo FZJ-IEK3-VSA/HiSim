@@ -8,12 +8,12 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 import pandas as pd
 import pytest
 from scipy.optimize import brentq
-from hisim import component as cp
-from hisim.components import heat_distribution_system, building, heating_curve
+
+from hisim import component as cp, loadtypes as lt
+from hisim.components import building, heat_distribution_system, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -89,13 +89,13 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     # it as a sized field (D-21), and this test builds no weather, so it states the number.
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.heating_reference_temperature_in_celsius = -7.0
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     my_hds_controller_config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
             set_heating_temperature_in_celsius=20.0,
             generator_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
@@ -107,17 +107,12 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
 
     my_heat_distribution_system_config = heat_distribution_system.HeatDistributionConfig(
         component_id=ComponentID(name="HeatDistributionSystem"),
-        device_co2_footprint_in_kg=0,
-        investment_costs_in_euro=8000,
-        lifetime_in_years=50,
-        maintenance_costs_in_euro_per_year=80,
-        subsidy_as_percentage_of_investment_costs=0,
         water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
         emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
         emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
         position_hot_water_storage_in_system=heat_distribution_system.PositionHotWaterStorageInSystemSetup.PARALLEL,
-        absolute_conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+        absolute_conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
         heating_system=my_hds_controller_information.hds_controller_config.heating_system,
         cooling_enabled=True,
     )
@@ -143,28 +138,6 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
         my_heat_distribution_system.state.water_output_temperature_in_celsius,
         my_heat_distribution_system.state.thermal_power_delivered_in_watt,
     )
-
-
-@pytest.mark.base
-def test_get_cost_capex_raises_on_unknown_heating_system() -> None:
-    """Unknown heating_system values must raise ValueError, not silently return defaults.
-
-    Regression test for the silent-default ``else`` branch in
-    ``HeatDistribution.get_cost_capex``: an invalid ``heating_system`` used to
-    return a default ``CapexCostDataClass`` (zero/default CAPEX), masking
-    configuration errors. It must now raise a ``ValueError`` naming the
-    offending value.
-    """
-    invalid_heating_system = "NOT_A_HEATING_SYSTEM"  # not a HeatDistributionSystemType member
-    config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
-    config.water_mass_flow_rate_in_kg_per_second = 0.1
-    config.absolute_conditioned_floor_area_in_m2 = 100.0
-    config.heating_system = invalid_heating_system  # type: ignore[assignment]  # intentionally invalid
-    simulation_parameters = SimulationParameters.one_day_only(2017, 60)
-    with pytest.raises(ValueError, match="Unknown heating_system type"):
-        heat_distribution_system.HeatDistribution.get_cost_capex(
-            config=config, simulation_parameters=simulation_parameters
-        )
 
 
 class TestHeatDistributionValve:

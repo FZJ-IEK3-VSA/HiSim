@@ -13,7 +13,6 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
-
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, brownfield_perspective, heat_pump_stage, write_database
 
 pytestmark = pytest.mark.base

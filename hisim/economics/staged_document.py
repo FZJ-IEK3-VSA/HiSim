@@ -34,17 +34,10 @@ from hisim.economics.staged_figures import CostGroups, UnpricedInvestment
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
-from hisim.economics.timeline import (
-    CashFlowEntry,
-    CategoryRules,
-    CategorySpecs,
-    CostCategory,
-    CostGroup,
-)
+from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, CostGroup
 from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
-
 
 #: How an awarded amount is found on a timeline: ``(scheme id, subject, stage)``, where the stage
 #: is the one whose evaluation booked it and ``None`` on the reference.

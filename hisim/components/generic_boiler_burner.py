@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from enum import Enum, unique
 from typing import ClassVar, List, NamedTuple, Optional
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.subcomponents.base import Subcomponent
 
 

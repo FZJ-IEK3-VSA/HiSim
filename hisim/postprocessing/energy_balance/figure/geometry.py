@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import ClassVar, Mapping, Tuple
-
 from types import MappingProxyType
+from typing import ClassVar, Mapping, Tuple
 
 import numpy as np
 from matplotlib.path import Path

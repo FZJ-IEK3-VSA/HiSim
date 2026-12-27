@@ -38,8 +38,8 @@ from hisim.energy_system.assemblies.binding import Owner, PortBinder
 from hisim.energy_system.assemblies.parameters import SITE, resolve_selection
 from hisim.energy_system.assemblies.record import ImportRecord, InstanceRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.assemblies.selection import Observer
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption

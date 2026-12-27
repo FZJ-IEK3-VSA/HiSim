@@ -163,11 +163,7 @@ class HeatPumpLawFit:
     @classmethod
     def check_committed(cls, fit: Dict[str, float]) -> None:
         """Assert that the constants the heat pump runs with match this script's fit."""
-        from hisim.components.more_advanced_heat_pump.carnot_cop import (  # pylint: disable=import-outside-toplevel
-            CarnotEfficiencyEer,
-            HeatSourceType,
-            RelativeCapacityLaw,
-        )
+        from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyEer, HeatSourceType, RelativeCapacityLaw  # pylint: disable=import-outside-toplevel
 
         checks: Tuple[Tuple[str, float, float], ...] = (
             (

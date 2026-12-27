@@ -13,9 +13,9 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue, Range
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue, Range
 from hisim.renovisor.vocabulary import PartialReason, Provenance
 
 pytestmark = pytest.mark.base

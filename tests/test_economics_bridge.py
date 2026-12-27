@@ -1,7 +1,7 @@
 """End-to-end test: a real simulation with COMPUTE_LIFECYCLE_COSTS on (roadmap/cost_spec.md §10).
 
-Modeled on tests/test_electricity_meter.py. Verifies the parallel engine runs in shadow mode
-next to the legacy COMPUTE_OPEX/COMPUTE_CAPEX path and writes only new files.
+Modeled on tests/test_electricity_meter.py. Verifies that the engine runs after a simulation
+and writes its files.
 
 **Surface.** `hisim/economics/bridge.py` — the postprocessing entry point that turns a *finished*
 simulation into `EvaluationInputs` and writes the export set. It is the upstream half of seam 1
@@ -12,8 +12,7 @@ carries the "does it survive contact with HiSim" risk alone.
 **How it covers it.** One day at hourly resolution with weather, PV, a building, an occupancy
 profile, an electricity meter and an idealized heater — small enough to run in CI, wired richly
 enough that the adapter has to recognize a meter, a priced device and a carrier. The assertions
-are deliberately structural rather than numeric: the legacy CSVs still exist (§10 rule 1 — the old
-path is untouched), every new export file was written (§10 rule 3), the per-subject NPVs
+are deliberately structural rather than numeric: every export file was written (§10 rule 3), the per-subject NPVs
 reconcile to the perspective total (§7.4), the PV system and the ELECTRICITY carrier both show up
 as subjects, and the KPI file carries namespaced names with bands (§7.3). Exact euro figures are
 the job of `test_economics_engine.py`; pinning them here would only make this test break whenever
@@ -43,12 +42,13 @@ import pytest
 
 import hisim.simulator as sim
 from hisim import loadtypes, utils
+from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDataError, CostDatabase
+from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
@@ -58,17 +58,9 @@ from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.uncertainty import UncertainValue
-from hisim.components import (
-    building,
-    electricity_meter,
-    generic_pv_system,
-    idealized_electric_heater,
-    lpg_household,
-    weather,
-)
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.fake_component_source import NamedComponentSource
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
@@ -89,11 +81,9 @@ def test_the_bridge_setup_path_is_absolute() -> None:
 
 @utils.measure_execution_time
 @pytest.mark.extendedbase
-def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
-    """One-day simulation; the lifecycle engine writes its exports next to the legacy CSVs."""
+def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
+    """One-day simulation; the lifecycle engine writes its complete export set."""
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
-    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
     # LIFECYCLE_COST_AUDIT_HEATMAP adds the opt-in ledger heatmap beside cost_audit.csv.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
@@ -198,11 +188,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
 
     result_directory = Path(my_sim._simulation_parameters.result_directory)  # pylint: disable=W0212
 
-    # Legacy outputs are still written (the parallel engine never touches them).
-    assert (result_directory / "investment_cost_co2_footprint.csv").is_file()
-    assert (result_directory / "operational_costs_co2_footprint.csv").is_file()
-
-    # The new engine wrote its exports (§10 rule 3).
+    # The lifecycle cost engine wrote its exports.
     for file_name in (
         "lifecycle_costs.json",
         "component_costs.json",
@@ -212,7 +198,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         "economic_inputs.json",
         "cost_provenance.json",
         "cost_audit.csv",
-        "cost_parity_report.csv",
         # The audit's own figure, written only with LIFECYCLE_COST_AUDIT_HEATMAP.
         "cost_audit_timeline_heatmap.png",
         # LIFECYCLE_COST_REPORT outputs. The per-perspective charts carry the perspective they

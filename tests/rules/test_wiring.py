@@ -26,8 +26,8 @@ from hisim.setup_rules.rule import RuleStage, Skip
 from hisim.setup_rules.subjects import BuiltDocument
 from hisim.setup_rules.wiring import (
     ChannelMatches,
-    ConsumingOutputCarrier,
     Constructed,
+    ConsumingOutputCarrier,
     DefaultsDeclared,
     DerivedPort,
     DispatchRuleHolds,

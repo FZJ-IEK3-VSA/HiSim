@@ -15,7 +15,6 @@ import pytest
 
 from hisim.postprocessing.chart_singleday import ChartSingleDay
 
-
 pytestmark: pytest.MarkDecorator = pytest.mark.base
 
 LABEL_MONTHS: list[str] = [

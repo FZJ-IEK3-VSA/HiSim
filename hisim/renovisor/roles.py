@@ -5,16 +5,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
-from hisim.renovisor.translate_editor import (
-    ConstructorSwap,
-    ConstructorSwaps,
-    DocumentPaths,
-    Edit,
-    EditKind,
-    SystemEditor,
-    TranslateError,
-    default_assembly_resolver,
-)
+from hisim.renovisor.translate_editor import ConstructorSwap, ConstructorSwaps, DocumentPaths, Edit, EditKind, SystemEditor, TranslateError, default_assembly_resolver
 from hisim.renovisor.vocabulary import ThermalElement
 
 

@@ -48,9 +48,6 @@ SCOPED_BY_MECHANISMS: Tuple[str, ...] = (
     SCOPED_BY_WRITE_GUARD,
 )
 
-#: Bead tracking the process-wide legacy cost-table leak in ``PlaceholderCountryFactors.register``.
-PLACEHOLDER_FACTORS_LEAK_BEAD = "hisim-placeholder-country-factors-leak-6f2b"
-
 
 @dataclass(frozen=True)
 class SurveyEntry:
@@ -190,7 +187,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- components -------------------------------------------------------------------------------
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._housing_reference_dataframe",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._housing_reference_dataframe",
         "the parsed TABULA housing CSV with its corrections",
         "nothing, two bundled read-only files",
         StateKind.PURE,
@@ -202,43 +199,10 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry(
-        "hisim.components.building.information:BuildingInformation._national_mean_door_u_values",
+        "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._national_mean_door_u_values",
         "mean door U-values per country and variant",
         "the (country, variant) pair",
         StateKind.PURE,
-    ),
-    SurveyEntry(
-        "hisim.components.building.window:_plane_of_array_global_irradiance_in_watt_per_m2",
-        "global plane-of-array irradiance on a window; moved off the instance method so no Window instances are retained",
-        "all nine weather, geometry and albedo arguments",
-        StateKind.PURE,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:PlaceholderCountryFactors.register()",
-        "import-time registration of the IE placeholder rows in both legacy cost tables",
-        "the country registered at import",
-        StateKind.PURE,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:capex_techno_economic_parameters",
-        "the legacy capex/emission table mutated by runtime PlaceholderCountryFactors.register calls",
-        "the (country, year) pair",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:PlaceholderCountryFactors.REGISTERED",
-        "the countries registered as placeholders, mutated by runtime register calls",
-        "the registered country",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
-    ),
-    SurveyEntry(
-        "hisim.components.configuration:opex_techno_economic_parameters",
-        "the legacy opex/emission table mutated by runtime PlaceholderCountryFactors.register calls",
-        "the (country, year) pair",
-        StateKind.LEAK,
-        tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
     ),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),

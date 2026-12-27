@@ -21,7 +21,7 @@ the four anchors that make the lookup trustworthy:
 
 import datetime
 import pathlib
-from typing import ClassVar, Any, Callable, Dict, List
+from typing import Any, Callable, ClassVar, Dict, List
 
 import pandas as pd
 import pytest

@@ -12,8 +12,9 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.renovisor.composer import AssemblyComposer
+from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.composer import AssemblyComposer
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import SemanticChecks
@@ -31,7 +32,6 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
-from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -64,12 +64,11 @@ def inventory_enum(*path: str) -> List[Any]:
 
 #: Every vocabulary that mirrors one catalogue option, with the option it mirrors and the values of
 #: it the request's house block has no word for since contract 12da9bb (route E): the measure
-#: writes the house's own emitters for ``warm_air_heating`` and nothing for ``energy_management_system``
-#: (``MeasureRegistry``). ``HotWaterSupply`` mirrors no option any more: ``hot_water_system`` names
-#: a type of system, which ``MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE`` maps onto it.
+#: writes the house's own emitters for ``warm_air_heating`` (``MeasureRegistry``). ``HotWaterSupply`` mirrors no
+#: option any more: ``hot_water_system`` names a type of system, which ``MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE`` maps onto it.
 FROM_CATALOGUE: Tuple[Tuple[Any, str, str, Tuple[str, ...]], ...] = (
     (HeatDistributionType, "heat_distribution_system", "type_of_system", ("warm_air_heating",)),
-    (TemperatureControl, "temperature_control_system", "type_of_system", ("energy_management_system",)),
+    (TemperatureControl, "temperature_control_system", "type_of_system", ()),
     (SolarThermalSupplies, "solar_thermal_system", "supplies", ()),
     (FrameMaterial, "windows", "frame_material", ()),
 )

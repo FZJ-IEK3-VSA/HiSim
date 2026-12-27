@@ -26,22 +26,14 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from pylpg.lpgdata import (
-    ChargingStationSets,
-    Households,
-    TransportationDeviceSets,
-    TravelRouteSets,
-)
+from pylpg.lpgdata import ChargingStationSets, Households, TransportationDeviceSets, TravelRouteSets
 
-from hisim.components.lpg_household import (
-    LpgDataAcquisitionMode,
-    LpgHouseholdConfig,
-)
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.energy_system import dump_energy_system, parse_energy_system
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.energy_system.record import ConfigBlockWriter, realize
 from hisim.energy_system.path_resolver import PathResolver
+from hisim.energy_system.record import ConfigBlockWriter, realize
 from tests import functions_for_testing as fft
 
 

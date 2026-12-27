@@ -5,19 +5,13 @@ such as pv system, battery, heat pumps, water storage, etc. need to be scaled up
 """
 
 from typing import Dict
-import pytest
-import numpy as np
-from hisim.components import (
-    building,
-    generic_pv_system,
-    advanced_battery_bslib,
-    simple_water_storage,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 
-from hisim import log
-from hisim import loadtypes as lt
-from hisim import utils
+import numpy as np
+import pytest
+
+from hisim import loadtypes as lt, log, utils
+from hisim.components import advanced_battery_bslib, building, generic_pv_system, simple_water_storage
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext, concrete
 
 
@@ -82,7 +76,7 @@ def test_energy_system_scalability() -> None:
 
 def _log_building_properties(
     config: building.BuildingConfig,
-    info: building.BuildingInformation,
+    info: building.BuildingModelParameters,
 ) -> None:
     """Emit diagnostic building properties used while sizing the energy system.
 
@@ -144,7 +138,7 @@ def simulation_for_one_timestep(
     # states the same -7.0 °C the heat pump below is sized at.
     my_residence_config.heating_reference_temperature_in_celsius = -7.0
 
-    my_residence_information = building.BuildingInformation(config=my_residence_config)
+    my_residence_information = building.BuildingModelParameters(config=my_residence_config)
 
     _log_building_properties(my_residence_config, my_residence_information)
 

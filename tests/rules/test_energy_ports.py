@@ -13,8 +13,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.cli_setup_rules import SetupRuleCommands
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort
@@ -34,7 +33,7 @@ from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, Skip
 from hisim.setup_rules.subjects import BuiltSystem
 from tests import functions_for_testing as fft
-from tests.test_energy_port_hydronic import LoopRig, End, Loops
+from tests.test_energy_port_hydronic import End, LoopRig, Loops
 
 pytestmark = pytest.mark.base
 

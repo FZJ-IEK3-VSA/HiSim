@@ -28,48 +28,20 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 from hisim import log
 from hisim.economics.calculators.aggregation import aggregate_timeline
 from hisim.economics.calculators.context_resolution import installation_verdict
-from hisim.economics.calculators.energy import (
-    StatedPrices,
-    priced_contract,
-    year_one_co2_price_per_kwh,
-)
+from hisim.economics.calculators.energy import StatedPrices, priced_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate
+from hisim.economics.calculators.financing_application import FinancingConstants, LoanTermRecords, Year0NetInvestment, build_financing_flows
 from hisim.economics.calculators.investment import InvestmentDating
 from hisim.economics.calculators.reserve import replacement_reserve_amount
-from hisim.economics.calculators.financing_application import (
-    FinancingConstants,
-    LoanTermRecords,
-    Year0NetInvestment,
-    build_financing_flows,
-)
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.evaluator import (
-    EconomicEvaluator,
-    EvaluationInputs,
-    SubjectCostFacts,
-    effective_price_basis_year,
-)
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, effective_price_basis_year
+from hisim.economics.facts import ComponentCostFacts, ExistingAsset, InstallationYearOrigin, QuotedPurchase
 from hisim.economics.financing import FinancingPlan
-from hisim.economics.facts import (
-    ComponentCostFacts,
-    ExistingAsset,
-    InstallationYearOrigin,
-    QuotedPurchase,
-)
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
-from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
-from hisim.economics.staged_charges import StageCharges
-from hisim.economics.staged_levy import StagedLevy, StagePurchases
-from hisim.economics.staged_operational import OperationalRebasing
-from hisim.economics.staged_register import StagedRegister
-from hisim.economics.staged_kept_layers import KeptLayers
-from hisim.economics.staged_shared_purchases import SharedPurchases
-from hisim.economics.staged_side_figures import PlanSideFigures
-from hisim.economics.staged_years import StageYears
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCostResult,
@@ -80,15 +52,16 @@ from hisim.economics.results import (
     VariantComparison,
     compare,
 )
-from hisim.economics.staged_parameters import (
-    EchoedPrice,
-    EchoOrigin,
-    EnergyEcho,
-    ParameterKeys,
-    ParameterProblem,
-    ParameterProblemCodes,
-    PlanYearBounds,
-)
+from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
+from hisim.economics.staged_charges import StageCharges
+from hisim.economics.staged_kept_layers import KeptLayers
+from hisim.economics.staged_levy import StagedLevy, StagePurchases
+from hisim.economics.staged_operational import OperationalRebasing
+from hisim.economics.staged_parameters import EchoedPrice, EchoOrigin, EnergyEcho, ParameterKeys, ParameterProblem, ParameterProblemCodes, PlanYearBounds
+from hisim.economics.staged_register import StagedRegister
+from hisim.economics.staged_shared_purchases import SharedPurchases
+from hisim.economics.staged_side_figures import PlanSideFigures
+from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.economics.uncertainty import UncertainValue

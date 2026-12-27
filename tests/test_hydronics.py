@@ -17,8 +17,7 @@ from typing import ClassVar, Iterator, List, Tuple
 
 import pytest
 
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.components.configuration import PhysicsConfig
 from hisim.hydronics import Inflow, MixedNode, NodeStep, Water

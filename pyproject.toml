@@ -17,6 +17,7 @@ select = [
     "F",      # pyflakes
     "E",      # pycodestyle errors
     "W",      # pycodestyle warnings
+    "I",      # isort
     "D",      # pydocstyle (Google convention)
     # Rules of pydocstyle that the Google convention leaves out and this repository keeps
     "D204", "D215", "D400", "D404", "D408", "D409",
@@ -92,6 +93,11 @@ ignore = [
     "PLR0917", # too-many-positional-arguments
     "PLR2004", # magic-value-comparison
 ]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hisim", "tests", "scripts", "tools"]
+combine-as-imports = true
+split-on-trailing-comma = false
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

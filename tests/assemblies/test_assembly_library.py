@@ -8,13 +8,12 @@ from typing import Tuple
 
 import pytest
 
-from hisim import cli
-from hisim import loadtypes as lt
+from hisim import cli, loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, preset, sized_field
 from hisim.config.sizing import declared_field_unit
-from hisim.setup_rules.assemblies import LibraryChecker
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemAssemblyError
+from hisim.setup_rules.assemblies import LibraryChecker
 from tests.assemblies.helpers import Library, Mocks, Real, expand_text, site
 
 #: A valid assembly every case of the library check changes in one place.

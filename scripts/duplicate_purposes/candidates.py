@@ -10,14 +10,7 @@ import math
 from collections import defaultdict
 from typing import Dict, FrozenSet, Iterable, List, Sequence, Set, Tuple
 
-from scripts.duplicate_purposes.models import (
-    CandidateCluster,
-    CandidatePair,
-    CliDefaults,
-    DuplicatePurposeError,
-    FunctionPurpose,
-    PurposeText,
-)
+from scripts.duplicate_purposes.models import CandidateCluster, CandidatePair, CliDefaults, DuplicatePurposeError, FunctionPurpose, PurposeText
 
 
 def _record_identity(record: FunctionPurpose) -> Tuple[str, int, str, str]:

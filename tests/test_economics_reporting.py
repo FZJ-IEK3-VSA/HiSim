@@ -11,25 +11,15 @@ import dataclasses
 from typing import Dict, Tuple
 
 import pytest
+
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
-from hisim.economics.plausibility import (
-    PlausibilityConfig,
-    PlausibilityReport,
-    _band_width_findings,
-    _gross_costs_npv,
-    run_plausibility_checks,
-)
-from hisim.economics.reporting import (
-    all_bands_degenerate,
-    build_cost_summary_markdown,
-    build_lifecycle_report_html,
-    render_plausibility_findings,
-)
+from hisim.economics.plausibility import PlausibilityConfig, PlausibilityReport, _band_width_findings, _gross_costs_npv, run_plausibility_checks
+from hisim.economics.reporting import all_bands_degenerate, build_cost_summary_markdown, build_lifecycle_report_html, render_plausibility_findings
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue

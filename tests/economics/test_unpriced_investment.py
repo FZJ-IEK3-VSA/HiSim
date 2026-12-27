@@ -23,15 +23,7 @@ from hisim.economics.staged_document import CostGroup, StagedDocument
 from hisim.economics.staged_figures import UnpricedInvestment
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
-from tests.economics.synthetic_stages import (
-    SyntheticPlan,
-    baseline_stage,
-    brownfield_perspective,
-    device_facts,
-    state_inputs,
-    write_database,
-)
+from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, device_facts, state_inputs, write_database
 
 pytestmark = pytest.mark.base
 

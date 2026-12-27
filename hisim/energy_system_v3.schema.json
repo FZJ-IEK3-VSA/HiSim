@@ -311,65 +311,6 @@
                   "system_id": {
                     "type": "string"
                   },
-                  "charge_in_kwh": {
-                    "type": "number"
-                  },
-                  "discharge_in_kwh": {
-                    "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_cycles": {
-                    "type": "number"
-                  },
                   "custom_pv_inverter_power_generic_in_watt": {
                     "anyOf": [
                       {
@@ -539,56 +480,6 @@
                   },
                   "delta_temperature": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -688,6 +579,9 @@
                         },
                         "efficiency": {
                           "type": "number"
+                        },
+                        "power_share": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -698,7 +592,34 @@
                     }
                   },
                   "minimum_power_share": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "cooling_efficiency_ratio_at_minimum_power": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heating_efficiency_ratio_at_minimum_power": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "heating_points": {
                     "type": "array",
@@ -713,6 +634,9 @@
                           "type": "number"
                         },
                         "efficiency": {
+                          "type": "number"
+                        },
+                        "power_share": {
                           "type": "number"
                         }
                       },
@@ -825,7 +749,8 @@
                 "maxProperties": 1,
                 "propertyNames": {
                   "enum": [
-                    "for_tabula_code"
+                    "for_tabula_code",
+                    "for_description"
                   ]
                 },
                 "properties": {
@@ -873,6 +798,275 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "for_description": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "description",
+                      "technical_room_location"
+                    ],
+                    "properties": {
+                      "description": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "conditioned_floor_area_in_m2": {
+                            "type": "number"
+                          },
+                          "floor": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "wall": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "roof": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "window": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "door": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "solar_windows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "frame_area_fraction_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "glass_solar_transmittance": {
+                                  "type": "number"
+                                },
+                                "nonperpendicular_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "external_shading_vertical_reduction_factor": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "frame_area_fraction_reduction_factor",
+                                "glass_solar_transmittance",
+                                "nonperpendicular_reduction_factor",
+                                "external_shading_vertical_reduction_factor"
+                              ]
+                            }
+                          },
+                          "sky_facing_surfaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "u_value_in_watt_per_m2_per_kelvin": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "external_shading_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "sky_view_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "solar_absorptance": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "u_value_in_watt_per_m2_per_kelvin",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "external_shading_reduction_factor",
+                                "sky_view_reduction_factor",
+                                "solar_absorptance"
+                              ]
+                            }
+                          },
+                          "use_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "infiltration_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "conditioned_air_volume_in_m3": {
+                            "type": "number"
+                          },
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": {
+                            "type": "number"
+                          },
+                          "effective_mass_area_in_m2": {
+                            "type": "number"
+                          },
+                          "total_internal_surface_area_in_m2": {
+                            "type": "number"
+                          },
+                          "number_of_apartments": {
+                            "type": "integer"
+                          },
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "conditioned_floor_area_in_m2",
+                          "floor",
+                          "wall",
+                          "roof",
+                          "window",
+                          "door",
+                          "solar_windows",
+                          "sky_facing_surfaces",
+                          "use_air_change_rate_per_hour",
+                          "infiltration_air_change_rate_per_hour",
+                          "conditioned_air_volume_in_m3",
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin",
+                          "effective_mass_area_in_m2",
+                          "total_internal_surface_area_in_m2",
+                          "number_of_apartments",
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin"
+                        ]
+                      },
+                      "technical_room_location": {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      "initial_internal_temperature_in_celsius": {
+                        "type": "number"
+                      },
+                      "enable_opening_windows": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 }
               },
@@ -881,10 +1075,277 @@
                 "additionalProperties": false,
                 "properties": {
                   "building_code": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "conditioned_floor_area_in_m2": {
+                            "type": "number"
+                          },
+                          "floor": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "wall": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "roof": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              },
+                              "adjustment_factor": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin",
+                              "adjustment_factor"
+                            ]
+                          },
+                          "window": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "door": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "area_in_m2": {
+                                "type": "number"
+                              },
+                              "u_value_in_watt_per_m2_per_kelvin": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "area_in_m2",
+                              "u_value_in_watt_per_m2_per_kelvin"
+                            ]
+                          },
+                          "solar_windows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "frame_area_fraction_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "glass_solar_transmittance": {
+                                  "type": "number"
+                                },
+                                "nonperpendicular_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "external_shading_vertical_reduction_factor": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "frame_area_fraction_reduction_factor",
+                                "glass_solar_transmittance",
+                                "nonperpendicular_reduction_factor",
+                                "external_shading_vertical_reduction_factor"
+                              ]
+                            }
+                          },
+                          "sky_facing_surfaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "area_in_m2": {
+                                  "type": "number"
+                                },
+                                "u_value_in_watt_per_m2_per_kelvin": {
+                                  "type": "number"
+                                },
+                                "tilt_angle_in_degrees": {
+                                  "type": "number"
+                                },
+                                "azimuth_angle_in_degrees": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "external_shading_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "sky_view_reduction_factor": {
+                                  "type": "number"
+                                },
+                                "solar_absorptance": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "area_in_m2",
+                                "u_value_in_watt_per_m2_per_kelvin",
+                                "tilt_angle_in_degrees",
+                                "azimuth_angle_in_degrees",
+                                "external_shading_reduction_factor",
+                                "sky_view_reduction_factor",
+                                "solar_absorptance"
+                              ]
+                            }
+                          },
+                          "use_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "infiltration_air_change_rate_per_hour": {
+                            "type": "number"
+                          },
+                          "conditioned_air_volume_in_m3": {
+                            "type": "number"
+                          },
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": {
+                            "type": "number"
+                          },
+                          "effective_mass_area_in_m2": {
+                            "type": "number"
+                          },
+                          "total_internal_surface_area_in_m2": {
+                            "type": "number"
+                          },
+                          "number_of_apartments": {
+                            "type": "integer"
+                          },
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "conditioned_floor_area_in_m2",
+                          "floor",
+                          "wall",
+                          "roof",
+                          "window",
+                          "door",
+                          "solar_windows",
+                          "sky_facing_surfaces",
+                          "use_air_change_rate_per_hour",
+                          "infiltration_air_change_rate_per_hour",
+                          "conditioned_air_volume_in_m3",
+                          "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin",
+                          "effective_mass_area_in_m2",
+                          "total_internal_surface_area_in_m2",
+                          "number_of_apartments",
+                          "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "building_heat_capacity_class": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "initial_internal_temperature_in_celsius": {
                     "type": "number"
@@ -1041,56 +1502,6 @@
                   "both_set_points_every_step": {
                     "type": "boolean"
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "heating_reference_temperature_in_celsius": {
                     "anyOf": [
                       {
@@ -1114,6 +1525,18 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "opaque_solar_absorptance": {
+                    "type": "number"
+                  },
+                  "sky_temperature_difference_in_kelvin": {
+                    "type": "number"
+                  },
+                  "external_surface_resistance_in_m2_kelvin_per_watt": {
+                    "type": "number"
+                  },
+                  "external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
                   }
                 }
               },
@@ -1575,21 +1998,6 @@
                   },
                   "battery_set_soc": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "type": "number"
                   }
                 }
               },
@@ -1643,56 +2051,6 @@
                   "space_heating_water_storage_temperature_offset_value": {
                     "type": "number",
                     "minimum": 0.0
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "incentive_signals_are_on": {
                     "type": "boolean"
@@ -1944,7 +2302,6 @@
                           "KG_PER_SEC",
                           "CELSIUS",
                           "KELVIN",
-                          "KELVIN_PER_WATT",
                           "DEGREES",
                           "BAR",
                           "PASCAL",
@@ -2051,7 +2408,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2124,58 +2480,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -2266,7 +2571,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2402,7 +2706,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2509,7 +2812,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2625,7 +2927,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -2775,56 +3076,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "gas_loadtype": {
                     "anyOf": [
                       {
@@ -2995,59 +3246,6 @@
                   },
                   "pumps_space_heating_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "consumption_in_kilowatt_hour": {
-                    "type": "number"
                   }
                 }
               },
@@ -3218,21 +3416,6 @@
                     ]
                   },
                   "consumption_per_km": {
-                    "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
                     "type": "number"
                   }
                 }
@@ -3468,56 +3651,6 @@
                   "pumps_space_heating_loop": {
                     "type": "boolean"
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "connected_load_in_w": {
                     "anyOf": [
                       {
@@ -3613,56 +3746,6 @@
                 "properties": {
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "maximum_electric_power_w": {
                     "anyOf": [
@@ -3923,56 +4006,6 @@
                   },
                   "ramp_down_rate": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -4242,56 +4275,6 @@
                   "load_module_data": {
                     "type": "boolean"
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "power_in_watt": {
                     "anyOf": [
                       {
@@ -4439,56 +4422,6 @@
                   },
                   "pumps_the_distribution_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 }
               },
@@ -5548,56 +5481,6 @@
                       }
                     ]
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "heating_reference_temperature_in_celsius": {
                     "anyOf": [
                       {
@@ -5994,18 +5877,6 @@
                   },
                   "pumps_the_brine_loop": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "type": "number"
-                  },
-                  "investment_costs_in_euro": {
-                    "type": "number"
-                  },
-                  "lifetime_in_years": {
-                    "type": "number"
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "type": "number"
                   }
                 }
               },
@@ -6045,56 +5916,6 @@
                 "properties": {
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "volume_heating_water_storage_in_liter": {
                     "anyOf": [
@@ -6180,56 +6001,6 @@
                       "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING"
                     ]
                   },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "volume_heating_water_storage_in_liter": {
                     "anyOf": [
                       {
@@ -6310,56 +6081,6 @@
                   },
                   "old_solar_pump": {
                     "type": "boolean"
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "source_weight": {
                     "type": "integer"
@@ -6511,7 +6232,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -6615,7 +6335,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -6719,7 +6438,6 @@
                       "KG_PER_SEC",
                       "CELSIUS",
                       "KELVIN",
-                      "KELVIN_PER_WATT",
                       "DEGREES",
                       "BAR",
                       "PASCAL",
@@ -6793,56 +6511,6 @@
                       "DRIVING",
                       "VEHICLE_ELECTRICITY",
                       "WIND_ELECTRICITY"
-                    ]
-                  },
-                  "device_co2_footprint_in_kg": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "investment_costs_in_euro": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "lifetime_in_years": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "maintenance_costs_in_euro_per_year": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "subsidy_as_percentage_of_investment_costs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
                     ]
                   }
                 }

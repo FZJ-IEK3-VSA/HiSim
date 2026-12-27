@@ -18,7 +18,8 @@ import pytest
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
-from hisim.components.building import Building, BuildingConfig, BuildingInformation
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
+from hisim.components.building.state import BuildingState
 from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
@@ -140,7 +141,7 @@ def test_the_airing_conductance_is_the_air_change_rate_times_the_air_volume() ->
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    information = building.my_building_information
+    information = building.model_parameters
     row = information.buildingdata_ref
     air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
     assert information.ventilation_conductance_in_watt_per_kelvin(1.0) == pytest.approx(0.34 * air_volume_in_m3)
@@ -193,12 +194,12 @@ def test_a_non_finite_window_closing_temperature_is_refused_at_config_constructi
 def test_the_initial_temperature_no_longer_sizes_the_building_heating_load() -> None:
     """Changing the startup temperature for a mid-year run leaves the design heating load unchanged."""
     config = OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
-    information = BuildingInformation(config=config)
+    information = BuildingModelParameters(config=config)
     baseline = information.max_thermal_building_demand_in_watt
-    midyear = BuildingInformation(
+    midyear = BuildingModelParameters(
         config=dataclasses.replace(config, initial_internal_temperature_in_celsius=19.0)
     ).max_thermal_building_demand_in_watt
-    assert BuildingInformation.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS == 22.0
+    assert BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS == 22.0
     assert midyear == pytest.approx(baseline)
     assert baseline == pytest.approx(
         (
@@ -206,7 +207,7 @@ def test_the_initial_temperature_no_longer_sizes_the_building_heating_load() -> 
             + information.total_heat_conductance_ventilation
         )
         * (
-            BuildingInformation.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
+            BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
             - information.heating_reference_temperature_in_celsius
         )
     )
@@ -525,6 +526,58 @@ def test_airing_in_the_heating_season_leaves_the_heating_nothing_to_do(redirecte
 
 
 @pytest.mark.base
+def test_the_occupants_leave_the_heat_the_energy_manager_stored(redirected_solar_gain_cache) -> None:
+    """A house heated to 24 °C during a raise and to 22 °C afterwards is still aired to 25 °C, in the heating season only.
+
+    The room is at 24.5 °C when the raise ends, with a 23 °C cooling set temperature: above the 23 °C of a house that was
+    never raised, so without the memory the occupants would let the stored heat out. Outside the season they do open.
+    """
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 24.5, 24.5)
+    aired.set_input("heating_season_channel", 1.0)
+    aired.set_input("set_cooling_temperature_channel", 23.0)
+    aired.set_input("effective_set_heating_temperature_channel", 24.0)
+    aired.simulate_pass()
+    aired.building.state.indoor_air_temperature_in_celsius = 24.5
+    aired.building.i_save_state()
+    aired.set_input("effective_set_heating_temperature_channel", 22.0)
+    assert aired.simulate_pass()[Building.OpenWindow] == 0.0
+    aired.set_input("heating_season_channel", 0.0)
+    assert aired.simulate_pass()[Building.OpenWindow] == 1.0
+
+
+@pytest.mark.base
+def test_a_raise_does_not_outlast_the_heating_season(redirected_solar_gain_cache) -> None:
+    """A house heated to 24 °C in one season and to 20 °C in the next is aired by the 20 °C again.
+
+    The set temperature is still 24 °C in the step between the seasons. The room is at 24.5 °C with a 23 °C cooling set
+    temperature, so the occupants open the windows unless they still air down to 25 °C. Catches: a building that does not
+    tell its state that the season ended, and a reset that keeps the set temperature of the step between the seasons.
+    """
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 24.5, 24.5)
+    aired.set_input("set_cooling_temperature_channel", 23.0)
+    windows = []
+    for is_heating_season, set_heating_temperature_in_celsius in ((1.0, 24.0), (0.0, 24.0), (1.0, 20.0)):
+        aired.set_input("heating_season_channel", is_heating_season)
+        aired.set_input("effective_set_heating_temperature_channel", set_heating_temperature_in_celsius)
+        windows.append(aired.simulate_pass()[Building.OpenWindow])
+        aired.building.state.indoor_air_temperature_in_celsius = 24.5
+        aired.building.state.windows_are_open = False
+        aired.building.i_save_state()
+    assert windows == [0.0, 1.0, 1.0]
+
+
+@pytest.mark.base
+def test_the_house_remembers_the_highest_set_temperature_of_the_season() -> None:
+    """A night setback does not lower it, a raise lifts it until the season ends, and the next season starts anew."""
+    state = BuildingState(thermal_mass_temperature_in_celsius=20.0, indoor_air_temperature_in_celsius=20.0)
+    steps = [(True, 20.0), (True, 16.0), (True, 22.0), (True, 20.0), (False, 20.0), (True, 20.0)]
+    assert [state.heated_up_to_in_celsius(season, set_temperature) for season, set_temperature in steps] == [20.0, 20.0, 22.0, 22.0, 20.0, 20.0]
+    assert state.self_copy().warmest_heating_set_temperature_in_celsius == 20.0
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("force_convergence", [False, True])
 def test_the_windows_do_not_change_between_the_passes_of_a_step(force_convergence: bool, redirected_solar_gain_cache) -> None:
     """Passes with other delivered heats keep the windows open, and the last pass repeats a first one bit for bit.
@@ -795,6 +848,7 @@ class HotWeekResolution:
 def test_airing_heat_and_overheating_hours_agree_between_60s_and_900s(redirected_solar_gain_cache) -> None:
     """The same summer week at 60 s and 900 s agrees on airing heat and overheating hours within 5 %, and airs once a night.
 
+    Around 13:45 the room and the outside air cross at 25 °C, so at 60 s the windows also open for a few minutes then.
     Catches: windows that open and shut in turn, over 100 changes in this week at 900 s and over 1000 at 60 s.
     """
     del redirected_solar_gain_cache
@@ -808,7 +862,7 @@ def test_airing_heat_and_overheating_hours_agree_between_60s_and_900s(redirected
         assert result.minimum_indoor_air_in_celsius < HotWeekResolution.OVERHEATING_THRESHOLD_IN_CELSIUS
         assert result.fully_open_steps > 0
         assert result.partially_open_steps > 0
-        assert result.window_changes <= 2 * HotWeekResolution.WEEK_DAYS
+        assert result.window_changes <= 5 * HotWeekResolution.WEEK_DAYS
     assert result_900s.airing_heat_in_kwh == pytest.approx(
         result_60s.airing_heat_in_kwh, rel=HotWeekResolution.RELATIVE_TOLERANCE
     ), f"airing heat 60 s {result_60s.airing_heat_in_kwh:.4f} kWh, 900 s {result_900s.airing_heat_in_kwh:.4f} kWh"

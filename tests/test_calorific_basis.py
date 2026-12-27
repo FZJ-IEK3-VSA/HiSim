@@ -13,13 +13,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components import generic_boiler
 from hisim.components.configuration import PhysicsConfig
-from hisim.components.generic_boiler import (
-    BoilerEfficiencySources,
-    BoilerType,
-    BurnerModulation,
-    CombustionEfficiencyCurve,
-    GenericBoilerConfig,
-)
+from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType, BurnerModulation, CombustionEfficiencyCurve, GenericBoilerConfig
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base

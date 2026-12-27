@@ -8,7 +8,7 @@ enum and ``LOGGING_DEFAULT_LEVEL`` constants, and :func:`hisim.log.console`
 """
 
 import io
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 

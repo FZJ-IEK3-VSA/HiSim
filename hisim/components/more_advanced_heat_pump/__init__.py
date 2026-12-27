@@ -35,18 +35,18 @@ This ``__init__`` re-exports the component classes, their configurations and the
 paths an energy-system file records; the defining modules keep importing under their own names.
 """
 
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    HeatPumpDhwControllerState,
+    HeatPumpDhwState,
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     AccumulatedStarts,
     HeatPumpSpaceHeatingControllerState,
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwControllerState,
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,

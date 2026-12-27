@@ -4,14 +4,14 @@ Every test builds a small synthetic view (``tests/sankey_test_systems.py``), so 
 the figures of the real twins are laid out in the golden jobs.
 """
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-import json
-
 import pytest
 
+from hisim import cli
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.postprocessing.energy_balance.figure.geometry import Side
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
@@ -23,7 +23,6 @@ from hisim.postprocessing.energy_balance.figure.search import PlacementSearch
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
-from hisim import cli
 from tests.sankey_test_systems import Edge, Kpi, SankeySystems
 
 

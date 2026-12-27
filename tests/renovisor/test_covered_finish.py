@@ -19,7 +19,6 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.covered_finish import CoveredFinish
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.request import Request
-
 from tests.renovisor.test_economics_only_costs import House, acting_on
 
 pytestmark = pytest.mark.base

@@ -24,13 +24,7 @@ import pytest
 from pylpg import lpg_execution
 
 from hisim.calculation_scope import CalculationScope
-from hisim.lpg.workspace import (
-    GeneratorRun,
-    LocalLpgCalculationFailedError,
-    LpgBaseIndexPool,
-    PylpgWorkingDirectoryInUseError,
-    PylpgWorkspace,
-)
+from hisim.lpg.workspace import GeneratorRun, LocalLpgCalculationFailedError, LpgBaseIndexPool, PylpgWorkingDirectoryInUseError, PylpgWorkspace
 from hisim.result_path_provider import ResultPathProvider
 from hisim.write_guard import CalculationDirectories, GuardMode, WriteGuard
 

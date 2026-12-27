@@ -24,17 +24,10 @@ from typing import Any
 
 import pytest
 
-from hisim import component as cp
+from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
-from hisim.components import building
-from hisim.components import weather
-from hisim.components.air_conditioner import (
-    AirConditioner,
-    AirConditionerConfig,
-    AirConditionerController,
-    AirConditionerControllerConfig,
-    AirConditionerRatingPoint,
-)
+from hisim.components import building, weather
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.lpg_household import LpgHousehold
@@ -44,16 +37,11 @@ from hisim.energy_system import EnergySystemEmitter, load_energy_system
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
-from hisim import utils
-from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
-from tests.functions_for_testing import (
-    LocalLpgStandIn,
-    add_global_index_of_components,
-    get_number_of_outputs,
-    prepare_together,
-)
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
+from tests.functions_for_testing import LocalLpgStandIn, add_global_index_of_components, get_number_of_outputs, prepare_together
 
 # Path to the canonical composed energy-system file, resolved relative to the
 # repository root so the tests work regardless of the working directory.
@@ -266,7 +254,7 @@ def test_recorded_twin_structure() -> None:
     assert "config" not in components["cooling-AirConditioner"]
     built = AirConditionerConfig.preset_cooling_only_split("AirConditioner")
     assert built.cooling_points == [AirConditionerRatingPoint(35.0, 2000.0, 3.75)] and not built.heating_points
-    assert built.minimum_power_share == 0.65
+    assert built.resolve(SizingContext()).minimum_power_share == 0.65
     assert built.cooling_quality_grades() == pytest.approx([3.75 * 30.0 / 288.15], rel=1e-12)
 
     assert components["cooling-AirConditionerController"]["preset"] == "standard"
@@ -294,8 +282,6 @@ def test_the_setup_completes_a_kpi_run_in_which_the_residents_warm_the_house_and
     sim_params.post_processing_options = [
         PostProcessingOptions.COMPUTE_KPIS,
         PostProcessingOptions.WRITE_KPIS_TO_JSON,
-        PostProcessingOptions.COMPUTE_CAPEX,
-        PostProcessingOptions.COMPUTE_OPEX,
     ]
     with CalculationScope.open(label=str(_ENERGY_SYSTEM_YAML), run_directory=str(result_path)):
         simulate_energy_system(_ENERGY_SYSTEM_YAML, sim_params)

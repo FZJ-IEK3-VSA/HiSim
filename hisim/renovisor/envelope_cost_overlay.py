@@ -42,8 +42,8 @@ from hisim.economics.provenance import ParameterOrigin, StatedDataEntry, StatedP
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.apply import MeasureRegistry
-from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.constants import LayerDefaults
+from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cost_origins import RequestCostBand
 from hisim.renovisor.economics_assets import EnvelopeAssets
 from hisim.renovisor.insulation_price import InsulationPriceGrowth, PriceGrowth

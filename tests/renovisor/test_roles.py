@@ -7,24 +7,8 @@ from typing import List
 import pytest
 
 from hisim.renovisor.composer import AssemblyComposer
-from hisim.renovisor.roles import (
-    ComposedNames,
-    ComposedRoleTable,
-    FieldTarget,
-    ProvenanceSpec,
-    RoleWriter,
-    SystemNames,
-    WriteOrigin,
-    WriteRole,
-)
-from hisim.renovisor.translate_editor import (
-    ConstructorSwaps,
-    DocumentPaths,
-    Edit,
-    EditKind,
-    SystemEditor,
-    TranslateError,
-)
+from hisim.renovisor.roles import ComposedNames, ComposedRoleTable, FieldTarget, ProvenanceSpec, RoleWriter, SystemNames, WriteOrigin, WriteRole
+from hisim.renovisor.translate_editor import ConstructorSwaps, DocumentPaths, Edit, EditKind, SystemEditor, TranslateError
 from hisim.renovisor.vocabulary import HeatGenerator, ThermalElement
 
 pytestmark = pytest.mark.base

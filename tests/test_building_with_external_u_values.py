@@ -5,25 +5,18 @@ The aim is to compare the calculated heat demand in the building module with the
 
 import os
 from typing import NamedTuple, Optional, Tuple
+
 import pytest
 
 # import numpy as np
-
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.components import lpg_household
-from hisim.components import weather
-from hisim.components import building
-from hisim.components import idealized_electric_heater
-from hisim.components import room_thermostat
-from hisim.components import electricity_meter
-from hisim import log
-from hisim import utils
+from hisim import log, utils
+from hisim.components import building, electricity_meter, idealized_electric_heater, lpg_household, room_thermostat, weather
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulator import SimulationParameters
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
-
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_building_u_values.py"
@@ -59,7 +52,7 @@ class BuildingUValueResults(NamedTuple):
 # the first simulation run be validated against the TABULA reference instead of against a
 # second self-referential run, so a regression in the TABULA defaults would be
 # caught rather than masked.
-EXPECTED_U_VALUE_WALL: float = 0.234  # U_Actual_Wall_1   [W/(m²·K)]
+EXPECTED_U_VALUE_WALL: float = 0.2328  # U_Actual_Wall_1 to _3, weighted by their areas [W/(m²·K)]
 EXPECTED_U_VALUE_WINDOW: float = 1.3  # U_Actual_Window_1 [W/(m²·K)]
 EXPECTED_U_VALUE_DOOR: float = 1.3  # U_Actual_Door_1   [W/(m²·K)]
 EXPECTED_U_VALUE_ROOF: float = 0.41  # U_Actual_Roof_1   [W/(m²·K)]
@@ -172,14 +165,15 @@ def _connect_components(
 
 
 def _extract_building_results(my_building: building.Building) -> BuildingUValueResults:
-    """Read the six U-value and thermal-demand fields from the building information."""
+    """Read the four U-values the building uses from its description, and the thermal demand from the model parameters."""
+    description = my_building.model_parameters.description
     return BuildingUValueResults(
-        u_value_wall=my_building.my_building_information.u_value_wall,
-        u_value_window=my_building.my_building_information.u_value_window,
-        u_value_door=my_building.my_building_information.u_value_door,
-        u_value_roof=my_building.my_building_information.u_value_roof,
-        total_heat_conductance_transmission=my_building.my_building_information.total_heat_conductance_transmission,
-        max_thermal_building_demand_in_watt=my_building.my_building_information.max_thermal_building_demand_in_watt,
+        u_value_wall=description.wall.u_value_in_watt_per_m2_per_kelvin,
+        u_value_window=description.window.u_value_in_watt_per_m2_per_kelvin,
+        u_value_door=description.door.u_value_in_watt_per_m2_per_kelvin,
+        u_value_roof=description.roof.u_value_in_watt_per_m2_per_kelvin,
+        total_heat_conductance_transmission=my_building.model_parameters.total_heat_conductance_transmission,
+        max_thermal_building_demand_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt,
     )
 
 
@@ -231,7 +225,7 @@ def test_house_with_idealized_electric_heater_for_testing_u_values(
     )
 
     log.information("----Run 1 vs TABULA reference----")
-    assert abs(u_value_wall1_tabula - EXPECTED_U_VALUE_WALL) < 0.01, (
+    assert abs(u_value_wall1_tabula - EXPECTED_U_VALUE_WALL) < 0.0001, (
         f"u_value_wall1_tabula: {u_value_wall1_tabula} != {EXPECTED_U_VALUE_WALL}"
     )
     assert abs(u_value_window1_tabula - EXPECTED_U_VALUE_WINDOW) < 0.01, (
@@ -326,7 +320,7 @@ def house_with_idealized_electric_heater_for_testing_u_values(
 
     Constructs a simulator with Building, Weather, Occupancy, and IdealizedElectricHeater
     components, runs all timesteps, and extracts U-values and thermal demand from
-    my_building.my_building_information.
+    my_building.model_parameters.
 
     Args:
         my_simulation_parameters: Optional simulation parameters to override defaults.

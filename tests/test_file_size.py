@@ -12,14 +12,7 @@ from typing import Dict
 
 import pytest
 
-from scripts.check_file_size import (
-    ALLOWLIST_PATH,
-    MAX_CODE_LINES,
-    FileSizeCheck,
-    FileSizeCli,
-    FileSizeRatchet,
-    count_code_lines,
-)
+from scripts.check_file_size import ALLOWLIST_PATH, MAX_CODE_LINES, FileSizeCheck, FileSizeCli, FileSizeRatchet, count_code_lines
 from scripts.ratchet import BaselineEntry, BaselineFile
 
 pytestmark = pytest.mark.base

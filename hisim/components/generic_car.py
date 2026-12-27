@@ -7,22 +7,17 @@ controller needs, the controller reads from there too.
 from dataclasses import dataclass
 
 # -*- coding: utf-8 -*-
-from typing import ClassVar, List, Tuple
+from typing import ClassVar, List
+
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.energy_port import EnergyPort
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.loadtypes import Units, ComponentType
-
-from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
-from hisim.simulationparameters import SimulationParameters
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim import component as cp, loadtypes as lt
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Johanna Ganglbauer"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -37,7 +32,7 @@ __status__ = "development"
 @dataclass_json
 @dataclass
 class CarConfig(ConfigBase):
-    """What a car is: its fuel, its consumption per kilometre and its costs.
+    """What a car is: its fuel and its consumption per kilometre.
 
     Which car of which household drives it is not part of it: that is the configuration of the
     :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.
@@ -45,18 +40,11 @@ class CarConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.generic_car.Car"
 
-    #: Consumption per kilometre in kWh/km, CO2 footprint of manufacture in kg and investment cost
-    #: in Euro of the electric vehicle :meth:`preset_electric` configures.
-    ELECTRIC_VEHICLE: ClassVar[Tuple[float, float, float]] = (0.15, 8899.4, 44498.0)
+    #: Consumption per kilometre in kWh/km of the electric vehicle :meth:`preset_electric` configures.
+    ELECTRIC_VEHICLE_CONSUMPTION_PER_KM: ClassVar[float] = 0.15
 
-    #: The same three numbers for a diesel car, where the consumption is litres per kilometre.
-    DIESEL_VEHICLE: ClassVar[Tuple[float, float, float]] = (0.06, 9139.3, 32035.0)
-
-    #: Share of the investment cost assumed to be spent on maintenance every year.
-    MAINTENANCE_SHARE_OF_INVESTMENT: ClassVar[float] = 0.02
-
-    #: Assumed service life of a car in years, the same for both fuels.
-    SERVICE_LIFE_IN_YEARS: ClassVar[float] = 18.0
+    #: Consumption per kilometre in l/km of the diesel car :meth:`preset_diesel` configures.
+    DIESEL_VEHICLE_CONSUMPTION_PER_KM: ClassVar[float] = 0.06
 
     component_id: ComponentID
     #: priority of the component in hierachy: the higher the number the lower the priority
@@ -65,21 +53,11 @@ class CarConfig(ConfigBase):
     fuel: lt.LoadTypes
     #: consumption per kilometer driven, either in kWh/km or l/km
     consumption_per_km: float
-    #: CO2 footprint of investment in kg
-    device_co2_footprint_in_kg: float
-    #: cost for investment in Euro
-    investment_costs_in_euro: float
-    #: lifetime of car in years
-    lifetime_in_years: float
-    # maintenance cost in euro per year
-    maintenance_costs_in_euro_per_year: float
-    # subsidies as percentage of investment costs
-    subsidy_as_percentage_of_investment_costs: float
 
-    @preset(note="an electric car: 0.15 kWh/km, 44,498 EUR")
+    @preset(note="an electric car: 0.15 kWh/km")
     @classmethod
     def preset_electric(cls, name: str) -> "CarConfig":
-        """The electric vehicle of the HiSim cost database.
+        """The default electric vehicle configuration.
 
         Args:
             name: Instance name of the car.
@@ -87,12 +65,12 @@ class CarConfig(ConfigBase):
         Returns:
             The configuration.
         """
-        return cls.of_vehicle(name, lt.LoadTypes.ELECTRICITY, cls.ELECTRIC_VEHICLE)
+        return cls.of_vehicle(name, lt.LoadTypes.ELECTRICITY, cls.ELECTRIC_VEHICLE_CONSUMPTION_PER_KM)
 
-    @preset(note="a diesel car: 0.06 l/km, 32,035 EUR")
+    @preset(note="a diesel car: 0.06 l/km")
     @classmethod
     def preset_diesel(cls, name: str) -> "CarConfig":
-        """The diesel car of the HiSim cost database.
+        """The default diesel car configuration.
 
         Args:
             name: Instance name of the car.
@@ -100,33 +78,25 @@ class CarConfig(ConfigBase):
         Returns:
             The configuration.
         """
-        return cls.of_vehicle(name, lt.LoadTypes.DIESEL, cls.DIESEL_VEHICLE)
+        return cls.of_vehicle(name, lt.LoadTypes.DIESEL, cls.DIESEL_VEHICLE_CONSUMPTION_PER_KM)
 
     @classmethod
-    def of_vehicle(cls, name: str, fuel: lt.LoadTypes, vehicle: Tuple[float, float, float]) -> "CarConfig":
-        """Return the configuration of one of the two vehicles, its maintenance derived from the investment cost.
-
-        Example: the electric vehicle at 44,498 EUR costs 889.96 EUR a year to maintain.
+    def of_vehicle(cls, name: str, fuel: lt.LoadTypes, consumption_per_km: float) -> "CarConfig":
+        """Return the configuration of a vehicle for the given fuel and consumption per km.
 
         Args:
             name: Instance name of the car.
             fuel: What the car runs on.
-            vehicle: Its consumption per km, CO2 footprint in kg and investment cost in Euro.
+            consumption_per_km: Consumption per km (kWh/km for electricity, l/km for diesel).
 
         Returns:
             The configuration, with the source weight 1.
         """
-        consumption_per_km, device_co2_footprint_in_kg, investment_costs_in_euro = vehicle
         return cls(
             component_id=ComponentID(name=name),
             source_weight=1,
             fuel=fuel,
             consumption_per_km=consumption_per_km,
-            device_co2_footprint_in_kg=device_co2_footprint_in_kg,
-            investment_costs_in_euro=investment_costs_in_euro,
-            lifetime_in_years=cls.SERVICE_LIFE_IN_YEARS,
-            maintenance_costs_in_euro_per_year=cls.MAINTENANCE_SHARE_OF_INVESTMENT * investment_costs_in_euro,
-            subsidy_as_percentage_of_investment_costs=0,
         )
 
 
@@ -284,68 +254,6 @@ class Car(cp.PhysicsComponent):
             )  # conversion meter to kilometer
             stsv.set_output_value(self.fuel_consumption, liters_used)
 
-    def get_cost_opex(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-    ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs."""
-        co2_per_simulated_period_in_kg = None
-        consumption_in_kwh: float
-        consumption_in_liter: float
-        energy_costs_in_euro = 0.0
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if (
-                    output.field_name == self.FuelConsumption
-                    and output.unit == lt.Units.LITER
-                    and output.load_type == lt.LoadTypes.DIESEL
-                ):
-                    consumption_in_liter = round(sum(postprocessing_results.iloc[:, index]), 1)
-                    # heating value: https://nachhaltigmobil.schule/leistung-energie-verbrauch/#:~:text=Benzin%20hat%20einen%20Heizwert%20von,9%2C8%20kWh%20pro%20Liter.
-                    heating_value_of_diesel_in_kwh_per_liter = 9.8
-                    consumption_in_kwh = heating_value_of_diesel_in_kwh_per_liter * consumption_in_liter
-
-                    emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                        self.my_simulation_parameters.year, self.my_simulation_parameters.country
-                    )
-                    co2_per_unit = emissions_and_cost_factors.diesel_footprint_in_kg_per_l
-                    euro_per_unit = emissions_and_cost_factors.diesel_costs_in_euro_per_l
-
-                    energy_costs_in_euro = consumption_in_liter * euro_per_unit
-                    co2_per_simulated_period_in_kg = consumption_in_liter * co2_per_unit
-
-                elif (
-                    output.field_name == self.ElectricityOutput
-                    and output.unit == lt.Units.WATT
-                    and output.load_type == lt.LoadTypes.ELECTRICITY
-                ):
-                    consumption_in_kwh = round(
-                        KpiHelperClass.compute_total_energy_from_power_timeseries(
-                            power_timeseries_in_watt=postprocessing_results.iloc[:, index],
-                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                        ),
-                        1,
-                    )
-                    consumption_in_liter = 0
-                    # No electricity costs for components except for Electricity Meter, because part of electricity consumption is feed by PV
-                    energy_costs_in_euro = 0
-                    co2_per_simulated_period_in_kg = 0.0
-
-        if co2_per_simulated_period_in_kg is None:
-            raise ValueError("Could not calculate OPEX for Car component.")
-
-        opex_cost_data_class = OpexCostDataClass(
-            opex_energy_cost_in_euro=energy_costs_in_euro,
-            opex_maintenance_cost_in_euro=self.calc_maintenance_cost(),
-            co2_footprint_in_kg=co2_per_simulated_period_in_kg,
-            total_consumption_in_kwh=consumption_in_kwh,
-            loadtype=self.config.fuel,
-            kpi_tag=KpiTagEnumClass.CAR,
-        )
-
-        return opex_cost_data_class
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -408,28 +316,6 @@ class Car(cp.PhysicsComponent):
                 break
 
         return list_of_kpi_entries
-
-    @staticmethod
-    def get_cost_capex(config: CarConfig, simulation_parameters: SimulationParameters) -> CapexCostDataClass:
-        """Returns investment cost, CO2 emissions and lifetime."""
-        # set variables
-        component_type = ComponentType.CAR
-        kpi_tag = KpiTagEnumClass.CAR
-        unit = Units.ANY
-        size_of_energy_system = 1
-
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
-        )
-        config = CapexComputationHelperFunctions.overwrite_config_values_with_new_capex_values(
-            config=config, capex_cost_data_class=capex_cost_data_class
-        )
-        return capex_cost_data_class
 
     def write_to_report(self) -> List[str]:
         """Writes Car values to report."""

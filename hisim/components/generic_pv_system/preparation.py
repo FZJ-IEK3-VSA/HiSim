@@ -20,14 +20,10 @@ import pandas as pd
 
 from hisim import log, utils
 from hisim.caching import CacheClient, CacheKey
+
 # The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``).
 from hisim.components.generic_pv_system import calculation
-from hisim.components.generic_pv_system.calculation import (
-    PVLibModuleAndInverterEnum,
-    PvSeriesColumn,
-    PvSeriesInputs,
-    PvWeatherSeries,
-)
+from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, PvWeatherSeries
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 

@@ -1,46 +1,39 @@
 """Test for heating meter component."""
 
+import json
 import os
 from pathlib import Path
-import json
 from typing import Optional
-import pytest
+
 import numpy as np
+import pytest
+
 import hisim.simulator as sim
-from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
-from hisim.components import heating_curve
-from hisim.components import room_thermostat
-from hisim.components import lpg_household
-from hisim.components import weather
+from hisim import loadtypes as lt, utils
 from hisim.components import (
     building,
     electricity_meter,
-    heating_meter,
-    simple_water_storage,
-    heat_distribution_system,
     generic_pv_system,
+    heat_distribution_system,
+    heating_curve,
+    heating_meter,
+    lpg_household,
+    room_thermostat,
+    simple_water_storage,
+    weather,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
+from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim import utils
-from hisim import loadtypes as lt
-
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.config import SizingContext, concrete
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.kinds import SetupKind
-
+from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
 PATH: str = "../system_setups/household_for_test_gas_meter.py"
@@ -124,7 +117,7 @@ def test_house(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
     # emitters read
@@ -146,8 +139,8 @@ def test_house(
         ).resolve(
             SizingContext(
                 generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
-                heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
                 set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
@@ -169,7 +162,7 @@ def test_house(
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
                 emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
                 emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
             )
@@ -253,7 +246,7 @@ def test_house(
     # Build DHW Storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
         SizingContext(
-            number_of_apartments=my_building_information.number_of_apartments,
+            number_of_apartments=my_building_model_parameters.number_of_apartments,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -299,8 +292,8 @@ def test_house(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
@@ -383,14 +376,6 @@ def test_house(
         building="BUI1", tag="Residents", name="Residents' total warm water energy consumption"
     )
 
-    opex_costs_for_heat_in_euro = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="Opex costs of heat consumption from grid"
-    )
-
-    co2_footprint_due_to_heat_use_in_kg = finder.value(  # pylint: disable=unused-variable
-        building="BUI1", tag="Heating Meter", name="CO2 footprint of heat consumption from grid"
-    )
-
     # The HeatingMeter measures only the space-heating circuit (see comment above), so its
     # total heat consumption has to match the thermal energy delivered by the heat distribution
     # system. The domestic-hot-water energy is tracked separately and is not part of this
@@ -405,5 +390,3 @@ def test_house(
     assert heat_consumption_in_kilowatt_hour > 0
     assert heat_consumption_for_space_heating_in_kilowatt_hour > 0
     assert heat_consumption_for_domestic_hot_water_in_kilowatt_hour >= 0
-    assert opex_costs_for_heat_in_euro >= 0
-    assert co2_footprint_due_to_heat_use_in_kg >= 0

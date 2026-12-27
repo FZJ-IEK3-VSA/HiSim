@@ -19,11 +19,11 @@ request from a fork; there ``system_docs/**`` starts the tests, because some of 
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-import subprocess
-import sys
 from typing import Dict, Iterable, List, Optional, Tuple
 
 
@@ -112,8 +112,6 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     ".readthedocs.yaml",
     "pytest.ini",
     ".github/workflows/quality.yml",
-    ".github/workflows/docs-build.yml",
-    ".github/workflows/worked-examples.yml",
     ".github/workflows/ci-usage.yml",
     ".github/workflows/assemblies-nightly.yml",
     ".github/workflows/rerun-not-acquired.yml",
@@ -145,8 +143,6 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".readthedocs.yaml",
     "pytest.ini",
     ".github/workflows/quality.yml",
-    ".github/workflows/docs-build.yml",
-    ".github/workflows/worked-examples.yml",
     ".github/workflows/ci-usage.yml",
     ".github/workflows/assemblies-nightly.yml",
     ".github/workflows/golden-check.yml",
@@ -186,8 +182,6 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     ".prospector.yml",
     ".bandit.yml",
     "pytest.ini",
-    ".github/workflows/quality.yml",
-    ".github/workflows/worked-examples.yml",
     ".github/workflows/ci-usage.yml",
     ".github/workflows/assemblies-nightly.yml",
     ".github/workflows/golden-check.yml",
@@ -209,10 +203,10 @@ WORKED_EXAMPLE_PATTERNS: Tuple[str, ...] = (
     "requirements*.txt",
     "Dockerfile.test",
     ".github/workflows/docker-test-image.yml",
-    ".github/workflows/worked-examples.yml",
+    ".github/workflows/quality.yml",
 )
 
-#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, config-attrs, semgrep).
+#: Paths that cannot affect Python static analysis (mypy, pylint, ruff, prospector, static-checks).
 NON_QUALITY_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
     "roadmap/*",

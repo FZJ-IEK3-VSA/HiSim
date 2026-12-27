@@ -18,19 +18,13 @@ from typing import Dict, List, Tuple
 
 import pytest
 
-from hisim import component as cp
-from hisim import loadtypes as lt
-from hisim import simulator as sim
-from hisim.components import advanced_battery_bslib, controller_l2_energy_management_system, electricity_meter
-from hisim.components import advanced_ev_battery_bslib, generic_car
+from hisim import component as cp, loadtypes as lt, simulator as sim
+from hisim.components import advanced_battery_bslib, advanced_ev_battery_bslib, controller_l2_energy_management_system, electricity_meter, generic_car
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext
-from hisim.simulationparameters import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from hisim.simulationparameters import SimulationParameters
 
 
 class MeteredHouse:

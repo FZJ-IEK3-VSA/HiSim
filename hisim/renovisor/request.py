@@ -52,7 +52,9 @@ from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling_unit import CoolingUnit
+from hisim.renovisor.house_needs import HouseNeeds
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.planned_condition import PlannedCondition
 from hisim.renovisor.pv_arrays import as_float as _as_float
 from hisim.renovisor.request_bounds import (
     Bound,
@@ -2062,35 +2064,6 @@ class InventoryRules:
     generator heats, whatever the generator.
     """
 
-    #: An insulation measure on the building -> (the inventory path the building states, the values
-    #: that contradict it, the phrase the message uses). Contract: "A measure also has to fit the
-    #: building as stated".
-    FITS: ClassVar[Dict[str, Tuple[str, Tuple[Any, ...], str]]] = {
-        "rafter_insulation": ("building_config.envelope_details.roof.shape", ("flat",), "a roof that is not flat"),
-        "rolled_out_attic_insulation": (
-            "building_config.general.attic", ("none", "conditioned"), "an attic that is unconditioned",
-        ),
-        "top_floor_ceiling_insulation": ("building_config.general.attic", ("conditioned",), "an attic that is not conditioned"),
-        "basement_ceiling_insulation": (
-            "building_config.general.basement", ("none", "conditioned"), "a basement that is unconditioned",
-        ),
-        "basement_internal_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "basement_external_insulation": (
-            "building_config.general.basement", ("none", "unconditioned"), "a basement that is conditioned",
-        ),
-        "external_foundation_insulation": (
-            "building_config.general.basement", ("unconditioned", "conditioned"), "no basement",
-        ),
-        "suspended_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (False,), "a floor that is not stated as solid",
-        ),
-        "solid_ground_floor_insulation": (
-            "building_config.envelope_details.floor.suspended", (True,), "a floor that is not stated as suspended",
-        ),
-    }
-
     #: The measures whose ``installation_year`` may not precede the construction year (contract:
     #: "of an insulation measure, of the shading and of the window covers").
     DATED_AFTER_CONSTRUCTION: ClassVar[Tuple[str, ...]] = (*Bounds.INSULATION_MEASURES, "window_shading", "window_thermal_covers")
@@ -2151,20 +2124,11 @@ class InventoryRules:
     @classmethod
     def _fits(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
         """Refuse an insulation occurrence the stated building contradicts."""
-        problems: List[Problem] = []
-        for measure_id, (where, contradicting, needs) in cls.FITS.items():
-            if not isinstance(measures.get(measure_id), Mapping):
-                continue
-            stated = _read(inventory, where)
-            if stated is not None and stated in contradicting:
-                problems.append(
-                    cls._problem(
-                        InventoryPaths.occurrence(measure_id),
-                        f"{InventoryPaths.ROOT}.{where} = {stated!r}",
-                        f"{measure_id} needs {needs}",
-                    )
-                )
-        return problems
+        return [
+            Problem(InventoryPaths.occurrence(measure_id), ProblemCode.INVENTORY_CONTRADICTION, why)
+            for measure_id in HouseNeeds.BY_MEASURE
+            if isinstance(measures.get(measure_id), Mapping) and (why := HouseNeeds.contradiction(inventory, measure_id)) is not None
+        ]
 
     @classmethod
     def _cavity(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
@@ -2448,6 +2412,7 @@ class SemanticChecks:
         problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
+        problems.extend(Problem(path, ProblemCode.INVENTORY_CONTRADICTION, why) for path, why in HouseNeeds.refusals(inventory, measures))
         problems.extend(cls._record_powers(inventory, measures))
         problems.extend(cls._package_faces(inventory, measures))
         problems.extend(Problem(path, ProblemCode.RANGE_EXCEEDED, why) for path, why in CoolingUnit.refusals(inventory, measures))
@@ -3049,7 +3014,8 @@ class SemanticChecks:
         """Check one measure's options: unknown names, missing required options, bad values.
 
         An option is required when :meth:`CatalogueTable.required` names it: the translator reads it
-        to act.
+        to act. Options that are all valid but state only a condition are refused as a whole
+        (:meth:`PlannedCondition.refusal`).
         """
         problems: List[Problem] = []
         specs = {option.name: option for option in CatalogueTable.options_of(measure_id)}
@@ -3066,19 +3032,18 @@ class SemanticChecks:
                 )
                 continue
             problems.extend(cls._value(measure_id, spec, value, f"{path}.options.{name}"))
-        for name in CatalogueTable.required(measure_id):
-            if name in options:
-                continue
-            problems.append(
-                Problem(
-                    path=f"{path}.options.{name}",
-                    code=ProblemCode.MEASURE_OPTION_MISSING,
-                    message=(
-                        f"'{name}' is an option of '{measure_id}' the translator needs, and every request that "
-                        "carries the measure has to state it"
-                    ),
-                )
+        only_condition = None if problems else PlannedCondition.refusal(measure_id, options)
+        if only_condition is not None:
+            problems.append(Problem(path=f"{path}.options", code=ProblemCode.MEASURE_OPTION_MISSING, message=only_condition))
+        problems.extend(
+            Problem(
+                path=f"{path}.options.{name}",
+                code=ProblemCode.MEASURE_OPTION_MISSING,
+                message=f"'{name}' is an option of '{measure_id}' the translator needs, and every request that carries the measure has to state it",
             )
+            for name in CatalogueTable.required(measure_id)
+            if name not in options
+        )
         return problems
 
     #: The Python types that satisfy each plain value type, with the words the message uses.
@@ -3284,25 +3249,22 @@ class SemanticChecks:
 
     @classmethod
     def _tabula(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a dwelling the TABULA index cannot place: a typology the country has no rows of.
+        """Refuse a dwelling TABULA has no usable row for: a typology the country lacks, or a row whose roof is unclear.
 
         It runs only on a request with no other problem, since it reads the required leaves and the
         country as valid.
         """
-        from hisim.renovisor.tabula import (  # pylint: disable=import-outside-toplevel
-            BuildingCodeSelector,
-            TabulaUnresolvable,
-        )
+        from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCodeSelector, TabulaUnresolvable  # pylint: disable=import-outside-toplevel
 
         general = _read(inventory, "building_config.general") or {}
-        status = general.get("retrofit_status")
         try:
-            BuildingCodeSelector.select(
+            code = BuildingCodeSelector.select(
                 country=str(_read(inventory, "location.country_code")),
                 tabula_building_type=TabulaBuildingType(general["tabula_building_type"]),
                 construction_year=int(general["construction_year"]),
-                retrofit_status=None if status is None else RetrofitStatus(status),
+                retrofit_status=None if general.get("retrofit_status") is None else RetrofitStatus(general["retrofit_status"]),
             )
+            ArchetypeEnvelope.for_code(code, float(general["conditioned_floor_area_in_m2"]))
         except TabulaUnresolvable as error:
             return [Problem(path=InventoryPaths.TABULA_BUILDING_TYPE, code=ProblemCode.TABULA_UNRESOLVABLE, message=str(error))]
         return []

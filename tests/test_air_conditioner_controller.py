@@ -1,7 +1,7 @@
 """The air conditioner's controller: its two rules, its seasons, its memory and one solved step with the unit and the building."""
 
 import math
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -14,16 +14,22 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerConfig,
     AirConditionerControllerMode,
     AirConditionerControllerState,
-    AirConditionerRatingPoint,
+    RoomReaction,
 )
 from hisim.components.building import Building
-from hisim.config import ComponentID
+from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests import functions_for_testing as fft
 from tests.test_building_window_airing import AiredBuilding
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 Mode = AirConditionerControllerMode
+
+
+def state_of(mode: Mode, power_share: float, part_load_ratio: float, seconds_since_change: float) -> AirConditionerControllerState:
+    """Return a state whose controller has learned that the room moves by 1 K per 1000 W, right for :class:`Decision` only."""
+    return AirConditionerControllerState(mode, power_share, part_load_ratio, seconds_since_change, RoomReaction(0.001, -1, None))
 
 
 class Rule:
@@ -82,7 +88,8 @@ def test_a_unit_that_is_off_starts_at_its_minimum_once_it_has_rested(
     ("excess_in_kelvin", "replaced", "expected"),
     [
         (-0.21, {}, 0.0),  # at its minimum it would end 1.01 K beyond the set temperature
-        (-0.2, {}, 0.4),  # exactly at the hysteresis it goes on
+        (-0.2, {}, 0.0),  # exactly at the hysteresis it stops too
+        (-0.19, {}, 0.4),  # just before it goes on
         (-0.21, {"seconds_since_change": 1740.0}, 0.4),  # one step short of its run time it goes on
         (-0.21, {"power_share_before": 0.6}, (0.6 - 0.21 / 30.0) / (1.0 + 2.0 / 30.0)),  # it ramps down before it stops
     ],
@@ -158,11 +165,11 @@ class Decision:
         return OneStep(AirConditionerController(SimulationParameters.one_day_only(2021, seconds_per_timestep), config))
 
     @staticmethod
-    def inputs(air_without_unit_in_celsius: float, is_heating_season: bool, **replaced: float) -> Dict[str, float]:
-        """Return the inputs of a pass with that air, in °C, inside or outside the heating season."""
+    def inputs(air_in_celsius: float, is_heating_season: bool, **replaced: float) -> Dict[str, float]:
+        """Return the inputs of a pass after one with the unit off, with that air, in °C, inside or outside the heating season."""
         return {
-            AirConditionerController.TemperatureIndoorAirWithoutAirConditionerInCelsius: air_without_unit_in_celsius,
-            AirConditionerController.IndoorAirResponseToHeatInKelvinPerWatt: 0.001,
+            AirConditionerController.TemperatureIndoorAir: air_in_celsius,
+            AirConditionerController.ThermalPowerDelivered: 0.0,
             AirConditionerController.GreatestCoolingPowerInWatt: 2000.0,
             AirConditionerController.GreatestHeatingPowerInWatt: 2500.0,
             AirConditionerController.MinimumPowerShare: 0.4,
@@ -174,10 +181,10 @@ class Decision:
 
     @classmethod
     def signal(cls, inputs: Dict[str, float], state: AirConditionerControllerState, seconds_per_timestep: int = 60, **fields: float) -> float:
-        """Return the signal of one pass that starts from ``state``, by a controller with the given fields of its configuration replaced."""
+        """Return the signal of the first pass of a step that starts from ``state``, by a controller with the given fields of its configuration replaced."""
         step = cls.controller(seconds_per_timestep, **fields)
         assert isinstance(step.component, AirConditionerController)
-        step.component.state_at_step_start = state
+        step.component.state_at_step_start = step.component.state_of_last_free_pass = state
         return step.run(inputs)[AirConditionerController.ModulatingPowerSignal]
 
 
@@ -195,9 +202,18 @@ def test_the_unit_heats_only_inside_the_heating_season_and_cools_only_outside_it
 ) -> None:
     """1.2 K too cold in the season it heats, 1.2 K too warm outside it it cools, each by its own power, and it is off otherwise."""
     signal = Decision.signal(
-        Decision.inputs(air_in_celsius, is_heating_season), Decision.controller().component.initial_state(), seconds_per_timestep  # type: ignore[attr-defined]
+        Decision.inputs(air_in_celsius, is_heating_season), state_of(Mode.OFF, 0.0, 0.0, 900.0), seconds_per_timestep
     )
     assert signal == pytest.approx({"heats": heating_signal, "cools": cooling_signal, "off": 0.0}[direction])
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_the_first_step_of_a_run_decides_before_anything_is_learned(seconds_per_timestep: int) -> None:
+    """A room 2 K too warm is cooled from the first pass on, with the first guess of the room's reaction."""
+    controller = Decision.controller(seconds_per_timestep).component
+    assert isinstance(controller, AirConditionerController)
+    assert Decision.signal(Decision.inputs(26.0, False), controller.initial_state(), seconds_per_timestep) < 0.0
 
 
 @pytest.mark.base
@@ -215,20 +231,20 @@ def test_a_change_of_season_stops_the_unit_at_once(mode: Mode, is_heating_season
         EffectiveSetHeatingTemperatureInCelsius=22.0,
         EffectiveSetCoolingTemperatureInCelsius=20.0,
     )
-    assert Decision.signal(inputs, AirConditionerControllerState(mode, 0.7, 1.0, 60.0), seconds_per_timestep) == 0.0
+    assert Decision.signal(inputs, state_of(mode, 0.7, 1.0, 60.0), seconds_per_timestep) == 0.0
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("set_temperature_in_celsius", "hysteresis_in_kelvin"), [(23.0, 1.0), (25.0, 1.5)])
+@pytest.mark.parametrize(("set_temperature_in_celsius", "hysteresis_in_kelvin"), [(23.0, 1.0), (25.0, 0.5)])
 def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
     set_temperature_in_celsius: float, hysteresis_in_kelvin: float
 ) -> None:
-    """It starts just above the set temperature, runs down to the hysteresis below it and stops beyond.
+    """It starts just above the set temperature, runs down to the hysteresis below it and stops there.
 
     The unit at its minimum takes 0.8 K off. Catches a controller that works with the default values whatever it is given.
     """
-    rested = AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 900.0)
-    running = AirConditionerControllerState(Mode.COOLING, 0.4, 1.0, 1800.0)
+    rested = state_of(Mode.OFF, 0.0, 0.0, 900.0)
+    running = state_of(Mode.COOLING, 0.4, 1.0, 1800.0)
     lowest_in_celsius = set_temperature_in_celsius - hysteresis_in_kelvin + 0.8
     signals = []
     for air_in_celsius, state in (
@@ -247,7 +263,7 @@ def test_the_thermostat_and_the_configured_hysteresis_decide_when_it_switches(
 def test_a_long_step_takes_up_the_new_season_at_once(mode: Mode, is_heating_season: bool, expected: float) -> None:
     """A unit that ran the other way in the step before serves a room that needs 2 K in the new season, without an idle time."""
     inputs = Decision.inputs(18.0 if is_heating_season else 26.0, is_heating_season)
-    assert Decision.signal(inputs, AirConditionerControllerState(mode, 0.7, 1.0, 900.0), 900) == pytest.approx(expected)
+    assert Decision.signal(inputs, state_of(mode, 0.7, 1.0, 900.0), 900) == pytest.approx(expected)
 
 
 @pytest.mark.base
@@ -256,7 +272,7 @@ def test_a_unit_that_stopped_for_the_season_rests_before_it_starts_the_other_way
     step = Decision.controller()
     controller = step.component
     assert isinstance(controller, AirConditionerController)
-    controller.state_at_step_start = AirConditionerControllerState(Mode.COOLING, 0.7, 1.0, 60.0)
+    controller.state_at_step_start = controller.state_of_last_free_pass = state_of(Mode.COOLING, 0.7, 1.0, 60.0)
     signals = []
     for _ in range(17):
         signals.append(step.run(Decision.inputs(18.0, True))[AirConditionerController.ModulatingPowerSignal])
@@ -278,11 +294,10 @@ def test_run_and_idle_times_hold_the_mode_for_exactly_their_length() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("missing", ["GreatestHeatingPowerInWatt", "IndoorAirResponseToHeatInKelvinPerWatt"])
 @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_a_unit_without_effect_stays_off(missing: str, seconds_per_timestep: int) -> None:
-    """A unit that cannot heat stays off in a cold room, and so does any unit before the first pass has told its values."""
-    inputs = Decision.inputs(10.0, True, **{missing: 0.0})
+def test_a_unit_without_power_stays_off(seconds_per_timestep: int) -> None:
+    """A unit that cannot heat stays off in a cold room, and so does any unit before the first pass has told its power."""
+    inputs = Decision.inputs(10.0, True, GreatestHeatingPowerInWatt=0.0)
     initial_state = Decision.controller().component.initial_state()  # type: ignore[attr-defined]
     assert Decision.signal(inputs, initial_state, seconds_per_timestep) == 0.0
 
@@ -290,13 +305,13 @@ def test_a_unit_without_effect_stays_off(missing: str, seconds_per_timestep: int
 @pytest.mark.base
 @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
 @pytest.mark.parametrize(
-    "missing", ["GreatestCoolingPowerInWatt", "IndoorAirResponseToHeatInKelvinPerWatt", "TemperatureIndoorAirWithoutAirConditionerInCelsius"]
+    "missing", ["GreatestCoolingPowerInWatt", "ThermalPowerDelivered", "TemperatureIndoorAir"]
 )
 def test_an_input_that_is_not_a_number_does_not_become_a_decision(missing: str, seconds_per_timestep: int) -> None:
     """A running unit that reads NaN publishes NaN, which the check of the results names, and neither stops nor goes to its minimum."""
     step = Decision.controller(seconds_per_timestep)
     assert isinstance(step.component, AirConditionerController)
-    step.component.state_at_step_start = AirConditionerControllerState(Mode.COOLING, 0.7, 1.0, 60.0)
+    step.component.state_at_step_start = step.component.state_of_last_free_pass = state_of(Mode.COOLING, 0.7, 1.0, 60.0)
     outputs = step.run(Decision.inputs(27.0, False, **{missing: math.nan}))
     assert any(math.isnan(value) for value in outputs.values())
 
@@ -308,13 +323,16 @@ def test_a_forced_pass_repeats_the_last_free_decision_and_the_step_keeps_it() ->
     controller = step.component
     assert isinstance(controller, AirConditionerController)
     stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([controller, *step.sources.values()]))
+    learned = controller.initial_state().room
     for air_in_celsius, force_convergence in ((25.0, False), (20.0, True)):
         for name, value in Decision.inputs(air_in_celsius, False).items():
             stsv.values[step.sources[name].global_index] = value
         controller.i_simulate(0, stsv, force_convergence)
+        if not force_convergence:
+            learned = controller.state_of_last_free_pass.room
         assert stsv.values[controller.operation_modulating_signal_channel.global_index] == -0.4
     controller.i_save_state()
-    assert controller.state_at_step_start == AirConditionerControllerState(Mode.COOLING, 0.4, 1.0, 60.0)
+    assert controller.state_at_step_start == state_of(Mode.COOLING, 0.4, 1.0, 60.0)._replace(room=learned)
 
 
 @pytest.mark.base
@@ -323,7 +341,7 @@ def test_a_forced_pass_repeats_the_last_free_decision_and_the_step_keeps_it() ->
 )
 def test_the_signal_carries_the_direction(mode: Mode, expected: float) -> None:
     """Positive for heating, negative for cooling."""
-    assert AirConditionerController.signed_power_share(AirConditionerControllerState(mode, 0.7, 1.0, 60.0)) == expected
+    assert AirConditionerController.signed_power_share(state_of(mode, 0.7, 1.0, 60.0)) == expected
 
 
 @pytest.mark.base
@@ -332,6 +350,7 @@ def test_the_signal_carries_the_direction(mode: Mode, expected: float) -> None:
     [
         ("hysteresis_in_kelvin", 0.0),
         ("hysteresis_in_kelvin", float("nan")),
+        ("hysteresis_in_kelvin", 1.01),  # beside open windows a heating unit would never stop
         ("ramp_time_to_full_power_at_one_kelvin_s", 0.0),
         ("ramp_time_to_full_power_at_one_kelvin_s", -1800.0),
         ("ramp_time_to_full_power_at_one_kelvin_s", float("inf")),
@@ -345,6 +364,51 @@ def test_a_controller_configuration_without_a_meaning_is_refused(field_name: str
     """Each wrong value raises when the configuration is built, with a message that names its field."""
     with pytest.raises(ValueError, match=field_name):
         AirConditionerControllerConfig(component_id=ComponentID(name="Controller"), **{field_name: value})  # type: ignore[arg-type]
+
+
+class Learning:
+    """What a controller knows about the room from the passes of step 7, starting from 0.001 K/W."""
+
+    @staticmethod
+    def after(*air_and_heat: Tuple[float, float], timesteps: Optional[List[int]] = None) -> RoomReaction:
+        """Return what is known after passes that read these air temperatures, in °C, and heats, in W; 40 W teach nothing."""
+        room = RoomReaction(0.001, -1, None)
+        for index, (air_in_celsius, heat_in_watt) in enumerate(air_and_heat):
+            room = room.seen(
+                timestep=timesteps[index] if timesteps else 7, air_in_celsius=air_in_celsius, heat_in_watt=heat_in_watt, least_difference_in_watt=40.0
+            )
+        return room
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("passes", "expected_in_kelvin_per_watt"),
+    [
+        ([(23.0, 0.0), (26.0, 0.0), (25.2, -1000.0)], 0.0008),  # cooling
+        ([(23.0, 0.0), (18.0, 0.0), (19.0, 2000.0)], 0.0005),  # heating
+        ([(23.0, 0.0), (26.0, -1000.0), (26.8, 0.0)], 0.0008),  # a unit that stops teaches as much
+        ([(23.0, 0.0), (26.0, 0.0), (25.9, -40.0)], 0.001),  # too small a difference
+        ([(23.0, 0.0), (26.0, 0.0), (26.1, -1000.0)], 0.001),  # something else warmed the room
+        ([(20.0, 0.0), (21.0, 0.0), (21.000000000000004, 1000.0)], 1e-9),  # open windows hold the air, but for its last digit
+        ([(20.0, 0.0), (21.0, 0.0), (20.999999999999996, 1000.0)], 1e-9),  # and so when that digit falls
+        ([(23.0, 0.0), (26.0, 0.0), (25.2, -1000.0), (24.6, -1500.0)], 0.0012),  # the last two passes count
+    ],
+)
+def test_two_passes_of_one_step_tell_how_far_a_watt_moves_the_air(
+    passes: List[Tuple[float, float]], expected_in_kelvin_per_watt: float
+) -> None:
+    """The quotient of the two differences, and the value of before where a pass teaches nothing."""
+    assert Learning.after(*passes).warming_in_kelvin_per_watt == pytest.approx(expected_in_kelvin_per_watt)
+
+
+@pytest.mark.base
+def test_the_values_of_two_steps_are_never_compared() -> None:
+    """What was learned stays when the step changes, and the first pass of the new step does not add to it.
+
+    Catches a room that got warmer by itself from one step to the next being taken for the unit's work.
+    """
+    room = Learning.after((23.0, 0.0), (26.0, 0.0), (25.2, -1000.0), (22.0, -3000.0), timesteps=[7, 7, 7, 8])
+    assert room == RoomReaction(pytest.approx(0.0008), 8, None)  # type: ignore[arg-type]
 
 
 class SolvedStep:
@@ -384,11 +448,13 @@ class SolvedStep:
             cooling_points=[AirConditionerRatingPoint(35.0, 2000.0, 3.75)],
             heating_points=[AirConditionerRatingPoint(7.0, heating_power_in_watt, 3.75)],
             minimum_power_share=0.4,
-        )
+        ).resolve(SizingContext())
         parameters = aired.building.my_simulation_parameters
         self.unit = AirConditioner(parameters, unit_config)
         self.controller = AirConditionerController(parameters, AirConditionerControllerConfig.preset_standard("AirConditionerController"))
         self.controller.state_at_step_start = state
+        self.steps_before = 0
+        self.heating_power_in_watt = heating_power_in_watt
         self.sources = aired.source_outputs
         for name in ("heat_removed_by_air_conditioner_channel", "heat_delivered_by_air_conditioner_channel"):
             del self.sources[name]
@@ -411,7 +477,7 @@ class SolvedStep:
         self.held_values = {**held_values, "heating_season_channel": float(is_heating_season)}
 
     def settled(self, first_guess: float) -> Dict[str, float]:
-        """Return every output of the settled step, whose first pass reads ``first_guess`` on every output of the three.
+        """Return every output of the settled step, whose first pass reads ``first_guess`` on the outputs of the three.
 
         Raises:
             AssertionError: If the step does not settle within :attr:`MOST_PASSES`.
@@ -420,13 +486,22 @@ class SolvedStep:
         stsv.values[:] = [first_guess] * len(stsv.values)
         for name, source in self.sources.items():
             stsv.values[source.global_index] = self.held_values[name]
+        # The first pass reads the air and the heat of the step before, so the two have to belong together.
+        state = self.controller.state_at_step_start
+        greatest_power_in_watt = self.heating_power_in_watt if state.mode == Mode.HEATING else 2000.0
+        stsv.values[self.unit.thermal_power_generation_channel.global_index] = (
+            self.controller.signed_power_share(state) * state.part_load_ratio * greatest_power_in_watt
+        )
+        stsv.values[self.building.indoor_air_temperature_channel.global_index] = self.building.state.indoor_air_temperature_in_celsius
         # a share is a fraction, whatever else the pass starts from
         stsv.values[self.unit.minimum_power_share_channel.global_index] = min(1.0, max(0.01, first_guess))
+        self.controller.state_of_last_free_pass = self.controller.state_at_step_start  # nothing learned from an earlier first guess
         before: List[float] = []
         for _ in range(self.MOST_PASSES):
             for component in self.components:
                 component.i_restore_state()
-                component.i_simulate(AiredBuilding.TIMESTEP, stsv, False)
+                # The profiles hold for one step only, so the building repeats it; the controller has to see the steps pass.
+                component.i_simulate(self.steps_before if component is self.controller else AiredBuilding.TIMESTEP, stsv, False)
             now = list(stsv.values)
             if before and now == pytest.approx(before, rel=1e-12, abs=1e-9):
                 return {output.field_name: stsv.values[output.global_index] for component in self.components for output in component.outputs}
@@ -440,12 +515,13 @@ class SolvedStep:
             steps.append(self.settled(0.0))
             for component in self.components:
                 component.i_save_state()
+            self.steps_before += 1
         return steps
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("seconds_per_timestep_is_long", [False, True])
-@pytest.mark.parametrize("state", [AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 7200.0), AirConditionerControllerState(Mode.COOLING, 0.8, 1.0, 900.0)])
+@pytest.mark.parametrize("state", [state_of(Mode.OFF, 0.0, 0.0, 7200.0), state_of(Mode.COOLING, 0.8, 1.0, 900.0)])
 @pytest.mark.parametrize("room_in_celsius", [22.0, 24.0, 25.0, 25.5, 27.0])
 def test_a_step_gives_one_result_from_every_starting_pass(
     room_in_celsius: float,
@@ -465,12 +541,6 @@ def test_a_step_gives_one_result_from_every_starting_pass(
     results: List[Dict[str, Any]] = [step.settled(first_guess) for first_guess in (0.0, 0.5, 30.0, 3000.0)]
     for result in results[1:]:
         assert result == pytest.approx(results[0], rel=1e-9, abs=1e-6)
-    air_in_celsius = results[0][Building.TemperatureIndoorAir]
-    heat_in_watt = results[0][AirConditioner.ThermalPowerDelivered]
-    assert air_in_celsius == pytest.approx(
-        results[0][Building.TemperatureIndoorAirWithoutAirConditionerInCelsius]
-        + results[0][Building.IndoorAirResponseToHeatInKelvinPerWatt] * heat_in_watt
-    )
 
 
 @pytest.mark.base
@@ -479,9 +549,9 @@ def test_a_step_gives_one_result_from_every_starting_pass(
 @pytest.mark.parametrize(
     ("state", "runs"),
     [
-        (AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 7200.0), False),
-        (AirConditionerControllerState(Mode.HEATING, 0.4, 1.0, 3600.0), False),
-        (AirConditionerControllerState(Mode.HEATING, 0.4, 1.0, 900.0), True),  # within its minimum run time
+        (state_of(Mode.OFF, 0.0, 0.0, 7200.0), False),
+        (state_of(Mode.HEATING, 0.4, 1.0, 3600.0), False),
+        (state_of(Mode.HEATING, 0.4, 1.0, 900.0), True),  # within its minimum run time
     ],
 )
 @pytest.mark.parametrize("room_in_celsius", [23.0, 26.0])
@@ -523,7 +593,7 @@ def test_over_days_a_unit_that_modulates_holds_the_set_temperature_after_one_sta
     Catches an oscillation from step to step and a droop that grows with the load, which no single step shows.
     """
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    step = SolvedStep(AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 7200.0), 22.0, is_heating_season=is_heating_season)
+    step = SolvedStep(state_of(Mode.OFF, 0.0, 0.0, 7200.0), 22.0, is_heating_season=is_heating_season)
     if not runs_part_load:
         step.controller.my_simulation_parameters.part_load_above_seconds = 900
     step.held_values["temperature_outside_channel"] = outside_in_celsius
@@ -543,7 +613,7 @@ def test_a_long_step_that_modulates_ends_at_the_set_temperature(
 ) -> None:
     """With the building's own response the unit lands the air on the set temperature in both directions."""
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path))
-    step = SolvedStep(AirConditionerControllerState(Mode.OFF, 0.0, 0.0, 7200.0), room_in_celsius, is_heating_season=is_heating_season)
+    step = SolvedStep(state_of(Mode.OFF, 0.0, 0.0, 7200.0), room_in_celsius, is_heating_season=is_heating_season)
     result = step.settled(0.0)
     signal = result[AirConditionerController.ModulatingPowerSignal]
     set_temperature_in_celsius = step.held_values[

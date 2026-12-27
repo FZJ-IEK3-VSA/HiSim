@@ -8,13 +8,12 @@ storage charging behavior under a fixed-input single-timestep scenario.
 """
 
 import pytest
-from tests import functions_for_testing as fft
-from hisim import component as cp
+
+from hisim import component as cp, loadtypes as lt, log
 from hisim.components import generic_electrolyzer_and_h2_storage
-from hisim import loadtypes as lt
-from hisim.simulationparameters import SimulationParameters
-from hisim import log
 from hisim.config import ComponentID, DisplayConfig
+from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 
 @pytest.mark.base

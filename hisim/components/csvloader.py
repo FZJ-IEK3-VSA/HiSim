@@ -16,21 +16,19 @@ date of none of its rows and reads the first as 1 January 00:00.
 """
 
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, List, Optional
-from dataclasses import dataclass
-from dataclasses_json import dataclass_json
+
 import numpy as np
 import pandas as pd
+from dataclasses_json import dataclass_json
 
-
-from hisim import loadtypes as lt
-from hisim import utils
-from hisim import component as cp
+from hisim import component as cp, loadtypes as lt, utils
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
+from hisim.economics.facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor
-from hisim.economics.facts import CostRelevance
 
 
 @dataclass_json

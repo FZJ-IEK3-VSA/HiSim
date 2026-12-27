@@ -1,7 +1,6 @@
 """Compatibility adapter: reads cost facts and meter flows from components by class name.
 
-The engine never calls the legacy `get_cost_capex`/`get_cost_opex` methods, because they write back into the
-component's config. Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
+Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
 class-name tables here, so `hisim.economics` imports no component module. `bridge.py` is the only
 caller; an entry becomes dead once its component implements the hook. Energy stays in kWh for every
 carrier; fuels quoted per ton or liter are converted on the price side (`database.get_energy_price`).
@@ -10,10 +9,9 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-from hisim import log
-from hisim import loadtypes as lt
+from hisim import loadtypes as lt, log
 from hisim.config import concrete
 from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError
@@ -139,8 +137,6 @@ class FactsExtractors:
             size_unit=Units.KILOWATT,
             kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
         ),
-        # The legacy battery capex multiplies the kWh capacity by 1e-3, a unit bug; the adapter
-        # declares the physically correct size.
         "Battery": lambda config: ComponentCostFacts(
             asset_class=ComponentType.BATTERY,
             size=config.custom_battery_capacity_generic_in_kilowatt_hour,
@@ -170,8 +166,7 @@ class FactsExtractors:
         "HeatDistribution": _hds_facts,
         # The two vessels are two asset classes, priced alike, because the existing-asset register
         # matches by class: a RenoVisor heating_system measure replaces the buffer and keeps the
-        # hot-water cylinder, and with one class the register could not say which was kept. The
-        # components' own legacy capex path keeps THERMAL_ENERGY_STORAGE.
+        # hot-water cylinder, and with one class the register could not say which was kept.
         "SimpleHotWaterStorage": lambda config: ComponentCostFacts(
             asset_class=ComponentType.SPACE_HEATING_STORAGE,
             size=concrete(config.volume_heating_water_storage_in_liter),
@@ -677,7 +672,7 @@ def _resolved_or_not_installed(component: Any, facts: ComponentCostFacts) -> Fac
 def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     """Return just the facts of `extract_cost_facts`, dropping any reason, for callers that only inspect.
 
-    For parity tooling and interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
+    For interactive inspection. `bridge.py` uses `extract_cost_facts`, because dropping the reason
     would let a component vanish from the cost results silently.
     """
     return extract_cost_facts(component).facts

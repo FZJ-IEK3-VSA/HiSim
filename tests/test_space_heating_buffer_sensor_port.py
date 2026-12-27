@@ -38,7 +38,6 @@ class SensorRig:
         SimpleHotWaterStorage.WaterTemperatureFromHeatGenerator: 45.0,
         SimpleHotWaterStorage.WaterMassFlowRateFromHeatDistributionSystem: 0.5,
         SimpleHotWaterStorage.WaterTemperatureFromHeatDistribution: 31.0,
-        SimpleHotWaterStorage.State: 1.0,
     }
 
     @classmethod

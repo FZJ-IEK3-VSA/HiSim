@@ -8,9 +8,10 @@ introspection, but leaks Python enum names and repr tokens into the realized aud
 :class:`SizingLawFormatter` walks the live AST and renders each law as an expert-readable
 equation using the clean labels declared on ``Size.*`` terms and bare sibling field names for
 ``Self(...)`` terms. Expression laws never carry a hand-written override, so the sentence always
-follows the formula; opaque :class:`~hisim.config.laws._FunctionLaw` instances keep their declared
-description. Factors, bounds and steps are rounded to six significant digits to stay readable
-(``1 / 365`` reads ``0.00273973``); the exact numbers stand in the audit's ``law`` beside the sentence.
+follows the formula. A law written as a function (:class:`~hisim.config.laws._FunctionLaw`) cannot be
+walked: its declared description is both its spelling and its sentence. Factors, bounds and steps are
+rounded to six significant digits to stay readable (``1 / 365`` reads ``0.00273973``); the exact
+numbers stand in the audit's ``law`` beside the sentence.
 """
 
 from __future__ import annotations

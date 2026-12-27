@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,7 +38,6 @@ from hisim.postprocessing.overview_charts.columns import (
     first_series,
     get_battery_soc_in_percent,
     get_building_heat_delivered_in_kw,
-    get_daily_net_grid_in_kwh,
     get_dhw_draw_in_liter,
     get_dhw_tank_temp_in_celsius,
     get_dhw_unmet_in_wh,
@@ -84,7 +84,6 @@ __all__ = [
     "first_series",
     "get_battery_soc_in_percent",
     "get_building_heat_delivered_in_kw",
-    "get_daily_net_grid_in_kwh",
     "get_dhw_draw_in_liter",
     "get_dhw_tank_temp_in_celsius",
     "get_dhw_unmet_in_wh",
@@ -171,20 +170,10 @@ class OverviewPackResult:
     output_dir: Path
     results: Tuple[OverviewChartResult, ...]
 
-    @property
-    def rendered_paths(self) -> Tuple[Path, ...]:
-        """Return every written chart path across all rendered figures."""
-        return tuple(path for item in self.results for path in item.paths)
-
-    @property
-    def skipped(self) -> Tuple[OverviewChartResult, ...]:
-        """Return all skipped chart outcomes."""
-        return tuple(item for item in self.results if not item.rendered)
-
 
 @dataclass(frozen=True)
 class OverviewChartContext:
-    """Immutable inputs shared by all overview chart generators.
+    """Inputs shared by all overview chart generators, which only read them.
 
     Attributes:
         results: The result columns, with one row per step at regular times; empty for a chart that reads only costs.
@@ -207,15 +196,21 @@ class OverviewChartContext:
     metadata: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
 
     def __post_init__(self) -> None:
-        """Refuse results without regular times and formats Matplotlib cannot write.
+        """Refuse results without regular times, formats Matplotlib cannot write and values that are no numbers.
 
         Raises:
             TypeError: If the results have rows but no ``DatetimeIndex``.
-            ValueError: If the steps differ in length or do not go forward, or if a format is unknown or none is named.
+            ValueError: If the steps differ in length, do not go forward or do not divide a day, if a format is unknown or
+                none is named, if the resolution is not above 0, or if a value of ``metadata`` is not a finite number.
         """
         unknown = [name for name in self.formats if name not in FigureCanvasAgg.get_supported_filetypes()]
         if unknown or not self.formats:
             raise ValueError(f"The overview charts need at least one format Matplotlib can write, got {self.formats}.")
+        if not self.dpi > 0:
+            raise ValueError(f"The overview charts need a resolution above 0 dots per inch, got {self.dpi}.")
+        no_numbers = {name: value for name, value in self.metadata.items() if not (isinstance(value, (int, float)) and math.isfinite(value))}
+        if no_numbers:
+            raise ValueError(f"The overview charts need finite numbers as values of the run, got {no_numbers}.")
         if len(self.results) == 0:
             return
         if not isinstance(self.results.index, pd.DatetimeIndex):
@@ -223,16 +218,21 @@ class OverviewChartContext:
         steps = np.diff(self.results.index.to_numpy())
         if steps.size and (steps[0] <= np.timedelta64(0, "ns") or (steps != steps[0]).any()):
             raise ValueError("The overview charts need results at regular times, but the steps of the index differ or do not go forward.")
+        SimulationDay.timesteps_per_day(self.timestep_in_seconds)
 
     @property
     def timestep_in_seconds(self) -> float:
         """Return the step length in seconds, the distance of the first two rows.
 
+        A run covers whole days, so the only step of a run with one row is a day long.
+
         Raises:
-            ValueError: If the results have fewer than two rows.
+            ValueError: If the results have no rows.
         """
-        if len(self.results) < 2:
+        if len(self.results) == 0:
             raise ValueError(f"The step length cannot be read from results with {len(self.results)} rows.")
+        if len(self.results) == 1:
+            return float(SimulationDay.SECONDS_PER_DAY)
         return float((self.results.index[1] - self.results.index[0]).total_seconds())
 
     @property
@@ -242,7 +242,7 @@ class OverviewChartContext:
 
     @property
     def steps_per_day(self) -> int:
-        """Return the number of steps per day; a step that does not divide a day raises ``ValueError``."""
+        """Return the number of steps per day."""
         return SimulationDay.timesteps_per_day(self.timestep_in_seconds)
 
     @property
@@ -255,7 +255,11 @@ class OverviewChartContext:
 
 @dataclass(frozen=True)
 class CarpetGrid:
-    """2D (time-of-day x day) matrix plus calendar tick locations for carpet plots."""
+    """2D (time-of-day x day) matrix plus calendar tick locations for carpet plots.
+
+    Only :func:`reshape_to_carpet` makes one, so the matrix has ``steps_per_day`` rows and a column for each of
+    ``day_dates``, and the three tuples have one entry for each month.
+    """
 
     matrix: np.ndarray
     day_dates: pd.DatetimeIndex
@@ -287,14 +291,21 @@ def save_figure(
     formats: Sequence[str] = DEFAULT_FORMATS,
     dpi: int = DEFAULT_DPI,
 ) -> Tuple[Path, ...]:
-    """Save a Matplotlib figure in each requested format and release its canvas memory."""
+    """Save a Matplotlib figure in each requested format and release its canvas memory.
+
+    If one format fails, the files of the chart are removed again, so that no part of a failed chart is left.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     written: List[Path] = []
     try:
         for fmt in formats:
             target = output_dir / f"{stem}.{fmt}"
-            fig.savefig(target, dpi=dpi, bbox_inches="tight", format=fmt)
             written.append(target)
+            fig.savefig(target, dpi=dpi, bbox_inches="tight", format=fmt)
+    except Exception:
+        for target in written:
+            target.unlink(missing_ok=True)
+        raise
     finally:
         fig.clear()
     return tuple(written)
@@ -309,7 +320,12 @@ def reshape_to_carpet(series: pd.Series, steps_per_day: int) -> Optional[CarpetG
 
     Returns:
         The carpet, or None if the series is not made of whole days of equal steps that begin at midnight.
+
+    Raises:
+        ValueError: If a day has no step.
     """
+    if steps_per_day < 1:
+        raise ValueError(f"A carpet needs at least one step per day, got {steps_per_day}.")
     if not isinstance(series.index, pd.DatetimeIndex) or len(series) == 0 or len(series) % steps_per_day != 0:
         return None
     first = series.index[0].normalize()
@@ -436,14 +452,18 @@ def humanize_component_name(raw_name: str, entry: Optional[Mapping[str, Any]] = 
 def load_lifecycle_jsons(results_dir: Path) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Load ``lifecycle_costs.json`` and ``component_costs.json`` from *results_dir*, None for a file that is absent.
 
-    A file that is there but is not JSON raises ``json.JSONDecodeError``: the cost engine wrote it broken.
+    Raises:
+        json.JSONDecodeError: If a file is there but is not JSON: the cost engine wrote it broken.
+        ValueError: If a file holds something else than one JSON object.
     """
-    lc_path = results_dir / "lifecycle_costs.json"
-    cc_path = results_dir / "component_costs.json"
-    lifecycle_costs: Optional[Dict[str, Any]] = None
-    component_costs: Optional[Dict[str, Any]] = None
-    if lc_path.is_file():
-        lifecycle_costs = json.loads(lc_path.read_text(encoding="utf-8"))
-    if cc_path.is_file():
-        component_costs = json.loads(cc_path.read_text(encoding="utf-8"))
-    return lifecycle_costs, component_costs
+
+    def load(name: str) -> Optional[Dict[str, Any]]:
+        path = results_dir / name
+        if not path.is_file():
+            return None
+        content = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(content, dict):
+            raise ValueError(f"The file {path} has to hold one JSON object, but holds a {type(content).__name__}.")
+        return content
+
+    return load("lifecycle_costs.json"), load("component_costs.json")

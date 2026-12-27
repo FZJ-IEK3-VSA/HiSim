@@ -255,7 +255,7 @@ Into `energy_sankeys/` of the result directory, beside the plotly files:
 |---|---|
 | `overall.png` | the figure at 30 px per canvas unit (§6.5), so its width follows the canvas: about 2,400 to 2,900 px for a full-year building-sizer system, 1,300 to 2,400 px for a week; white background |
 | `overall.pdf`, `overall.svg` | the same figure as vector graphics (the SVG keeps text as text); D18 |
-| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took. The determinism test compares this file (§9.3), and a person starts a pin file from it |
+| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took, the warnings of the box (§8.2). The determinism test compares this file (§9.3), and a person starts a pin file from it |
 | `overall.layout_error.json` | only when the layout has a fault (§6.12): `{"faults": [...], "overlaps": [...]}`, each fault a sentence starting with its kind (`overlap: 2 overlaps left`, `route: no clear route for link ...`, `layout: ...`, `error: the figure could not be drawn: ...`), each overlap left as `<kind> <first> <> <second>`; the layout as far as it got is in `overall.layout.json`. A clean redraw deletes a stale one. The golden check reads this file (§9.5) |
 
 Only the `overall` view is drawn in v1 (D17). The per-carrier views stay plotly HTML (D13); a per-carrier
@@ -675,8 +675,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
 4. **Repair**, one deterministic move per finding, applied in this order within a round, then back to step 2:
    - a label on a label or a band: the label's next candidate (§6.8), no rebuild needed;
    - a label on a connector: no move; the next round routes around the label, which is an obstacle (§6.7 rule 7);
-     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides): the
-     label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
+     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides, or still
+     blind after the further tree it belongs to has slid): the label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
      loss, `Repair.cornered`);
    - the label of a parallel connector squeezed between it and a band (two seconds into one child, the heat pump's
      heating-rod and hot-water electricity): the outer second, routed first because it is wider, gets a longer stub,
@@ -699,7 +699,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
      (0.5 u) along its quadrant's direction, the **source's** further tree first (the electricity meter's tree below
      the chain opens the corridor for the solar pump's electricity; sliding the collector up, the target's tree,
      made it worse; finding of the second try);
-   - a title wider than its trunk: the trunk length grows to fit (the title is wrapped to two lines first when it is
+   - a title wider than its trunk: the trunk length grows to fit, or, for a vertical trunk below a horizontal one, the
+     length of the horizontal one, along which the title runs (the title is wrapped to two lines first when it is
      wider than 2 × `MAX_TITLE_WIDTH`, 6 u).
    The flow order along a side is not a search move: it is fixed by §6.4 (the prototype's hand orderings all
    follow those rules). Siblings under the meter are staggered only when their bands overlap; the hand layouts

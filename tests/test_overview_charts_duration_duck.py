@@ -178,7 +178,7 @@ def test_what_an_idle_battery_draws_is_a_load() -> None:
 
 
 def test_the_loss_of_the_battery_is_what_it_neither_stores_nor_gives_back() -> None:
-    """In steps of half an hour: 2 kW stored as 0.9 kWh lose 0.2 kW, 1 kW from 0.6 kWh loses 0.2 kW, and the car's battery, whose name holds the other's, does not count."""
+    """In half-hour steps: 2 kW stored as 0.9 kWh lose 0.2 kW, 1 kW from 0.6 kWh loses 0.2 kW; the car's battery, whose name holds the other's, does not count."""
     frame = pd.DataFrame(
         {
             "Battery - ChargingPower [Electricity - W]": [2000.0, 0.0, 10.0],

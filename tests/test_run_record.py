@@ -1,4 +1,4 @@
-"""Unit tests for frozen run-record contracts and ``Component.run_record`` (hisim-seam-run-record-8c2e)."""
+"""Unit tests for frozen run-record contracts and ``Component.run_record``."""
 
 from __future__ import annotations
 
@@ -82,8 +82,9 @@ class _LoopDevice(cp.PhysicsComponent):
         )
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
-        """Emit one synthetic KPI entry for freezing verification."""
-        return [KpiEntry(name="Synthetic KPI", unit="kWh", value=12.5, tag=KpiTagEnumClass.GENERAL)]
+        """Report the sum of the device's own power column, so that a wrong list of outputs or a wrong table shows."""
+        total = float(postprocessing_results.iloc[:, all_outputs.index(self.power_out)].sum())
+        return [KpiEntry(name="Synthetic KPI", unit="kWh", value=total, tag=KpiTagEnumClass.GENERAL)]
 
 
 class _StubMeter(cp.MeterComponent):
@@ -147,6 +148,92 @@ def test_example_component_and_meter_run_records() -> None:
     )
 
 
+def test_an_output_record_holds_what_the_output_declares() -> None:
+    """Every field of an output's record equals the live output's, also where the declaration departs from the defaults."""
+    output = cp.ComponentOutput(
+        "Battery",
+        "StoredEnergy",
+        lt.LoadTypes.ELECTRICITY,
+        lt.Units.WATT_HOUR,
+        postprocessing_flag=[lt.InandOutputType.STORED_ENERGY_INCREASE],
+        output_description="Stored energy",
+        component_id=ComponentID("Battery", building="House"),
+        may_be_non_finite=True,
+        aggregation=lt.OutputAggregation.LAST,
+    )
+    output.display_name = "Energy in the battery"
+    device = _LoopDevice(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600))
+
+    for live in (output, device.power_out, device.flow_out):
+        record = live.to_record()
+        for name, value in vars(record).items():
+            expected = getattr(live, name)
+            assert value == (tuple(expected) if isinstance(expected, list) else expected), name
+        assert record.building_label == live.building_label
+        assert record.get_pretty_name() == live.get_pretty_name()
+        with pytest.raises(FrozenInstanceError):
+            record.unit = lt.Units.WATT  # type: ignore[misc]
+    assert output.to_record().postprocessing_flag == (lt.InandOutputType.STORED_ENERGY_INCREASE,)
+    assert (
+        ComponentOutputRecord.column_header("Battery", "Energy in the battery", lt.LoadTypes.ELECTRICITY, lt.Units.WATT_HOUR)
+        == output.get_pretty_name()
+        == "Battery - Energy in the battery [Electricity - Wh]"
+    )
+
+
+def test_an_input_record_holds_the_port_and_its_source() -> None:
+    """An input's record equals the live input's fields; its source is a record too, and None when nothing is connected."""
+    device = _LoopDevice(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600))
+    device.flow_in.is_mandatory = True
+    device.flow_in.src_object_name, device.flow_in.src_field_name = "Source", "Flow"
+    device.flow_in.source_output = device.flow_out
+
+    wired, unwired = device.flow_in.to_record(), device.temp_in.to_record()
+
+    for record, live in ((wired, device.flow_in), (unwired, device.temp_in)):
+        for name, value in vars(record).items():
+            if name != "source_output":
+                assert value == getattr(live, "loadtype" if name == "load_type" else name), name
+    assert wired.fluid_loop is not None and wired.source_output == device.flow_out.to_record()
+    assert unwired.source_output is None
+
+
+def test_run_parameters_are_the_simulation_parameters() -> None:
+    """Every field of the frozen run parameters equals the simulation parameter of the same name."""
+    params = SimulationParameters.one_day_only(year=2019, seconds_per_timestep=900)
+    params.result_directory = "results_of_the_run"
+    params.multiple_buildings = True
+    params.post_processing_options = [PostProcessingOptions.COMPUTE_KPIS, PostProcessingOptions.PLOT_LINE]
+    params.require_lifecycle_costs()
+
+    for name, value in vars(RunParameters.from_simulation_parameters(params)).items():
+        expected = getattr(params, name)
+        assert value == (tuple(expected) if isinstance(expected, list) else expected), name
+
+
+def test_kpis_without_the_results_are_refused() -> None:
+    """A record with KPIs needs the outputs and the result table; neither may be missing."""
+    device = _LoopDevice(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600))
+    with pytest.raises(ValueError, match="LoopDevice"):
+        device.run_record(include_kpis=True, all_outputs=device.outputs)
+    with pytest.raises(ValueError, match="LoopDevice"):
+        device.run_record(include_kpis=True, postprocessing_results=pd.DataFrame())
+
+
+@pytest.mark.parametrize(("names", "message"), [(["LoopDevice"], "missing: \\['StubMeter'\\]"), (["LoopDevice", "StubMeter", "Typo"], "unknown: \\['Typo'\\]")])
+def test_kpi_entries_must_name_the_components_of_the_run(names: List[str], message: str) -> None:
+    """A component without entries, or entries of a component that is not in the run, would be lost without a word."""
+    params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    run = PostProcessingInput(
+        results=pd.DataFrame(),
+        outputs=(),
+        components=(_LoopDevice(params).run_record(), _StubMeter(params).run_record()),
+        run_parameters=RunParameters.from_simulation_parameters(params),
+    )
+    with pytest.raises(ValueError, match=message):
+        run.with_component_kpis(dict.fromkeys(names, ()))
+
+
 def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     """``Component.run_record`` freezes fluid-loop port sets, wired inputs, and stamped KPIs."""
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
@@ -159,7 +246,7 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
 
     all_outputs = [source_output, *device.outputs]
     output_records = {id(output): output.to_record() for output in all_outputs}
-    results = pd.DataFrame({output.get_pretty_name(): [1.0, 2.0] for output in all_outputs})
+    results = pd.DataFrame({output.get_pretty_name(): [float(column), 10.0] for column, output in enumerate(all_outputs)})
 
     record = device.run_record(
         all_outputs=all_outputs,
@@ -173,6 +260,7 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     assert record.port_sets[0].pumped_flow_quantity is LoopQuantity.FLOW_OUT
     assert record.port_sets[0].channels[LoopQuantity.FLOW_OUT].field_name == "FlowOut"
     assert record.balance_port_sets == record.port_sets
+    assert record.outputs == tuple(output_records[id(output)] for output in device.outputs)
 
     flow_input_record = next(inp for inp in record.inputs if inp.field_name == "FlowIn")
     assert flow_input_record.src_object_name == "Source"
@@ -181,7 +269,7 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
 
     assert record.kpi_entries is not None
     assert len(record.kpi_entries) == 1
-    assert record.kpi_entries[0].name == "Synthetic KPI"
+    assert (record.kpi_entries[0].name, record.kpi_entries[0].value) == ("Synthetic KPI", 13.0)
     assert record.kpi_entries[0].source == device.kpi_source()
 
     run_params = RunParameters.from_simulation_parameters(params)
@@ -200,16 +288,7 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
 
 
 def test_importing_postprocessing_loads_no_component_model_or_simulator() -> None:
-    """Importing post-processing modules in a fresh interpreter loads no live component or simulator layer."""
-    modules_to_import = (
-        "hisim.postprocessing.postprocessing_main",
-        "hisim.postprocessing.kpi_computation.kpi_preparation",
-        "hisim.postprocessing.energy_balance.ports",
-        "hisim.postprocessing.energy_balance.export",
-        "hisim.postprocessing.system_chart",
-        "hisim.postprocessing.chart_selection",
-        "hisim.postprocessing.postprocessing_datatransfer",
-    )
+    """Importing every post-processing module in a fresh interpreter loads no live component or simulator layer."""
     forbidden_prefixes = (
         "hisim.component",
         "hisim.component_wrapper",
@@ -219,9 +298,10 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
         "hisim.simulator",
     )
     script = (
-        "import importlib, json, sys\n"
-        f"for name in {modules_to_import!r}:\n"
-        "    importlib.import_module(name)\n"
+        "import importlib, json, pkgutil, sys\n"
+        "import hisim.postprocessing as package\n"
+        "for info in pkgutil.walk_packages(package.__path__, package.__name__ + '.'):\n"
+        "    importlib.import_module(info.name)\n"
         "print(json.dumps(sorted(sys.modules)))\n"
     )
     repo_root = Path(__file__).resolve().parents[1]
@@ -233,6 +313,7 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
         check=True,
     )
     loaded = json.loads(result.stdout)
+    assert "hisim.postprocessing.kpi_computation.compute_kpis" in loaded, "the scan found no post-processing modules"
     offending = [
         mod
         for mod in loaded

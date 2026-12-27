@@ -1191,7 +1191,7 @@ class DataSourceComponent(Component):
     LoadProfileGenerator or a CSV time series. Its outputs for a time step are the same in every pass of that step.
     For example, ``class Weather(DataSourceComponent)``. The simulator evaluates the data sources first in every
     pass, so every other component reads this step's values
-    (:attr:`hisim.simulator.Simulator.EVALUATION_ORDER_OF_KINDS`).
+    (:attr:`hisim.evaluation_order.EvaluationOrder.KINDS`).
 
     The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
@@ -1290,7 +1290,7 @@ class ComponentKinds:
     """
 
     #: The kind base classes. Their order here is not the evaluation order; that is
-    #: :attr:`hisim.simulator.Simulator.EVALUATION_ORDER_OF_KINDS`.
+    #: :attr:`hisim.evaluation_order.EvaluationOrder.KINDS`.
     BASES: ClassVar[Tuple[Type[Component], ...]] = (
         DataSourceComponent,
         L2ControllerComponent,

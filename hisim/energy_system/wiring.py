@@ -12,7 +12,7 @@ Components are **constructed** in file order. Every input item is **planned** in
 wires: a bare item expands through the target's declared default connections for the source's
 class, an explicit wire names both ports itself, and a feed is handed to the aggregator's
 channel machinery, which creates the ports and reports the wires that fill them. The plan is
-then **checked** as a whole by the wiring rules of the setup rules (``hisim/setup_rules/wiring.py``)
+then **checked** as a whole by the wiring rules of the setup rules (``hisim/energy_system/rules/wiring.py``)
 — ports exist, their load types and units agree, no input is fed twice, no mandatory input is
 left open — and only afterwards are the wires **applied** (:meth:`WiredSystem.apply`). A file
 that fails therefore leaves no half-wired simulator behind.
@@ -95,7 +95,7 @@ class WiredSystem:
     into the observers' inputs — so they are kept rather than thrown away once the connections are
     made.
 
-    The rest is what the wiring rules read (``hisim/setup_rules/wiring.py``): how many of the wires
+    The rest is what the wiring rules read (``hisim/energy_system/rules/wiring.py``): how many of the wires
     an author wrote or a bare item expanded (``written_wire_count``; the others feed resolution
     derived), the ports feed resolution created per aggregator, the feeds per aggregator as planned,
     the consuming outputs of the carrier needs, and every refusal the wiring recorded instead of
@@ -529,7 +529,7 @@ def wire_energy_system(
     outside: a component's ports exist only once it is constructed, so nothing about the
     connections can be decided before construction, and nothing should be constructed that is
     not going to be connected. The connections are planned, not made: the wiring rules of the setup
-    rules judge the plan and what the wiring recorded (``hisim/setup_rules/wiring.py``), and
+    rules judge the plan and what the wiring recorded (``hisim/energy_system/rules/wiring.py``), and
     :meth:`WiredSystem.apply` makes them once the rules found nothing. A component that cannot be
     constructed leaves nothing to plan; its refusal is the only one recorded.
 

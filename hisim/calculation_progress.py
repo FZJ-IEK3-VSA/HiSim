@@ -80,6 +80,10 @@ class SimulationProgress:
         return self.timesteps * self.seconds_per_timestep / 86400
 
 
+#: What :meth:`hisim.simulator.Simulator.add_progress_callback` accepts: anything that takes one progress report.
+ProgressCallback = Callable[["SimulationProgress"], None]
+
+
 class Phase(str, enum.Enum):
     """The phases of a calculation, in the order it passes through them."""
 

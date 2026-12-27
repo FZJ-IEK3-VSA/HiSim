@@ -2,7 +2,8 @@
 
 Simulation I/O uses ``loadtypes.LoadTypes`` for what flows anywhere inside the system; an `EnergyCarrier` names what is
 bought or sold across the system boundary and therefore has a price entry, an emission factor and a tariff. Billing
-only at carrier boundaries is what rules out double counting. The module is a leaf: it holds only vocabulary.
+only at carrier boundaries is what rules out double counting. `EnergyCarrier` itself is defined in
+``hisim.contracts.carriers``.
 """
 
 from __future__ import annotations

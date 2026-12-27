@@ -37,13 +37,7 @@ from hisim.components.building.description import (
 )
 from hisim.components.building.summation import left_associated_float_sum
 from hisim.components.building.tabula_corrections import TabulaCorrections
-from hisim.components.building.tabula_facts import (
-    DerivedAreas,
-    DerivedConstants,
-    DerivedHeatTransfer,
-    EnvelopeElement,
-    TabulaBuildingFacts,
-)
+from hisim.components.building.tabula_facts import DerivedAreas, DerivedConstants, DerivedHeatTransfer, EnvelopeElement, TabulaBuildingFacts
 from hisim.components.building.tabula_surfaces import (
     ESTIMATED_ROOF_AREA_COLUMN,
     ESTIMATED_UPPER_CEILING_AREA_COLUMN,

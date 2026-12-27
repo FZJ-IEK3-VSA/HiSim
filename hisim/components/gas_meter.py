@@ -13,7 +13,7 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
-from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -276,82 +276,21 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
 
         self.add_dynamic_default_connections(self.get_default_connections_from_generic_gas_heater())
 
-    def resolve_dynamic_connections(self, connections: List[ResolvedDynamicConnection]) -> None:
-        """Checks the carrier of every feed against this meter's own, then creates the ports.
+    def carrier_problem(self, load_type: lt.LoadTypes) -> str:
+        """Say why a feed of this load type is refused: this meter is configured for another gas; empty when it fits.
 
-        Both channels this meter declares wildcard the load type, because they are class-level
-        declarations and a class cannot know which gas the instance in a given household was
-        configured for. The instance does know: the cost engine prices and books emissions
-        for ``gas_loadtype`` alone. Nothing between the two would notice a green-hydrogen
-        feed arriving at a meter configured for natural gas — the numbers would be summed, priced
-        as natural gas and reported without a word — so the mismatch is refused here, where the
-        configured carrier and the feed's carrier are both in hand for the first time.
-
-        The check runs over the whole batch before a single port is created, so a file this meter
-        refuses leaves the component exactly as it was rather than half grown.
-
-        Args:
-            connections: The resolved feeds, already validated against this component's channels
-                by the energy-system resolver.
-
-        Raises:
-            ValueError: If a feed carries a concrete load type this meter is not configured to
-                measure. The resolver turns it into a located energy-system error.
+        The channels this meter declares wildcard the load type, because a class cannot know which gas the instance in a
+        given household was configured for. The instance does know: the cost engine prices and books emissions for
+        ``gas_loadtype`` alone, so a green-hydrogen feed at a meter configured for natural gas would be summed, priced as
+        natural gas and reported without a word. A source port typed as the wildcard stays accepted: the meter's
+        configuration then decides the carrier.
         """
-        self._check_feeds_carry_the_configured_gas(connections)
-        super().resolve_dynamic_connections(connections)
-
-    def feed_carrier_mismatches(
-        self,
-        *,
-        source_object_name: str,
-        source_component_output: str,
-        source_load_type: lt.LoadTypes,
-    ) -> Tuple[str, ...]:
-        """Return a refusal sentence when ``source_load_type`` disagrees with ``gas_loadtype``, else ``()``.
-
-        A source typed as ``LoadTypes.ANY`` stays accepted, because the meter's configuration then
-        decides the carrier. Any other concrete carrier would be summed and priced as
-        ``gas_loadtype``, so both declarative resolution and imperative wiring consult this method
-        to refuse it.
-
-        Args:
-            source_object_name: Name of the participant component publishing the feed.
-            source_component_output: Field name of the participant's output port.
-            source_load_type: Load type carried by the participant's feed.
-
-        Returns:
-            A 1-tuple containing the refusal sentence, or an empty tuple when accepted.
-        """
-        if PortTypeCompatibility.load_types_agree(source_load_type, self.gas_loadtype):
-            return ()
+        if PortTypeCompatibility.load_types_agree(load_type, self.gas_loadtype):
+            return ""
         return (
-            f"the feed '{source_object_name}.{source_component_output}' carries "
-            f"'{source_load_type.name}', but this meter is configured to measure and price "
-            f"'{self.gas_loadtype.name}' (gas_loadtype); configure the meter for the "
-            "carrier it meters, or feed it the matching source.",
+            f"carries '{load_type.name}', but this meter is configured to measure and price '{self.gas_loadtype.name}' "
+            "(gas_loadtype); configure the meter for the carrier it meters, or feed it the matching source."
         )
-
-    def _check_feeds_carry_the_configured_gas(
-        self, connections: List[ResolvedDynamicConnection]
-    ) -> None:
-        """Refuses a feed whose carrier this meter would measure but price as something else.
-
-        Args:
-            connections: The resolved feeds to check, in resolution order.
-
-        Raises:
-            ValueError: On the first feed whose carrier disagrees with ``gas_loadtype``,
-                naming the participant, its output and both carriers.
-        """
-        for connection in connections:
-            mismatches = self.feed_carrier_mismatches(
-                source_object_name=connection.source_name,
-                source_component_output=connection.source_output,
-                source_load_type=connection.source_port.load_type,
-            )
-            if mismatches:
-                raise ValueError(mismatches[0])
 
     def get_default_connections_from_generic_gas_heater(
         self,
@@ -416,10 +355,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         returns it too; it is summed once, converted, with the mass flows. Called at the first step, once the inputs
         are connected. For example, a meter fed by a boiler's ``EnergyDemandSh`` in Wh and a CHP's ``GasDemandReal``
         in kg/s, tagged ``MASS_FLOW`` beside the consumption tag, sums the first as it is and converts the second.
-
-        Raises:
-            ValueError: For an input whose unit is not the unit of its channel: a mass flow fed without the
-                ``MASS_FLOW`` tag would otherwise be summed as watt-hours.
+        Every input has the unit of its channel: a feed in another unit is refused when it is wired.
         """
         self.consumption_mass_flow_inputs = self.get_channel_inputs(self.CONSUMPTION_MASS_FLOW_CHANNEL)
         self.production_mass_flow_inputs = self.get_channel_inputs(self.PRODUCTION_MASS_FLOW_CHANNEL)
@@ -437,22 +373,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
             for component_input in self.get_channel_inputs(self.CONSUMPTION_UNCONTROLLED_CHANNEL)
             if id(component_input) not in mass_flows
         ]
-        for channel_key, inputs in (
-            (self.PRODUCTION_CHANNEL, self.production_inputs),
-            (self.CONSUMPTION_UNCONTROLLED_CHANNEL, self.consumption_uncontrolled_inputs),
-            (self.CONSUMPTION_MASS_FLOW_CHANNEL, self.consumption_mass_flow_inputs),
-            (self.PRODUCTION_MASS_FLOW_CHANNEL, self.production_mass_flow_inputs),
-        ):
-            unit = self.get_channel(channel_key).unit
-            for component_input in inputs:
-                if component_input.unit != unit:
-                    raise ValueError(
-                        f"The gas meter '{self.component_name}' reads {component_input.src_object_name}."
-                        f"{component_input.src_field_name} in {component_input.unit.value} on its channel "
-                        f"'{channel_key}', which is in {unit.value}. Feed a mass flow in kg/s with the consumption "
-                        f"or the production tag and {lt.InandOutputType.MASS_FLOW.name}, and an energy per step in Wh "
-                        "with the consumption or the production tag alone."
-                    )
 
     def write_to_report(self) -> List[str]:
         """Writes relevant information to report."""

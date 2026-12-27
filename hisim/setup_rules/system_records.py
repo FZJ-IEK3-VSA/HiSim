@@ -81,6 +81,11 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
+            rule_id="components.dynamic_feed_fits_channel", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
+            checks="a feed wired in Python selects one channel of the aggregator and has its load type, unit and carrier",
+            lives="hisim/dynamic_component.py:DynamicComponent._refuse_unfit_feed", note="the imperative twin of EF-28 and EF-30",
+        ),
+        RuleRecord(
             rule_id="components.dispatch_port_unique", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
             checks="an aggregator has no two dispatch ports of one name or one type on one weight",
             lives="DynamicComponent._refuse_a_dispatch_port_this_aggregator_already_has",

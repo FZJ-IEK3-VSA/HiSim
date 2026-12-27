@@ -26,6 +26,7 @@ from hisim.components import (
     generic_electric_heating,
     generic_electrolyzer_and_h2_storage,
     simple_water_storage,
+    stratified_dhw_storage,
 )
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
@@ -168,6 +169,7 @@ def test_a_hydrogen_tank_whose_floor_lies_above_its_capacity_is_refused() -> Non
 def test_the_hot_water_tank_starts_half_way_between_the_tap_temperature_and_the_warm_water_aim() -> None:
     """The hot-water tank starts at 50 °C: half way from the 40 °C tap temperature to the 60 °C warm-water aim.
 
+    The layered tank starts at the same temperature in every layer.
     The aim is read from each of the four controllers the tank's start comment names, so a controller whose aim moves
     away from 60 °C fails this test instead of leaving the comment and the midpoint silently wrong.
     """
@@ -193,6 +195,11 @@ def test_the_hot_water_tank_starts_half_way_between_the_tap_temperature_and_the_
     )
     tank = tank_class(my_simulation_parameters=StartValues.parameters(), config=config)
     assert tank.state.temperature_at_start_of_step_in_celsius == 50.0
+    layered_config = stratified_dhw_storage.StratifiedDHWStorageConfig(
+        component_id=ComponentID(name="DHWStorage"), volume_heating_water_storage_in_liter=250.0, installation_location=lt.InstallationLocation.UNHEATED_SPACE
+    )
+    layered_tank = stratified_dhw_storage.StratifiedDHWStorage(my_simulation_parameters=StartValues.parameters(), config=layered_config)
+    assert layered_tank.state.layer_temperatures_in_celsius == (50.0,) * 10
 
 
 @pytest.mark.base

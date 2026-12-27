@@ -209,6 +209,8 @@ class AssemblySchemaBuilder:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
+                    "day": {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+                    "partners": {"type": "array", "items": {"$ref": "#/$defs/name"}},
                     "bounds": {"type": "array", "items": {"$ref": "#/$defs/bounds"}},
                     "monotone": {"type": "array", "items": {"$ref": "#/$defs/monotone"}},
                     "expect": {"type": "array", "items": {"$ref": "#/$defs/expect"}},

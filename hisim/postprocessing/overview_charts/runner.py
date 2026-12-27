@@ -70,6 +70,10 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
 
     Returns:
         What became of each chart.
+
+    Raises:
+        ValueError: If the results have no regular times. That is a fault of the run and not of a chart, so it is not
+            only logged.
     """
     metadata: Dict[str, Any] = {}
     design_supply = design_supply_temp_in_celsius(ppdt.run_record.components)

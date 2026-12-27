@@ -683,8 +683,6 @@ class HeatDistribution(cp.PhysicsComponent):
             requested_ratio_input_name=self.RequestedPartLoadRatio,
             actual_ratio_output_name=self.ActualPartLoadRatio,
             device_description="the heat distribution system's circuit",
-            delivered_power_channel=self.thermal_power_delivered_channel,
-            inlet_temperature_channel=self.water_temperature_inlet_channel,
         )
 
         self.add_default_connections(self.get_default_connections_from_heat_distribution_controller())
@@ -692,7 +690,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_district_heating())
         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
             self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-            self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
+            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
     def get_default_connections_from_heat_distribution_controller(
         self,
@@ -714,16 +712,13 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(HeatDistribution.ResidenceTemperatureIndoorAir, "Building", "TemperatureIndoorAirAtStartOfStepInCelsius")
         ]
 
-    def get_default_connections_from_simple_hot_water_storage(self, hws_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
         """Get space-heating buffer default connections (supply temperature and passed-through flow)."""
         return [
-            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, hws_classname, "WaterTemperatureToHeatDistribution"),
-            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, hws_classname, "WaterMassFlowRateToHeatDistributionSystem"),
+            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, storage_classname, "WaterTemperatureToHeatDistribution"),
+            # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
+            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToHeatDistributionSystem"),
         ]
-
-    def get_default_connections_from_stratified_hot_water_storage(self) -> List[cp.ComponentConnection]:
-        """Get stratified space-heating buffer default connections."""
-        return self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     def get_default_connections_from_district_heating(
         self,
@@ -829,7 +824,9 @@ class HeatDistribution(cp.PhysicsComponent):
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``).
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the valve still moves between passes, it runs
+        the fraction that draws the power the controller allows instead
+        (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`).
 
         Raises:
             ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it, or a
@@ -928,11 +925,14 @@ class HeatDistribution(cp.PhysicsComponent):
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.is_behind_buffer and mass_flow_drawn_in_kg_per_second > 0:
-            # the circuit runs the requested ratio its controller commands, rescaled if the valve moved on a buffer floor
+            # the requested ratio, or with the buffer at its floor and a moved valve the one that draws what the controller
+            # allows; until the outputs are set below they hold the previous pass
             actual_ratio = self.part_load_command.requested_ratio_for_draw(
                 stsv,
-                full_power_in_watt=thermal_power_delivered_in_watt,
+                whole_step_power_in_watt=thermal_power_delivered_in_watt,
+                previous_power_in_watt=stsv.get_output_value(self.thermal_power_delivered_channel),
                 inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
                 force_convergence=force_convergence,
             )
             mass_flow_drawn_in_kg_per_second *= actual_ratio
@@ -1712,7 +1712,7 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-        self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_heat_distribution())
 
     def get_default_connections_from_building(self):
@@ -1743,11 +1743,6 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
                 "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]
-
-    @classmethod
-    def get_default_connections_from_stratified_hot_water_storage(cls) -> List[cp.ComponentConnection]:
-        """Return the connections of the stratified buffer's end temperatures."""
-        return cls.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     @staticmethod
     def get_default_connections_from_heat_distribution() -> List[cp.ComponentConnection]:

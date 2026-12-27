@@ -26,6 +26,7 @@ from hisim import log
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider
+from hisim.setup_rules.hooks import RuleHooks
 from tests.postprocessing_option_test_framework import (
     SETUP_MODULE_NAME,
     PreparedPostProcessingCase,
@@ -80,7 +81,7 @@ def _post_process(case: PreparedPostProcessingCase, options: List[PostProcessing
     ppdt = _clone_ppdt(case=case, simulation_parameters=simulation_parameters)
     log.current_logger().reset()
     log.current_logger().setup(run_directory)
-    postprocessing_main.PostProcessor().run(ppdt=ppdt)
+    postprocessing_main.PostProcessor().run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
     return Path(run_directory)
 
 

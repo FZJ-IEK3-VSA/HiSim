@@ -19,7 +19,13 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, get_battery_charging_in_kw, get_battery_loss_in_kw, get_house_load_in_kw
+from hisim.postprocessing.overview_charts.columns import (
+    divide_rod_electricity,
+    get_battery_charging_in_kw,
+    get_battery_loss_in_kw,
+    get_house_load_in_kw,
+    refuse_not_finite,
+)
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
     OverviewChartContext,
@@ -68,20 +74,6 @@ class MonthlySums:
         ratios = np.full(len(whole_in_kwh), np.nan)
         np.divide(part_in_kwh, whole_in_kwh, out=ratios, where=whole_in_kwh > cls.ROUNDING_ERROR_IN_KWH)
         return ratios
-
-    @staticmethod
-    def refuse_not_finite(series: Mapping[str, Optional[pd.Series]]) -> None:
-        """Refuse powers with a gap, which a sum would hide.
-
-        Args:
-            series: The powers by name; None for one the run does not have.
-
-        Raises:
-            ValueError: If a value is not finite; the message names the powers.
-        """
-        not_finite = [name for name, values in series.items() if values is not None and not np.isfinite(values.to_numpy(dtype=float)).all()]
-        if not_finite:
-            raise ValueError(f"The results have values that are not finite in {', '.join(not_finite)}.")
 
 
 @dataclass(frozen=True)
@@ -135,7 +127,7 @@ class HeatPumpUse:
         missing = [name for name, column in series.items() if column is None]
         if missing:
             return None, f"The results lack {', '.join(missing)}."
-        MonthlySums.refuse_not_finite(series)
+        refuse_not_finite(series)
         values = {name: column for name, column in series.items() if column is not None}
 
         nothing = pd.Series(0.0, index=results.index)
@@ -205,7 +197,7 @@ class MonthlyElectricity:
         }
         if any(series[name] is None for name in ("import", "export", "production", "load")):
             return None
-        MonthlySums.refuse_not_finite(series)
+        refuse_not_finite(series)
         nothing = np.zeros(len(months_of_run(pd.DatetimeIndex(results.index))[1]))
         kwh = {name: nothing if power is None else MonthlySums.in_kwh(power, timestep_in_hours) for name, power in series.items()}
         rooms, hot_water, heat_pump_total = nothing, nothing, nothing
@@ -285,7 +277,7 @@ class MonthlyHeat:
                 },
             )
         series = {"Rooms": generator.thermal_sh_in_kw, "Hot water": generator.thermal_dhw_in_kw, "total": generator.thermal_total_in_kw}
-        MonthlySums.refuse_not_finite(series)
+        refuse_not_finite(series)
         heat = {name: MonthlySums.in_kwh(power, timestep_in_hours) for name, power in series.items() if power is not None}
         # What a generator publishes only as a total, without telling what the heat is for.
         heat["Not divided"] = heat.pop("total") - sum(heat[name] for name in ("Rooms", "Hot water") if name in heat)

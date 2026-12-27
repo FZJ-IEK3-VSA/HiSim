@@ -27,7 +27,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
-from hisim.config import SizingContext
+from hisim.config import SizingContext, concrete
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs

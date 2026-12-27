@@ -8,9 +8,9 @@ what makes the single-registry invariant — one term per fact, no drift — rev
 a glance; ``tests/test_sizing.py`` asserts it mechanically.
 
 Per the ``hisim.config`` layering rule the module imports nothing from the rest of
-HiSim at runtime. Building-scope snapshots are built by the building package itself
-(``BuildingConfig.sizing_context``), keeping ``SizingContext`` completely fact-agnostic
-and free of any upward dependency on ``hisim.components``.
+HiSim at runtime. ``SizingContext`` only holds facts and computes none, so it needs nothing
+of ``hisim.components``: the class that knows a fact contributes it, the building its five
+through ``BuildingConfig.sizing_facts``.
 
 A fact whose *type* comes from outside the package — ``heat_distribution_system_type``,
 ``energy_carrier``, ``generator_design_supply_class`` and ``technical_room_location``
@@ -41,9 +41,9 @@ if TYPE_CHECKING:
 class SizingContext:
     """The facts about the surrounding system that sizing laws may read.
 
-    A small frozen snapshot, scope-resolved: today per building via
-    ``BuildingConfig.sizing_context()``, later per unit/apartment via a unit-level builder —
-    components never slice building structure themselves. All fields are optional; a law
+    A small frozen snapshot, scope-resolved: the sizing engine fills one per consumer from the
+    contributions of the other configurations, and ``BuildingConfig.sizing_context()`` gives one
+    of a building alone — components never slice building structure themselves. All fields are optional; a law
     reading an absent fact fails precisely, naming field and fact. Facts that derive
     from *sibling components* rather than the building (a boiler controller's power
     band) are added by the setup via :meth:`with_facts`.

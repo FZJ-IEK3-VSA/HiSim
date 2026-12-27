@@ -15,13 +15,14 @@ class TestPhysicsConfigPinnedValues:
     """Pin every public constant and carrier entry of ``PhysicsConfig`` against accidental drift."""
 
     def test_class_constants_match_baseline(self) -> None:
-        """Any drift in solid-fuel heating value or bulk density constants would break cost and balance parity."""
+        """Any drift in the heating values or bulk densities would break cost and balance parity."""
         assert PhysicsConfig.PELLETS_LOWER_HEATING_VALUE_IN_JOULE_PER_KG == 18e6
         assert PhysicsConfig.PELLETS_BULK_DENSITY_IN_KG_PER_M3 == 650
         assert PhysicsConfig.PELLETS_LOWER_HEATING_VALUE_IN_JOULE_PER_M3 == 11700000000.0
         assert PhysicsConfig.WOOD_CHIPS_LOWER_HEATING_VALUE_IN_JOULE_PER_KG == 15.6e6
         assert PhysicsConfig.WOOD_CHIPS_BULK_DENSITY_IN_KG_PER_M3 == 268
         assert PhysicsConfig.WOOD_CHIPS_LOWER_HEATING_VALUE_IN_JOULE_PER_M3 == 4180800000.0
+        assert PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER == 9.8
 
     @pytest.mark.parametrize(
         ("carrier", "density", "lhv_m3", "hhv_m3", "cp_j", "spec_vol", "lhv_kg", "hhv_kg", "cp_wh"),

@@ -549,6 +549,25 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    ("class_path", "field_name", "accepted", "refused"),
+    [
+        ("hisim.components.transformer_rectifier.Transformer", "received_carrier", "WIND_ELECTRICITY", "VEHICLE_DIESEL"),
+        ("hisim.components.generic_car.Car", "fuel", "DIESEL", "GAS"),
+        ("hisim.components.generic_car.Car", "consumption_per_km", 0.05, 0.0),
+    ],
+)
+def test_the_committed_schema_offers_only_the_values_a_configuration_accepts(
+    validator: Any, class_path: str, field_name: str, accepted: Any, refused: Any
+) -> None:
+    """Catches a schema that offers every member of an enumeration although the configuration refuses most of them."""
+    preset = "standard" if class_path.endswith("Transformer") else "diesel"
+    for value, is_accepted in ((accepted, True), (refused, False)):
+        document = Documents.with_entry({"class": class_path, "preset": preset, "config": {field_name: value}})
+        assert (errors_of(validator, document) == []) is is_accepted, value
+
+
+@pytest.mark.base
 def test_the_committed_schema_refuses_import_level_fields_beside_instances(validator: Any) -> None:
     """Catches a schema that accepts imports the reader refuses with EF-70 for instances beside import-level fields."""
     def document(extra: Dict[str, Any]) -> Dict[str, Any]:

@@ -12,7 +12,6 @@ from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, 
 from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import component as cp, loadtypes as lt, log, utils
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.economics.facts import CostRelevance
@@ -25,6 +24,7 @@ from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, 
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError

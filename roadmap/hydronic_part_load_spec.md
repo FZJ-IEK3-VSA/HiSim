@@ -187,8 +187,11 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller, 1 for a whole step it runs on its own against its controller (a minimum running time kept inside the
-  device, as the parked heat pump's), 0 while it does not run. A minimum running time the controller keeps, as the
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's valve moved while the
+  buffer is held at its floor, the ratio that draws the power the controller allows
+  (`PartLoadCommand.requested_ratio_for_draw`; in a settled step again the requested ratio); 1 for a whole step the device
+  runs on its own against its controller (a minimum running time kept inside the
+  device, as the parked heat pump's); 0 while it does not run. A minimum running time the controller keeps, as the
   boiler's controller does, is not such a run: the step stays in the mode and gets the rule's ratio, 0 for a store
   that starts at or above the target, so the boiler does not fire on it while a 60 s run keeps firing (the gas twin's
   year at 900 s, §11, shows no effect worth a change).

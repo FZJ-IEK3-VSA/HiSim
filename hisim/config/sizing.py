@@ -106,15 +106,17 @@ class SizingRecordEntry:
     name the ingredients but not what they were. A source is the qualified
     ``"<provider>.<fact>"`` when the fact engine bound the fact to a named provider, the
     bare fact name when the config was resolved against a hand-built context, and
-    ``"self.<field>"`` for a sibling field of the same config.
+    ``"self.<field>"`` for a sibling field of the same config. ``law`` is the law's exact
+    spelling (``"1.1 * Size.HEATING_LOAD_IN_WATT"``) and ``sentence`` the same law for a reader
+    who does not know the code (``"1.1 * building heating load (W)"``).
     """
 
     field: str
     law: str
+    sentence: str
     facts_read: Tuple[str, ...]
     value: Any
     inputs: Tuple[Tuple[str, Any], ...] = ()
-    sentence: str = ""
 
 
 def is_auto(value: Any) -> bool:
@@ -715,7 +717,7 @@ def _resolution_entry(
     field_name: str, law: SizingLaw, value: Any, ctx: "SizingContext",
     own: "OwnFields", fact_sources: Optional[Mapping[str, FactSource]],
 ) -> SizingRecordEntry:
-    """Builds one field's audit entry: the law, the facts it read, their values and the result.
+    """Builds one field's audit entry: the law and its sentence, the facts it read, their values and the result.
 
     Args:
         field_name: The field that was resolved.
@@ -730,13 +732,12 @@ def _resolution_entry(
     """
     facts = tuple(fact for fact, _cardinality in law.facts_read())
     return SizingRecordEntry(
-        field=field_name, law=law.describe(), facts_read=facts, value=value,
+        field=field_name, law=law.describe(), sentence=SizingLawFormatter.format(law), facts_read=facts, value=value,
         inputs=tuple(
             pair for fact in facts for pair in _fact_inputs(fact, ctx, fact_sources)
         ) + tuple(
             (f"self.{name}", own.value_of(name)) for name in law.fields_read()
         ),
-        sentence=SizingLawFormatter.format(law),
     )
 
 

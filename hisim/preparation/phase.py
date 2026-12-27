@@ -1,10 +1,13 @@
 """The preparation phase: runs the steps of a calculation's configurations and files their results in the store."""
 
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+import functools
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from hisim import log
+from hisim.caching.keys import CacheKey
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.plan import PlannedStep, PreparationPlan
-from hisim.preparation.step import FailedRequest, PreparedKind, UnsizedConfigView
+from hisim.preparation.step import CountedResult, FailedRequest, PreparationStep, PreparedKind, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 
 
@@ -39,10 +42,10 @@ class PreparationPhase:
 
     Per kind, in the plan's order (:class:`hisim.preparation.plan.PreparationPlan`), the phase collects the requests of
     every configuration not yet prepared, numbers them where the kind's step numbers its requests (the seeds of the LPG
-    households), computes their keys, drops duplicates and what the store already holds, and hands the rest to the
-    kind's producer in one call. A producer caches what it computes itself, the LPG store for one
-    (``hisim.lpg.store``); the phase keeps the results in memory. Configurations prepared by an earlier run of the
-    phase with the same store are left as they are, so a simulator can prepare what a Python setup did not. Where
+    households), computes their keys, drops duplicates and what the store already holds, and resolves the rest in one
+    call: through the shared disk cache (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) when the step declares
+    disk caching, or directly via its producer for in-memory-only kinds. Configurations prepared by an earlier run of
+    the phase with the same store are left as they are, so a simulator can prepare what a Python setup did not. Where
     requests are numbered, such a configuration is refused if its position among all configurations now gives it other
     numbers.
     """
@@ -109,17 +112,19 @@ class PreparationPhase:
                 refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
                 first_refusal = first_refusal or error
         keys_of: List[Tuple[PlannedStep, Tuple[str, ...]]] = []
-        # Per producer, by identity (a producer may be any callable, hashable or not): the missing keys and requests.
-        producers: Dict[int, Callable[..., Sequence[Any]]] = {}
+        # Per producer, by identity (a producer may be any callable, hashable or not): the step and its missing requests.
+        steps_by_producer: Dict[int, PreparationStep] = {}
+        cache_keys_by_digest: Dict[str, CacheKey] = {}
         missing: Dict[int, Dict[str, Tuple[str, Any]]] = {}
         changed: List[Tuple[str, str]] = []
         for planned, requests in cls.numbered(requested):
             try:
-                keys = tuple(planned.step.key_of(request) for request in requests)
+                request_cache_keys = tuple(planned.step.cache_key_of(request) for request in requests)
             except Exception as error:  # pylint: disable=broad-except  # every refusal is listed, then raised together
                 refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
                 first_refusal = first_refusal or error
                 continue
+            keys = tuple(cache_key.digest for cache_key in request_cache_keys)
             if store.is_prepared(planned.configuration_name, kind):
                 if tuple(prepared.key for prepared in store.prepared_results_for(planned.configuration_name, kind)) != keys:
                     changed.append(
@@ -131,17 +136,26 @@ class PreparationPhase:
                     )
                 continue
             keys_of.append((planned, keys))
-            for key, request in zip(keys, requests, strict=True):
+            for cache_key, request in zip(request_cache_keys, requests, strict=True):
+                key = cache_key.digest
                 if not store.holds(key):
-                    producers[id(planned.step.produce_missing)] = planned.step.produce_missing
-                    missing.setdefault(id(planned.step.produce_missing), {}).setdefault(key, (planned.configuration_name, request))
+                    producer_id = id(planned.step.produce_missing)
+                    steps_by_producer[producer_id] = planned.step
+                    cache_keys_by_digest[key] = cache_key
+                    missing.setdefault(producer_id, {}).setdefault(key, (planned.configuration_name, request))
         if refused:
             raise PreparationError(kind, refused) from first_refusal
         if changed:
             raise PreparationError(kind, changed)
         failures: List[Tuple[str, FailedRequest]] = []
         for producer_id, requests_by_key in missing.items():
-            failures.extend(cls.produce(kind, producers[producer_id], requests_by_key, simulation_parameters, store))
+            step = steps_by_producer[producer_id]
+            if step.uses_disk_cache:
+                ordered_keys = [cache_keys_by_digest[digest] for digest in requests_by_key]
+                runner: Callable[..., Iterable[Any]] = functools.partial(PreparedDiskCache.resolve, step, keys=ordered_keys)
+            else:
+                runner = step.produce_missing
+            failures.extend(cls.produce(kind, runner, requests_by_key, simulation_parameters, store))
         if failures:
             first_error = next((failed.error for _, failed in failures if failed.error is not None), None)
             raise PreparationError(kind, [(name, failed.message) for name, failed in failures]) from first_error
@@ -184,7 +198,7 @@ class PreparationPhase:
     @staticmethod
     def produce(
         kind: PreparedKind,
-        produce_missing: Callable[..., Sequence[Any]],
+        produce_missing: Callable[..., Iterable[Any]],
         requests_by_key: Dict[str, Tuple[str, Any]],
         simulation_parameters: Any,
         store: PreparedSeriesStore,
@@ -224,5 +238,5 @@ class PreparationPhase:
             if isinstance(answer, FailedRequest):
                 failures.append((requests_by_key[key][0], answer))
             else:
-                store.file(key, answer)
+                store.file(key, answer.result if isinstance(answer, CountedResult) else answer)
         return failures

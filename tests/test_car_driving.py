@@ -20,7 +20,9 @@ from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdC
 from hisim.energy_system.executor import build_energy_system
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
-from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.result_files import LpgResultReader
+from hisim.lpg.sources import ShippedProfileRequest
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.phase import PreparationError, PreparationPhase
 from hisim.preparation.plan import PreparationPlanError
 from hisim.preparation.step import PreparedKind, PreparedResult
@@ -89,12 +91,20 @@ class Generator:
     def install(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """Let the profile store compute every household with this class."""
 
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
-            """Return the result of each calcspec's seed."""
-            del store
-            return [cls.result_of(calcspec.random_seed) for calcspec in calcspecs]
+        def produce_stand_in(requests: Sequence[object], _parameters: object) -> List[LpgHouseholdResult]:
+            """Return the result of each calcspec's seed, or read a shipped profile."""
+            answers: List[LpgHouseholdResult] = []
+            for request in requests:
+                if isinstance(request, LpgCalcSpec):
+                    answers.append(cls.result_of(request.random_seed))
+                else:
+                    assert isinstance(request, ShippedProfileRequest)
+                    answers.append(LpgResultReader.household_result(request.result_files))
+            return answers
 
-        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        lpg_step, run_series_step = LpgHouseholdConfig.PREPARATION_STEPS
+        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None)
+        monkeypatch.setattr(LpgHouseholdConfig, "PREPARATION_STEPS", (stand_in_step, run_series_step))
 
 
 class House:
@@ -222,7 +232,9 @@ def test_the_series_are_filed_once_and_read_back_unchanged(tmp_path: Path, monke
         parameters,
         {PreparedKind.LPG_HOUSEHOLD_RESULT: (Generator.prepared_result(awkward),)},
     )
-    cold, warm = CarDrivingStep.series_of(request, parameters), CarDrivingStep.series_of(request, parameters)
+    [step] = CarDrivingConfig.PREPARATION_STEPS
+    [cold] = PreparedDiskCache.resolve(step, [request], parameters)
+    [warm] = PreparedDiskCache.resolve(step, [request], parameters)
     assert len(computed) == 1
     assert warm.driven_distance_in_meter.tolist() == cold.driven_distance_in_meter.tolist()
     assert awkward in warm.driven_distance_in_meter

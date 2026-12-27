@@ -15,6 +15,7 @@ from hisim.components.building.preparation import SolarGainSeries, SolarGainsSte
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.components.weather.preparation import WeatherSeriesStep
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.plan import PreparationPlan, PreparationPlanError
 from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
@@ -165,9 +166,10 @@ def test_two_stages_with_different_windows_have_two_series_and_equal_windows_sha
         "white walls and roof": {"opaque_solar_absorptance": 0.3},
         "larger windows": {"window_area_in_m2": 50.0},
     }
+    [step] = PreparationStep.steps_of(BuildingConfig)
     gains = {}
     for name, fields in stages.items():
-        gains[name] = SolarGainsStep.series_of(Given.request(Given.house(**fields)), parameters)
+        [gains[name]] = PreparedDiskCache.resolve(step, [Given.request(Given.house(**fields))], parameters)
 
     assert len(list(tmp_path.glob("building_solar_gains_*.cache"))) == 4
     windows = {name: series.solar_gain_through_windows_in_watt for name, series in gains.items()}
@@ -201,13 +203,13 @@ def test_buildings_with_equal_windows_walls_and_roof_share_one_series(monkeypatc
     """Catches one series per building: two of four houses differ in nothing the sun sees, so the producer is asked three times."""
     asked: List[SolarGainsInputs] = []
 
-    def series_of(request: SolarGainsInputs, _parameters: SimulationParameters) -> SolarGainSeries:
+    def series_of(request: SolarGainsInputs) -> SolarGainSeries:
         """Answer each request with a series of its own."""
         asked.append(request)
         return SolarGainSeries(np.zeros(24), np.zeros(24))
 
     monkeypatch.setattr(SolarGainsStep, "series_of", series_of)
-    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request, _parameters: fft.synthetic_weather_year(24))
+    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request: fft.synthetic_weather_year(24))
     houses = [
         Given.house("One"),
         Given.house("Large", window_area_in_m2=60.0),
@@ -241,11 +243,12 @@ def test_the_request_carries_views_of_the_runs_window() -> None:
 def test_a_miss_is_computed_and_filed_once_and_a_hit_gives_the_same_values(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """Catches a computed series that is not filed, or a cached one that differs."""
     parameters = Given.parameters(tmp_path)
+    [step] = PreparationStep.steps_of(BuildingConfig)
     request = Given.request(Given.house())
 
-    [cold] = SolarGainsStep.produce_missing([request], parameters)
+    [cold] = PreparedDiskCache.resolve(step, [request], parameters)
     monkeypatch.delattr(solar_gains, "produce_solar_gains")
-    [warm] = SolarGainsStep.produce_missing([request], parameters)
+    [warm] = PreparedDiskCache.resolve(step, [request], parameters)
 
     assert cold.solar_gain_through_windows_in_watt.max() > 100.0 and cold.solar_gain_through_opaque_elements_in_watt.max() > 10.0
     for name in ("solar_gain_through_windows_in_watt", "solar_gain_through_opaque_elements_in_watt"):
@@ -281,7 +284,7 @@ def test_two_calculations_in_one_process_never_see_each_others_gains(monkeypatch
     skies = {LocationEnum.AACHEN: 100.0, LocationEnum.SEVILLE: 600.0}
     irradiance_by_path = {WeatherConfig.for_location("Weather", place, 0.0).source_path: value for place, value in skies.items()}
     monkeypatch.setattr(
-        WeatherSeriesStep, "series_of", lambda request, _parameters: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
+        WeatherSeriesStep, "series_of", lambda request: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
     )
     gains: List[np.ndarray] = []
     for place in skies:

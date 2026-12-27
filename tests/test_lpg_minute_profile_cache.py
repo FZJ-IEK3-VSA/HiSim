@@ -20,7 +20,7 @@ import json
 import math
 import os
 import pathlib
-from typing import ClassVar, Dict, List, Optional
+from typing import ClassVar, Iterator, List, Optional, Sequence
 
 import pytest
 from pylpg.lpgdata import EnergyIntensityType, Households
@@ -34,6 +34,7 @@ from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHou
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -140,17 +141,14 @@ class ApartmentGenerator:
             monkeypatch: pytest's monkeypatch fixture.
         """
 
-        def compute(store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, LpgHouseholdResult]:
-            """Record each calcspec's seed, cache its profile and return it."""
-            del cache_directory
-            answers = {}
-            for calcspec, entry in missing.items():
+        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[LpgHouseholdResult]:
+            """Record each calcspec's seed and yield its profile so the shared disk cache stores it."""
+            del store, cache_directory
+            for calcspec in calcspecs:
                 self.requested_seeds.append(calcspec.random_seed)
-                answers[calcspec] = self.profile_of(calcspec.random_seed)
-                store.write_entry(entry, answers[calcspec])
-            return answers
+                yield self.profile_of(calcspec.random_seed)
 
-        monkeypatch.setattr(LpgProfileStore, "compute", compute)
+        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
 
 
 class SeededFakeGenerator:
@@ -320,8 +318,10 @@ class Runs:
         Returns:
             List[CacheEntry]: the entries.
         """
-        store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-        return [store.entry_of(calcspec) for calcspec in Runs.calcspecs(occupancy.my_simulation_parameters, occupancy.household_config)]
+        return [
+            PreparedDiskCache.lookup(LpgProfileStore.key_of(calcspec), occupancy.my_simulation_parameters.cache_locations())
+            for calcspec in Runs.calcspecs(occupancy.my_simulation_parameters, occupancy.household_config)
+        ]
 
     @staticmethod
     def calcspecs(parameters: SimulationParameters, config: LpgHouseholdConfig) -> List[LpgCalcSpec]:

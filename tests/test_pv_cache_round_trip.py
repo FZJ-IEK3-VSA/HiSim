@@ -22,6 +22,7 @@ from hisim.components.generic_pv_system import calculation as pv_calculation, re
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.energy_system.executor import run_energy_system
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 
@@ -75,7 +76,9 @@ class OneDayPv:
 
     def prepared(self) -> PvPowerRatioSeries:
         """Return the array's series, computed or read from the cache."""
-        [series] = PvSeriesStep.produce_missing([self.request()], self.parameters)
+        series: PvPowerRatioSeries = PreparedDiskCache.resolve(
+            generic_pv_system.PVSystemConfig.PREPARATION_STEPS[0], [self.request()], self.parameters
+        )[0]
         return series
 
 

@@ -18,7 +18,7 @@ counts its cars before the run prepares the occupancy, and that an occupancy the
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Sequence
 
 import pandas as pd
 import pytest
@@ -27,7 +27,6 @@ from pylpg.lpgdata import Households
 
 from hisim import utils
 from hisim.caching import CacheSettings
-from hisim.caching.client import CacheEntry
 from hisim.cli import ExitCodes, main
 from hisim.component import Component, SingleTimeStepValues
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHousehold, LpgHouseholdConfig
@@ -43,8 +42,9 @@ from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultReader
 from hisim.lpg.run_series import HouseholdRunSeries
 from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.phase import PreparationPhase
-from hisim.preparation.step import FailedRequest, PreparedKind
+from hisim.preparation.step import PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
 
@@ -352,28 +352,28 @@ class _ProfileLoads:
         self.requests_loaded = 0
         self.generator_runs: List[str] = []
         read_minute_profile = LpgResultReader.household_result
-        results_of = LpgProfileStore.results_of
+        resolve = PreparedDiskCache.resolve
 
         def counted_read(result_files: Any) -> LpgHouseholdResult:
             self.shipped_files_parsed += 1
             minute_profile: LpgHouseholdResult = read_minute_profile(result_files)
             return minute_profile
 
-        def counted_request(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[Union[LpgHouseholdResult, FailedRequest]]:
-            self.requests_loaded += 1
-            return results_of(store, calcspecs)
+        def counted_resolve(cls: Any, step: Any, requests: Sequence[Any], simulation_parameters: Any, **kwargs: Any) -> List[Any]:
+            if step.kind is PreparedKind.LPG_HOUSEHOLD_RESULT and any(isinstance(r, LpgCalcSpec) for r in requests):
+                self.requests_loaded += 1
+            return resolve(step, requests, simulation_parameters, **kwargs)
 
         def generate(
-            _store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], _cache_directory: str
-        ) -> Dict[LpgCalcSpec, Union[LpgHouseholdResult, FailedRequest]]:
-            self.generator_runs.extend(calcspec.household.name for calcspec in missing)
-            for entry in missing.values():
-                LpgProfileStore.write_entry(entry, _constant_profile(days=3))
-            return {calcspec: _constant_profile(days=3) for calcspec in missing}
+            _store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], _cache_directory: str
+        ) -> Iterator[LpgHouseholdResult]:
+            self.generator_runs.extend(calcspec.household.name for calcspec in calcspecs)
+            for _calcspec in calcspecs:
+                yield _constant_profile(days=3)
 
         monkeypatch.setattr(LpgResultReader, "household_result", counted_read)
-        monkeypatch.setattr(LpgProfileStore, "results_of", counted_request)
-        monkeypatch.setattr(LpgProfileStore, "compute", generate)
+        monkeypatch.setattr(PreparedDiskCache, "resolve", classmethod(counted_resolve))
+        monkeypatch.setattr(LpgProfileStore, "results_of", generate)
 
 
 def _generated(
@@ -549,7 +549,7 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
     the preparation all take the profile from the prepared series and load nothing.
     """
     loads = _ProfileLoads(monkeypatch)
-    monkeypatch.setattr(LpgProfileStore, "compute", lambda _store, missing, _cache_directory: {calcspec: _profile_with_a_car() for calcspec in missing})
+    monkeypatch.setattr(LpgProfileStore, "results_of", lambda _store, calcspecs, _cache_directory: iter([_profile_with_a_car() for _ in calcspecs]))
     config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     store = _prepared_store([config], 2021)
     assert loads.requests_loaded == 1, "the phase loads the profile"

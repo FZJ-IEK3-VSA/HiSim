@@ -210,6 +210,9 @@ class LpgHouseholdConfig(ConfigBase):
             produce_missing=LpgProfileStore.produce_household_results,
             key_module=result_files,
             number_requests=LpgCalcSpec.numbered,
+            read_entry=LpgProfileStore.read_entry,
+            write_entry=LpgProfileStore.write_entry,
+            is_cached=LpgProfileStore.is_cached,
         ),
         PreparationStep(
             kind=PreparedKind.HOUSEHOLD_RUN_SERIES,

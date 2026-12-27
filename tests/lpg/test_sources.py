@@ -15,12 +15,14 @@ from pylpg.lpgdata import ChargingStationSets, HouseTypes, TransportationDeviceS
 from pylpg.lpgpythonbindings import CalcOption
 
 from hisim import utils
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles, LpgResultReader
 from hisim.lpg.sources import LocalPylpgSource, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkingDirectoryInUseError, PylpgWorkspace
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest
 from tests.lpg.test_calcspec import chr01_calcspec
 
@@ -277,10 +279,13 @@ def test_a_reader_that_fails_leaves_no_directory_while_its_exception_is_held(tmp
         raise ValueError(f"{files.electricity} is cut off")
 
     monkeypatch.setattr(LpgResultReader, "household_result", unreadable)
-    store = LpgProfileStore(str(tmp_path), batch.source)
+    step = dataclasses.replace(
+        LpgHouseholdConfig.PREPARATION_STEPS[0],
+        produce_missing=lambda calcspecs, _params: LpgProfileStore(batch.source).results_of(calcspecs, str(tmp_path)),
+    )
 
     with pytest.raises(ValueError, match="is cut off") as held:
-        store.results_of([chr01_calcspec(1), chr01_calcspec(2)])
+        PreparedDiskCache.resolve(step, [chr01_calcspec(1), chr01_calcspec(2)], None, cache_locations=str(tmp_path))
 
     assert held.value.__traceback__ is not None
     assert len(batch.on_disk_before_each_calculation) == 1, "no household is computed after the reader failed"

@@ -498,6 +498,8 @@ class WeatherConfig(ConfigBase):
             requests_of=WeatherSeriesStep.requests_of,
             produce_missing=WeatherSeriesStep.produce_missing,
             key_module=calculation,
+            read_entry=WeatherSeriesStep.read_entry,
+            write_entry=WeatherSeriesStep.write_entry,
         ),
     )
 

@@ -1,8 +1,9 @@
 """The weather's preparation step: which series a weather configuration asks for, and how they are read or computed.
 
 The preparation phase runs this step before sizing. It makes one request per
-weather configuration, :class:`~hisim.components.weather.calculation.WeatherSeriesInputs`, looks the series up in the cache
-under the producer key and computes them on a miss. The result, a :class:`WeatherYearSeries`, is held once, in the
+weather configuration, :class:`~hisim.components.weather.calculation.WeatherSeriesInputs`, and resolves it through the
+shared disk cache (:class:`hisim.preparation.disk_cache.PreparedDiskCache`), which looks up hits, locks misses, invokes
+the producer and saves each result atomically. The result, a :class:`WeatherYearSeries`, is held once, in the
 calculation's prepared series; the :class:`~hisim.components.weather.Weather` component keeps a reference to it.
 
 This module is not part of the producer: :mod:`hisim.components.weather.calculation` does not import it, so an edit here
@@ -10,15 +11,11 @@ moves no cache key.
 """
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Mapping, Sequence
+from typing import Any, ClassVar, Iterator, List, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
 
-from hisim import log
-from hisim.caching import CacheClient, CacheKey
-
-# The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``).
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import ProducedFrame, WeatherSeriesInputs, WeatherSourceFiles
 from hisim.simulationparameters import SimulationParameters
@@ -120,6 +117,19 @@ class WeatherYearSeries:
             arrays[series] = array
         return cls(source=source, standard_time_labels=frame.index, **arrays)
 
+    def to_frame(self) -> pd.DataFrame:
+        """Return the series as the producer's frame, indexed by standard time, to write into a cache entry."""
+        index = (
+            self.standard_time_labels
+            if self.standard_time_labels.name == ProducedFrame.INDEX_NAME
+            else self.standard_time_labels.rename(ProducedFrame.INDEX_NAME)
+        )
+        return pd.DataFrame(
+            {column: getattr(self, series) for series, column in self.COLUMN_PER_SERIES.items()},
+            columns=list(calculation.PRODUCED_COLUMNS),
+            index=index,
+        )
+
     def run_window_offset(self, simulation_parameters: SimulationParameters) -> int:
         """Return the row of the series the run's timestep 0 reads.
 
@@ -145,7 +155,7 @@ class WeatherYearSeries:
 
 
 class WeatherSeriesStep:
-    """The two functions of the step ``WEATHER_SERIES``, which :class:`~hisim.components.weather.WeatherConfig` declares."""
+    """The functions of the step ``WEATHER_SERIES``, which :class:`~hisim.components.weather.WeatherConfig` declares."""
 
     @staticmethod
     def requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[WeatherSeriesInputs]:
@@ -182,49 +192,64 @@ class WeatherSeriesStep:
         ]
 
     @classmethod
-    def produce_missing(cls, requests: Sequence[WeatherSeriesInputs], simulation_parameters: SimulationParameters) -> List[WeatherYearSeries]:
-        """Return the series of each request, from the cache or, on a miss, from the producer, which files them there.
+    def produce_missing(
+        cls, requests: Sequence[WeatherSeriesInputs], simulation_parameters: SimulationParameters
+    ) -> Iterator[WeatherYearSeries]:
+        """Yield the computed series for each request missing from the disk cache, one by one.
 
         Args:
-            requests: the requests the calculation's store does not hold.
-            simulation_parameters: the run's parameters, for its cache directories.
+            requests: the requests missing from the shared disk cache.
+            simulation_parameters: unused; the requests carry every input the producer reads.
 
-        Returns:
-            One result per request, in their order.
+        Yields:
+            WeatherYearSeries: one result per request, in their order.
         """
-        return [cls.series_of(request, simulation_parameters) for request in requests]
+        del simulation_parameters
+        for request in requests:
+            yield cls.series_of(request)
 
     @staticmethod
-    def series_of(request: WeatherSeriesInputs, simulation_parameters: SimulationParameters) -> WeatherYearSeries:
-        """Return the series of one request, computing and filing them if no cache directory holds them.
-
-        The entry's key is the cache service's producer key, whose digest is also the
-        prepared key: it stands for the producer's code, its libraries and every input, so a producer that computes from
-        the weather names it in its own key.
+    def series_of(request: WeatherSeriesInputs) -> WeatherYearSeries:
+        """Compute the weather series of one request via the weather producer.
 
         Args:
             request: the request.
-            simulation_parameters: the run's parameters, for its cache directories.
 
         Returns:
-            WeatherYearSeries: the series.
+            WeatherYearSeries: the computed series.
         """
         source = f"{request.source_path} ({request.data_source.value})"
-        key = CacheKey.for_producer(calculation.ARTIFACT_KIND, calculation, request)
-        entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
-        if entry.exists:
-            log.information(f"Weather series cache hit: {entry.path}")
-            frame = pd.read_csv(
-                entry.path,
-                sep=",",
-                decimal=".",
-                encoding="cp1252",
-                index_col=ProducedFrame.INDEX_NAME,
-                parse_dates=[ProducedFrame.INDEX_NAME],
-            )
-            return WeatherYearSeries.of_frame(frame, str(entry.path), source)
-        log.information(f"Weather series cache miss: computing it and filing it at {entry.path}")
         frame = calculation.produce_weather_series(request)
-        with entry.writing() as temporary_cache_filepath:
-            frame.to_csv(temporary_cache_filepath)
         return WeatherYearSeries.of_frame(frame, "the weather producer", source)
+
+    @staticmethod
+    def read_entry(path: str, request: WeatherSeriesInputs) -> WeatherYearSeries:
+        """Read one weather series from a validated CSV cache entry.
+
+        Args:
+            path: the cache entry's file path.
+            request: the request, for its source description.
+
+        Returns:
+            WeatherYearSeries: the series read from disk.
+        """
+        source = f"{request.source_path} ({request.data_source.value})"
+        frame = pd.read_csv(
+            path,
+            sep=",",
+            decimal=".",
+            encoding="cp1252",
+            index_col=ProducedFrame.INDEX_NAME,
+            parse_dates=[ProducedFrame.INDEX_NAME],
+        )
+        return WeatherYearSeries.of_frame(frame, path, source)
+
+    @staticmethod
+    def write_entry(path: str, series: WeatherYearSeries) -> None:
+        """Write one weather series to ``path`` as CSV for the shared disk cache.
+
+        Args:
+            path: the temporary file path provided by the shared disk cache.
+            series: the computed series.
+        """
+        series.to_frame().to_csv(path)

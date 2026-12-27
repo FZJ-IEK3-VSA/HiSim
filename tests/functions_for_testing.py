@@ -11,6 +11,7 @@ from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
 from hisim.component_system import BuiltSystem
 from hisim.components.example_component import ExampleComponentConfig
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
@@ -29,7 +30,8 @@ from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, Con
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
-from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.result_files import LpgResultReader
+from hisim.lpg.sources import ShippedProfileRequest
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
@@ -573,12 +575,21 @@ class LocalLpgStandIn:
         seen: List[LpgCalcSpec] = []
         profile = cls.profile_of(consumption_in_kwh_per_year)
 
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
-            del store
-            seen.extend(calcspecs)
-            return [profile for _calcspec in calcspecs]
+        def produce_stand_in(requests: Sequence[Any], simulation_parameters: Any) -> List[LpgHouseholdResult]:
+            del simulation_parameters
+            answers: List[LpgHouseholdResult] = []
+            for request in requests:
+                if isinstance(request, LpgCalcSpec):
+                    seen.append(request)
+                    answers.append(profile)
+                else:
+                    assert isinstance(request, ShippedProfileRequest)
+                    answers.append(LpgResultReader.household_result(request.result_files))
+            return answers
 
-        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        lpg_step, run_series_step = LpgHouseholdConfig.PREPARATION_STEPS
+        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None)
+        monkeypatch.setattr(LpgHouseholdConfig, "PREPARATION_STEPS", (stand_in_step, run_series_step))
         return seen
 
     @classmethod

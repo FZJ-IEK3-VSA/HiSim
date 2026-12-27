@@ -417,6 +417,8 @@ class BuildingConfig(ConfigBase):
             requests_of=SolarGainsStep.requests_of,
             produce_missing=SolarGainsStep.produce_missing,
             key_module=solar_gains,
+            read_entry=SolarGainsStep.read_entry,
+            write_entry=SolarGainsStep.write_entry,
         ),
     )
 

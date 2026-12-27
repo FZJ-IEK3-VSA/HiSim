@@ -8,6 +8,7 @@ step reads a sized field shows that the check fails it.
 """
 
 import dataclasses
+import inspect
 from typing import Any, ClassVar, Dict, List, Set, Tuple
 
 import pytest
@@ -69,7 +70,10 @@ class Declarations:
                 try:
                     requests = step.requests_of(UnsizedConfigView(config, step.kind), cls.PARAMETERS, upstream)
                     for request in requests:
-                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:  # noqa: B009  # internal dataclass metadata
+                        if (
+                            not dataclasses.is_dataclass(request)
+                            or not getattr(type(request), "__dataclass_params__").frozen  # noqa: B009  # internal dataclass metadata
+                        ):
                             problems.append(f"{where} makes a request that is not a frozen dataclass: {request!r}")
                         else:
                             step.key_of(request)
@@ -126,3 +130,32 @@ def test_the_check_fails_a_step_that_reads_a_sized_field() -> None:
     problems = Declarations.problems_of(_SizedReaderConfig, {PreparedKind.LPG_HOUSEHOLD_RESULT})
     assert len(problems) == 1, problems
     assert "PreparationReadsSizedFieldError" in problems[0] and "'threshold_in_watt'" in problems[0]
+
+
+@pytest.mark.base
+def test_no_declared_step_producer_or_component_handles_disk_cache_directly() -> None:
+    """Catches any component or preparation producer calling CacheClient, lookup_producer, atomic_cache_write or flock directly.
+
+    All disk-cache lookup, locking and atomic writing for prepared series lives once in
+    :class:`hisim.preparation.disk_cache.PreparedDiskCache`.
+    """
+    forbidden = ("CacheClient", "lookup_producer", "atomic_cache_write", "fcntl.flock")
+    checked_modules: Set[Any] = set()
+    for config_class in ComponentSweep.config_classes():
+        for step in PreparationStep.steps_of(config_class):
+            for fn in (step.requests_of, step.produce_missing, step.read_entry, step.write_entry):
+                if fn is not None:
+                    module = inspect.getmodule(fn)
+                    if module is not None:
+                        checked_modules.add(module)
+        config_module = inspect.getmodule(config_class)
+        if config_module is not None:
+            checked_modules.add(config_module)
+    assert checked_modules
+    offenders = [
+        f"{module.__name__} mentions {token}"
+        for module in sorted(checked_modules, key=lambda mod: mod.__name__)
+        for token in forbidden
+        if token in inspect.getsource(module)
+    ]
+    assert not offenders, offenders

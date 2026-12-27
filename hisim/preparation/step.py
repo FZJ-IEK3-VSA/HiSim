@@ -21,10 +21,16 @@ differ only in what the sizing gave them.
 import enum
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Callable, ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
 
 from hisim.caching.keys import CacheKey
 from hisim.config import sizable_fields
+
+
+def always_cached(request: Any) -> bool:
+    """Return ``True``: by default every request of a disk-cached preparation step is stored on disk."""
+    del request
+    return True
 
 
 class PreparedKind(enum.Enum):
@@ -83,17 +89,37 @@ class FailedRequest:
 
 
 @dataclass(frozen=True)
+class CountedResult:
+    """Pairs a computed result with a callback the shared disk cache invokes once the entry is saved on disk.
+
+    A producer that does not count newly computed entries yields the result itself; one that counts them (such as
+    :class:`hisim.lpg.store.LpgProfileStore`, which appends each delivered household to
+    ``<cache>/lpg/newly_computed/<process id>.jsonl``) yields a ``CountedResult`` so the shared disk cache writes
+    the entry atomically and invokes :attr:`on_saved` immediately, before asking the producer for the next request.
+    """
+
+    #: The computed result, which the disk cache writes and the phase files in the store.
+    result: Any
+    #: Called with the cache directory once the entry is atomically on disk; skipped if saving fails.
+    on_saved: Callable[[str], object]
+
+
+@dataclass(frozen=True)
 class PreparationStep:
-    """One declared computation of the phase: a kind, the kinds it reads, how its requests are made and produced.
+    """One declared computation of the phase: a kind, the kinds it reads, how its requests are made, produced and cached.
 
     The functions are plain static functions of the declaring configuration class or of a service package:
 
     - ``requests_of(config, simulation_parameters, upstream)`` returns the step's requests, frozen dataclasses with a
       canonical JSON, usually one. ``config`` is the :class:`UnsizedConfigView` of the configuration; ``upstream`` maps
       each kind in :attr:`reads` to the provider's results in their order.
-    - ``produce_missing(requests, simulation_parameters)`` returns one answer per request, in their order: the result,
-      or a :class:`FailedRequest`. The phase calls it once per kind with every request neither the store nor an
-      earlier call holds, so a producer that submits jobs can submit all before it waits for the first.
+    - ``produce_missing(requests, simulation_parameters)`` yields or returns one answer per request, in their order:
+      the result, a :class:`CountedResult`, or a :class:`FailedRequest`. For a disk-cached step, the shared disk cache
+      (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) looks up hits, locks misses, looks up again, calls
+      ``produce_missing`` for what is still missing, and saves each yielded result as soon as it arrives.
+    - ``read_entry(path, request)`` and ``write_entry(path, result)``, when both are set, turn on disk caching across
+      runs through :class:`hisim.preparation.disk_cache.PreparedDiskCache`. When both are ``None``, results live only
+      in the calculation's in-memory :class:`hisim.preparation.store.PreparedSeriesStore`.
     """
 
     #: The name of the class attribute in which a configuration class declares its steps.
@@ -101,7 +127,7 @@ class PreparationStep:
 
     kind: PreparedKind
     requests_of: Callable[[Any, Any, Mapping[PreparedKind, Tuple[PreparedResult, ...]]], Sequence[Any]]
-    produce_missing: Callable[[Sequence[Any], Any], Sequence[Any]]
+    produce_missing: Callable[[Sequence[Any], Any], Iterable[Any]]
     #: The module whose import closure is fingerprinted into the key (:meth:`CacheKey.for_producer`): the producer's,
     #: or for the LPG the reader's, so only an edit to what decides the result moves the key.
     key_module: ModuleType
@@ -115,6 +141,41 @@ class PreparationStep:
     #: reads, or ``None`` if the configuration states none. Without a name the plan takes the only provider and refuses
     #: several. Example: a ``CarDriving`` states the occupancy its car belongs to, so a house may hold one occupancy per flat.
     provider_name_of: Optional[Callable[[Any], Optional[str]]] = None
+    #: Optional disk-cache reader: ``read_entry(path, request) -> result``. Set together with :attr:`write_entry`.
+    read_entry: Optional[Callable[[str, Any], Any]] = None
+    #: Optional disk-cache writer: ``write_entry(path, result) -> None``, writing to the temporary file the shared disk
+    #: cache moves into place atomically. Set together with :attr:`read_entry`.
+    write_entry: Optional[Callable[[str, Any], None]] = None
+    #: Decides which requests of a disk-cached step are looked up, locked and written on disk; defaults to every
+    #: request. The LPG step leaves shipped profiles out, because they are read directly from their bundled files.
+    is_cached: Callable[[Any], bool] = always_cached
+
+    def __post_init__(self) -> None:
+        """Refuse a step that states only one half of its disk-cache format.
+
+        Raises:
+            ValueError: if only one of :attr:`read_entry` and :attr:`write_entry` is provided.
+        """
+        if (self.read_entry is None) != (self.write_entry is None):
+            raise ValueError(
+                f"The preparation step {self.kind.name} must state both read_entry and write_entry, or neither."
+            )
+
+    @property
+    def uses_disk_cache(self) -> bool:
+        """Return whether this step shares its results on disk across runs."""
+        return self.read_entry is not None
+
+    def cache_key_of(self, request: Any) -> CacheKey:
+        """Return the producer cache key of a request (:meth:`CacheKey.for_producer`).
+
+        Args:
+            request: one request of :attr:`requests_of`.
+
+        Returns:
+            CacheKey: the full key, holding the artifact kind, material and digest.
+        """
+        return CacheKey.for_producer(self.kind.value, self.key_module, request)
 
     def key_of(self, request: Any) -> str:
         """Return the digest a request's result is filed under, in the store and in the cache.
@@ -129,7 +190,7 @@ class PreparationStep:
         Returns:
             The key's digest.
         """
-        return CacheKey.for_producer(self.kind.value, self.key_module, request).digest
+        return self.cache_key_of(request).digest
 
     @classmethod
     def steps_of(cls, config_class: type) -> Tuple["PreparationStep", ...]:

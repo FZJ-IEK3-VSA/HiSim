@@ -179,13 +179,13 @@ def test_arrays_of_equal_orientation_share_one_series_whatever_their_size(monkey
     """Catches one series per array: three roofs, two of them facing south, ask the producer for two series and hold two."""
     asked: List[Tuple[float, float]] = []
 
-    def series_of(request: PvSeriesInputs, _parameters: SimulationParameters) -> PvPowerRatioSeries:
+    def series_of(request: PvSeriesInputs) -> PvPowerRatioSeries:
         """Answer each request with a series of its own."""
         asked.append((request.azimuth_in_degrees, request.tilt_in_degrees))
         return PvPowerRatioSeries(np.zeros(24), np.zeros(24), np.zeros(24))
 
     monkeypatch.setattr(PvSeriesStep, "series_of", series_of)
-    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request, _parameters: fft.synthetic_weather_year(24))
+    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request: fft.synthetic_weather_year(24))
     arrays = [Given.array("South", 5_000.0), Given.array("East", 5_000.0, azimuth=90, tilt=45), Given.array("SouthToo", 12_000.0, azimuth=180.0, tilt=30.0)]
     store = PreparedSeriesStore()
 
@@ -260,7 +260,7 @@ def test_two_calculations_in_one_process_never_see_each_others_array(monkeypatch
     skies = {LocationEnum.AACHEN: 100.0, LocationEnum.SEVILLE: 600.0}
     irradiance_by_path = {WeatherConfig.for_location("Weather", place, 0.0).source_path: value for place, value in skies.items()}
     monkeypatch.setattr(
-        WeatherSeriesStep, "series_of", lambda request, _parameters: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
+        WeatherSeriesStep, "series_of", lambda request: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
     )
     arrays: List[PVSystem] = []
     for place in skies:

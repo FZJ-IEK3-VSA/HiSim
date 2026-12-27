@@ -61,7 +61,7 @@ from hisim.preparation.phase import PreparationError, PreparationPhase
 from hisim.preparation.plan import PreparationPlanError
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+from hisim.setup_rules.rule import RuleStage
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -680,19 +680,12 @@ def configure_energy_system(
             ``EF-4J`` for a group of fields sized together stated only in part and ``EF-4X`` for a
             failure that matches none, keeping the kernel's own message and naming the file
             location that caused it; raised from the kernel's exception.
+        EnergySystemRuleError: Listing the faults when they belong to more than one of these families.
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()
     outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, simulation_parameters, prepared_series)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
-    try:
+    with EnergySystemRuleError.wrapping_violations(outcome.cause()):
         SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, model.setup_kind)
-    except SetupRuleViolation as violation:
-        refusal = EnergySystemRuleError.wrap_if_needed(violation)
-        cause = outcome.cause()
-        if cause is None:
-            if refusal is violation:
-                raise
-            raise refusal from violation.__cause__
-        raise refusal from cause
     return outcome.configured()

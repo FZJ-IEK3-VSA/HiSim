@@ -425,7 +425,7 @@ def _peaks_from_power_series(
             f"Capacity charge: the simulation's {seconds_per_timestep} s timestep does not divide "
             f"the tariff's {billing_interval_minutes} min billing interval, so no interval means "
             "can be formed and this carrier is billed without its capacity charge. "
-            "(tariffs.validate_billing_interval refuses this combination before a run when the "
+            "(hisim.contracts.tariffs.validate_billing_interval refuses this combination before a run when the "
             "contract is known in advance; this is the postprocessing-side report of the same "
             "mismatch.)"
         )

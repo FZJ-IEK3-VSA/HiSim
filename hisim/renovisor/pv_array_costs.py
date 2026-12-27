@@ -6,6 +6,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.economics.bridge import SubjectCostOverride
 from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
+from hisim.economics.staged_record import PvArrayDevice
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.cost_origins import PvCostBand
@@ -161,3 +162,10 @@ class SolarArrayCosts:
             old = self._installation.replaced_by(array)
             replaced[array.component] = [] if old is None else [old.component]
         return replaced
+
+    def devices(self) -> Dict[str, PvArrayDevice]:
+        """Return the face record of every array present after the plan, keyed by its component name."""
+        return {
+            array.component: PvArrayDevice(face={name: value for name, value in array.record.items() if value is not None})
+            for array in self._installation.after
+        }

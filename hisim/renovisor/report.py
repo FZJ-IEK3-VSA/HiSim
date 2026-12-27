@@ -36,6 +36,7 @@ discipline.
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.economics.staged_record import StageDevice, StageDevices
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply_types import MeasureLine
@@ -130,6 +131,10 @@ class MappingReport:
     #: effect on energy use is left out, which ``result.json`` and ``economics_result.json`` flag.
     ENERGY_EFFECT_NOT_SIMULATED_FIELD: ClassVar[str] = "energy_effect_not_simulated"
 
+    #: The key recording per-subject device identities (heat generator type, battery capacity and power,
+    #: solar array face record), copied into the economics stage record for stage-to-stage comparison.
+    DEVICES_FIELD: ClassVar[str] = "devices"
+
     #: The key of the measure half, one entry per measure of the package in package order.
     MEASURES_FIELD: ClassVar[str] = "measures"
 
@@ -155,6 +160,7 @@ class MappingReport:
         self._subject_notes: Dict[str, str] = {}
         self._replaces_subjects: Dict[str, List[str]] = {}
         self._energy_effect_not_simulated: List[str] = []
+        self._devices: Dict[str, StageDevice] = {}
         self._writes: Tuple[WriteProvenance, ...] = ()
         self.base_file: Optional[str] = None
         self.energy_system_file: Optional[str] = None
@@ -328,6 +334,14 @@ class MappingReport:
         """Return the replaced reference subjects of every measure subject, sorted by subject."""
         return {subject: list(self._replaces_subjects[subject]) for subject in sorted(self._replaces_subjects)}
 
+    def set_devices(self, devices: Mapping[str, StageDevice]) -> None:
+        """Store the device identities of this stage's subjects for stage-to-stage comparison."""
+        self._devices = dict(devices)
+
+    def devices(self) -> Dict[str, Dict[str, Any]]:
+        """Return the per-subject device identities as plain JSON, sorted by subject."""
+        return StageDevices.map_to_json(self._devices)
+
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
@@ -360,6 +374,7 @@ class MappingReport:
             self.SUBJECT_NOTES_FIELD: self.subject_notes(),
             self.REPLACES_SUBJECTS_FIELD: self.replaces_subjects(),
             self.ENERGY_EFFECT_NOT_SIMULATED_FIELD: list(self._energy_effect_not_simulated),
+            self.DEVICES_FIELD: self.devices(),
         }
 
     @classmethod

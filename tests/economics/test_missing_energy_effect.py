@@ -303,7 +303,7 @@ class TestTheStageRecord:
         record = EconomicsStageRecord.from_report(json.loads((tmp_path / StagedCli.MAPPING_REPORT_FILE_NAME).read_text(encoding="utf-8")))
 
         assert record.energy_effect_not_simulated == ("hydraulic_balancing",)
-        assert EconomicsStageRecord.SCHEMA_VERSION == 2
+        assert EconomicsStageRecord.SCHEMA_VERSION == 3
 
     def test_a_measure_the_stage_does_not_carry_out_is_refused(self, tmp_path: Path) -> None:
         """A record naming a missing effect of a measure outside its own `measures` is a translator defect."""

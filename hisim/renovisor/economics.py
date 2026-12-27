@@ -50,7 +50,14 @@ from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
+from hisim.economics.staged_record import (
+    EconomicsStageRecord,
+    MainSubjectRule,
+    MainSubjectRuleKind,
+    StageCatalogue,
+    StageDevice,
+    StageDevices,
+)
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
@@ -70,6 +77,7 @@ from hisim.renovisor.pv_array_costs import SolarArrayCosts
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
+from hisim.renovisor.stage_devices import ReplacedSubjects as ReplacedSubjects, StageDeviceRecords
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -266,52 +274,6 @@ class MeasureSubjects:
             notes.setdefault(measure_id, cls.COSTLESS[measure_id])
 
 
-class ReplacedSubjects:
-    """Which subjects of the do-nothing reference a measure's subject replaces (hisim-ryw1).
-
-    A plan row names the reference rows its subject takes over, so a reader sees that the external
-    insulation replaces the facade's like-for-like renewal rather than coming on top of it. The
-    answer is the translator's own ``replaced_by_asset_classes``, as the existing-asset register
-    states it: a subject of asset class ``C`` replaces every register entry that names ``C``, and
-    such an entry is, in the reference, the subject of the entry's own asset class -- an envelope
-    element's ``envelope_<element>`` subject, a device's component (which may carry the same name
-    as the plan's new one: a new ``PVSystem`` replaces the reference's ``PVSystem``). Nothing is
-    inferred beyond it: a register entry the reference holds no subject for names none.
-
-    The translator writes the result into the mapping report (``replaces_subjects``) and its
-    economics stage record, from where the staged command reads it.
-    """
-
-    @staticmethod
-    def derive(
-        measure_subjects: Mapping[str, ComponentType],
-        register: Optional[ExistingAssetRegister],
-        reference_subjects: Mapping[str, ComponentType],
-    ) -> Dict[str, List[str]]:
-        """Each measure subject -> the reference subjects it replaces, sorted.
-
-        Args:
-            measure_subjects: The subjects a measure created -> their asset class.
-            register: The existing-asset register of the calculation the subjects belong to.
-            reference_subjects: The do-nothing reference's subjects -> their asset class.
-
-        Returns:
-            One entry per measure subject, an empty list for one that replaces nothing.
-        """
-        assets = list(register.assets) if register is not None else []
-        replaced: Dict[str, List[str]] = {}
-        for subject, asset_class in sorted(measure_subjects.items()):
-            names = {
-                name
-                for asset in assets
-                if asset_class in asset.replaced_by_asset_classes
-                for name, reference_class in reference_subjects.items()
-                if reference_class is asset.asset_class
-            }
-            replaced[subject] = sorted(names)
-        return replaced
-
-
 class MainSubjects:
     """Which cost subject a reader's quote for a measure prices: its main subject (#53).
 
@@ -445,6 +407,7 @@ class EconomicsStageRecords:
                 costless_measure_ids=tuple(MeasureSubjects.COSTLESS),
                 main_subjects=MainSubjects.rules(),
             ),
+            devices=StageDevices.map_from_json(document.get(MappingReport.DEVICES_FIELD, {}), MappingReport.DEVICES_FIELD),
         )
 
     @classmethod
@@ -550,6 +513,7 @@ class EconomicContextResult:
     costless_subjects: List[str] = field(default_factory=list)
     subject_notes: Dict[str, str] = field(default_factory=dict)
     replaces_subjects: Dict[str, List[str]] = field(default_factory=dict)
+    devices: Dict[str, StageDevice] = field(default_factory=dict)
     defaults: List[Tuple[str, Any, str]] = field(default_factory=list)
     approximations: List[Tuple[str, Any, str]] = field(default_factory=list)
     unread: List[Tuple[str, Any, str]] = field(default_factory=list)
@@ -561,6 +525,15 @@ class EconomicContextResult:
         self.subjects[measure_id] = measure_id
         self.costless_subjects.append(measure_id)
         self.subject_notes[measure_id] = note
+
+    def record_on(self, report: MappingReport) -> None:
+        """Write every economics map of this result onto `report`."""
+        report.set_subjects(self.subjects)
+        report.set_unpriced_subjects(self.unpriced_subjects)
+        report.set_costless_subjects(self.costless_subjects)
+        report.set_subject_notes(self.subject_notes)
+        report.set_replaces_subjects(self.replaces_subjects)
+        report.set_devices(self.devices)
 
 
 class EconomicContextBuilder:
@@ -885,6 +858,7 @@ class EconomicContextBuilder:
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
         result.replaces_subjects.update(self._replaces_subjects(result, facts, register))
+        result.devices = StageDeviceRecords.of_stage(self._house, self._generator_component, self._plan_twin, purchased_sizes, self._arrays.devices())
         return result
 
     # ------------------------------------------------------------------ the stated leaves

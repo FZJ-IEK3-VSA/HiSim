@@ -879,8 +879,12 @@ class StagedCli:
             ]
             directories = [directory for _stage, directory in stages_and_directories]
             stages = [stage for stage, _directory in stages_and_directories]
-            # From here on a device of another kind in the place of the old one has a subject of its own.
-            names_by_stage = ExchangedSubjects.names_by_stage(stages)
+            records = [
+                cls.read_record(directory, index, argument)
+                for index, (directory, argument) in enumerate(zip(directories, args.stage, strict=True))
+            ]
+            # From here on a device of another kind, another unit or a re-added one has a subject of its own.
+            names_by_stage = ExchangedSubjects.names_by_stage(stages, records)
             stages = ExchangedSubjects.in_stages(stages, names_by_stage)
             parsed, perspective_id = cls.parameters(args, directories)
             # The financing and subsidy dimensions the parameter block may state are properties of the

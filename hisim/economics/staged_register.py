@@ -123,7 +123,11 @@ class StagedRegister:
         register = inputs[-1].existing_assets
         inventory = register.assets if register is not None else []
         bought_before: Set[str] = set().union(*charged_by_stage[1:-1])
-        entries.extend(asset for asset in inventory if asset.subject in current and asset.subject not in bought_before)
+        answered_by_plan = {entry.subject for entry in entries}
+        entries.extend(
+            asset for asset in inventory
+            if asset.subject in current and asset.subject not in bought_before and asset.subject not in answered_by_plan
+        )
         answered = kept | {entry.subject for entry in entries}
         # What an earlier purchase replaced has left the house; a class declared only now has replaced nothing yet.
         unbound = [asset for asset in inventory if asset.subject is None]

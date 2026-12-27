@@ -22,6 +22,7 @@ from hisim.economics.perspectives import Accounting, ActorScope, InstallationCon
 from hisim.economics.staged import Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_cli import StagedCli, StageMapping
 from hisim.economics.staged_document import StagedDocument
+from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectError, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
@@ -30,7 +31,7 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.cost_origins import PvCostBand
-from hisim.renovisor.economics import EconomicContextBuilder, MainSubjects, RealizedTwin
+from hisim.renovisor.economics import EconomicContextBuilder, EconomicsStageRecords, MainSubjects, RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiDocument, KpiSources
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
@@ -451,15 +452,27 @@ class StagedArrays:
         return StageMapping(subjects, [], [], {}, {}, catalogue, records)
 
     @classmethod
-    def purchases_in_euro(cls, building: Sequence[Mapping[str, Any]], plans: Sequence[Sequence[Mapping[str, Any]]]) -> Dict[str, float]:
-        """Return what each array costs over the plan's stages, at 1,200 EUR per kWp, by the array's name."""
+    def purchases_by_subject_in_euro(
+        cls, building: Sequence[Mapping[str, Any]], plans: Sequence[Sequence[Mapping[str, Any]]]
+    ) -> Dict[str, float]:
+        """Return what each array subject costs over the plan's stages, with stage-to-stage exchange detection applied."""
         band = {**Roof.BAND, "min_in_euro_per_kwp": 1200, "max_in_euro_per_kwp": 1200}
-        stages = [cls.stage(Roof.translated(building, plan, None if plan is None else band), index) for index, plan in enumerate([None, *plans])]
+        translated = [Roof.translated(building, plan, None if plan is None else band) for plan in [None, *plans]]
+        stages = [cls.stage(system, index) for index, system in enumerate(translated)]
+        records = [EconomicsStageRecords.of_report(system.report.to_json()) for system in translated]
+        names_by_stage = ExchangedSubjects.names_by_stage(stages, records)
+        stages = ExchangedSubjects.in_stages(stages, names_by_stage)
         perspective = brownfield_perspective()
         result = StagedEvaluator(CostDatabase(None)).evaluate(stages, cls.PARAMETERS, perspective)
         rows = StagedDocument(result, cls.PARAMETERS, perspective, measure_ids={}).to_json()["plan"]["by_subject"]
-        bought = {row["subject"].split("-")[1]: sum(part["investment_in_euro"]["best"] for part in row["investment_by_stage"]) for row in rows}
-        return {name: price_in_euro for name, price_in_euro in bought.items() if price_in_euro}
+        bought = {row["subject"]: sum(part["investment_in_euro"]["best"] for part in row["investment_by_stage"]) for row in rows}
+        return {subject: price_in_euro for subject, price_in_euro in bought.items() if price_in_euro}
+
+    @classmethod
+    def purchases_in_euro(cls, building: Sequence[Mapping[str, Any]], plans: Sequence[Sequence[Mapping[str, Any]]]) -> Dict[str, float]:
+        """Return what each array costs over the plan's stages, at 1,200 EUR per kWp, by the array's name."""
+        bought = cls.purchases_by_subject_in_euro(building, plans)
+        return {subject.split("-")[1]: price_in_euro for subject, price_in_euro in bought.items()}
 
 
 @pytest.mark.base
@@ -504,6 +517,52 @@ class TestAPlanOfSeveralStages:
 
         assert bought == {"azimuth_180_tilt_30_renewed": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2)}
         assert not StagedArrays.purchases_in_euro([building], [[building]])
+
+    def test_south_array_exchanged_for_other_modules_on_smaller_roof_share_is_paid_whole(self) -> None:
+        """South 3 kWp on 50 % in stage 1 exchanged for 3 kWp on 25 % in stage 2: both arrays are paid in full."""
+        stage1 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 3000}
+        stage2 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000}
+
+        bought = StagedArrays.purchases_by_subject_in_euro([], [[stage1], [stage2]])
+
+        assert bought == {
+            "pv-azimuth_180_tilt_30-PVSystem": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2),
+            "pv-azimuth_180_tilt_30-PVSystem#exchange_stage2": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**4),
+        }
+
+    def test_south_array_exchanged_for_larger_power_on_smaller_roof_share_pays_full_new_array(self) -> None:
+        """South 3 kWp on 50 % in stage 1 exchanged for 3.5 kWp on 25 % in stage 2: full 3.5 kWp paid, not 0.5 kWp."""
+        stage1 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 3000}
+        stage2 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3500}
+
+        bought = StagedArrays.purchases_by_subject_in_euro([], [[stage1], [stage2]])
+
+        assert bought == {
+            "pv-azimuth_180_tilt_30-PVSystem": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2),
+            "pv-azimuth_180_tilt_30-PVSystem#exchange_stage2": pytest.approx(4200.0 * StagedArrays.PRICE_RISE_PER_YEAR**4),
+        }
+
+    def test_south_array_extended_onto_larger_roof_share_pays_only_the_added_power(self) -> None:
+        """South 3 kWp on 25 % in stage 1 extended to 5.5 kWp on 50 % in stage 2: only the 2.5 kWp increment is paid."""
+        stage1 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000}
+        stage2 = {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 5500}
+
+        bought = StagedArrays.purchases_by_subject_in_euro([], [[stage1], [stage2]])
+
+        assert bought == {
+            "pv-azimuth_180_tilt_30-PVSystem": pytest.approx(3600.0 * StagedArrays.PRICE_RISE_PER_YEAR**2),
+            "pv-azimuth_180_tilt_30-PVSystem#increment_stage2": pytest.approx(3000.0 * StagedArrays.PRICE_RISE_PER_YEAR**4),
+        }
+
+    def test_existing_south_array_taken_down_in_stage_1_and_readded_in_stage_2_is_paid_again(self) -> None:
+        """The building's south array removed in stage 1 and stated again in stage 2 is booked as a new purchase (Option A)."""
+        bought = StagedArrays.purchases_by_subject_in_euro([Roof.SOUTH], [[Roof.EAST], [Roof.EAST, Roof.SOUTH]])
+        db_price_in_euro = CostDatabase(None).get_device_entry(ComponentType.PV, 2026, "IE").investment_for_size(3.0).best_estimate
+
+        assert bought == {
+            "pv-azimuth_90_tilt_30-PVSystem": pytest.approx(2400.0 * StagedArrays.PRICE_RISE_PER_YEAR**2),
+            "pv-azimuth_180_tilt_30-PVSystem#exchange_stage2": pytest.approx(db_price_in_euro * StagedArrays.PRICE_RISE_PER_YEAR**4),
+        }
 
 
 @pytest.mark.base

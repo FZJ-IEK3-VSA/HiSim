@@ -53,11 +53,14 @@ from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBal
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
-from hisim.postprocessing.energy_balance.statistics import LoopStatistics, StateStatistics
+from hisim.postprocessing.energy_balance.statistics import CoolingStatisticsEntry, LoopStatistics, StateStatistics
 
 
 class LoopStatisticsEntry(TypedDict):
-    """The flow-weighted statistics of one fluid loop, as ``balance_report.json`` writes them."""
+    """The statistics of one fluid loop, as ``balance_report.json`` writes them.
+
+    The steps and hours with flow, the flow-weighted means and the 99th percentile are those of the steps that do not cool.
+    """
 
     supplier: str
     receiver: str
@@ -72,11 +75,12 @@ class LoopStatisticsEntry(TypedDict):
 
 
 class LoopStatisticsEntryWithLimit(LoopStatisticsEntry, total=False):
-    """A loop statistics entry with the three keys an emitter's design supply limit adds."""
+    """A loop statistics entry with the keys only some loops have: the emitter's design supply limit and the cooling steps."""
 
     design_supply_limit_in_celsius: float
     design_limit_source: str
     hours_above_design_supply: float
+    cooling: CoolingStatisticsEntry
 
 
 class EnergyBalanceReport:
@@ -97,7 +101,8 @@ class EnergyBalanceReport:
     #: ``consumption_kwh`` and ``production_kwh``; 4 drops each port's ``peer_input`` and ``peer_output`` and adds
     #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``); 5 names the fluid
     #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop;
-    #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs.
+    #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs, and gives a loop's cooling
+    #: steps an entry ``cooling`` of their own.
     REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/7"
 
     def __init__(
@@ -342,8 +347,14 @@ class EnergyBalanceReport:
 
         Each entry names the two ends, the carrier and the three columns the statistics are computed from. A loop
         whose receiving end declares a design supply limit also states the limit, its source and the hours with flow
-        above it; a loop without one has none of those three keys. A loop without a flowing step has ``None`` in every
-        temperature field. The numbers are written unrounded, as every other number of this report is.
+        above it; a loop without one has none of those three keys. The numbers are written unrounded, as every other number of this report is.
+
+        The step counts, the flow-weighted means and the 99th percentile leave out the steps the balance books as cooling
+        (:meth:`~.ports.DeclaredPorts.cooling_steps_of`), so that water of 35 °C and water of 18 °C are not averaged; a loop
+        with such steps states them under ``cooling``. For example, the loop of a heat pump into its buffer has them when the
+        heat pump defrosts. A loop that only cools has 0 steps and ``None`` in those temperatures. The time average of the
+        supply is over all steps, and the hours above the limit count every step with flow, whatever its direction. A loop
+        without a flowing step has ``None`` in every temperature field.
 
         Returns:
             One entry per resolved loop, keyed by ``loop <component>.<mass flow output>``.
@@ -353,21 +364,22 @@ class EnergyBalanceReport:
             mass_flow = loop.mass_flow_in_kg_per_second
             supply = loop.supply_temperature_in_celsius
             returned = loop.return_temperature_in_celsius
+            heating_flow = np.where(loop.cooling_steps, 0.0, mass_flow)
             entry: LoopStatisticsEntryWithLimit = {
                 "supplier": loop.supplier,
                 "receiver": loop.receiver,
                 "carrier": loop.carrier,
                 "columns": loop.columns.as_dict(),
-                "steps_with_flow": LoopStatistics.steps_with_flow(mass_flow),
-                "hours_with_flow": LoopStatistics.hours_with_flow(mass_flow, self.seconds_per_timestep),
+                "steps_with_flow": LoopStatistics.steps_with_flow(heating_flow),
+                "hours_with_flow": LoopStatistics.hours_with_flow(heating_flow, self.seconds_per_timestep),
                 "supply_mean_flow_weighted_in_celsius": LoopStatistics.supply_mean_flow_weighted_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "return_mean_flow_weighted_in_celsius": LoopStatistics.return_mean_flow_weighted_in_celsius(
-                    return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=mass_flow
+                    return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "supply_p99_flow_weighted_in_celsius": LoopStatistics.supply_p99_flow_weighted_in_celsius(
-                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=heating_flow
                 ),
                 "supply_mean_time_average_in_celsius": LoopStatistics.supply_mean_time_average_in_celsius(
                     supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
@@ -385,6 +397,14 @@ class EnergyBalanceReport:
                     design_supply_limit_in_celsius=limit,
                     seconds_per_timestep=self.seconds_per_timestep,
                 )
+            cooling = LoopStatistics.cooling_summary(
+                cooling_mass_flow_in_kg_per_second=np.where(loop.cooling_steps, mass_flow, 0.0),
+                supply_temperature_in_celsius=supply,
+                return_temperature_in_celsius=returned,
+                seconds_per_timestep=self.seconds_per_timestep,
+            )
+            if cooling is not None:
+                entry["cooling"] = cooling
             entries[loop.columns.label] = entry
         return entries
 

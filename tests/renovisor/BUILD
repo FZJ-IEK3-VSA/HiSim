@@ -22,6 +22,14 @@ python_tests(
                 "roadmap/renovisor:files",
             ]
         },
+        # reads the KPI names out of this file's text, so nothing imports it for the test
+        "test_kpis.py": {
+            "dependencies": [
+                ":fixtures",
+                "hisim/postprocessing/kpi_computation/kpi_preparation.py",
+                "roadmap/renovisor:files",
+            ]
+        },
         "test_report.py": {"tags": ["repo_lint"]},
         "test_run.py": {"tags": ["repo_lint"]},
     },

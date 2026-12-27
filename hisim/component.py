@@ -1300,7 +1300,7 @@ class ComponentKinds:
     kind is looked up there and not checked when a class is defined.
     """
 
-    #: The kind base classes. Their order here is not the evaluation order; that is
+    #: The kind base classes. Their order here has no meaning; the evaluation order is stated by
     #: :attr:`hisim.evaluation_order.EvaluationOrder.KINDS`.
     BASES: ClassVar[Tuple[Type[Component], ...]] = (
         DataSourceComponent,

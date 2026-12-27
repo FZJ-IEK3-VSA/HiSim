@@ -99,6 +99,7 @@ python_tests(
         "test_computed_fact_provenance.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml:yamls", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/gas_meter.py", "hisim/components/generic_boiler.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/more_advanced_heat_pump", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files"]},
         "test_config_contracts.py": {"tags": ["repo_lint"]},
         "test_config_enum_serialization.py": {"tags": ["repo_lint"]},
+        "test_contracts_isolation.py": {"dependencies": ["hisim/contracts"]},
         "test_contribution_inputs.py": {"tags": ["repo_lint"]},
         "test_controller_l1_fuel_cell.py": {"dependencies": ["simulation_parameters:files"]},
         "test_controller_l1_generic_electrolyzer.py": {"dependencies": ["simulation_parameters:files"]},

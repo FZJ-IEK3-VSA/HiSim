@@ -108,10 +108,10 @@ class ParameterKeys:
     #: ``--subsidy-catalog``.
     SUBSIDY_CATALOG: ClassVar[str] = "subsidy_catalog"
 
-    #: The year of the weather the stages were simulated with (the ``simulation_year`` of their
-    #: ``economic_inputs.json``). Accepted and ignored on input: it is a fact of the stages, not an
-    #: assumption a caller may state. It dates nothing in the document; the plan's calendar is
-    #: :attr:`PLAN_START_YEAR`.
+    #: The year of the weather the stages were simulated with (the ``weather_year`` of their
+    #: ``economic_inputs.json``, falling back to ``simulation_year`` when unset). Accepted and
+    #: ignored on input: it is a fact of the stages, not an assumption a caller may state. It dates
+    #: nothing in the document; the plan's calendar is :attr:`PLAN_START_YEAR`.
     WEATHER_YEAR: ClassVar[str] = "weather_year"
 
     #: General price escalation, inside :attr:`ESCALATION`.

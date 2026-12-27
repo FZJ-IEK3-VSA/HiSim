@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numbers
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
@@ -776,3 +776,41 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
         return component.cost_relevance
     declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
     return declared
+
+
+def effective_weather_year(
+    explicit_weather_year: Optional[int],
+    components: Sequence[Any],
+) -> Optional[int]:
+    """Return the effective weather year of a simulation run, or ``None`` when none is uniquely known.
+
+    When the run sets an explicit ``weather_year`` on its simulation parameters, that year wins. Otherwise each
+    weather component's declared calendar years are collected (from a frozen :class:`ComponentEconomicsRecord` or a
+    live component's ``declared_weather_years()`` hook): if at least one weather component is present and every
+    weather component declares the same single year, that year is returned; otherwise ``None``.
+
+    Args:
+        explicit_weather_year: ``SimulationParameters.weather_year`` (or ``RunParameters.weather_year``), or
+            ``None`` when unset.
+        components: Frozen :class:`ComponentEconomicsRecord` entries or live component instances.
+
+    Returns:
+        The single effective weather year, or ``None`` (no weather component, yearless source such as DWD TRY or EPW,
+        multi-year file without an explicit selection, or disagreeing weather components).
+    """
+    if explicit_weather_year is not None:
+        return explicit_weather_year
+    declared_per_weather: List[Tuple[int, ...]] = []
+    for component in components:
+        if isinstance(component, ComponentEconomicsRecord):
+            if component.declared_weather_years is not None:
+                declared_per_weather.append(component.declared_weather_years)
+            continue
+        getter = getattr(component, "declared_weather_years", None)
+        if callable(getter):
+            years = getter()
+            declared_per_weather.append(() if years is None else tuple(sorted(years)))
+    if not declared_per_weather or any(len(years) != 1 for years in declared_per_weather):
+        return None
+    distinct = {years[0] for years in declared_per_weather}
+    return next(iter(distinct)) if len(distinct) == 1 else None

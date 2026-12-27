@@ -876,6 +876,7 @@ def build_evaluation_inputs(
         useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
         port_energies=resolved_port_energies,
+        weather_year=adapter.effective_weather_year(getattr(run_params, "weather_year", None), components),
     )
     if context is not None:
         _merge_context(inputs, context)

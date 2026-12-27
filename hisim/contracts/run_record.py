@@ -119,6 +119,7 @@ class RunParameters:
     multiple_buildings: bool = False
     lifecycle_costs_required: bool = False
     country: str = "DE"
+    weather_year: Optional[int] = None
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
@@ -136,6 +137,7 @@ class RunParameters:
             multiple_buildings=bool(params.multiple_buildings),
             lifecycle_costs_required=bool(getattr(params, "lifecycle_costs_required", False)),
             country=str(getattr(params, "country", "DE")),
+            weather_year=params.weather_year,
         )
 
 

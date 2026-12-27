@@ -293,6 +293,21 @@ class Weather(DataSourceComponent):
         self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
         self.note_the_weather_year()
 
+    def declared_weather_years(self) -> Optional[FrozenSet[int]]:
+        """Return the calendar years declared by this weather source's data file, or ``None`` if yearless or unreadable.
+
+        Delegates to :meth:`WeatherSourceFiles.data_years`. Sources with no calendar year (such as DWD TRY or EPW)
+        and files that cannot be opened or parsed return ``None`` rather than failing, so an unset ``weather_year``
+        leaves the effective year unknown.
+
+        Returns:
+            Optional[FrozenSet[int]]: The distinct calendar years declared by the file, or ``None``.
+        """
+        try:
+            return WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return None
+
     def note_the_weather_year(self) -> None:
         """Log at INFO when the weather file's year differs from the run's calendar year.
 

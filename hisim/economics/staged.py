@@ -911,9 +911,10 @@ class StagedEvaluator:
     def _validate_comparable(self, stages: Tuple[Stage, ...]) -> None:
         """Refuse stages whose simulations describe different years, different periods or another layer of insulation that is kept.
 
-        `simulation_year` (the weather year, and the price basis fallback) and `simulated_period_fraction` (the divisor
-        that turns a simulated period into a year) must agree across a plan, and so must an insulation layer that two
-        stages share (`KeptLayers`); everything else may differ between stages.
+        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the effective weather year)
+        and `simulated_period_fraction` (the divisor that turns a simulated period into a year) must agree across a
+        plan, and so must an insulation layer that two stages share (`KeptLayers`); everything else may differ between
+        stages.
 
         Args:
             stages: The plan as given.
@@ -928,17 +929,12 @@ class StagedEvaluator:
         for index, stage in enumerate(stages[1:], start=1):
             for name, value, reference in (
                 ("simulation_year", stage.inputs.simulation_year, first.simulation_year),
+                ("weather_year", stage.inputs.weather_year, first.weather_year),
                 ("simulated_period_fraction", stage.inputs.simulated_period_fraction, first.simulated_period_fraction),
             ):
                 if value != reference:
                     raise StagedEvaluationError(
-                        self.MISMATCH_MESSAGE.format(
-                            index=index,
-                            label=stage.label,
-                            name=name,
-                            value=value,
-                            reference=reference,
-                        )
+                        self.MISMATCH_MESSAGE.format(index=index, label=stage.label, name=name, value=value, reference=reference)
                     )
 
     # ------------------------------------------------------------------ stated energy prices

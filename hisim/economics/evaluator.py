@@ -208,6 +208,10 @@ class EvaluationInputs:
     #: as the run's energy balance computed them. None for inputs built in code without a run, and for an older
     #: ``economic_inputs.json`` without the field. Nothing prices it yet.
     port_energies: Optional[PortEnergies] = None
+    #: Effective year of the weather data the run simulated with: ``SimulationParameters.weather_year`` when set,
+    #: else the weather file's single declared calendar year, else ``None`` (a yearless source such as DWD TRY or EPW,
+    #: a multi-year file without an explicit selection, or an older ``economic_inputs.json`` without the field).
+    weather_year: Optional[int] = None
 
     def annual_heat_demand(self) -> Optional[float]:
         """Return the annual heat in kWh the levelized cost of heat divides by, or None when nothing states it.

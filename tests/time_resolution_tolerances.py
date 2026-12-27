@@ -66,12 +66,13 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
         tolerance=0.04,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0352,
+        measured_drift=0.036,
         reason=(
-            "At 3600 s the heat pump's controller holds the room by an estimate of how the house answers its cooling. The "
-            "estimate's two numbers were fitted to one house in one July week before the sun on walls and roof was "
-            "simulated. With it the week's cooling is 101.2 kWh against 103.5 kWh at 60 s, and its electricity 17.2 kWh against "
-            "17.8 kWh, because the losses of the compressor's starts are only estimated at 3600 s. At 900 s the 1 % baseline stands."
+            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.63 against 103.08 kWh of cooling to the "
+            "building (-2.4 %), 102.99 against 105.01 kWh from the buffer (-1.9 %) and 17.09 against 17.73 kWh of electricity "
+            "(-3.6 %), where the losses of the compressor's starts are only estimated at 3600 s. A 3600 s step holds the buffer "
+            "at one temperature where the 60 s run lets it swing, and the two shares that decide between holding and ending the "
+            "cooling are estimates from this house and week. At 900 s the electricity is 1.0 % lower, just inside the baseline."
         ),
     ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(

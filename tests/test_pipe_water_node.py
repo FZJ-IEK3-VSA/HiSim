@@ -18,11 +18,14 @@ from hisim.hydronics import NegativeMassFlowError, Water
 
 @pytest.mark.base
 def test_pipe_water_heat_capacity_matches_16mm_pipe_geometry() -> None:
-    """121.2 m² of floor area at 8.8 m/m² of 16 mm inner-diameter pipe holds ~0.89 MJ/K of water."""
+    """Catches a wrong pipe geometry: 121.2 m² with 8.8 m/m² of 16 mm pipe hold 214.4 kg of water, 0.89 MJ/K.
+
+    1066.56 m of pipe times its 2.0106e-4 m² of cross section are 0.21444 m³; with the water values of the code the
+    heat capacity is that volume times its density and 4180 J/(kg K).
+    """
     heat_capacity = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
-    expected = (math.pi / 4.0) * (0.016**2) * (8.8 * 121.2) * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
-    assert heat_capacity == pytest.approx(expected, rel=1e-15)
-    assert 8.8e5 < heat_capacity < 9.0e5
+    assert heat_capacity / (Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K) == pytest.approx(0.21444, rel=1e-4)
+    assert heat_capacity == pytest.approx(889_214.0, rel=1e-4)
 
 
 @pytest.mark.base
@@ -48,7 +51,9 @@ def test_pipe_water_node_closes_energy_balance_and_stays_bounded_at_every_timest
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
     assert min(t0_c, t_inf_c) <= step.t_mean_c <= max(t0_c, t_inf_c)
     assert min(t0_c, t_inf_c) <= step.t_end_c <= max(t0_c, t_inf_c)
-    assert step.stored_change_j == pytest.approx(c_pipe * (step.t_end_c - t0_c), rel=1e-12)
+    # the exact solution, written out: the water closes in on its equilibrium by exp(-m c dt / C)
+    remaining_share = math.exp(-m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K * dt_s / c_pipe)
+    assert step.t_end_c == pytest.approx(t_inf_c + (t0_c - t_inf_c) * remaining_share, rel=1e-9)
 
 
 @pytest.mark.base
@@ -70,8 +75,26 @@ def test_pipe_water_node_with_zero_flow_holds_temperature_and_books_zero_inflow(
 
 
 @pytest.mark.base
+def test_standing_pipe_water_that_gives_heat_cools_linearly() -> None:
+    """Catches a mean temperature that ignores the heat a standing circuit gives: it lies halfway between start and end.
+
+    889,214 J/K giving 500 W for 900 s lose 0.5061 K.
+    """
+    step = PipeWaterNode.step(
+        t0_c=26.5, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, dt_s=900.0, heat_capacity_j_per_k=889_214.0
+    )
+    assert step.t_end_c == pytest.approx(26.5 - 0.50606, abs=1e-5)
+    assert step.t_mean_c == pytest.approx(26.5 - 0.25303, abs=1e-5)
+    assert step.heat_in_j == 0.0
+    assert step.stored_change_j == -450_000.0
+
+
+@pytest.mark.base
 def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
-    """Negative delivered heat (cooling) warms the water toward T_in + |Q_del|/(m c) and closes energy identically."""
+    """Water at 20 °C cooled by 0.27 kg/s at 16 °C while the emitters take 2000 W from the room closes its balance.
+
+    It cools towards 16 °C + 2000 W / (0.27 kg/s * 4180 J/(kg K)) = 17.77 °C and does not fall below it.
+    """
     c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     dt_s = 900.0
     q_del_w = -2000.0
@@ -84,7 +107,7 @@ def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
         heat_capacity_j_per_k=c_pipe,
     )
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
-    assert step.t_end_c < 20.0
+    assert 17.77 < step.t_end_c < step.t_mean_c < 20.0
 
 
 @pytest.mark.base
@@ -94,12 +117,17 @@ def test_pipe_water_node_refuses_negative_mass_flow_and_non_positive_floor_area(
         PipeWaterNode.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=-0.1, heat_delivered_w=0.0, dt_s=900.0, heat_capacity_j_per_k=8.9e5)
     with pytest.raises(ValueError, match="floor_area_in_m2"):
         PipeWaterNode.heat_capacity_in_joule_per_kelvin(0.0)
+    with pytest.raises(ValueError, match="floor_area_in_m2"):
+        PipeWaterNode.heat_capacity_in_joule_per_kelvin(math.nan)
 
 
 def _run_bufferless_week(
     tmp_path: Path, rel_yaml: str, seconds_per_timestep: int, *, radiators: bool = False
 ) -> Tuple[float, float, float, float]:
-    """Run one January week of a bufferless twin and return (delivered_kwh, gen_kwh, max_step_err_wh, t_air_min)."""
+    """Run one January week of a bufferless twin and return (delivered_kwh, billed_kwh, max_step_err_wh, t_air_min).
+
+    The billed energy is what the household pays for space heating: the gas the boiler burns, the district heat drawn.
+    """
     root = Path(__file__).resolve().parents[1]
     doc = yaml.safe_load((root / rel_yaml).read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
     if radiators:
@@ -132,13 +160,15 @@ def _run_bufferless_week(
         df = sim.results_data_frame
     hds_q = df[[c for c in df.columns if "ThermalPowerDelivered" in c][0]].to_numpy(dtype=float)
     du_wh = df[[c for c in df.columns if "ThermalEnergyIncreaseInPipeWater" in c][0]].to_numpy(dtype=float)
-    gen_col = "ThermalOutputPowerSh" if "gas_boiler_household" in rel_yaml else "ThermalOutputShPower"
+    is_gas = "gas_boiler_household" in rel_yaml
+    gen_col = "ThermalOutputPowerSh" if is_gas else "ThermalOutputShPower"
+    billed_wh = df[[c for c in df.columns if ("EnergyDemandSh" if is_gas else "DistrictHeatDrawn") in c][0]].to_numpy(dtype=float)
     gen_q = df[[c for c in df.columns if gen_col in c][0]].to_numpy(dtype=float)
     t_air = df[[c for c in df.columns if "TemperatureIndoorAir [" in c][0]].to_numpy(dtype=float)
     step_err_wh = float(np.abs(gen_q * seconds_per_timestep / 3600.0 - hds_q * seconds_per_timestep / 3600.0 - du_wh).max())
     return (
         float(hds_q.sum() * seconds_per_timestep / 3.6e6),
-        float(gen_q.sum() * seconds_per_timestep / 3.6e6),
+        float(billed_wh.sum() / 1000.0),
         step_err_wh,
         float(t_air.min()),
     )
@@ -158,10 +188,13 @@ def test_bufferless_twins_close_per_step_at_60_900_3600s_and_agree_within_1_perc
     tmp_path: Path, rel_yaml: str, radiators: bool
 ) -> None:
     """Bufferless gas-boiler and district-heating twins close per step at 60/900/3600 s and stay within 1 % of 60 s."""
-    deliv_60, _, err_60, t_min_60 = _run_bufferless_week(tmp_path, rel_yaml, 60, radiators=radiators)
-    deliv_900, _, err_900, t_min_900 = _run_bufferless_week(tmp_path, rel_yaml, 900, radiators=radiators)
-    deliv_3600, _, err_3600, t_min_3600 = _run_bufferless_week(tmp_path, rel_yaml, 3600, radiators=radiators)
+    deliv_60, billed_60, err_60, t_min_60 = _run_bufferless_week(tmp_path, rel_yaml, 60, radiators=radiators)
+    deliv_900, billed_900, err_900, t_min_900 = _run_bufferless_week(tmp_path, rel_yaml, 900, radiators=radiators)
+    deliv_3600, billed_3600, err_3600, t_min_3600 = _run_bufferless_week(tmp_path, rel_yaml, 3600, radiators=radiators)
     assert max(err_60, err_900, err_3600) < 1e-6
     assert min(t_min_60, t_min_900, t_min_3600) > 19.5
     assert deliv_900 == pytest.approx(deliv_60, rel=0.01)
     assert deliv_3600 == pytest.approx(deliv_60, rel=0.01)
+    assert billed_60 > deliv_60 * 0.9
+    assert billed_900 == pytest.approx(billed_60, rel=0.01)
+    assert billed_3600 == pytest.approx(billed_60, rel=0.01)

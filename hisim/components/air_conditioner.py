@@ -977,7 +977,6 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
                 # after the unit stopped, the room would be too cold on average.
                 opening=max(demand, mean_share_of_the_last_pass),
                 seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-                active=True,
             )
         mode = direction if share > 0.0 else AirConditionerControllerMode.OFF
         seconds_before_step = state.seconds_since_change if mode == state.mode else 0.0

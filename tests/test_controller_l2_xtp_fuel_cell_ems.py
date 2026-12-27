@@ -21,11 +21,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import controller_l2_xtp_fuel_cell_ems as xtp
-from hisim.components.controller_l2_xtp_fuel_cell_ems import (
-    XTPController,
-    XTPControllerConfig,
-    XtpOperationMode,
-)
+from hisim.components.controller_l2_xtp_fuel_cell_ems import XTPController, XTPControllerConfig, XtpOperationMode
 from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

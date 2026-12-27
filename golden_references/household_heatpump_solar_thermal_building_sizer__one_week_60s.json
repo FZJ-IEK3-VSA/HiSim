@@ -1509,6 +1509,36 @@
     "unit": "kWh",
     "value": 0.1
   },
+  "BUI1.Solar Thermal.Number of starts (SolarThermalSystem)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "SolarThermalSystem",
+      "name": "SolarThermalSystem",
+      "path": []
+    },
+    "tag": "Solar Thermal",
+    "unit": "-",
+    "value": 7.0
+  },
+  "BUI1.Solar Thermal.Operating hours (SolarThermalSystem)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "SolarThermalSystem",
+      "name": "SolarThermalSystem",
+      "path": []
+    },
+    "tag": "Solar Thermal",
+    "unit": "h",
+    "value": 9.8
+  },
   "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",

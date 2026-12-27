@@ -33,7 +33,8 @@ A port names no other component; the other side is found from the wiring (comple
   summed to the electricity meter links to that meter. There is no derived junction: what the meter publishes is
   checked against what it reads, never assumed.
 * A port that finds no peer takes its carrier's boundary default (:meth:`EnergyPort.default_boundary`): a bought
-  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"), ambient heat and the sun their
+  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"; a car's vehicle diesel, which no
+  meter counts, "diesel supply"), ambient heat and the sun their
   nodes, a ``LOSS`` port of sunlight ``UNCONVERTED_SUNLIGHT`` and every other ``LOSS`` port ``HEAT_LOSS_TO_OUTDOORS``
   (owner decision D-e of ``roadmap/device_location_spec.md``). Electricity and heat have no default; such a port is *unlinked*. A
   metered port whose peer is no meter and no component is *unmetered*, which the balance reports.
